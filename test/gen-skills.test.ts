@@ -56,7 +56,7 @@ const skill = (over: Partial<Skill> = {}): Skill => ({
 describe('a run reports, writes, and then has nothing left to do', () => {
   test('--check reports the stale artifacts and exits 1', () => {
     const { root } = open();
-    const run = main(['--check'], root);
+    const run = main(['--check-tree'], root);
 
     assert.equal(run.code, 1);
     assert.equal(run.stdout, '');
@@ -76,6 +76,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
       'skills/work/gamma/SKILL.md tldr block',
       'skills/work/gamma/SKILL.md decision block',
       'skills/work/gamma/SKILL.md result block',
+      'skills/work/gamma/SKILL.md outcome block',
       'skills/repo/beta/SKILL.md forge block'
     ]) {
       assert.ok(
@@ -88,8 +89,61 @@ describe('a run reports, writes, and then has nothing left to do', () => {
   test('--check writes nothing', () => {
     const { root } = open();
     const before = readFileSync(join(root, 'README.md'), 'utf8');
-    main(['--check'], root);
+    main(['--check-tree'], root);
     assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), before);
+  });
+
+  test('changing a call site requires regenerating the installed declaration', () => {
+    const { root } = open();
+    assert.equal(main(['--write'], root).code, 0);
+    const entry = join(root, 'skills/repo/beta/SKILL.md');
+    const declaration = join(root, 'skills/repo/beta/dependencies.tsv');
+    const before = readFileSync(declaration, 'utf8');
+    writeFileSync(
+      entry,
+      readFileSync(entry, 'utf8') +
+        '\n**Optional** `alpha`. If unavailable, continue.\n'
+    );
+    const check = main(['--check-tree'], root);
+    assert.equal(check.code, 1);
+    assert.match(check.stderr, /skills\/repo\/beta\/dependencies.tsv/);
+    assert.equal(readFileSync(declaration, 'utf8'), before);
+    main(['--write'], root);
+    assert.match(
+      readFileSync(declaration, 'utf8'),
+      /^optional\talpha\talpha\tsibling$/m
+    );
+  });
+
+  test('only workspace discovery can require a named external skill', () => {
+    const { root } = open();
+    const workspace = join(root, 'skills/work/supervise-workspace');
+    mkdirSync(workspace);
+    const entry = join(workspace, 'SKILL.md');
+    const header =
+      '---\nname: supervise-workspace\ndescription: Check a workspace.\n---\n';
+    const required = '**Required** `forgemap`';
+    writeFileSync(entry, header + required);
+    assert.equal(main(['--write'], root).code, 0);
+    const manifest = readFileSync(join(workspace, 'dependencies.tsv'), 'utf8');
+    assert.match(manifest, /^required-external\tforgemap$/m);
+    assert.doesNotMatch(manifest, /^required\t/m);
+    assert.ok(existsSync(join(workspace, 'templates/check-dependencies.sh')));
+
+    for (const invalid of ['**Required** `another`', required + ' via `key`']) {
+      writeFileSync(entry, header + invalid);
+      assert.throws(
+        () => main(['--check-tree'], root),
+        /invalid required skill/
+      );
+    }
+    writeFileSync(entry, header + required);
+    const other = join(root, 'skills/repo/beta/SKILL.md');
+    writeFileSync(other, readFileSync(other, 'utf8') + '\n' + required);
+    assert.throws(
+      () => main(['--check-tree'], root),
+      /beta: invalid required skill forgemap/
+    );
   });
 
   test('--write fixes them and says which', () => {
@@ -104,7 +158,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
   test('a second --check after a write is clean', () => {
     const { root } = open();
     main(['--write'], root);
-    const run = main(['--check'], root);
+    const run = main(['--check-tree'], root);
 
     assert.equal(run.code, 0);
     assert.equal(run.stderr, '');
@@ -137,6 +191,34 @@ describe('a run reports, writes, and then has nothing left to do', () => {
 });
 
 describe('what a write actually puts on disk', () => {
+  test('removes the generated role inventory once and keeps guide text', () => {
+    const { root } = open();
+    const dir = join(root, 'docs', '8.configure-and-check');
+    mkdirSync(dir, { recursive: true });
+    const guide = join(dir, '1.tituskirch-skills-setup.md');
+    writeFileSync(
+      guide,
+      'Before\n\n<!-- worker-roles:start -->\n\n- routine\n\n<!-- worker-roles:end -->\n\nAfter\n'
+    );
+    assert.match(main(['--check-tree'], root).stderr, /retired role table/);
+    assert.equal(main(['--write'], root).code, 0);
+    assert.equal(readFileSync(guide, 'utf8'), 'Before\n\nAfter\n');
+    assert.equal(main(['--check-tree'], root).code, 0);
+  });
+
+  test('refuses obsolete automatic worker selection', () => {
+    const { root } = open();
+    const entry = join(root, 'skills/repo/alpha/SKILL.md');
+    writeFileSync(
+      entry,
+      readFileSync(entry, 'utf8').replace(
+        'metadata:',
+        'metadata:\n  worker-role: routine'
+      )
+    );
+    assert.throws(() => main(['--write'], root), /retire worker-role/);
+  });
+
   test('the README table lists every skill under its category', () => {
     const { root } = open();
     main(['--write'], root);
@@ -234,6 +316,10 @@ describe('what a write actually puts on disk', () => {
     assert.ok(!gamma.includes('stale decision body'));
     assert.ok(gamma.includes('Fixture result body.'));
     assert.ok(!gamma.includes('stale result body'));
+    assert.ok(gamma.includes('Fixture journey contract.'));
+    assert.ok(!gamma.includes('stale journey body'));
+    assert.ok(gamma.includes('Fixture published docs contract.'));
+    assert.ok(!gamma.includes('stale published docs body'));
   });
 
   test('sync renders the review unit result and check detects template drift', () => {
@@ -265,14 +351,14 @@ describe('what a write actually puts on disk', () => {
       round: 2,
       questions: []
     });
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
 
     writeFileSync(
       doc,
       rendered.replace(example, example.replace('"review"', '"implement"'))
     );
     assert.match(
-      main(['--check'], root).stderr,
+      main(['--check-tree'], root).stderr,
       /gamma\/SKILL\.md result block/
     );
   });
@@ -337,11 +423,11 @@ describe('what a write actually puts on disk', () => {
 
     writeFileSync(copies[1]!, '# drifted\n');
     assert.match(
-      main(['--check'], root).stderr,
+      main(['--check-tree'], root).stderr,
       /skills\/repo\/beta\/templates\/brand\.py/
     );
     assert.equal(main(['--write'], root).code, 0);
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
   });
 
   test('a resolver left behind by a skill that stopped naming it is removed', () => {
@@ -361,13 +447,13 @@ describe('what a write actually puts on disk', () => {
     });
     writeFileSync(orphan, '# stranded\n');
 
-    const check = main(['--check'], root);
+    const check = main(['--check-tree'], root);
     assert.equal(check.code, 1);
     assert.match(check.stderr, /repo\/beta\/templates\/resolve-config\.sh/);
 
     main(['--write'], root);
     assert.ok(!existsSync(orphan), 'the orphaned resolver is still shipped');
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
   });
 });
 
@@ -435,7 +521,7 @@ describe('optional files do not hide read failures', () => {
       const file = join(root, relative);
       rmSync(file, { force: true });
       mkdirSync(file);
-      assert.throws(() => main(['--check'], root), {
+      assert.throws(() => main(['--check-tree'], root), {
         code: 'EISDIR',
         path: file
       });
@@ -453,9 +539,9 @@ describe('optional files do not hide read failures', () => {
         'summary: changed summary'
       )
     );
-    assert.equal(main(['--check'], root).code, 1);
+    assert.equal(main(['--check-tree'], root).code, 1);
     main(['--write'], root);
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
     assert.match(
       readFileSync(join(root, 'README.md'), 'utf8'),
       /changed summary/
@@ -494,7 +580,10 @@ describe('the config block has to sit under its own heading', () => {
       readFileSync(file, 'utf8').replace('## Config', '## Workflow')
     );
 
-    assert.throws(() => main(['--check'], root), /move it under a "## Config"/);
+    assert.throws(
+      () => main(['--check-tree'], root),
+      /move it under a "## Config"/
+    );
   });
 });
 
@@ -715,7 +804,7 @@ describe('a mirrored block is compared and found the way it is written', () => {
   const synced = () => {
     const box = open();
     assert.equal(main([], box.root).code, 0);
-    assert.equal(main(['--check'], box.root).code, 0);
+    assert.equal(main(['--check-tree'], box.root).code, 0);
     return box.root;
   };
 
@@ -738,7 +827,7 @@ describe('a mirrored block is compared and found the way it is written', () => {
     );
     writeFileSync(file, merged);
 
-    const run = main(['--check'], box.root);
+    const run = main(['--check-tree'], box.root);
     assert.equal(run.code, 1, run.stdout + run.stderr);
     assert.match(run.stderr, /alpha\/SKILL\.md config block/);
     assert.equal(readFileSync(file, 'utf8'), merged, '--check wrote');
@@ -750,7 +839,7 @@ describe('a mirrored block is compared and found the way it is written', () => {
         'Fixture config body,\nnaming'
       )
     );
-    assert.equal(main(['--check'], box.root).code, 0);
+    assert.equal(main(['--check-tree'], box.root).code, 0);
   });
 
   test('a sentence that mentions an opening tag does not become the start of the block', () => {

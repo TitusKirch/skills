@@ -1,0 +1,7 @@
+skill	prune-adrs
+core	resolve-config	4	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/rewrite-adr-refs.sh
+required	write-adr
+optional	write-docs	write-docs	sibling

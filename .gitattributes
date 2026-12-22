@@ -5,3 +5,6 @@
 # a checkout that rewrote line endings would break the resolver and report every artifact
 # as drifted. Files git detects as binary are left alone.
 * text=auto eol=lf
+
+# Trailing tabs delimit empty target and label fields in the six-column ADR log.
+docs/99.adr/migration.tsv whitespace=-blank-at-eol

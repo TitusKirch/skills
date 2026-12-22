@@ -1,12 +1,8 @@
 #!/bin/sh
 # rewrite-adr-refs.sh — apply a reviewed ADR prune map to a repository, mechanically.
 #
-# The judgement (which record stays, which merges into another, which moves to a page)
-# is made beforehand and written into the map. This script only executes it: it rewrites
-# every reference to a removed record across the repo's text files, removes the records and
-# their index rows, writes the batch into the migration protocol, and proves afterwards that
-# every link into the log resolves. No search is heuristic: a link is resolved against the
-# file it sits in, and only a link that lands on a record of this log is ever rewritten.
+# Resolve repo-wide references against the files containing them. Apply the map, remove the
+# chosen records and index rows, write the migration protocol and check the remaining links.
 #
 # Usage:  sh rewrite-adr-refs.sh [MODE] [OPTIONS] MAP
 #         sh rewrite-adr-refs.sh --renumber [--apply] [--diff] [OPTIONS]
@@ -17,19 +13,10 @@
 #   --check     report every reference to a removed id, every link into the log that does
 #               not resolve (record, slug, locale or #anchor), a removed record still present
 #               and a survivor that now cites itself
-#   All three also note, for a person to read, each line where the file name of a removed
-#   record (0001-old.md) stands in a form the script does not rewrite. A note changes no exit
-#   code; once the record is gone its name is unknown, and --check has none to print
-#   --cites     list every line citing a trimmed or split record, for a human to read: the
-#               id still resolves, but the sentence a citation leans on may have left
-#   --reworded  report every sentence a trim, split, merge or relative move added that is not
-#               a deletion from committed text (--base, default HEAD); no sentence reaches
-#               past its table row or list item. Exempt: a pointer
-#               line (Supersedes / Partly supersedes / superseded by) and, on a page the
-#               batch created, its headings and the paragraph right under its H1. A sentence that
-#               only points at a link (the pointer a trim leaves) and a deletion that lost a
-#               negation are not refused but listed, for the reviewer to read. A sentence
-#               that adds words of its own around a link is a finding like any other
+#   All three also note unhandled mentions of removed filenames while the records exist.
+#   --cites     list citations of trimmed and split records for review
+#   --reworded  compare affected sentences against committed text (--base, default HEAD).
+#               See REFERENCE.md for pointer, new-page and negation handling.
 #   --renumber  close the gaps: renumber every record of the log 1..N in order, rename the
 #               files in every locale tree and rewrite every reference repo-wide in one pass
 # Options:
@@ -63,12 +50,12 @@
 #   merge  <id>       references move to the surviving record <id>
 #   move   <href> <label>
 #                     references move to a page: a link becomes <href>, a bare `ADR-NNNN`
-#                     becomes <label>. A relative <href> is a repo path (a docs page, a skill's
-#                     DESIGN.md), written relative to each linking file, or from the repo root
-#                     where a bare path was read from there; an absolute one (a site path
-#                     such as `/concepts/x`) is written as given, after the --site-url the
-#                     link matched, if any. <label> may not name a record this map removes:
-#                     nothing could tell it from an old id
+#                     becomes <label>. Use a repo file for file links or a verified site path
+#                     for site links. Include the locale and route prefix in a site target
+#                     where the old route used them. Origin, forge ref and query carry over.
+#                     If one target cannot preserve every link, fix the individual links
+#                     in the approved diff before running the map. <label> may not name a
+#                     record this map removes: nothing could tell it from an old id
 #   drop              allowed only for a record nothing references; refused before any write
 #
 # Another --log in docs/, or one whose map moves a record into docs/99.adr, shares the route /adr/
@@ -76,7 +63,7 @@
 # slug both match one of its records; one with a removed id that fits both logs or neither is
 # refused before any write. A log in another docs tree is a site of its own.
 # A site route to a record that moves into docs/99.adr stays a site route: that record's own, in
-# the locale of the link where docs/<locale>/99.adr has the record, else without one.
+# the locale of the link where docs/<locale>/99.adr has the record.
 #
 # The protocol is <log>/migration.tsv: every applied map row — trims, splits and keeps as
 # much as removals — and every renumbering, with the batch and the commit it was applied to,
@@ -189,14 +176,39 @@ ere_escape() { printf '%s' "$1" | sed 's/[].[\\*^$+?(){}|/]/\\&/g'; }
 # URL prefixes the engine resolves: repo-root prefixes (R) and site origins (S).
 : > "$work/urls"
 remote=$(git remote get-url origin 2>/dev/null || true)
+scheme= port=
 case $remote in
-git@*:*) host=${remote#git@}; path=${host#*:}; host=${host%%:*} ;;
-https://* | http://*) host=${remote#*://}; host=${host#*@}; path=${host#*/}; host=${host%%/*} ;;
+http://* | https://* | ssh://* | git+ssh://* | ssh+git://*)
+  address=${remote#*://}; path=${address#*/}; host=${address%%/*}; host=${host##*@}
+  case $remote in
+    http://*) scheme=http; port='(:80)?' ;;
+    https://*) scheme=https; port='(:443)?' ;;
+  esac
+  case $scheme:$host in
+    http:*:80 | https:*:443) ;;
+    http:*:* | https:*:*) port=$(ere_escape ":${host##*:}") ;;
+  esac
+  host=${host%%:*} ;;
+*://*) host= path= ;;
+*:*) path=${remote#*:}; host=${remote%%:*}; host=${host##*@} ;;
 *) host= path= ;;
 esac
-if [ -n "$host" ]; then
-  path=${path%.git}
-  printf 'R\thttps?://%s/%s/(-/)?(blob|tree|raw)/[^/]+/\n' "$(ere_escape "$host")" "$(ere_escape "$path")" >> "$work/urls"
+case $host in ''|*[!A-Za-z0-9.-]*) host= ;; esac
+if [ -n "$host" ] && [ -n "$path" ]; then
+  path=${path%/}; path=${path%.git}
+  host_pattern=$(ere_escape "$host" | awk '{
+    for (i=1; i<=length($0); i++) {
+      c=substr($0,i,1)
+      if (c ~ /[a-zA-Z]/) printf "[%s%s]", tolower(c), toupper(c)
+      else printf "%s", c
+    }
+  }')
+  if [ -n "$scheme" ]; then
+    prefix="$scheme://$host_pattern$port"
+  else
+    prefix="(http://$host_pattern(:80)?|https://$host_pattern(:443)?)"
+  fi
+  printf 'R\t%s/%s/(-/)?(blob|tree|raw)/[^/]+/\n' "$prefix" "$(ere_escape "$path")" >> "$work/urls"
 fi
 printf '%s' "$user_repo_urls" | while IFS= read -r u; do
   [ -n "$u" ] && printf 'R\t%s\n' "$(ere_escape "${u%/}/")"
@@ -221,7 +233,7 @@ for f in docs/99.adr/[0-9]*-*.md docs/*/99.adr/[0-9]*-*.md; do
   if [ -f "$f" ]; then printf '%s\n' "$f"; fi
 done > "$work/landed"
 : > "$work/house"
-if [ "$log" != docs/99.adr ] && [ "$route" = /adr/ ] && [ -n "$map" ] && {
+if [ "$log" != docs/99.adr ] && [ "${route%/adr/}" != "$route" ] && [ -n "$map" ] && {
   case "$log" in docs/*/docs/*) false ;; docs/*) ;; *) false ;; esac ||
   awk -F '\t' '$2 == "move" && $3 ~ /^(\.\/)?docs\/([^\/]+\/)?99\.adr\// { n = 1 } END { exit !n }' "$map"; }; then
   cat "$work/landed" > "$work/house"
@@ -336,7 +348,8 @@ scan() { # $1 = ERE prefilter
 }
 # A path written as text — in code, a comment, backticks — when it names the log or its route.
 bracket() { printf '%s' "$1" | sed 's/[.+*?(){}|$]/[&]/g'; }
-barepath="[A-Za-z0-9_.~/:@%+-]*($(bracket "$route")|$(bracket "$logbase")/)[0-9]+-[A-Za-z0-9_.-]*(#[A-Za-z0-9_-]+)?"
+leaf=${route%/}; leaf=/${leaf##*/}/
+barepath="[A-Za-z0-9_.~/:@%+-]*($(bracket "$leaf")|$(bracket "$logbase")/)[0-9]+-[A-Za-z0-9_.-]*(#[A-Za-z0-9_-]+)?"
 # The prefilter admits whatever a record's file name may be: the tables accept any slug after
 # the dash, so this must too — `0001-2fa.md` is a record, and a prefilter that wanted a letter
 # there never opened the file that linked to it.
@@ -389,9 +402,6 @@ function housed(id,   t) { # the id-slug of the docs/99.adr record a move target
   t = substr(TGT[id], 1, 1) == "/" ? "" : normalize(TGT[id])
   return t ~ /^docs\/99\.adr\/[0-9]+-[^\/]+\.md$/ ? substr(t, 13, length(t) - 15) : ""
 }
-function houselocale(b) { # "/<locale>" of the link where that tree of docs/99.adr has the record
-  return CL != "" && (("docs/" CL "/99.adr/" b ".md") in LANDED) ? "/" CL : ""
-}
 function resolve_route(r,   loc, rest, here, there) {
   loc = ""
   if (substr(r, 1, length(ROUTE)) != ROUTE) {
@@ -408,8 +418,21 @@ function resolve_route(r,   loc, rest, here, there) {
   if (MODE != "rewrite" || (here && !there)) return "route"
   return here && housed(CI) == CI "-" CS ? "route" : "either" # moved under its old name
 }
-function classify(path,   r) { # sets ROOTED: a bare path that was read from the repo root
-  ROOTED = 0; r = classify_(path)
+function unclear_route(r,   p, path) {
+  # Menu entries and prose may omit or change the published route prefix.
+  p = index(r, ROUTE)
+  if (p == 1) return "none"
+  if (p) path = substr(r, p + length(ROUTE))
+  else if (p = index(r, LEAF)) path = substr(r, p + length(LEAF))
+  if (!seg(path) || !(CI in REWRITE)) return "none"
+  if (!((CI, CS) in HERE)) {
+    if ((CI, CS) in OWN) return "none"
+    if (LOG != "docs/99.adr" && r == "/adr/" CI "-" CS && ("docs/99.adr/" CI "-" CS ".md" in LANDED)) return "house"
+  }
+  return "unmappedroute"
+}
+function classify(path,   r) {
+  ROOTED = 0; URLPREFIX = ""; r = classify_(path)
   if (!BARE || path ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) return r
   if (substr(path, 1, 1) == "/") ROOTED = (r == "rec")
   else if (r == "none") { r = resolve_repo(path); ROOTED = 1 }
@@ -419,19 +442,26 @@ function pinned(prefix) { # a repo URL at a full commit id: that commit keeps it
   sub(/\/$/, "", prefix); sub(/^.*\//, "", prefix)
   return (length(prefix) == 40 || length(prefix) == 64) && prefix !~ /[^0-9A-Fa-f]/
 }
-function classify_(path,   i, r, n) {
+function classify_(path,   i, r, n, longest) {
   if (path ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) {
     for (i = 1; i <= NR_; i++) if (match(path, "^(" RU[i] ")")) {
-      n = RLENGTH; return pinned(substr(path, 1, n)) ? "none" : resolve_repo(substr(path, n + 1))
+      n = RLENGTH; URLPREFIX = substr(path, 1, n)
+      return pinned(URLPREFIX) ? "none" : resolve_repo(substr(path, n + 1))
     }
-    for (i = 1; i <= NS_; i++) if (match(path, "^(" SU[i] ")")) {
-      r = substr(path, RLENGTH + 1); if (substr(r, 1, 1) != "/") r = "/" r
-      return resolve_route(r)
+    longest = 0
+    for (i = 1; i <= NS_; i++) if (match(path, "^(" SU[i] ")/") && RLENGTH > longest) longest = RLENGTH
+    if (longest) {
+      URLPREFIX = substr(path, 1, longest - 1); r = substr(path, longest)
+      n = resolve_route(r); return n == "none" ? unclear_route(r) : n
     }
     if (match(path, /adr\/[0-9]+-/)) { CI = substr(path, RSTART + 4, RLENGTH - 5); if (isid(CI)) return "url" }
     return "none"
   }
-  if (substr(path, 1, 1) == "/") { r = resolve_route(path); if (r != "none") return r; return resolve_repo(substr(path, 2)) }
+  if (substr(path, 1, 1) == "/") {
+    r = resolve_route(path); if (r != "none") return r
+    if (resolve_repo(substr(path, 2)) == "rec") return "rec"
+    return unclear_route(path)
+  }
   return resolve_repo(DIR == "." ? path : DIR "/" path)
 }
 function wanted(id) { return MODE == "check" ? (id in REMOVED) : MODE == "cites" ? (id in KEPT) : (id in REWRITE) }
@@ -453,7 +483,40 @@ function apart(k,   key) { # a link out of a log left out: does it lose its reco
   # mean that log's own record.
   if ((CI in REMOVED) && !(CL in THEIRS) && !(k == "route" && ((CI, CS) in OWN))) ev("apart", CI)
 }
-function handle(h,   frag, path, p, qs, ts, k, pre) {
+function locale_tag(s) { # A translated page can exist before its first ADR.
+  return (s in LOCALES) || s ~ /^[A-Za-z][A-Za-z][A-Za-z]?(-[A-Za-z][A-Za-z][A-Za-z][A-Za-z])?(-([A-Za-z][A-Za-z]|[0-9][0-9][0-9]))?$/
+}
+function file_locale(target, root,   loc) {
+  if (index(target, root) != 1) return ""
+  loc = substr(target, length(root) + 1); sub(/\/.*/, "", loc)
+  return locale_tag(loc) ? loc : ""
+}
+function move_destination(k, path, ts,   target, locale, prefix, house, nextlocale) {
+  target = TGT[CI]; locale = CL == "" ? "" : "/" CL
+  if (k == "route") {
+    house = housed(CI)
+    if (house != "" && SUF == "") {
+      if (CL == "" || (("docs/" CL "/99.adr/" house ".md") in LANDED))
+        return URLPREFIX locale HOUSEROUTE house ts
+      return ""
+    }
+    prefix = locale ROUTEBASE
+    if (substr(target, 1, length(prefix)) != prefix) return ""
+    nextlocale = substr(target, length(prefix) + 1)
+    sub(/\/.*/, "", nextlocale)
+    if (CL == "" && locale_tag(nextlocale)) return ""
+    return URLPREFIX target
+  }
+  if (substr(target, 1, 1) == "/") return ""
+  target = normalize(target)
+  nextlocale = file_locale(target, LOGPARENT == "." ? "" : LOGPARENT "/")
+  if (nextlocale == "") nextlocale = file_locale(target, "docs/")
+  if (CL != nextlocale) return ""
+  if (URLPREFIX != "") return URLPREFIX target
+  if (substr(path, 1, 1) == "/") return "/" target
+  return ROOTED ? target : relpath(DIR, target)
+}
+function handle(h,   frag, path, p, qs, ts, k, pre, target) {
   frag = ""; qs = ""; ts = ""
   p = index(h, "#"); if (p) { frag = substr(h, p); path = substr(h, 1, p - 1) } else path = h
   p = index(path, "?"); if (p) { qs = substr(path, p); path = substr(path, 1, p - 1) }
@@ -461,6 +524,12 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (path == "") return h
   k = classify(path)
   if (k == "none" || k == "house") return h
+  if (k == "unmappedroute") {
+    if (MODE == "apart") ev("apart", CI)
+    if (MODE == "rewrite") ev(ACT[CI] == "move" ? "movedest" : "unsupported", CI)
+    if (MODE == "check") ev("remains", CI)
+    KNOWN = 1; return h
+  }
   if (k == "either") { if (wanted(CI)) ev("either", CI); return h }
   if (k == "url") { if (wanted(CI)) ev("url", CI); return h }
   KNOWN = 1
@@ -471,11 +540,9 @@ function handle(h,   frag, path, p, qs, ts, k, pre) {
   if (ACT[CI] == "drop") { ev("dropref", CI); return h }
   if (ACT[CI] == "move") {
     if (length(frag) > 1) ev("fragment", CI)
-    # What stands before a route, its locale left out: the --site-url it matched, or nothing.
-    pre = k == "route" ? substr(path, 1, lastslash(path) - length(ROUTE) - (CL == "" ? 0 : length(CL) + 1)) : ""
-    if (substr(TGT[CI], 1, 1) == "/") return pre TGT[CI]
-    if (k == "route" && SUF == "" && housed(CI) != "") return pre houselocale(housed(CI)) HOUSEROUTE housed(CI) ts qs
-    return ROOTED ? (substr(path, 1, 1) == "/" ? "/" : "") TGT[CI] : relpath(DIR, TGT[CI])
+    target = move_destination(k, path, ts)
+    if (target == "") { ev("movedest", CI); return h }
+    return target qs (frag == "#" ? frag : "")
   }
   if (ACT[CI] == "merge" && NEW[CI] == FREC) ev("left", CI)
   pre = substr(path, 1, lastslash(path))
@@ -508,7 +575,7 @@ function wiki(s,   m, id) { # [[…]] cannot be resolved: only reported
 }
 function own(u,   i) { # an absolute URL into this repo or this site
   for (i = 1; i <= NR_; i++) if (match(u, "^(" RU[i] ")")) return !pinned(substr(u, 1, RLENGTH))
-  for (i = 1; i <= NS_; i++) if (match(u, "^(" SU[i] ")")) return 1
+  for (i = 1; i <= NS_; i++) if (match(u, "^(" SU[i] ")/")) return 1
   return 0
 }
 function foreign(s,   out, m) { # a bare URL to somewhere else is held as written, token and all
@@ -570,14 +637,18 @@ function delrow(line,   id) { # an index row of a removed record
   return (id in REMOVED)
 }
 BEGIN {
-  FS = "\t"; HOUSEROUTE = LOG == "docs/99.adr" ? ROUTE : "/adr/"
+  FS = "\t"; ROUTEBASE = substr(ROUTE, 1, lastslash(substr(ROUTE, 1, length(ROUTE) - 1)))
+  HOUSEROUTE = LOG == "docs/99.adr" ? ROUTE : ROUTEBASE "adr/"
   DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]^][^]]*\\]:[ \t]*" # never a footnote, [^x]:
   while ((getline l < LANDEDLIST) > 0) LANDED[l] = 1
   while ((getline l < HOUSELIST) > 0) { # docs/99.adr/… or docs/<locale>/99.adr/…
     n = lastslash(l); if (!seg(substr(l, n + 1))) continue
     b = substr(l, 6, n - 6); sub(/\/?99\.adr$/, "", b); HOUSE[b, CI, CS] = 1; SHARED = 1
   }
-  while ((getline l < RECORDS) > 0) { split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3] }
+  while ((getline l < RECORDS) > 0) {
+    split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3]; HERE[a[2], a[3]] = 1
+    if (a[4] != "") LOCALES[a[4]] = 1
+  }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
   while ((getline l < LEFTOUT) > 0) { split(l, a, "\t"); LEFT[a[1], a[2], a[3]] = 1; THEIRS[a[1]] = 1; OWN[a[2], a[3]] = 1 }
   while ((getline l < IDMAP) > 0) {
@@ -620,7 +691,7 @@ AWK
 engine() { # $1 = rewrite | check | cites | apart; reads $work/files and $work/idmap
   : > "$work/events"; : > "$work/manifest"; rm -rf "$work/out"; mkdir "$work/out"
   awk -v MODE="$1" -v W="$width" -v LOG="$log" -v LOGPARENT="$logparent" -v LOGBASE="$logbase" \
-    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v LANDEDLIST="$work/landed" -v IDMAP="$work/idmap" \
+    -v ROUTE="$route" -v LEAF="$leaf" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v LANDEDLIST="$work/landed" -v IDMAP="$work/idmap" \
     -v URLS="$work/urls" -v FILES="$work/files" -v OUT="$work/out" -v MANIFEST="$work/manifest" \
     -v EVENTS="$work/events" -v BAREPATH="$barepath" -f "$work/engine.awk" || {
     # Reported here, not left to `set -e`: the check runs in a condition, where a failed
@@ -737,7 +808,11 @@ case $mode in renumber | renumber-apply) ;; *)
     move)
       [ -n "$target" ] || fail "$id: move needs a target href"
       [ -n "$label" ] || fail "$id: move needs a label"
-      case $target in /*) ;; *) [ -f "$target" ] || fail "$id: move target $target does not exist" ;; esac ;;
+      case $target in
+      //* | *\?* | *\#*) fail "$id: move target must be a site path or repository file without a query or fragment" ;;
+      /*) ;;
+      *) [ -f "$target" ] || fail "$id: move target $target does not exist" ;;
+      esac ;;
     drop) ;;
     *) fail "$id: unknown action '$action'"; continue ;;
     esac
@@ -817,12 +892,16 @@ function item(line, fresh,   at) { # does a list item start here? COL: where the
   if (!fresh && at >= COL && substr(line, at + 1) !~ /^([-*+]|1[.)])/) return 0
   COL = RLENGTH; return 1
 }
-function body(file, P,   line, got, n, st, np, cur, fence) {
+function body(file, P,   line, got, n, st, np, cur, fence, title) {
   n = 0; st = 0; np = 0; cur = ""
   while ((got = (getline line < file)) > 0) {
     n++; sub(/\r$/, "", line)
     if (n == 1 && line == "---") { st = 1; continue }
-    if (st == 1) { if (line == "---") st = 2; continue }
+    if (st == 1) {
+      if (line == "---") { st = 2; P["title"] = title }
+      else if (line ~ /^title:[ \t]+[^ \t#]/) title = 1
+      continue
+    }
     if (line ~ /^(```|~~~)/) { fence = !fence; continue }
     if (fence) continue
     if (line ~ /^[ \t]*$/ || line ~ /^#/) { if (cur != "") P[++np] = cur; cur = ""; if (line ~ /^#/) P[++np] = line; continue }
@@ -836,11 +915,18 @@ function body(file, P,   line, got, n, st, np, cur, fence) {
   close(file); return np
 }
 function sentences(P, np, S, X, isnew,   k, n, cur, h1, done, head, R, nr, r) {
-  n = 0; h1 = 0; done = 0
+  n = 0; h1 = isnew && SITE && P["title"]; done = 0
   for (k = 1; k <= np; k++) {
     head = 0
-    if (P[k] ~ /^#/) { if (h1) done = 1; if (P[k] ~ /^# /) h1 = k; S[++n] = P[k]; X[n] = isnew; continue }
-    if (isnew && h1 && !done && !pointer(P[k])) { head = 1; done = 1 }
+    if (P[k] ~ /^#/) {
+      if (h1) done = 1
+      if (P[k] ~ /^#([ \t]|$)/) {
+        if (isnew && SITE) printf "H\t%s: %s\n", PAGE, P[k]
+        else h1 = k
+      }
+      S[++n] = P[k]; X[n] = isnew; continue
+    }
+    if (isnew && h1 && !done && !pointer(P[k])) { head = !SITE || !index(P[k], "\n"); done = 1 }
     nr = split(P[k], R, "\n")
     for (r = 1; r <= nr; r++) {
       cur = R[r]
@@ -929,7 +1015,8 @@ AWK
     while IFS= read -r s; do
       i=$((i + 1)); git show "$base:$s" > "$work/src.$i"; set -- "$@" "$work/src.$i"
     done < "$work/srcs"
-    awk -v ISNEW="$isnew" -v PAGE="$t" -v SUBS="$work/subs" -f "$work/reworded.awk" "$t" "$@" >> "$work/found" || { echo "could not compare $t" >&2; exit 2; }
+    case ${t#./} in "$log"/*|*/99.adr/*|*/DESIGN.md) site=0 ;; docs/*.md) site=$isnew ;; *) site=0 ;; esac
+    awk -v ISNEW="$isnew" -v SITE="$site" -v PAGE="$t" -v SUBS="$work/subs" -f "$work/reworded.awk" "$t" "$@" >> "$work/found" || { echo "could not compare $t" >&2; exit 2; }
   done < "$work/pages"
   echo "compared $pages pages against their committed text at $base"
   tab=$(printf '\t')
@@ -937,6 +1024,7 @@ AWK
   if grep -q '^L' "$work/found"; then echo "sentences that only point at a link — review them as pointers:"; listed L; fi
   if grep -q '^N' "$work/found"; then echo "deletions that dropped a negation — review the meaning:"; listed N; fi
   open=0
+  if grep -q '^H' "$work/found"; then echo "new docs pages use the frontmatter title as their sole H1:"; listed H; open=1; fi
   if grep -q '^C' "$work/found"; then
     # A link does not turn new prose into a pointer. These say something the committed text
     # did not, so the run is not clean until each is cut back to a pointer or to a deletion.
@@ -1008,6 +1096,7 @@ fi
 
 report dropref "a dropped record is still referenced — merge or move it instead:" && refused=1
 report unsupported "references in a form this script cannot rewrite — fix them by hand first:" && refused=1
+report movedest "move target cannot preserve this link's file or site destination, locale or route prefix — verify and repair the individual link before applying the map:" && refused=1
 if [ "$fragments" != drop ] && report fragment "links whose #fragment a move would collapse onto the page top (map a fragment-free target, fix them, or pass --fragments=drop):"; then refused=1; fi
 report either "site routes that could name a record of $log or of docs/99.adr — link the file instead:" && refused=1
 report url "note: links to another site's ADR path, left alone:" || true

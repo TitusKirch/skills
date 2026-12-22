@@ -8,17 +8,42 @@ allowed-tools:
   - Edit
   - Glob
   - Grep
-  - Bash(git remote get-url origin)
+  - Bash(jq -er .webUrl)
 ---
 
 # sync-manifest-links
 
-1. **Find the owners.** Require a clean tree including untracked files. Inventory root manifests, workspace members and repo-owned independent packages using `update-deps`' ownership map. Start with `rg --files --hidden` respecting ignores, then follow workspace declarations, globs and exclusions, workspace inheritance and shared build settings. Exclude dependencies, generated files, caches, vendored examples, inert fixtures, submodules, nested Git repos and links outside the repo. Include root packages and edit shared metadata once, at its owner. Open the [reference](REFERENCE.md).
-2. **Plan before editing.** Resolve config, derive URLs and inspect each format's published metadata contract. Cover every owned ecosystem with a supported field, including ones outside the examples. Group proposed additions and replacements by file, with field, old value and proposed value. Report unresolved inputs, unsupported fields and dynamic values whose owner could not be established. A plan-only request ends here. In an attended run wait for confirmation of these changes. Before a standalone write establish the isolated gate and include the local commit in the plan.
-3. **Apply the confirmed plan.** Use the caller's tree lock if supplied, else take one with [`templates/worklock.sh`](templates/worklock.sh) `id` and `acquire tree <run> manifest-links`. Stop if held or unreadable. Require a successful `heartbeat tree <run>` before writes and release your own lock on every exit. Immediately before applying, recheck tree cleanliness and compare the raw contents of every target and the inputs used to derive the plan. A change invalidates confirmation. Stop the write and show the revised plan for confirmation. Use format-aware edits and validate the resulting manifests, preserving unrelated values and syntax. A partial failure stops the step with affected paths and the readable, uncommitted diff.
-4. **Gate and report.** With `maintain-repo` as caller, return the diff and held items for its gate and commit. Otherwise verify in the runner, then commit locally via `atomic-commit` if installed. If it is missing, report that and keep the diff uncommitted. A red or unavailable gate also leaves the diff uncommitted and names the reason. Push and publication are outside the step.
+For GitHub use only `gh`, including discovery. Follow [Manifest links](REFERENCE.md#manifest-links) before probing. Carry the host, repository and account from any caller. Stop conflicting requests. Never switch tools or accounts.
 
-**Unattended** (`attended: false`), announce and fill missing links. Apply the same limit on an explicit fill-only request. Hold replacements of set URLs, including inherited values. Return the held items for the schedule log. Hold the whole step if it cannot enforce the limit.
+<skills-outcome>
+
+## Requested outcome
+
+Honor scope and requested or default endpoint. Clarify gaps or report unattended. Merge needs explicit or standing authority. Checks, labels, reviews and handoffs grant none.
+
+- **Proposal** — plan or preview only.
+- **Verified local change** — checks pass on that tree.
+- **Published request** — verified open PR/MR at intended branch and head. Honor drafts.
+- **Ready for review** — verified open and non-draft.
+- **Ready for merge** — confirm checks, reviews, protection and mergeability. No enqueue, auto-merge or merge.
+- **Merged revision** — confirm target and merge SHA on forge. Queued or armed stays pending.
+
+Implementers draft. Independent reviewers mark ready. Keep all gates. Verify request, base and full head or stop. On drift give both SHAs, reassess and reconfirm. Scoped `dev` grants may cover successors after fresh acceptance and checks. Stricter rules prevail.
+
+Pass endpoint, limits, gates and progress via authorized calls, context or `Goal`. Restore bare refs from trusted context. Recheck on retry, rework and resume.
+
+Apply narrower limits now. Alert workers. Keep work and ownership through cleanup. Reconcile uncertain writes before retry. Report gaps or breaches. Reversal and expansion need authority.
+
+Stop there. Report state, proof, open steps and owners.
+
+</skills-outcome>
+
+1. **Find the owners.** Require a clean tree including untracked files. Inventory root manifests, workspace members and repo-owned independent packages using `update-deps`' ownership map. Start with `rg --files --hidden` respecting ignores, then follow workspace declarations, globs and exclusions, workspace inheritance and shared build settings. Exclude dependencies, generated files, caches, vendored examples, inert fixtures, submodules, nested Git repos and links outside the repo. Include root packages and edit shared metadata once, at its owner. Open the [reference](REFERENCE.md).
+2. **Plan before editing.** Resolve config, derive URLs and inspect each format's published metadata contract. Cover every owned ecosystem with a supported field. Group proposed additions and replacements by file, with field, old value and proposed value. Report unresolved inputs, unsupported fields and dynamic values whose owner could not be established. For edits, get attended confirmation. Standalone writes need an isolated gate and a local commit in the plan.
+3. **Apply the confirmed plan.** Use the caller's tree lock if supplied, else take one with [`templates/worklock.sh`](templates/worklock.sh) `id` and `acquire tree <run> manifest-links`. Stop if held or unreadable. Require a successful `heartbeat tree <run>` before writes and release your own lock on every exit. Immediately before applying, recheck tree cleanliness and compare the raw contents of every target and the inputs used to derive the plan. A change invalidates confirmation. Stop the write and show the revised plan for confirmation. Use format-aware edits and validate the resulting manifests, preserving unrelated values and syntax. A partial failure stops the step with affected paths and the readable, uncommitted diff.
+4. **Gate and report.** Under `maintain-repo`, return the diff and holds for its gate and commit. Standalone, verify in the runner and commit locally via **Optional** `atomic-commit`. A red or unavailable gate or missing committer leaves the diff uncommitted. Report why.
+
+**Unattended** (`--attended` returns `false`), announce and fill missing links. Apply the same limit on an explicit fill-only request. Hold replacements of set URLs, including inherited values. Return the held items for the schedule log. Hold the whole step if it cannot enforce the limit.
 
 <skills-plan>
 

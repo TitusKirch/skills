@@ -6,19 +6,24 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 
 - **[address-review](./address-review/SKILL.md)** — Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
+- **[create-verification-skill](./create-verification-skill/SKILL.md)** — Validate user journeys and save them in a project-local verification skill.
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
-- **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.
+- **[maintain-repo](./maintain-repo/SKILL.md)** — Reports GitHub alerts and runs upkeep in order, checking each change before committing.
+- **[maintain-verification-skill](./maintain-verification-skill/SKILL.md)** — Audit project verification journeys for drift and repair confirmed stale guidance.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
+- **[modernize-pr](./modernize-pr/SKILL.md)** — Reassesses an open pull request against today's base and updates an eligible head only with explicit approval.
 - **[optimize](./optimize/SKILL.md)** — Pursues measurable engineering goals through controlled experiments and evidence-based stopping.
 - **[optimize-ci](./optimize-ci/SKILL.md)** — Investigates slow CI and works toward a time target with measured experiments and coverage checks.
 - **[prevent-regressions](./prevent-regressions/SKILL.md)** — Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.
-- **[prune-branches](./prune-branches/SKILL.md)** — Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.
+- **[prune-branches](./prune-branches/SKILL.md)** — Reports stale branches and worktrees with merge evidence, then cleans up confirmed entries.
 - **[prune-comments](./prune-comments/SKILL.md)** — Reports comments that only restate the code, and removes them after confirmation.
-- **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.
+- **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; with a verified repository destination.
 - **[release](./release/SKILL.md)** — Ships managed GitHub releases with release-please, release-me or bumpthis.
 - **[review-external-pr](./review-external-pr/SKILL.md)** — Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.
 - **[sync-manifest-links](./sync-manifest-links/SKILL.md)** — Keeps package manifest links current across workspaces.
 - **[sync-template](./sync-template/SKILL.md)** — Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.
+- **[triage-security](./triage-security/SKILL.md)** — Groups existing GitHub alerts and reports coverage, prior work and next steps.
+- **[unslop](./unslop/SKILL.md)** — Find newly introduced duplication and low-value prose in the current diff.
 - **[update-deps](./update-deps/SKILL.md)** — Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.
 - **[verify-behavior](./verify-behavior/SKILL.md)** — Verify a user-visible claim on a specific revision, environment or artifact.
 - **[write-devcontainer](./write-devcontainer/SKILL.md)** — Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.

@@ -1,13 +1,3 @@
-// CI no longer lists the gate's commands a second time. `.github/workflows/ci.yml`
-// is a caller stub for `kirchDev/workflows/_ci-check.yml`, and that body DERIVES
-// its steps from this package.json — it splits `verify` on `&&`, expands each
-// `pnpm <script>` call recursively, and runs the leaves one per log group.
-//
-// So the drift this suite used to guard against is now structurally impossible:
-// there is no second list to keep in step. What is left is the other half of the
-// same contract — that the local gate and the one the skills run are the same
-// script CI resolves.
-
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -46,14 +36,50 @@ function gateCommands(name = 'verify', seen = new Set<string>()): string[] {
 }
 
 describe('the gate resolves to the checks CI runs', () => {
+  const checks = [
+    'pnpm lint',
+    'pnpm format',
+    'pnpm skills:check',
+    'pnpm typecheck'
+  ];
+
   test('verify expands to the five commands, in order', () => {
-    assert.deepEqual(gateCommands(), [
-      'pnpm lint',
-      'pnpm format',
-      'pnpm skills:check',
-      'pnpm typecheck',
-      'pnpm test'
+    assert.deepEqual(gateCommands(), [...checks, 'pnpm test']);
+  });
+
+  test('verify:full differs only in the tests it adds', () => {
+    assert.deepEqual(gateCommands('verify:full'), [
+      ...checks,
+      'pnpm test:full'
     ]);
+  });
+
+  test('the full run holds every test of the ordinary one', () => {
+    assert.equal(scripts['test'], 'node test/run.ts');
+    assert.equal(scripts['test:full'], 'node test/run.ts --full');
+  });
+});
+
+describe('a pull request waits for one short job', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+
+  test('the required check runs the gate on the merge candidate', () => {
+    assert.deepEqual(workflow.match(/^ {4}name: .+$/gm), [
+      '    name: CI / Gate'
+    ]);
+    assert.match(workflow, /^ {10}ref: \$\{\{ github\.sha \}\}$/m);
+    assert.match(workflow, /^ {10}pnpm "\$GATE"$/m);
+  });
+
+  test('un-drafting starts it, and only main waits for the slow tests', () => {
+    assert.match(workflow, /types: \[.*ready_for_review.*\]/);
+    assert.match(
+      workflow,
+      /GATE: \$\{\{ github\.base_ref == 'main' && 'verify:full' \|\| 'verify' \}\}/
+    );
   });
 });
 
@@ -75,40 +101,31 @@ describe('the local gate stays the same gate', () => {
   });
 });
 
-// The reusable workflow runs `check` unless its caller names another script. This repo's
-// gate is `verify`; a caller that lost the line would still be green, on half the gate.
-describe('CI runs the gate, not the default of the workflow it calls', () => {
+/** The `with:` inputs of the job that calls the reusable check, as key → value. */
+const inputs = (text: string): Record<string, string> => {
+  const block = /^ {4}with:\n((?: {6}.*\n|\s*\n)+)/m.exec(text)?.[1] ?? '';
+  return Object.fromEntries(
+    block
+      .split('\n')
+      .map((line) => /^ {6}([\w-]+):\s*(.+?)\s*$/.exec(line))
+      .filter((match): match is RegExpExecArray => match !== null)
+      .map((match) => [
+        match[1] as string,
+        (match[2] as string).replace(/^['"]|['"]$/g, '')
+      ])
+  );
+};
+
+// The reusable workflow runs `check` unless its caller names another script, and would be
+// green on half the gate.
+describe('CI runs the full gate once a change has landed', () => {
   const workflow = readFileSync(
-    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    join(ROOT, '.github', 'workflows', 'ci-push.yml'),
     'utf8'
   );
-  /** The `with:` inputs of the job that calls the reusable check, as key → value. */
-  const inputs = (text: string): Record<string, string> => {
-    const block = /^ {4}with:\n((?: {6}.*\n|\s*\n)+)/m.exec(text)?.[1] ?? '';
-    return Object.fromEntries(
-      block
-        .split('\n')
-        .map((line) => /^ {6}([\w-]+):\s*(.+?)\s*$/.exec(line))
-        .filter((match): match is RegExpExecArray => match !== null)
-        .map((match) => [
-          match[1] as string,
-          (match[2] as string).replace(/^['"]|['"]$/g, '')
-        ])
-    );
-  };
 
-  test('the caller passes `verify` as the gate script', () => {
-    assert.equal(inputs(workflow)['gate-script'], 'verify');
-    assert.ok(
-      'verify' in scripts,
-      'package.json lost the script CI is told to run'
-    );
-  });
-
-  test('a caller without the line would be caught', () => {
-    const without = workflow.replace(/^ {6}gate-script:.*\n/m, '');
-    assert.notEqual(without, workflow);
-    assert.equal(inputs(without)['gate-script'], undefined);
+  test('the caller passes `verify:full` as the gate script', () => {
+    assert.equal(inputs(workflow)['gate-script'], 'verify:full');
   });
 });
 
@@ -117,17 +134,78 @@ describe('CI runs the gate, not the default of the workflow it calls', () => {
 // in for the required check on a draft promotion PR whose own run never started.
 describe('a push run does not answer for the required check', () => {
   const workflow = readFileSync(
-    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    join(ROOT, '.github', 'workflows', 'ci-push.yml'),
     'utf8'
   );
 
-  test('the caller job is `CI` for a pull request and something else for a push', () => {
+  test('a direct push runs verify under its own check name', () => {
     const name = /^ {4}name: (.+)$/m.exec(workflow)?.[1] ?? '';
-    assert.match(
-      name,
-      /github\.event_name == 'push' && '(?!CI')[^']+' \|\| 'CI'/,
-      `the job name is ${JSON.stringify(name)}`
+    assert.equal(name, 'CI (push)');
+    assert.match(workflow, /^  push:\n    branches: \[dev\]$/m);
+    assert.doesNotMatch(workflow, /^  pull_request:/m);
+  });
+
+  test('dev merge groups request the same required check', () => {
+    const group = readFileSync(
+      join(ROOT, '.github', 'workflows', 'ci-merge-group.yml'),
+      'utf8'
     );
+    assert.match(group, /^ {2}merge_group:\n {4}types: \[checks_requested\]$/m);
+    assert.match(
+      group,
+      /github\.event\.merge_group\.base_ref == 'refs\/heads\/dev'/
+    );
+    assert.match(group, /^    name: CI \/ Gate$/m);
+    assert.equal(inputs(group)['gate-script'], 'verify');
+    assert.equal(inputs(group)['fetch-depth'], '0');
+  });
+
+  test('the group gate requires every provider on the current group', () => {
+    const group = readFileSync(
+      join(ROOT, '.github', 'workflows', 'ci-merge-group.yml'),
+      'utf8'
+    );
+    const gate =
+      /^      - name: Require successful group checks\n(?:^ {8,}.*\n)*?^        run: \|\n((?:^ {10,}.*\n)+)/m.exec(
+        group
+      )?.[1];
+    assert.ok(gate);
+    const head = 'a'.repeat(40);
+    const jobs = Object.fromEntries(
+      [
+        'checks',
+        'codeql',
+        'release-owned',
+        'conformance',
+        'opencode',
+        'site'
+      ].map((name) => [name, { result: 'success' }])
+    );
+    const run = (results: typeof jobs, groupHead = head) =>
+      spawnSync('bash', ['-euo', 'pipefail', '-c', gate], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GITHUB_SHA: head,
+          GROUP_HEAD: groupHead,
+          RESULTS: JSON.stringify(results)
+        }
+      });
+    assert.equal(run(jobs).status, 0);
+    for (const name of Object.keys(jobs)) {
+      for (const result of ['failure', 'skipped', 'cancelled']) {
+        assert.equal(
+          run({ ...jobs, [name]: { result } }).status,
+          1,
+          `${name} ${result}`
+        );
+      }
+      const missing = { ...jobs };
+      delete missing[name];
+      assert.equal(run(missing).status, 1, `missing ${name}`);
+    }
+    assert.equal(run(jobs, 'b'.repeat(40)).status, 1);
+    assert.match(group, /^  group: ci-merge-group-\$\{\{ github.run_id \}\}$/m);
   });
 });
 
@@ -137,7 +215,7 @@ describe('a push run does not answer for the required check', () => {
 // for.
 describe('CI can see the release branch the promotion test merges with', () => {
   const workflow = readFileSync(
-    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    join(ROOT, '.github', 'workflows', 'ci-push.yml'),
     'utf8'
   );
 

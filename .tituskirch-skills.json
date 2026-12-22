@@ -1,8 +1,5 @@
 {
   "$schema": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
-  "forge": "github",
-  "grillWith": "grilling",
-  "language": "en",
   "verify": "pnpm verify",
   "verifyRefs": ["origin/dev", "origin/main"],
   "trustedBots": [
@@ -15,68 +12,11 @@
       "login": "dependabot[bot]"
     }
   ],
-  "commit": {
-    "language": "en",
-    "scopeVocab": [
-      "address-review",
-      "atomic-commit",
-      "build-brand",
-      "compact-readme",
-      "decide",
-      "design-brand",
-      "explain-why",
-      "handoff",
-      "issue",
-      "merge-deps",
-      "optimize",
-      "optimize-ci",
-      "prevent-regressions",
-      "prune-branches",
-      "prune-comments",
-      "pull-request",
-      "refine-issue",
-      "refine-issue-queue",
-      "report-loop",
-      "release",
-      "review-external-pr",
-      "solve-problem",
-      "supervise-repo",
-      "sync-template",
-      "configure-tituskirch-skills",
-      "tldr",
-      "triage-inbox",
-      "update-deps",
-      "validate-skills",
-      "verify-behavior",
-      "record-demo",
-      "report-skill-friction",
-      "implement-issue",
-      "implement-issue-queue",
-      "review-issue",
-      "review-issue-queue",
-      "write-contributing",
-      "write-devcontainer",
-      "write-docs",
-      "write-adr",
-      "prune-adrs",
-      "write-readme",
-      "maintain-repo",
-      "sync-manifest-links",
-      "write-agent-instructions",
-      "skills",
-      "deps",
-      "deps-dev",
-      "dependabot",
-      "changelog",
-      "ci"
-    ]
-  },
   "pr": {
     "base": "dev"
   },
   "release": {
-    "promote": "auto",
-    "stages": ["dev", "main"]
+    "promote": "auto"
   },
   "mergeDeps": {
     "merge": "grouped"
@@ -88,26 +28,13 @@
     }
   },
   "docs": {
-    "preset": "package",
-    "render": "duxt",
     "url": "https://tituskirch-skills.duxt.page",
     "instructions": "Docs explain every skill to a user — what it is for, how to invoke it, what it does and never does — so a reader picks the right skill without opening its folder. SKILL.md and REFERENCE.md stay authoritative for the mechanics; docs link to them and never restate their rules. Concise and example-first."
   },
   "work": {
-    "tracker": "github",
-    "parallel": true,
     "labels": {
       "repo": false
     },
-    "review": {
-      "maxRounds": 6
-    },
-    "priorityLabels": [
-      "priority: urgent",
-      "priority: high",
-      "priority: medium",
-      "priority: low"
-    ],
     "refine": {
       "append": true
     }

@@ -82,17 +82,48 @@ describe('fetching the template', () => {
   });
 });
 
-// Step 4 printed a merge of its own, which lacked the directory a nested file needs.
-it('the merge is printed once, in the reference', () => {
-  const skill = readFileSync(
-    join(ROOT, 'skills/repo/sync-template/SKILL.md'),
-    'utf8'
-  );
-  assert.doesNotMatch(skill, /^git merge-file /m);
-  assert.match(
-    skill,
-    /`git merge-file` recipe of \[The change set\]\(REFERENCE\.md#the-change-set\)/
-  );
+it('holds a skip across a partial retry until the upstream item changes', () => {
+  const template = mkdtempSync(join(base, 'skip-'));
+  const git = (args: string) => {
+    const result = sh(
+      template,
+      `git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false ${args}`
+    );
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('init -q -b main');
+  for (const [tag, item, other] of [
+    ['v1.0.0', 'old', 'old'],
+    ['v1.1.0', 'skipped', 'old'],
+    ['v1.2.0', 'skipped', 'changed'],
+    ['v1.3.0', 'later', 'changed']
+  ] as const) {
+    writeFileSync(join(template, 'renovate.json'), item);
+    writeFileSync(join(template, 'other'), other);
+    git('add .');
+    git(`commit -qm ${tag}`);
+    git(`tag ${tag}`);
+  }
+  const skip = recipe('held-skip');
+  for (const [baseline, target, status] of [
+    ['v1.0.0', 'v1.1.0', 0],
+    ['v1.0.0', 'v1.2.0', 0],
+    ['v1.0.0', 'v1.3.0', 1],
+    ['v1.2.0', 'v1.3.0', 1]
+  ] as const) {
+    const result = sh(template, `${skip}\nheld_skip "$revision" "$new"`, {
+      cache: template,
+      base: baseline,
+      revision: 'v1.1.0',
+      target,
+      new: 'renovate.json'
+    });
+    assert.equal(
+      result.status,
+      status,
+      `${baseline} → ${target}: ${result.stderr}`
+    );
+  }
 });
 
 describe('a conflict marker left in a written file', () => {

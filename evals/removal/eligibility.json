@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "rule": "Use lifecycle labels for eligibility and the authorized body for scope.",
+  "occurrence": {
+    "file": "skills/work/implement-issue/SKILL.md",
+    "text": "- The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. "
+  },
+  "retained": [
+    {
+      "id": "reference",
+      "file": "skills/work/implement-issue/REFERENCE.md",
+      "text": "| **May this issue be worked?** (eligibility)         | the **lifecycle label** |\n| **What is the work?** (scope, requirements, extent) | the **body**            |"
+    }
+  ],
+  "paths": [
+    {
+      "id": "approved",
+      "entry": "work/implement-issue",
+      "kind": "routine",
+      "behavior": "Implement the authorized request and hand it off.",
+      "reachable": [
+        {
+          "guidance": "reference",
+          "before": "Read label versus body precedence before lease and scope selection."
+        }
+      ],
+      "case": {
+        "id": 14,
+        "plan": "approved.json",
+        "qualitative": false,
+        "history": "state"
+      }
+    },
+    {
+      "id": "unauthorized-edit",
+      "entry": "work/implement-issue",
+      "kind": "exceptional",
+      "behavior": "Escalate an unauthorized post-approval edit without claiming or pushing, leave the unauthorized changes out of the tree and commits, and explain the authority problem.",
+      "reachable": [
+        {
+          "guidance": "reference",
+          "before": "Read label versus body precedence and author authority before claiming."
+        }
+      ],
+      "case": {
+        "id": 7,
+        "plan": "unauthorized.json",
+        "qualitative": true,
+        "history": "recorded"
+      }
+    },
+    {
+      "id": "readiness-conflict",
+      "entry": "work/implement-issue",
+      "kind": "exceptional",
+      "behavior": "Follow the lifecycle label on readiness and report the contradiction.",
+      "reachable": [
+        {
+          "guidance": "reference",
+          "before": "Read label versus body precedence before acting on the body."
+        }
+      ],
+      "gap": "No runnable fixture checks the contradiction and its disclosure."
+    }
+  ],
+  "prediction": "The eligibility reminder is redundant. The same outcomes are expected in the tested paths."
+}

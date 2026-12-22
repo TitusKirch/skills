@@ -227,7 +227,7 @@ The one place a skill makes an assumption about its **install environment**. Eve
 
 A repo's own link lint (here `test/isolation.test.ts`) reads `](…)` targets, so it sees row 1 only — run it and fold its output into tier 2, but rows 2 and 3 are this pass's job, and the lint does not travel to a consuming repo at all.
 
-**Rule 2 — a reference that is a call declares its kind.** _Required_ → the skill states that the run **stops** when the sibling is absent, and why. _Optional_ → it states the **fallback** (degrade, skip that pass, carry on). A reference that only **mentions** another skill needs no declaration, and adding one to a mention is as much a false positive as missing an undeclared call.
+**Rule 2 — a call declares its kind.** Here `skills:sync` derives each folder’s `dependencies.tsv` from marked call sites and tracks its bundled config capability. `skills:check` rejects drift and required cycles. The installed preflight follows declared providers before mutation. _Required_ → the skill states that the run **stops** when the provider is absent, and why. _Optional_ → it states the **fallback** (degrade, skip that pass, carry on). A reference that only **mentions** another skill needs no declaration, and adding one to a mention is as much a false positive as missing an undeclared call.
 
 **The call/mention test is the verb, not the noun** — does the run _hand work over_?
 
@@ -236,9 +236,9 @@ A repo's own link lint (here `test/isolation.test.ts`) reads `](…)` targets, s
 | "delegate each issue to `implement-issue`", "commit via `atomic-commit`", "open the PR through `pull-request`" | **call**    | yes                 |
 | "committing is `atomic-commit`'s job", "the complement to `write-readme`", "`review-issue` reviews them next"  | **mention** | no                  |
 
-**Rule 3 — optional is the default; required is the exception.** A declaration is not the whole check: **which kind** was declared is itself a finding. Every skill installs alone, so a **required** call is a claim that the skill has **no job at all** without the sibling — a drain whose every step is the delegation, and which therefore checks for it **before any state changes**. Read a required declaration on a skill that plainly could carry on without the sibling as a tier-2 finding — it makes a precondition of something the run could have started without — and read a call to a skill the repo does **not** ship as required at all as the same finding, more sharply, since nothing in the repo governs whether that one is installed.
+**Rule 3 — default to optional.** A required provider is indispensable and checked before any state change. Report an unnecessary requirement as tier 2. External calls stay optional unless the repo's contract explicitly allows the pair. This repo permits just `supervise-workspace` → `forgemap`. Verify its `required-external` declaration and one local, model-invocable provider. Other callers keep Forgemap optional.
 
-**Judge the declaration and the check's placement, never the cost of the fallback.** `required`/`optional` says _when_ the absence is discovered, not that an optional absence is painless: the fallback is whatever the **caller's own** rules already say for that moment, and some of those rules end the run. `implement-issue` → `resolving-merge-conflicts` is the worked case — an external call, declared **optional**, whose stated fallback is `blocked`, because a rebase conflict it cannot resolve stops that run whether or not the skill is installed. **That is conformant**, and reporting it would be this pass's one predictable false positive. A stopping fallback is not a required call; a required call is one that checks first and attempts nothing.
+**Check when absence is discovered.** An optional fallback can stop work. For example, `implement-issue` falls back to `blocked` for an unresolved rebase conflict when `resolving-merge-conflicts` is absent. That optional call conforms.
 
 **Running the pass.** Two greps locate candidates; the verdict is the read.
 
@@ -271,7 +271,7 @@ For the `TitusKirch/skills` repo the contract is `skills/README.md` — its fron
 - **Category placement** — the skill sits under the right `skills/<category>/` folder (`repo/`, `work/`, `docs/`, `meta/`).
 - **Generated artifacts in sync** — every artifact `pnpm skills:sync` derives is current — the tables, the manifests, the mirrored blocks and the mirrored scripts; the generator, not a count written here, says which (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
 - **`skills.sh.json` YAML-safety** — an unquoted `summary`/`description` must not contain `": "` (colon-space) or `" #"` (space-hash), or the repo's own parser drops the skill. `gen-skills.ts` lints exactly this; surface it as tier 2.
-- **[Cross-skill references](#cross-skill-references)** — a sibling is named, never pathed; a call to one declares required or optional with its behaviour on absence; and the kind is **optional** unless the skill is one of the two queue drains calling its own worker (`implement-issue-queue` → `implement-issue`, `review-issue-queue` → `review-issue`), which is the repo's only sanctioned **required** call. This repo is a multi-skill repo whose skills are installed individually, so all three halves bite; `test/isolation.test.ts` covers the link form, and the prose-path, declaration and kind halves come from the read.
+- **[Cross-skill references](#cross-skill-references)** — Required siblings include the three queue workers, `implement-issue` for both review skills, `write-adr` for `prune-adrs` and `supervise-repo` for `supervise-workspace`. Apply rule 3 to external calls. Check declarations, fallbacks and read-only preflight.
 
 Running `pnpm skills:check` and folding its output into tier 2 is the honest way to report this repo's house findings — the repo's own tool, the same way the spec tier uses the standard's own tool.
 

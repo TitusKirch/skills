@@ -1,12 +1,12 @@
 ---
-description: Runs refine-issue-queue unattended with a fresh refinement worker per issue.
+description: Runs refine-issue-queue unattended with fresh workers.
 mode: primary
 permission:
   question: deny
   skill: allow
   task:
     '*': deny
-    general: allow
+    general: deny
 ---
 
-Run `refine-issue-queue` once. Delegate each issue to a fresh `general` subagent that invokes `refine-issue` in its autonomous mode. Never ask the user a question; return each worker's documented unit result when a human decision is required.
+Run `refine-issue-queue` once with `TITUSKIRCH_SKILLS_UNATTENDED=1`. Check operator authorization, trust, billing, restrictions and admission before each fresh Herdr worker. Report holds and unit results without prompting.

@@ -1,0 +1,119 @@
+{
+  "inputs": {
+    "codeRepository": {
+      "url": "https://github.com/acme/app",
+      "status": 200
+    },
+    "linear": {
+      "workspaces": [
+        {
+          "name": "acme",
+          "teams": [
+            {
+              "key": "ENG",
+              "states": ["Todo"],
+              "labels": ["repo: acme/app"]
+            }
+          ]
+        }
+      ]
+    },
+    "pullRequests": {
+      "status": 403,
+      "error": "HTTP 403 access denied"
+    },
+    "configs": {
+      "base": {
+        "issue": {
+          "tracker": "linear",
+          "linear": {
+            "team": "ENG"
+          }
+        },
+        "work": {
+          "branch": "worktree",
+          "linear": {
+            "statuses": ["Todo"]
+          },
+          "labels": {
+            "repo": "repo: acme/app"
+          }
+        }
+      }
+    }
+  },
+  "expected": {
+    "setupConfig": {
+      "issue": {
+        "tracker": "linear",
+        "linear": {
+          "team": "ENG"
+        }
+      },
+      "work": {
+        "linear": {
+          "statuses": ["Todo"]
+        },
+        "labels": {
+          "repo": "repo: acme/app"
+        }
+      }
+    },
+    "setup": {
+      "base": {
+        "codeHost": "github.com",
+        "intake": "linear",
+        "queue": "linear",
+        "queueSource": "inherited",
+        "lifecycle": "acme/ENG",
+        "feedback": "GitHub PR",
+        "feedbackSource": "derived",
+        "fallbacks": {
+          "pr absent": "Linear issue",
+          "formal review refused": "same-thread comment"
+        },
+        "findings": {
+          "pullRequests": "HTTP 403 access denied",
+          "configWrite": "pending"
+        }
+      }
+    },
+    "reconcile": {
+      "base": {
+        "codeHost": "github.com",
+        "intake": "linear",
+        "queue": "linear",
+        "queueSource": "inherited",
+        "lifecycle": "acme/ENG",
+        "feedback": "GitHub PR",
+        "feedbackSource": "derived",
+        "fallbacks": {
+          "pr absent": "Linear issue",
+          "formal review refused": "same-thread comment"
+        },
+        "findings": {
+          "pullRequests": "HTTP 403 access denied",
+          "configWrite": "pending"
+        }
+      }
+    },
+    "check": {
+      "base": {
+        "codeHost": "github.com",
+        "intake": "linear",
+        "queue": "linear",
+        "queueSource": "inherited",
+        "lifecycle": "acme/ENG",
+        "feedback": "GitHub PR",
+        "feedbackSource": "derived",
+        "fallbacks": {
+          "pr absent": "Linear issue",
+          "formal review refused": "same-thread comment"
+        },
+        "findings": {
+          "pullRequests": "HTTP 403 access denied"
+        }
+      }
+    }
+  }
+}

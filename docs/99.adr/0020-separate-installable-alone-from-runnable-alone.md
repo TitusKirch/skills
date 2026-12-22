@@ -9,7 +9,11 @@ date: '2026-07-31'
 
 Partly supersedes [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill): mirroring stands as the rule for shared content; a skill that declares and checks a required sibling may assume that sibling's REFERENCE instead — a narrowing, not a reversal.
 
-> **Partly superseded by** [ADR-0040](/adr/0040-lock-the-issue-and-the-tree-not-the-loop): the declared, checked sibling dependency stands; the single-flight lock being the queue's mechanic alone does not — every implement worker now takes its own issue and tree locks, a review worker the issue lock alone.
+> **Partly superseded by** [ADR-0033](/adr/0033-lock-the-issue-and-the-tree-not-the-loop): the declared, checked sibling dependency stands; the single-flight lock being the queue's mechanic alone does not — every implement worker now takes its own issue and tree locks, a review worker the issue lock alone.
+
+> **Partly superseded by** [ADR-0054](/adr/0054-pilot-a-shared-core-for-standalone-skills). Extend the installable-alone and runnable-alone distinction to the pilot’s runtime dependency. The rules for declared, checked sibling calls still apply.
+
+> **Partly superseded by** [ADR-0063](/adr/0063-serve-shared-guidance-from-the-core). Extend the core dependency to declared guidance. Required siblings still own their workflows.
 
 ## Context
 
@@ -45,6 +49,6 @@ And the blocks buy nothing in the one case they exist for. Installed without its
 
 Siblings installed separately can drift in block version — the queue skill's copy of the rules is now the worker's copy, and nothing checks the pair at install time. `pnpm skills:sync` keeps them identical at the source, and in practice the pair is installed together; the risk is accepted rather than mitigated.
 
-A new skill that wants to lean on a sibling has to earn it, and the classification is forced when the skill is added rather than after a run stops halfway: declare the sibling, and check it before the first state change. A skill that only turns out to need a sibling mid-run does not qualify.
+See [the rules for required calls](https://github.com/TitusKirch/skills/blob/main/skills/README.md#a-call-declares-required-or-optional).
 
 The two queue skills lose the property that their `SKILL.md` is self-sufficient prose. An agent reading one of them without the worker installed will find rules named and not restated — which is the same experience it already has for the lifecycle, the selection query and the branch strategies, all of which those files have delegated by name since ADR-0001.

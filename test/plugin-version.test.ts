@@ -1,7 +1,7 @@
 // The Claude plugin manifest carries a version, and a set version holds users of some
 // plugin sources at it until the field changes. So it is the release's version, bumped
-// by release-please with the package, and this pins all three parts of that: the value
-// matches today, it still matches on the tree a promotion merges, and release-please is
+// by bumpthis with the package, and this pins all three parts of that: the value
+// matches today, it still matches on the tree a promotion merges, and bumpthis is
 // told to keep it matching.
 
 import { test } from 'node:test';
@@ -85,20 +85,17 @@ test(
   }
 );
 
-test('release-please bumps the plugin version with the package', () => {
-  const config = json('release-please-config.json') as {
-    packages: Record<
-      string,
-      { 'extra-files'?: { path: string; jsonpath?: string }[] }
-    >;
-  };
-  const extra = config.packages['.']?.['extra-files'] ?? [];
+test('bumpthis bumps the plugin version with the package', () => {
+  const entries = readFileSync(join(ROOT, 'bumpthis.toml'), 'utf8')
+    .split(/^\[\[version-files\]\]$/m)
+    .slice(1);
   assert.ok(
-    extra.some(
-      (f) =>
-        f.path === '.claude-plugin/plugin.json' && f.jsonpath === '$.version'
+    entries.some(
+      (entry) =>
+        /^path = "\.claude-plugin\/plugin\.json"$/m.test(entry) &&
+        /^key = "\$\.version"$/m.test(entry)
     ),
-    'release-please-config.json does not list .claude-plugin/plugin.json as an extra file'
+    'bumpthis.toml does not list .claude-plugin/plugin.json as a version file'
   );
 });
 

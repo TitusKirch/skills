@@ -11,12 +11,16 @@
 // plan, the report-lead rule mirrored into every skill that ends in a report, the
 // forge/host resolution rule mirrored into every skill that drives a forge, the
 // decision-record contract mirrored into every skill that emits or applies one, the
-// unit-result contract mirrored into every work-loop unit that ends in one, and the
-// recorded sizes in scripts/skill-sizes.json, which a run only ever lowers.
+// unit-result contract mirrored into every work-loop unit that ends in one, the
+// requested-outcome rule mirrored into its carriers, and the recorded sizes in
+// scripts/skill-sizes.json.
 //
 //   node scripts/gen-skills.ts           # rewrite whichever have drifted
 //   node scripts/gen-skills.ts --check   # exit 1 if any is stale (CI)
+//   node scripts/gen-skills.ts --check-tree # check artifacts and sizes without the integration budget
 //   node scripts/gen-skills.ts --paths   # list SKILL.md paths (for scripts)
+//   node scripts/gen-skills.ts --shared-config <new-directory>   # export the pilot
+//   node scripts/gen-skills.ts --shared-guidance <new-directory> # export the inactive preview
 
 import {
   readFileSync,
@@ -29,6 +33,35 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { syncDependencies } from './skill-dependencies.ts';
+import { exportSharedConfig } from './shared-config-pilot.ts';
+import { exportSharedGuidance } from './shared-guidance.ts';
+import {
+  coreName,
+  exportStandalone,
+  helperSources,
+  sharedHelpers
+} from './shared-work-helpers.ts';
+import {
+  SKILL_MD_LIMIT,
+  parseSizes,
+  sizeApprovals,
+  sizeBaseline,
+  sumSizes,
+  type SizeTarget,
+  type Sizes
+} from './skill-size-baseline.ts';
+
+import {
+  exportCandidate,
+  exportTrusted,
+  fromRevision,
+  installedSuites,
+  legacySuites,
+  regularInstallation,
+  sizeReport,
+  suites
+} from './installed-skill-sizes.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -75,12 +108,16 @@ export interface Paths {
   configBlock: string;
   authorityBlock: string;
   verifyBlock: string;
+  journeyBlock: string;
   worklockBlock: string;
   planBlock: string;
   tldrBlock: string;
   forgeBlock: string;
   decisionBlock: string;
   resultBlock: string;
+  outcomeBlock: string;
+  recordsBlock: string;
+  docsUrlBlock: string;
   resolver: string;
   worklock: string;
   verifyRun: string;
@@ -101,19 +138,23 @@ export function paths(root: string): Paths {
     configBlock: join(root, 'scripts', 'config-block.md'),
     authorityBlock: join(root, 'scripts', 'authority-block.md'),
     verifyBlock: join(root, 'scripts', 'verify-block.md'),
+    journeyBlock: join(root, 'scripts', 'journey-block.md'),
     worklockBlock: join(root, 'scripts', 'worklock-block.md'),
     planBlock: join(root, 'scripts', 'plan-block.md'),
     tldrBlock: join(root, 'scripts', 'tldr-block.md'),
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
     decisionBlock: join(root, 'scripts', 'decision-block.md'),
     resultBlock: join(root, 'scripts', 'result-block.md'),
+    outcomeBlock: join(root, 'scripts', 'outcome-block.md'),
+    recordsBlock: join(root, 'scripts', 'records-block.md'),
+    docsUrlBlock: join(root, 'scripts', 'docs-url-block.md'),
     resolver: join(root, 'scripts', 'resolve-config.sh'),
     worklock: join(root, 'scripts', 'worklock.sh'),
     verifyRun: join(root, 'scripts', 'verify-run.sh'),
     workLoop: join(root, 'scripts', 'work-loop.sh'),
     brand: join(root, 'scripts', 'brand.py'),
     schema: join(root, 'tituskirch-skills.schema.json'),
-    configSkill: join(root, 'skills', 'meta', 'configure-tituskirch-skills'),
+    configSkill: join(root, 'skills', 'meta', 'tituskirch-skills-setup'),
     sizes: join(root, 'scripts', 'skill-sizes.json')
   };
 }
@@ -326,6 +367,16 @@ const CATEGORIES: Record<Category, { title: string; description: string }> = {
 };
 
 export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
+  return readCatalog(p, documents, 'current');
+}
+
+// For the trusted size comparison, measure the target as it actually shipped.
+// Its old role metadata is inert and still contributes bytes to its payload.
+function readCatalog(
+  p: Paths,
+  documents: Documents,
+  source: 'current' | 'baseline'
+): Skill[] {
   const categories = readdirSync(p.skills, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
@@ -349,6 +400,8 @@ export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
           const raw = documents.read(join(p.skills, category, dir, 'SKILL.md'));
           if (raw === undefined) return null;
           const fm = parseFrontmatter(raw);
+          if (source === 'current' && 'metadata.worker-role' in fm)
+            throw new Error(`${dir}: retire worker-role metadata`);
           const summary = fm['metadata.summary'];
           return {
             category,
@@ -356,7 +409,10 @@ export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
             path: `${category}/${dir}`,
             name: fm.name ?? dir,
             summary: summary ?? deriveSummary(fm.description ?? ''),
-            frontmatter: { summary, description: fm.description }
+            frontmatter: {
+              summary,
+              description: fm.description
+            }
           };
         })
         .filter((skill) => skill !== null)
@@ -610,8 +666,8 @@ const VERIFY_RUN_PATH = 'templates/verify-run.sh';
 const WORK_LOOP_PATH = 'templates/work-loop.sh';
 const BRAND_PATH = 'templates/brand.py';
 // Split one canonical source into ordered sections with shared marker validation.
-function sections(file: string, names: string[]): string[] {
-  const raw = readText(file);
+function sections(file: string, names: string[], read = readText): string[] {
+  const raw = read(file);
   const markers = names.map((name) => `<!-- ${name} -->`);
   const offsets = markers.map((marker) => raw.indexOf(marker));
   for (const [index, offset] of offsets.entries()) {
@@ -638,19 +694,22 @@ function variant(tag: string, body: string) {
   return { open: `<skills-${tag}>`, end: `</skills-${tag}>`, body };
 }
 
-function contracts(p: Paths): Contract[] {
-  const [full, reduced] = sections(p.authorityBlock, [
-    'authority:full',
-    'authority:reduced'
-  ]);
-  const [base, install] = sections(p.verifyBlock, [
-    'verify:base',
-    'verify:isolated'
-  ]);
-  const [result, review] = sections(p.resultBlock, [
-    'result:body',
-    'result:review'
-  ]);
+function contracts(p: Paths, read = readText, legacy = false): Contract[] {
+  const [full, reduced] = sections(
+    p.authorityBlock,
+    ['authority:full', 'authority:reduced'],
+    read
+  );
+  const [base, install] = sections(
+    p.verifyBlock,
+    ['verify:base', 'verify:isolated'],
+    read
+  );
+  const [result, review] = sections(
+    p.resultBlock,
+    ['result:body', 'result:review'],
+    read
+  );
   const example = /^```json\n([\s\S]*?)^```$/m.exec(result as string)?.[1];
   if (!example)
     throw new Error(`${p.resultBlock}: missing JSON result example`);
@@ -689,16 +748,49 @@ function contracts(p: Paths): Contract[] {
     ...(
       [
         ['worklock', p.worklockBlock],
+        ['journey', p.journeyBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
-        ['decision', p.decisionBlock]
+        ['decision', p.decisionBlock],
+        ['outcome', p.outcomeBlock],
+        ['records', p.recordsBlock],
+        ['docs-url', p.docsUrlBlock]
       ] as const
-    ).map(([label, file]) => ({
-      label,
-      variants: [variant(label, sections(file, [`${label}:body`])[0] as string)]
-    }))
+    )
+      .filter(
+        ([label]) =>
+          !legacy ||
+          !['journey', 'outcome', 'records', 'docs-url'].includes(label)
+      )
+      .map(([label, file]) => ({
+        label,
+        variants: [
+          variant(label, sections(file, [`${label}:body`], read)[0] as string)
+        ]
+      }))
   ];
+}
+
+export function instructionMirrors(p: Paths, read = readText, legacy = false) {
+  return [
+    {
+      open: CONFIG_OPEN_RE,
+      end: CONFIG_END,
+      body: sections(p.configBlock, ['config:body'], read)[0]!
+    },
+    ...contracts(p, read, legacy).flatMap(({ variants }) => variants)
+  ];
+}
+
+export function matchesInstructionMirror(
+  text: string,
+  mirror: ReturnType<typeof instructionMirrors>[number]
+) {
+  return (
+    norm(text) ===
+    norm(`${text.split('\n')[0]}\n\n${mirror.body}\n\n${mirror.end}`)
+  );
 }
 
 // The mirrored block opens with a level-3 heading, so it belongs under "## Config".
@@ -737,9 +829,17 @@ function syncContracts(
     { mention: WORKLOCK_PATH, name: 'worklock.sh', source: p.worklock },
     { mention: VERIFY_RUN_PATH, name: 'verify-run.sh', source: p.verifyRun },
     { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
-    { mention: BRAND_PATH, name: 'brand.py', source: p.brand }
+    { mention: BRAND_PATH, name: 'brand.py', source: p.brand },
+    {
+      mention: 'templates/worker-guard.py',
+      name: 'worker-guard.py',
+      source: join(p.root, 'scripts', 'worker-guard.py')
+    }
   ];
   const mirrored = contracts(p);
+  const core = join(p.root, 'cores', coreName);
+  const coreFiles = new Map<string, string>();
+  const entry = join(p.root, 'scripts', 'shared-helper-entry.sh');
 
   // Nothing is written until every document has been read and every boundary found: a
   // block whose boundaries are missing, doubled or out of order is refused, and a refusal
@@ -790,6 +890,8 @@ function syncContracts(
         if (current.includes(script.mention)) ships.add(script.name);
     }
 
+    const shared =
+      documents.read(entry) === undefined ? [] : sharedHelpers(ships);
     for (const script of shipped) {
       const target = join(dir, 'templates', script.name);
       if (!ships.has(script.name)) {
@@ -799,7 +901,10 @@ function syncContracts(
         }
         continue;
       }
-      const body = documents.read(script.source);
+      const helper = shared.find((helper) => `${helper}.sh` === script.name);
+      const body = helper
+        ? documents.read(entry)
+        : documents.read(script.source);
       if (body === undefined)
         throw new Error(`${script.source}: missing template source`);
       if (documents.read(target) !== body) {
@@ -809,6 +914,24 @@ function syncContracts(
           writeFileSync(target, body);
         });
       }
+      if (helper) coreFiles.set(script.name, readText(script.source));
+    }
+  }
+  if (coreFiles.size) {
+    coreFiles.set(
+      'capabilities.tsv',
+      Object.keys(helperSources)
+        .map((name) => `${name}\t${name}.sh\n`)
+        .join('')
+    );
+    for (const [name, body] of coreFiles) {
+      const target = join(core, name);
+      if (documents.read(target) === body) continue;
+      stale.push(`cores/${coreName}/${name}`);
+      writes.push(() => {
+        mkdirSync(core, { recursive: true });
+        writeFileSync(target, body);
+      });
     }
   }
   if (!check) for (const write of writes) write();
@@ -817,7 +940,7 @@ function syncContracts(
 
 // The opt-in features a repo is offered. Which config keys count as one is marked in the
 // schema itself — an `x-feature` annotation beside the key — and this projects those marks
-// into the catalogue `configure-tituskirch-skills` ships, so the skill can say what an
+// into the catalogue `tituskirch-skills-setup` ships, so the skill can say what an
 // installed version supports without fetching the schema, and a feature exists in exactly
 // one place. The catalogue is versioned by the newest release among its features rather
 // than by the package version: release-please bumps the package without running this
@@ -849,6 +972,36 @@ const compareVersions = (a: string, b: string): number => {
 };
 
 type SchemaNode = Record<string, unknown>;
+
+// The old guide contained a generated role matrix. Remove only a complete,
+// uniquely delimited table on upgrade. Preserve adjoining hand-written text.
+function retireRoleTable(
+  p: Paths,
+  check: boolean,
+  documents: Documents
+): boolean {
+  const guide = join(
+    p.root,
+    'docs',
+    '8.configure-and-check',
+    '1.tituskirch-skills-setup.md'
+  );
+  const doc = documents.read(guide);
+  if (doc === undefined) return false;
+  const at = boundaries(
+    doc,
+    '<!-- worker-roles:start -->',
+    '<!-- worker-roles:end -->',
+    guide
+  );
+  if (!at) return false;
+  if (!check)
+    writeFileSync(
+      guide,
+      doc.slice(0, at.from) + doc.slice(at.to).replace(/^\n\n?/, '')
+    );
+  return true;
+}
 
 export function featureCatalogue(schema: SchemaNode): FeatureCatalogue {
   const defs = (schema.$defs ?? {}) as Record<string, SchemaNode>;
@@ -946,45 +1099,47 @@ function syncFeatures(
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, expected);
   }
-  return ['skills/meta/configure-tituskirch-skills/templates/features.json'];
+  return ['skills/meta/tituskirch-skills-setup/templates/features.json'];
 }
 
 // The spec recommends a SKILL.md under 5,000 tokens, because it is loaded whole on every
 // trigger. Four bytes per token is the estimate.
-const SKILL_MD_LIMIT = 20_000;
+const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
-// What scripts/skill-sizes.json holds. `aboveLimit` is the ceiling of each SKILL.md that was
-// over the limit when the sizes were first recorded: kept apart from `skills`, so raising a
-// recorded size by hand does not raise that ceiling too.
-interface Sizes {
-  total: number;
-  aboveLimit: Record<string, number>;
-  blocks: Record<string, number>;
-  skills: Record<string, { skillMd: number; markdown: number }>;
+function countMarkdown(
+  name: string,
+  text: string,
+  tags: ReturnType<typeof instructionMirrors>
+) {
+  text = text.replace(/\r\n/g, '\n');
+  if (name === 'SKILL.md' || name === 'REFERENCE.md')
+    for (const { open, end } of tags) {
+      const at = boundaries(text, open, end, name);
+      if (at) text = text.slice(0, at.from) + text.slice(at.to);
+    }
+  return bytes(text);
 }
 
-const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
+export function countInstructionBytes(p: Paths, file: string, text: string) {
+  return countMarkdown(file.split('/').at(-1)!, text, instructionMirrors(p));
+}
+
+export function instructionSizes(p: Paths) {
+  const documents = new Documents();
+  return measure(p, discoverSkills(p, documents), documents);
+}
 
 // The text a skill is charged for: its own, without the blocks mirrored into it, which are
 // charged once at their source. CRLF counts as LF, so a checkout cannot change a size.
 function measure(
   p: Paths,
   skills: Skill[],
-  documents: Documents
+  documents: Documents,
+  legacy = false
 ): Pick<Sizes, 'blocks' | 'skills'> {
-  const tags = [
-    { open: CONFIG_OPEN_RE, end: CONFIG_END },
-    ...contracts(p).flatMap((contract) => contract.variants)
-  ];
-  const counted = (file: string, name: string) => {
-    let text = (documents.read(file) as string).replace(/\r\n/g, '\n');
-    if (name === 'SKILL.md' || name === 'REFERENCE.md')
-      for (const { open, end } of tags) {
-        const at = boundaries(text, open, end, file);
-        if (at) text = text.slice(0, at.from) + text.slice(at.to);
-      }
-    return bytes(text);
-  };
+  const tags = instructionMirrors(p, readText, legacy);
+  const counted = (file: string, name: string) =>
+    countMarkdown(name, documents.read(file) as string, tags);
   const scripts = dirname(p.sizes);
   return {
     blocks: Object.fromEntries(
@@ -1011,62 +1166,119 @@ function measure(
   };
 }
 
+function measuredTarget(root: string, baseline: SizeTarget) {
+  return fromRevision(root, baseline.revision, (snapshot) => {
+    const source = paths(snapshot);
+    const documents = new Documents();
+    const catalog = readCatalog(source, documents, 'baseline');
+    const measured = measure(source, catalog, documents, baseline.preManifest);
+    const entries = (ledger: Pick<Sizes, 'blocks' | 'skills'>) =>
+      JSON.stringify([
+        Object.entries(ledger.blocks).sort(),
+        Object.entries(ledger.skills).sort()
+      ]);
+    if (entries(measured) !== entries(baseline.ledger))
+      throw new Error('trusted source measurements disagree with the ledger');
+    const declared = JSON.parse(readText(source.plugin)).skills;
+    if (
+      JSON.stringify(declared) !==
+      JSON.stringify(catalog.map(({ path }) => `./skills/${path}`))
+    )
+      throw new Error('trusted plugin skill catalog disagrees with the source');
+    return baseline.preManifest
+      ? legacySuites(source, catalog)
+      : installedSuites(source, catalog, exportTrusted);
+  });
+}
+
+function installationBudgets(
+  root: string,
+  p: Paths,
+  skills: Skill[],
+  baseline: ReturnType<typeof sizeBaseline>,
+  recorded: Sizes,
+  problems: string[]
+) {
+  const target = measuredTarget(root, baseline);
+  if (!baseline.installations)
+    return {
+      budgets: target,
+      references: { standalone: baseline.revision, shared: baseline.revision }
+    };
+
+  // Keep the original release's two comparable measurements. Its single
+  // catalog includes the provider once in today's regular installation.
+  const before = target.standalone.total;
+  const after = regularInstallation(p, skills).total;
+  if (after > before)
+    problems.push(
+      `regular installation is ${after - before} bytes over ${before} at ${baseline.revision}`
+    );
+  const source = sumSizes(recorded);
+  const limit = sumSizes(baseline.ledger);
+  if (source > limit)
+    problems.push(
+      `source measurements are ${source - limit} bytes over ${limit} at ${baseline.revision}`
+    );
+
+  const checkpoints = baseline.installations.map((item) => ({
+    revision: item.revision,
+    suites: measuredTarget(root, item)
+  }));
+  const strictest = (variant: (typeof suites)[number]) =>
+    checkpoints.reduce((a, b) =>
+      a.suites[variant].total <= b.suites[variant].total ? a : b
+    );
+  const standalone = strictest('standalone');
+  const shared = strictest('shared');
+  const references = {
+    standalone: standalone.revision,
+    shared: shared.revision
+  };
+  return {
+    budgets: {
+      standalone: standalone.suites.standalone,
+      shared: shared.suites.shared
+    },
+    references,
+    migration: {
+      regular: { before, after, delta: after - before },
+      source: { before: limit, after: source },
+      revisions: checkpoints.map((item) => item.revision),
+      references
+    }
+  };
+}
+
 function syncSizes(
   p: Paths,
   skills: Skill[],
-  check: boolean
+  check: boolean,
+  baseline: ReturnType<typeof sizeBaseline> | undefined,
+  recorded: Sizes
 ): { stale: string[]; problems: string[] } {
-  const recorded = JSON.parse(readText(p.sizes)) as Sizes;
   const actual = measure(p, skills, new Documents());
   const problems: string[] = [];
-  const settle = (what: string, now: number, was: number = now): number => {
-    if (now > was)
-      problems.push(`${what} is ${now} bytes, recorded ${was} (+${now - was})`);
-    return Math.min(now, was);
-  };
-  const next: Sizes = {
-    total: recorded.total,
-    aboveLimit: {},
-    blocks: {},
-    skills: {}
-  };
-  for (const [name, now] of Object.entries(actual.blocks))
-    next.blocks[name] = settle(`scripts/${name}`, now, recorded.blocks[name]);
-  for (const [path, now] of Object.entries(actual.skills)) {
-    const was = recorded.skills[path];
-    next.skills[path] = {
-      skillMd: settle(`skills/${path}/SKILL.md`, now.skillMd, was?.skillMd),
-      markdown: settle(
-        `skills/${path}: all Markdown`,
-        now.markdown,
-        was?.markdown
-      )
-    };
-    if (now.skillMd < SKILL_MD_LIMIT) continue;
-    const ceiling = recorded.aboveLimit[path];
-    if (ceiling !== undefined)
-      next.aboveLimit[path] = Math.min(now.skillMd, ceiling);
-    if (ceiling === undefined || now.skillMd > ceiling)
+  const aboveLimit: Sizes['aboveLimit'] = {};
+  const targets = baseline ? [baseline, ...(baseline.installations ?? [])] : [];
+  for (const [path, { skillMd }] of Object.entries(actual.skills)) {
+    if (skillMd < SKILL_MD_LIMIT) continue;
+    aboveLimit[path] = skillMd;
+    const ceiling = Math.min(
+      ...targets.map(({ ledger }) => ledger.aboveLimit[path] ?? 0)
+    );
+    if (baseline && skillMd > ceiling)
       problems.push(
-        `skills/${path}/SKILL.md is ${now.skillMd} counted bytes — ${
-          ceiling === undefined
+        `skills/${path}/SKILL.md is ${skillMd} counted bytes — ${
+          ceiling === 0
             ? `a SKILL.md stays under ${SKILL_MD_LIMIT}`
             : `over ${SKILL_MD_LIMIT} it may only shrink, from ${ceiling}`
         }`
       );
   }
-  const sum = [
-    ...Object.values(actual.blocks),
-    ...Object.values(actual.skills).map((size) => size.markdown)
-  ].reduce((a, b) => a + b, 0);
-  // While a growth still waits for its raise, the total keeps the room the cuts made for it.
-  if (!problems.length) next.total = Math.min(next.total, sum);
-  if (sum > recorded.total)
-    problems.push(
-      `the sizes add up to ${sum} bytes, ${sum - recorded.total} over the total of ${recorded.total}`
-    );
+  const next = { aboveLimit, ...actual };
   const drift = JSON.stringify(next) !== JSON.stringify(recorded);
-  if (drift && !check)
+  if (drift && !check && !problems.length)
     writeFileSync(p.sizes, `${JSON.stringify(next, null, 2)}\n`);
   return { stale: drift ? ['scripts/skill-sizes.json'] : [], problems };
 }
@@ -1124,9 +1336,49 @@ export interface RunResult {
   stderr: string;
 }
 
-export function main(argv: string[], root: string = ROOT): RunResult {
+export function main(
+  argv: string[],
+  root: string = ROOT,
+  env: Readonly<Record<string, string | undefined>> = {}
+): RunResult {
   const mode = argv[0] ?? '--write';
-  if (mode !== '--paths' && mode !== '--check' && mode !== '--write') {
+  if (
+    mode === '--shared-config' ||
+    mode === '--standalone' ||
+    mode === '--shared-guidance'
+  ) {
+    const output = argv[1];
+    if (!output || argv.length !== 2)
+      return {
+        code: 2,
+        stdout: '',
+        stderr: `usage: ${mode} <new-directory>\n`
+      };
+    // Export needs a synced source tree. CI checks the integration budget on the candidate.
+    const checked = main(['--check-tree'], root, env);
+    if (checked.code !== 0) return checked;
+    const p = paths(root);
+    const exportDistribution =
+      mode === '--shared-guidance'
+        ? exportSharedGuidance
+        : mode === '--standalone'
+          ? exportStandalone
+          : exportSharedConfig;
+    try {
+      exportDistribution(p, discoverSkills(p), output);
+    } catch (error) {
+      return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };
+    }
+    return {
+      code: 0,
+      stdout: `Distribution exported to ${output}\n`,
+      stderr: ''
+    };
+  }
+  const checkTreeOnly = mode === '--check-tree';
+  const report = mode === '--size-report';
+  const check = checkTreeOnly || mode === '--check' || report;
+  if (mode !== '--paths' && !check && mode !== '--write') {
     return { code: 2, stdout: '', stderr: `unknown mode: ${mode}\n` };
   }
 
@@ -1139,7 +1391,6 @@ export function main(argv: string[], root: string = ROOT): RunResult {
     return { code: 0, stdout: lines.join(''), stderr: '' };
   }
 
-  const check = mode === '--check';
   const groups = byCategory(skills);
 
   const problems = lintFrontmatter(skills);
@@ -1151,16 +1402,69 @@ export function main(argv: string[], root: string = ROOT): RunResult {
     };
   }
 
+  let baseline: ReturnType<typeof sizeBaseline> | undefined;
+  let recorded: Sizes;
+  try {
+    if (!checkTreeOnly) baseline = sizeBaseline(root, env);
+    recorded = parseSizes(readText(p.sizes));
+  } catch (error) {
+    return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };
+  }
+
   const stale: string[] = [];
   if (syncReadme(p, groups, check)) stale.push('README.md table');
   if (syncPlugin(p, skills, check)) stale.push('plugin.json skills array');
   if (syncSkillsSh(p, groups, check)) stale.push('skills.sh.json groupings');
   stale.push(...syncCategoryReadmes(p, groups, check));
+  if (retireRoleTable(p, check, documents)) stale.push('retired role table');
   stale.push(...syncContracts(p, skills, check, documents));
+  stale.push(
+    ...syncDependencies(p, skills, check, (file) => documents.read(file))
+  );
   stale.push(...syncFeatures(p, check, documents));
 
-  const sizes = syncSizes(p, skills, check);
+  const sizes = syncSizes(p, skills, check, baseline, recorded);
   stale.push(...sizes.stale);
+  let reportOutput: string | undefined;
+  if (check && baseline && !stale.length && !sizes.problems.length) {
+    try {
+      const candidate = installedSuites(p, skills, exportCandidate);
+      const { budgets, references, migration } = installationBudgets(
+        root,
+        p,
+        skills,
+        baseline,
+        recorded,
+        sizes.problems
+      );
+      const grants = sizeApprovals(
+        root,
+        baseline.revision,
+        env.SKILL_SIZE_EVIDENCE
+      );
+      for (const variant of suites) {
+        const was = budgets[variant].total;
+        const now = candidate[variant].total;
+        if (now > was && now - was !== grants.get(variant))
+          sizes.problems.push(
+            `${variant} suite installs ${now} bytes, ${now - was} bytes over ${was} at ${references[variant]}`
+          );
+      }
+      if (report)
+        reportOutput =
+          JSON.stringify(
+            {
+              target: baseline.revision,
+              migration,
+              suites: sizeReport(budgets, candidate)
+            },
+            null,
+            2
+          ) + '\n';
+    } catch (error) {
+      return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };
+    }
+  }
   const overSize = sizes.problems.length
     ? `skill sizes over budget:\n${sizes.problems.map((x) => `  - ${x}`).join('\n')}\ncut as much in the same change — skills/README.md, "Size", says how\n`
     : '';
@@ -1178,14 +1482,15 @@ export function main(argv: string[], root: string = ROOT): RunResult {
   else if (stale.length) state = `updated ${stale.join(', ')}`;
   return {
     code: overSize ? 1 : 0,
-    stdout: `skills registry ${state} (${skills.length} skills)\n`,
+    stdout:
+      reportOutput ?? `skills registry ${state} (${skills.length} skills)\n`,
     stderr: overSize
   };
 }
 
 // The process boundary, and the whole of it. Importing this file runs no I/O.
 if (import.meta.main) {
-  const result = main(process.argv.slice(2));
+  const result = main(process.argv.slice(2), ROOT, process.env);
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   process.exit(result.code);

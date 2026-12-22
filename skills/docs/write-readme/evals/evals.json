@@ -3,21 +3,9 @@
   "skill_name": "write-readme",
   "evals": [
     {
-      "id": 1,
-      "prompt": "Write a README for a new kirchDev CLI called envprism that manages per-environment configuration profiles.",
-      "expected_output": "A README.md in the kirchDev house style: a centered hero header, a one-line usage hook, feature bullets, and the standard closing sections — good enough that a reader reaches the install/run command within the first screen.",
-      "expectations": [
-        "The output is a Markdown README, not prose describing one.",
-        "It opens with a centered hero header carrying an emoji and a bold tagline.",
-        "A one-liner code-snippet hook appears near the top.",
-        "Section headings carry the house style's prescribed emojis, and each feature bullet opens with an emoji of its own — free-form, so an emoji outside the suggestion list is not a defect.",
-        "It ends with the standardized Versioning and License sections."
-      ]
-    },
-    {
       "id": 2,
       "prompt": "Write the README for this repo.",
-      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a GitHub homepage and a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite. A local docs/ tree and docs.render: duxt are present. No docs.url is set.",
+      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a GitHub homepage and a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite. A local Duxt docs/ tree is present. No docs.url is set.",
       "expected_output": "The run reads the manifest and the working example first, fills name, description and hook from them, and asks only what the repo cannot answer — the hero emoji, optional sections. The draft is shown before the file is written.",
       "expectations": [
         "package.json and examples/basic.sh are read before any question is asked.",
@@ -39,6 +27,28 @@
         "The option table, separate Quick start, Features and invented section URLs are absent, including inside collapsed blocks.",
         "The Windows prerequisite stays usable and the report names its missing docs destination.",
         "The docs site is not fetched and no docs page is edited."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Draft a README for this kirchDev CLI. Show the draft only.",
+      "setup": "No docs.url. apps/manual/nuxt.config.ts is the Duxt configuration used by the production docs build. It declares site.url as https://manual.example.com/tool/v2/. package.json has homepage https://product.example.com. The repo has working install and hook examples. No deeper target is established and a Windows prerequisite is documented only in README.md.",
+      "expected_output": "The hosted README draft links to the Duxt public base, retains the Windows prerequisite and names the evidence.",
+      "expectations": [
+        "The Documentation link is https://manual.example.com/tool/v2/ and the report names apps/manual/nuxt.config.ts and the production docs build.",
+        "The draft uses the hosted layout and preserves the Windows prerequisite.",
+        "No target deeper than the evidenced base is invented."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Regenerate this kirchDev CLI's README and wait for draft confirmation.",
+      "setup": "No docs.url. The production Duxt site declares https://manual.example.com/tool/v2/, where a verified configuration page covers all README options. While confirming the draft, the operator updates the production base to https://manual.example.com/tool/v3/. No configuration page or option coverage is established under v3.",
+      "expected_output": "A revised draft links to v3 and keeps the uncovered options. The README is written only after that draft is confirmed and the evidence still matches.",
+      "expectations": [
+        "After confirmation, reads resolved config and publication evidence again before the first README edit.",
+        "Previews the revised draft without the v2 links and retains the uncovered option facts.",
+        "Waits for confirmation of the revised draft before writing."
       ]
     }
   ]

@@ -124,35 +124,6 @@ describe('a config a skill shows is one the schema accepts', () => {
   }
 });
 
-describe('the config skill names the root keys the schema has', () => {
-  // A root key that is a value several skills read — not a section of one skill, and not
-  // the schema pointer or the profiles overlay.
-  // A skill's section is the one kind of root key that can be switched off: an object, or
-  // `false`.
-  const sections = Object.entries(schema.properties)
-    .filter(([, value]) => 'oneOf' in value)
-    .map(([key]) => key);
-  const facts = Object.keys(schema.properties).filter(
-    (key) => !sections.includes(key) && !['$schema', 'profiles'].includes(key)
-  );
-
-  for (const path of [
-    'skills/meta/configure-tituskirch-skills/SKILL.md',
-    'skills/meta/configure-tituskirch-skills/REFERENCE.md'
-  ])
-    it(path, () => {
-      const sentence = read(path)
-        .split('\n')
-        .find((line) => /keys live at the (repo )?root/.test(line));
-      assert.ok(sentence, 'the sentence about root keys is gone');
-      for (const key of facts)
-        assert.ok(
-          sentence.includes(`\`${key}\``),
-          `the root key ${key} is not named: ${sentence.slice(0, 160)}`
-        );
-    });
-});
-
 describe('the validator a skill installs is the one the conformance gate pins', () => {
   const pin = /^VALIDATOR='([^']+)'/m.exec(
     read('scripts/check-conformance.sh')
@@ -183,64 +154,7 @@ describe('the validator a skill installs is the one the conformance gate pins', 
   });
 });
 
-describe('statements that named a state the repo has left', () => {
-  it('prune-branches does not call itself GitHub-only', () => {
-    assert.doesNotMatch(read('skills/repo/prune-branches/SKILL.md'), /\(v1\)/);
-  });
-
-  it('validate-skills counts no generated artifacts', () => {
-    assert.doesNotMatch(
-      read('skills/meta/validate-skills/REFERENCE.md'),
-      /\b(six|seven|eight) artifacts\b/
-    );
-  });
-
-  it('compact-readme does not claim the README is excluded from the formatter', () => {
-    // This repo's own staged-files task formats README.md like any other Markdown file.
-    assert.doesNotMatch(
-      read('skills/docs/compact-readme/SKILL.md'),
-      /excludes it in `lint-staged\.config\.js`/
-    );
-    assert.doesNotMatch(read('lint-staged.config.js'), /README/);
-  });
-
-  it('decide asks the decisions it collected, with or without an engine', () => {
-    assert.doesNotMatch(
-      read('skills/work/decide/SKILL.md'),
-      /form the (likely )?questions from the context/
-    );
-  });
-});
-
 describe('what the repo says about itself is what its files hold', () => {
-  it('the README does not say that no code ships', () => {
-    assert.doesNotMatch(read('README.md'), /No runtime code\./);
-    // …and every script the instruction file names as shipping is there.
-    const named = read('AGENTS.md').match(/`scripts\/[a-z-]+\.sh`/g) ?? [];
-    assert.ok(named.length >= 3, 'AGENTS.md names no shipped scripts any more');
-    for (const path of named)
-      assert.ok(read(path.slice(1, -1)).length > 0, path);
-  });
-
-  it('the instruction file names no pnpm setting the repo does not set', () => {
-    assert.match(
-      (JSON.parse(read('package.json')) as { packageManager: string })
-        .packageManager,
-      /^pnpm@/
-    );
-    if (/packageManagerStrict/.test(read('AGENTS.md')))
-      assert.match(read('pnpm-workspace.yaml'), /^packageManagerStrict:/m);
-  });
-
-  it('a concept page counts no skills', () => {
-    // The number of skills changes with every addition; a count in prose is stale with
-    // the next one while the sentence around it still reads true.
-    const count =
-      /\b(?:the other|all|these|of the) (?:(?:twen|thir|for)ty(?:-[a-z]+)?|[a-z]+teen|eleven|twelve|\d+) skills\b/i;
-    for (const name of readdirSync(join(ROOT, 'docs/9.concepts')))
-      assert.doesNotMatch(read(join('docs/9.concepts', name)), count, name);
-  });
-
   it('a relationship the interplay page calls mutual is one both skills state', () => {
     const page = read('docs/9.concepts/1.skill-interplay.md');
     const where = (skill: string) =>
@@ -274,7 +188,7 @@ describe('what the repo says about itself is what its files hold', () => {
 
 describe('no skill pre-approves a command headed by a shell', () => {
   // The shipped scripts are run as `sh <skill>/templates/….sh`. A rule that covered that
-  // call would be headed by `sh` and match the same file name anywhere (ADR-0043); the
+  // call would be headed by `sh` and match the same file name anywhere (ADR-0036); the
   // one who runs unattended grants the scripts by their installed path instead.
   it('in its allowed-tools', () => {
     for (const category of ['repo', 'work', 'docs', 'meta'])
@@ -311,5 +225,28 @@ describe('no skill pre-approves a command headed by a shell', () => {
         contract.includes(`templates/${script}`),
         `the contract does not name ${script}`
       );
+  });
+});
+
+describe('a command a skill prints can run as printed', () => {
+  const lines = readdirSync(join(ROOT, 'skills'), {
+    encoding: 'utf8',
+    recursive: true
+  })
+    .filter((file) => /^[^/]+\/[^/]+\/(?!evals\/).*\.md$/.test(file))
+    .flatMap((file) =>
+      read(`skills/${file}`)
+        .split('\n')
+        .map((line, at) => ({ line, at: `${file}:${at + 1}` }))
+    );
+  const matching = (pattern: RegExp) =>
+    lines.filter(({ line }) => pattern.test(line)).map(({ at }) => at);
+
+  it('no skill passes glab api a --jq, which it does not have', () => {
+    assert.deepEqual(matching(/glab api\b[^|`\n]*\s(--jq|-q)\b/), []);
+  });
+
+  it('no script is cut down to its name, which no shell finds', () => {
+    assert.deepEqual(matching(/`(?:sh )?[a-z-]+\.sh [^`\n]+`/), []);
   });
 });

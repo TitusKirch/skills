@@ -109,7 +109,7 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
  * A permission rule is a command-prefix match, so `Bash(sh:*)` matches `sh -c '<anything>'`
  * and `Bash(find:*)` matches `find . -exec <anything> \;`. A scoped rule headed by one of
  * these is a blanket `Bash` spelled differently — it reads as a narrowing in review and
- * grants arbitrary execution in fact, which is the one outcome ADR-0043 refuses.
+ * grants arbitrary execution in fact, which is the one outcome ADR-0036 refuses.
  * Each entry names the mechanism, so the list can be argued with rather than trusted.
  *
  * This is a floor, not a proof of confinement. It catches the primitives whose *purpose*
@@ -299,7 +299,11 @@ const NO_BASH: Record<string, string> = {
   'docs/build-brand':
     'its one command runs brand.py through python3, an interpreter no scoped rule can clear, so it asks',
   'repo/explain-why':
-    'uses context-specific Git and forge reads without pre-approving shell commands'
+    'uses context-specific Git and forge reads without pre-approving shell commands',
+  'repo/triage-security':
+    'runs the installed metadata reader through Python and the resolver through sh, neither safe to grant by prefix',
+  'repo/unslop':
+    'uses context-specific Git comparisons and a repo-defined verification command'
 };
 
 /**
@@ -440,7 +444,7 @@ const UNDEMONSTRATED_REASONS: Record<string, string> = {
  * *does* demonstrate fails, so the list can only shrink.
  */
 const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
-  'meta/configure-tituskirch-skills Bash(gh issue list:*)': {
+  'meta/tituskirch-skills-setup Bash(gh issue list:*)': {
     why: 'undemonstrated',
     detail:
       'the drift sweep reads labels (`gh label list --limit`, `gh api repos/{owner}/{repo}/labels`) and lists issues in no recipe'
@@ -553,13 +557,18 @@ const writesWith = (skill: string) =>
 const READ_ONLY = [
   'meta/report-skill-friction',
   'meta/validate-skills',
+  'repo/create-verification-skill',
   'repo/explain-why',
   'repo/maintain-repo',
+  'repo/maintain-verification-skill',
+  'repo/modernize-pr',
   'repo/prevent-regressions',
   'repo/release',
+  'repo/triage-security',
   'repo/verify-behavior',
   'work/report-loop',
   'work/supervise-repo',
+  'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox'
 ];
@@ -1176,7 +1185,7 @@ describe('the frontmatter contract teaches rules its own gate accepts', () => {
   //
   // Only this file is read. An ADR records what was decided on its date and is refined by
   // a later record rather than edited, so ADR-0005's `Bash(git:*) Bash(gh:*)` stays as
-  // written and ADR-0043 carries the correction — a template to copy is a different thing
+  // written and ADR-0036 carries the correction — a template to copy is a different thing
   // from a record of a decision, and only the template has to hold today.
   test('the contract shows rules at all, so an unreadable file cannot pass', () => {
     assert.ok(

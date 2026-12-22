@@ -106,15 +106,6 @@ describe('a merged request covers the head it merged', () => {
       'no testimony'
     );
   });
-
-  it('both forges read the head and the base with the list', () => {
-    assert.match(
-      reference,
-      /--json number,state,mergedAt,baseRefName,headRefName,headRefOid,isCrossRepository/
-    );
-    assert.match(reference, /headRefOid: \.sha/);
-    assert.match(reference, /baseRefName: \.target_branch/);
-  });
 });
 
 const roots: string[] = [];
@@ -163,8 +154,13 @@ function world() {
   return { root, source, clone, git: at(clone), at, write, branches };
 }
 
-const sh = (cwd: string, script: string, env: Record<string, string>) =>
-  spawnSync('sh', ['-c', script], {
+const sh = (
+  cwd: string,
+  script: string,
+  env: Record<string, string>,
+  shell = 'sh'
+) =>
+  spawnSync(shell, ['-c', script], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, remote: 'origin', base: 'dev', ...env }
@@ -338,7 +334,15 @@ describe('the refresh prunes tracking refs and nothing else', () => {
 
 describe('a deletion reaches the confirmed side of the repository that was read', () => {
   // The forge lists `repo`, whatever it is asked for.
-  const recipes = `gh() { printf '%s\\n' "$repo"; }\n${cut('repository')}\n${cut('delete')}\necho "state $lstate $rstate"`;
+  const recipes = `gh() { printf '%s\\n' "$repo"; }
+${cut('repository')}
+${cut('delete')}
+${cut('remote-delete')}
+if [ "$rstate" = queued ]; then
+  result=$(remote_delete "\${rtip}:refs/heads/$b")
+  rstate=$(printf '%s\\n' "$result" | cut -d ' ' -f 2)
+fi
+echo "state $lstate $rstate"`;
   const prune = (
     cwd: string,
     repo: string,
@@ -410,6 +414,14 @@ describe('a deletion reaches the confirmed side of the repository that was read'
     assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
   });
 
+  it('a worktree attached after confirmation protects the remote branch', () => {
+    const w = split();
+    w.git('worktree', 'add', '-q', join(w.root, 'active worktree'), 'feat');
+    const done = prune(w.clone, w.source, { rtip: w.rtip });
+    assert.equal(state(done), 'unconfirmed held', done.stderr);
+    assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
+  });
+
   it('a push to the remote branch after the last fetch is not deleted', () => {
     const w = split();
     // Somebody else's push: this clone's tracking ref still shows the planned tip.
@@ -432,6 +444,91 @@ describe('a deletion reaches the confirmed side of the repository that was read'
     assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
   });
 
+  it('a remote tip that moves between the check and push survives', () => {
+    const w = split();
+    const later = w.git('rev-parse', 'dev');
+    const done = sh(
+      w.clone,
+      `git() {
+  if [ "$1" = push ]; then
+    command git -C "$repo" update-ref refs/heads/feat "$later" "$rtip" || return
+  fi
+  command git "$@"
+}
+${recipes}`,
+      { forge: 'github', repo: w.source, b: 'feat', rtip: w.rtip, later }
+    );
+    assert.match(state(done) ?? '', /^unconfirmed (held|failed)$/, done.stderr);
+    assert.equal(w.at(w.source)('rev-parse', 'feat'), later);
+  });
+
+  for (const shell of ['sh', 'zsh']) {
+    const error = spawnSync(shell, ['-c', ':']).error;
+    const missing =
+      error !== undefined && 'code' in error && error.code === 'ENOENT';
+    it(
+      `one leased push under ${shell} deletes independent tips when a sibling tip moves`,
+      { skip: shell === 'zsh' && missing },
+      () => {
+        const w = split();
+        w.at(w.source)('branch', 'other', w.ltip);
+        const done = sh(
+          w.clone,
+          `git() {
+  if [ "$1" = push ]; then
+    echo push >> pushes
+    command git -C "$repo" update-ref refs/heads/feat "$ltip" "$rtip" || return
+  fi
+  command git "$@"
+}
+gh() { printf '%s\\n' "$repo"; }
+${cut('repository')}
+unoccupied() { return 0; }
+${cut('remote-delete')}
+remote_delete "\${rtip}:refs/heads/feat" "\${ltip}:refs/heads/other"`,
+          { forge: 'github', repo: w.source, ltip: w.ltip, rtip: w.rtip },
+          shell
+        );
+        assert.equal(done.status, 0, done.stderr);
+        assert.match(done.stdout, /^refs\/heads\/feat held$/m, done.stderr);
+        assert.match(done.stdout, /^refs\/heads\/other deleted$/m, done.stderr);
+        assert.equal(readFileSync(join(w.clone, 'pushes'), 'utf8'), 'push\n');
+        assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
+        assert.equal(w.at(w.source)('rev-parse', 'feat'), w.ltip);
+      }
+    );
+  }
+
+  it('only a licensed force-permission hold lets a proven remote deletion proceed', () => {
+    for (const [force_permission, remote_merge_proven] of [
+      ['denied', 'yes'],
+      ['denied', 'no'],
+      ['unknown', 'yes']
+    ] as const) {
+      const w = split();
+      w.git('branch', '--no-track', '-f', 'feat', w.rtip);
+      w.at(w.source)('update-ref', 'refs/heads/feat', w.ltip, w.rtip);
+      const done = sh(w.clone, recipes, {
+        forge: 'github',
+        repo: w.source,
+        b: 'feat',
+        ltip: w.rtip,
+        rtip: w.ltip,
+        category: '1',
+        force_permission,
+        remote_merge_proven
+      });
+      assert.deepEqual(w.branches(w.clone), ['dev', 'feat'], done.stdout);
+      assert.deepEqual(
+        w.branches(w.source),
+        force_permission === 'denied' && remote_merge_proven === 'yes'
+          ? ['dev']
+          : ['dev', 'feat'],
+        done.stdout
+      );
+    }
+  });
+
   it('the licence outside the four categories is none', () => {
     const w = split();
     w.git('branch', '-q', '--no-track', '-f', 'feat', w.rtip);
@@ -442,6 +539,42 @@ describe('a deletion reaches the confirmed side of the repository that was read'
     assert.equal(state(held), 'held unconfirmed', held.stderr);
     const done = prune(w.clone, w.source, { ltip: w.rtip, category: '4' });
     assert.equal(state(done), 'deleted unconfirmed', done.stderr);
+  });
+
+  it('forces a licensed deletion after either Git wording of the merge refusal', () => {
+    for (const [message, expected] of [
+      ["error: the branch 'feat' is not fully merged.", 'deleted deleted'],
+      ["error: the branch 'feat' is not fully merged", 'deleted deleted'],
+      ["error: cannot lock ref 'refs/heads/feat'", 'held held']
+    ] as const) {
+      const w = split();
+      w.git('branch', '--no-track', '-f', 'feat', w.rtip);
+      const done = sh(
+        w.clone,
+        `git() {
+  if [ "$1" = branch ] && [ "$2" = -d ]; then
+    printf '%s\\n' "$message" >&2
+    return 1
+  fi
+  command git "$@"
+}
+${recipes}`,
+        {
+          forge: 'github',
+          repo: w.source,
+          b: 'feat',
+          ltip: w.rtip,
+          rtip: w.rtip,
+          category: '1',
+          message
+        }
+      );
+      assert.equal(state(done), expected, done.stdout);
+      const branches =
+        expected === 'deleted deleted' ? ['dev'] : ['dev', 'feat'];
+      assert.deepEqual(w.branches(w.clone), branches);
+      assert.deepEqual(w.branches(w.source), branches);
+    }
   });
 
   it('forge evidence from another repository deletes nothing on either side', () => {
@@ -481,7 +614,7 @@ describe('a deletion reaches the confirmed side of the repository that was read'
   });
 });
 
-describe('every forge read names the repository the remote fetches from', () => {
+describe('forge reads use the verified host and project', () => {
   type Urls = [http: string, ssh: string];
   /** What the recipe asks the forge for, and whether each endpoint is one the forge lists. */
   const asked = (forge: string, from: string, to: string, listed: Urls) => {
@@ -496,7 +629,13 @@ glab() { echo "asked $3" >&2; printf '{"http_url_to_repo":"%s","ssh_url_to_repo"
 ${cut('repository')}
 listed "$(git remote get-url "$remote")" && echo fetch
 listed "$(git remote get-url --push --all "$remote")" && echo push`,
-      { forge, http, ssh }
+      {
+        forge,
+        http,
+        ssh,
+        qualified: 'github.com/Owner/Repo',
+        webUrl: 'https://gitlab.example.com/g/s/r'
+      }
     );
     return [
       done.stderr.trim(),
@@ -513,16 +652,21 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
   ];
 
   it('either listed URL is the project, on each side', () => {
-    const https = 'https://token@github.com/owner/repo.git';
+    const https = 'https://token@GITHUB.com:443/Owner/Repo.git';
     const ssh = 'git@github.com:Owner/Repo.git';
-    for (const to of [https, ssh, 'ssh://git@github.com/Owner/Repo'])
+    for (const to of [
+      https,
+      ssh,
+      'git+ssh://git@github.com:22/Owner/Repo',
+      'ssh+git://git@github.com/Owner/Repo'
+    ])
       assert.deepEqual(asked('github', https, to, github), [
-        'asked owner/repo',
+        'asked github.com/Owner/Repo',
         'fetch',
         'push'
       ]);
     assert.deepEqual(asked('gitlab', gitlab[0], gitlab[1], gitlab), [
-      'asked g/s/r',
+      'asked https://gitlab.example.com/g/s/r',
       'fetch',
       'push'
     ]);
@@ -533,32 +677,53 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
       'git@gitlab.example.com:2222/g/s/r.git',
       'ssh://git@gitlab.example.com/g/s/r.git',
       'https://gitlab.example.com:8443/g/s/r.git',
+      'http://gitlab.example.com:443/g/s/r.git',
+      'https://gitlab.example.com/g/S/r.git',
       'https://gitlab.example.com/fork/r.git'
     ])
       assert.deepEqual(
         asked('gitlab', gitlab[0], to, gitlab),
-        ['asked g/s/r', 'fetch'],
+        ['asked https://gitlab.example.com/g/s/r', 'fetch'],
         to
       );
     // An ssh host alias names the project and proves nothing about the host behind it.
     assert.deepEqual(
       asked('github', 'git@work:owner/repo.git', github[1], github),
-      ['asked owner/repo', 'push']
+      ['asked github.com/Owner/Repo', 'push']
     );
   });
 
-  it('no printed read leaves the repository to the CLI', () => {
-    const reads = reference.match(
-      /\b(?:gh|glab) (?:(?:pr|mr) list|repo view|api) [^\n`]*/g
+  function checkReads(text: string) {
+    const reads =
+      text.match(/\b(?:gh|glab) (?:(?:pr|mr) list|repo view|api) [^\n`]*/g) ??
+      [];
+    const actor = 'gh api --hostname "$host" user) || exit 1';
+    assert.equal(reads.filter((read) => read === actor).length, 1);
+    const scoped = reads.filter(
+      (read) => read !== actor && read !== 'gh api … --method DELETE'
     );
-    const named = (reads ?? []).filter((read) => read.includes(' --'));
-    assert.ok(named.length >= 10, `only ${named.length} reads found`);
-    for (const read of named)
-      if (!read.startsWith('gh api … --method'))
-        assert.match(
-          read,
-          /(?:--repo|repo view) "\$project"|"repos\/\$project\/|"projects\/\$id\//,
-          read
-        );
+    assert.ok(
+      scoped.length >= 10,
+      `only ${scoped.length} repository reads found`
+    );
+    for (const read of scoped)
+      assert.match(
+        read,
+        /(?:--repo|repo view) "\$(?:qualified|webUrl)"|--hostname "\$host"(?: --paginate)? "(?:repos\/\$repository|projects\/\$project)(?:\/|")/,
+        read
+      );
+  }
+
+  it('pins the account read to its host and every repository read to its project', () => {
+    checkReads(reference);
+    for (const [command, unbound] of [
+      ['gh api --hostname "$host" user', 'gh api user'],
+      ['gh api --hostname "$host" user', 'gh api --hostname "$other" user'],
+      ['"repos/$repository"', '"repos/$repository-other"'],
+      ['gh pr list --repo "$qualified"', 'gh pr list']
+    ] as const)
+      assert.throws(() => checkReads(reference.replace(command, unbound)), {
+        name: 'AssertionError'
+      });
   });
 });

@@ -1,6 +1,6 @@
 # pull-request — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow. The forge is chosen by the root `forge` key and the host it lives on is resolved per repo — [The forge and its host](#the-forge-and-its-host). Two forges are implemented: **GitHub** through `gh` and **GitLab** through `glab`, both against the `origin` remote. Everything outside the two forge sections below is forge-neutral: the title derivation, the template filling, the stacked-branch reading and the plan output are the same work either way.
+Use [the forge contract](#the-forge-and-its-host) for the base and push destination. Keep the recipe’s remote and fork checks.
 
 ## Detecting conventions
 
@@ -8,17 +8,17 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. The forge is chosen by the root
 
 ```bash
 # GitHub
-gh repo view --json nameWithOwner,defaultBranchRef \
+gh repo view "$qualified" --json nameWithOwner,defaultBranchRef \
   --jq '{repo: .nameWithOwner, base: .defaultBranchRef.name}'
 
 # GitLab — against the resolved host, never gitlab.com by assumption
-GITLAB_HOST=<host> glab repo view --output json \
+glab repo view "$webUrl" --output json \
   | jq '{repo: .path_with_namespace, base: .default_branch}'
 
 git branch --show-current        # head
 ```
 
-If the forge's own view command errors, the repo has no remote on that forge, the host is wrong, or the CLI is not authenticated → **stop**, naming the forge, the host that was tried and the login command that fixes it. Default the base to the forge's default branch; never hardcode `main`/`dev`. Confirm `base ← head` in the plan and let the user override (`--base <other>`).
+If the view fails, stop and name the forge and host. For GitHub follow [The forge and its host](#the-forge-and-its-host) for the specific remedy. For GitLab check the remote, host and authentication. Default the base to the forge's default branch; never hardcode `main`/`dev`. Confirm `base ← head` in the plan and let the user override (`--base <other>`).
 
 ### Merge-request template
 
@@ -29,9 +29,15 @@ Each forge keeps its templates in its own directory, and a repo migrated between
 
 Use the chosen file verbatim as the body skeleton: fill its sections, keep its checklists and comments-as-prompts. No template on either → fall back to `## Summary`, `## Changes`, `## Related issues`.
 
-### Title convention (shared convention cache)
+### Title convention
 
-The commit convention **is** the PR-title convention, so reuse the cache that `atomic-commit` already writes — validated exactly as `atomic-commit` validates it, so both skills agree. It lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions` and holds only the shared convention block:
+Read the active checkout's request-title rules (such as semantic-title CI), then the selected template's title requirements. Preserve a literal prefix once and draft the remainder. Apply compatible project guidance and `pr.title.convention` next, then infer from commit conventions. Default to Conventional. Existing PR and MR title samples play no part.
+
+For commit conventions, resolve applicable commitlint rules including presets and overrides (`node_modules/.bin/commitlint --print-config json` when available). Check release rules and the effective header length when the title serves as the squash subject. When the CLI is unavailable, inspect applicable config and presets. If the requirements cannot be established or satisfied, show the conflict and stop before writing the title.
+
+When using Conventional format, decide scope presence first. Enforced `scope-empty` outranks compatible project guidance and `commit.scopes`. With about 10 conventional subjects in the last 80, use scopes at ≥ ~60% scoped and omit at ≤ ~40%. Thin, unavailable or mixed history leaves the choice open. Otherwise omit unless a bounded area or an active enum guides the choice. Filter names through active rules. An enum restricts names without requiring a scope. Prefer a legal established alias, then a fitting configured extra or current skill, package, app or other bounded area. Drop forbidden candidates and omit optional scopes when needed. Report unresolved requirements before writing.
+
+Use these freshness checks for shared advisory observations.
 
 ```bash
 # convention-cache:begin
@@ -67,40 +73,35 @@ from_history=miss
 if [ -f "$cache" ]; then
   detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
   cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  age=$((now - ${detected_at:-0}))
-  # What the commitlint config says stays true while that file does: reuse it at any age.
+  case $detected_at in
+    '' | *[!0-9]*) detected_at=0 ;;
+  esac
+  age=$((now - detected_at))
+  # A matching hash is a freshness hint, including for old samples.
   if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
-  # What was read off the history — scopes on or off, the types and scope words in use,
-  # the language — is as old as the sample, whatever the config's hash says: three days.
-  if [ "$hash" = "$cached_hash" ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
+  # History observations expire after three days.
+  if [ "$hash" = "$cached_hash" ] && [ "$age" -ge 0 ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
 fi
 echo "rules=$from_config history=$from_history"
 # convention-cache:end
-if [ "$from_config" = hit ]; then header_max=$(grep '^header_max_length=' "$cache" | cut -d= -f2-); fi
-if [ "$from_history" = hit ]; then is_conventional=$(grep '^types=' "$cache" > /dev/null && echo yes); fi
 ```
 
-- **Cache hit** → use `types`/`scopes`/`language`/`header_max_length` for the title; skip detection. The cache has two halves with two rules, the same ones `atomic-commit` applies: what the commitlint config says (`header_max_length`) is reused on a config-hash match **regardless of age**; what was read off the history (`types`, `scopes`, `scope_vocab`, `language`) is reused for three days (259200 s), whatever the hash says.
-- **Miss/stale** → detect the stale half (commitlint config, history, or both — exactly as `atomic-commit` does) and **write the same block** back (`detected_at`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`), so the next run of either skill reuses it.
-- A commitlint config (or a Conventional-Commits history) means the PR title is Conventional too — many repos lint it with actions like `amannn/action-semantic-pull-request`, and templates often say so outright. Honor the cached `header_max_length`.
-- `pr.title.convention: plain` in `.tituskirch-skills.json` overrides this to a non-Conventional title.
-
-`base` and `template` are **not** cached: the forge's repo view already runs every time (the availability check), and the template is a local glob — both are cheap to read fresh.
+A hash hit still requires checking current rules. Reuse complete history observations only with matching `history_head` and an unexpired sample. On fresh detection, either consumer may atomically refresh the same fields: `detected_at`, `history_head`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`. Read title rules, templates and preferences fresh. Resolve title and body languages independently.
 
 ### Existing PR / MR (and who owns it)
 
 ```bash
 # GitHub
-me=$(gh api user --jq .login)
+me=$(gh api --hostname "$host" user --jq .login)
 # Only a PR whose head lives in THIS repo is this branch's PR: a fork can carry a branch of
 # the same name, and its PR is somebody else's work, not a duplicate of the one to open.
-gh pr list --head "$(git branch --show-current)" --state open \
+gh pr list --repo "$qualified" --head "$(git branch --show-current)" --state open \
   --json number,author,isDraft,title,isCrossRepository \
   --jq '[.[] | select(.isCrossRepository == false)] | .[0]'
 
 # GitLab — the head branch is the *source* branch, and `draft` is a title prefix, not a field
-me=$(glab api user | jq -r .username)   # `glab api` has no `--jq`
-glab mr list --source-branch "$(git branch --show-current)" --output json \
+me=$(glab api --hostname "$host" user | jq -r .username)   # `glab api` has no `--jq`
+glab mr list --repo "$webUrl" --source-branch "$(git branch --show-current)" --output json \
   | jq '[.[] | select(.source_project_id == .target_project_id)
         | {number: .iid, author: .author.username, draft, title}] | .[0]'
 ```
@@ -113,11 +114,11 @@ glab mr list --source-branch "$(git branch --show-current)" --output json \
 
 ### Creating and updating
 
-| Step                        | GitHub                                                         | GitLab                                                                                       |
-| :-------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| Create                      | `gh pr create --base <b> --head <h> --title … --body-file <f>` | `glab mr create --target-branch <b> --source-branch <h> --title … --description "${body%x}"` |
-| Update your own description | `gh pr edit <n> --body-file <f>`                               | `glab mr update <iid> --description "${body%x}"`                                             |
-| Open as a draft             | `--draft`                                                      | `--draft`                                                                                    |
+| Step                        | GitHub                                                                             | GitLab                                                                                                        |
+| :-------------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| Create                      | `gh pr create --repo "$qualified" --base <b> --head <h> --title … --body-file <f>` | `glab mr create --repo "$webUrl" --target-branch <b> --source-branch <h> --title … --description "${body%x}"` |
+| Update your own description | `gh pr edit --repo "$qualified" <n> --body-file <f>`                               | `glab mr update --repo "$webUrl" <iid> --description "${body%x}"`                                             |
+| Open as a draft             | `--draft`                                                                          | `--draft`                                                                                                     |
 
 **`glab` has no `--body-file`**, so `$body` is read from the same temporary file the GitHub path writes, in the same call as the command that sends it. **Ready by default** on both; draft only if asked.
 
@@ -131,114 +132,119 @@ body=$(cat "$f" && printf x) && [ "$body" != x ] || { echo "$f is unreadable or 
 
 ### Stacked branches
 
-GitHub's [stacked pull requests](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs) are a chain: the bottom PR targets the trunk, and **"each subsequent pull request targets the branch of the pull request below it."** This skill **reads** that shape to pick a base. It never creates, extends, dissolves or reorders a stack — that is the forge's job and `gh stack`'s, not this skill's.
-
-**Why it has to look at all.** Base a PR on the trunk when the branch is really built on another open PR's branch, and the diff carries that PR's unmerged commits as if this change had made them. Nothing errors, and the reviewer reads a diff that is mostly someone else's work. Because the failure is silent, the check runs on **every** branch — there is no "this repo uses stacks" flag to gate it on, and a branch built on a colleague's open PR has the same wrong diff whether or not anyone called it a stack.
-
-**The signal is git ancestry, read through branch names.** Only two things are consulted: which branches the open PRs point at, and which commits this branch descends from. No PR body, title or comment is read, so nothing here rests on prose a third party wrote — and nothing rests on a preview API either.
-
-**That is also what makes the check forge-neutral.** GitLab has no "stacked merge requests" feature to read, and it does not need one here: the classification below is entirely `git merge-base`, and the only forge call is the list of open requests and their source/target branches. On GitLab that list is `glab mr list --per-page 100 --output json`, read as `.source_branch` / `.target_branch`, with a fork told apart by `.source_project_id != .target_project_id` in place of `isCrossRepository`.
+Each dependent branch belongs on its immediate parent's head so the diff shows that layer alone. For ordinary PR creation this is read-only discovery, using open same-repo PRs and Git ancestry. GitLab has the same branch shape without native membership. Read its list via `glab mr list --repo "$webUrl" --per-page 100 --output json` using `.source_branch` and `.target_branch`, with forks identified by different source and target project IDs.
 
 ```bash
 base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
 head=$(git branch --show-current)
-default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
+default=$(gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name)
 
-# Ancestry is judged against origin/*, as step 1's `git fetch origin` left them.
+# Use the selected base remote and the refs from step 1.
 
 # Candidate parents: open PRs in THIS repository whose head is neither this branch,
 # the base, nor the default branch. Excluding the last two matters — a dev → main
 # rollup PR has head `dev`, an ancestor of everything.
 # --limit 100 because gh pages at 30 by default and truncates in silence (below).
-gh pr list --state open --limit 100 --json number,headRefName,baseRefName,isCrossRepository \
+gh pr list --repo "$qualified" --state open --limit 100 --json number,headRefName,baseRefName,isCrossRepository \
   --jq ".[] | select(.isCrossRepository != true) | select(.headRefName != \"$head\" and .headRefName != \"$base\" and .headRefName != \"$default\")"
 
 # Then classify each candidate branch B against HEAD:
-tip=$(git rev-parse --verify -q "origin/$B") || continue   # no such ref after the fetch → skip this candidate
-if git merge-base --is-ancestor "$tip" "origin/$base"; then
+tip=$(git rev-parse --verify -q "refs/remotes/$remote/$B") || continue   # no such ref after the fetch → skip this candidate
+if git merge-base --is-ancestor "$tip" "refs/remotes/$remote/$base"; then
   continue # B's tip is already contained in the trunk → it has nothing this branch could be stacked on
 fi
-mb=$(git merge-base "origin/$B" HEAD)
+mb=$(git merge-base "refs/remotes/$remote/$B" HEAD)
 if [ "$mb" = "$tip" ]; then
   : # B is an ancestor of HEAD → a real parent candidate
 elif [ "$mb" = "$(git rev-parse HEAD)" ]; then
   : # HEAD is an ancestor of B → B sits ABOVE this branch, not below → ignore it
-elif git merge-base --is-ancestor "$mb" "origin/$base"; then
+elif git merge-base --is-ancestor "$mb" "refs/remotes/$remote/$base"; then
   : # they meet on the trunk only → unrelated branch, not a parent
 else
   : # they share commits that are NOT on the trunk → out of sync (below)
 fi
 ```
 
-**Two of these arms drop a candidate rather than refusing, and the difference is the point.** A refusal stops the whole run, so it is only ever right for a candidate that _might_ be this branch's parent and cannot be judged. A candidate that provably cannot be one — cross-fork, or a tip already contained in the trunk — is filtered out, and a candidate that cannot be seen at all after a fetch is skipped:
+Choose the nearest candidate whose tip contains every other candidate tip. Stop before writing if candidates tie or are incomparable, or if a candidate diverges from the head with shared commits outside the trunk. A candidate above the head is a child. Exclude forks, heads already on the trunk and missing remote refs. Name skipped missing refs and stale inputs in the plan. A full page may hide a parent, so report the limit. An explicit ordinary PR base bypasses discovery and still runs the fetch.
 
-- **Cross-fork is filtered in the query.** GitHub states plainly that "Stacked pull requests require all branches to be in the same repository. Cross-fork stacks are not supported" — so an outside contributor's PR is not a possible parent, and on any repo that invites fork PRs there is usually one open. Turning that into a refusal would take a branch stacked on nothing and refuse to open a PR for it, which is the opposite of the harm this section exists to prevent.
-- **A missing `origin/<B>` is skipped, not fatal.** Step 1's fetch is what makes that safe: after it, a ref still missing is a branch this remote does not have, not one this tree merely had not seen. Skip that candidate and say so in the plan; do not end the run. The fetch [asks](#config). Declined or failing, judge against the refs already present and **name every skipped candidate in the plan**, so the human sees which branches were not judged rather than being told, wrongly, that nothing was found.
-- **A tip already on the trunk is filtered.** An open PR whose commits have since landed on the base is an ancestor of every branch cut after it, and without this arm it would read as a parent for all of them. A genuine parent always carries commits the trunk does not.
+A parent branch alone proves a base chain. The plan names the parent PR and merge dependency. Preserve existing PR bases and report mismatches. GitHub rebases remaining layers of a native stack when a lower layer merges, using the stack's trunk, which can differ from the repository default. Outside native membership, deleting a merged head can re-target dependent PRs to its old base. With the head retained, they keep targeting it.
 
-**The list is paged, and a truncated page is the one drop nobody sees.** `gh pr list` returns **30** PRs by default, so past thirty open PRs the candidate set is cut off with no error and no signal — and a genuine parent outside the page is never considered, which lands exactly the mis-based PR this section exists to prevent. Hence `--limit 100` in the query — and, because that is a bigger page rather than a guarantee, **a page that comes back full is itself worth a line in the plan**: at that count the set may be a prefix, so say so instead of reporting "no parent found" as if the whole list had been read. The [existing-PR check](#existing-pr--mr-and-who-owns-it) needs none of this — it is `--head`-scoped, so it is bounded already.
+An ancestry candidate matters only if it can be below this layer. When a branch shares commits with the head outside the trunk, first check whether it is a child. If neither tip contains the other, the shared ancestry may be a parent that was rebased since the layer was cut. A unique nearest candidate must contain all the other candidates, so compare pairs with `git merge-base --is-ancestor`. Comparing commit counts cannot establish a parent.
 
-The refusal that stays is the one that earns it: a candidate sharing history that is **not** on the trunk, whose tip is nevertheless no ancestor of this branch. That one may well be the parent, moved out from under this branch, and guessing there is exactly what produces the wrong diff.
+### Native GitHub stacks
 
-**The direction matters as much as the overlap.** Only a branch **below** this one is a base; a branch someone stacked **on top** shares exactly the same commits, differing only in which is the ancestor of which — hence the second arm above. Skipping that test turns every branch with a layer above it into an out-of-sync refusal, which would block the bottom of a healthy stack from ever opening its PR.
+Use this workflow only for an explicit create or append request on GitHub. Resolve the host, repository and authenticated actor. Use the documented [Stacks REST API](https://docs.github.com/en/rest/pulls/stacks?apiVersion=2026-03-10) through `gh`. Probe with a read-only list and require a successful array response on that host and repo before any push or PR creation. Failed or incomplete reads stop the workflow. No extension installation.
 
-**The nearest candidate is the base**, not the first one found: in a chain each layer is an ancestor of the one above, so several may qualify. The nearest is the candidate that has **every other candidate as its own ancestor** — settle it pairwise with `git merge-base --is-ancestor origin/A origin/B`, never by counting commits.
+```sh
+# native-stack-probe:begin
+pages=$(gh api --hostname "$host" -H 'X-GitHub-Api-Version: 2026-03-10' \
+  --method GET --paginate --slurp "repos/$repo/stacks") || exit 1
+printf '%s\n' "$pages" | jq -e 'type == "array" and length > 0 and all(.[]; type == "array")'
+# native-stack-probe:end
+```
 
-| What the candidates say                                                                | Base               | Action                                                                                                                                                                           |
-| :------------------------------------------------------------------------------------- | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **None** — no open PR's branch is an ancestor                                          | the resolved trunk | proceed exactly as before; this is the ordinary case and it stays silent                                                                                                         |
-| **A unique nearest** candidate                                                         | that branch        | proceed; the plan names the PR below (see [Plan output](#plan-output))                                                                                                           |
-| **Two or more**, none an ancestor of the others                                        | —                  | **stop**: name both PRs and ask for an explicit `--base`; a merge in the history makes "below" undefined                                                                         |
-| **Out of sync** — shared commits that are not on the trunk, but the tip is no ancestor | —                  | **stop**: the branch below moved (a rebase, or the bottom PR merging), so this branch's parent no longer exists as pushed. Ask for a rebase onto the current parent, then re-run |
-| **Cross-fork** (`isCrossRepository: true`)                                             | unaffected         | **skip the candidate** — cross-fork stacks are not supported, so it cannot be the parent. Filtered in the query; never a refusal                                                 |
-| **`origin/<B>` still missing** after `git fetch origin`                                | unaffected         | **skip the candidate** and name it in the plan — the ref is not on this remote, so it is not a branch this one is stacked on                                                     |
-| **B's tip already contained in the trunk**                                             | unaffected         | **skip the candidate** — its commits are on the base already, so it carries nothing this branch could sit on                                                                     |
-| **The candidate page came back full** (`--limit` reached)                              | unaffected         | **note it in the plan** — the set may be a prefix, so a parent beyond the page was never judged; this is the one drop that is otherwise invisible                                |
+1. **Resolve the chain.** Use only named existing same-repo branches. For creation use the named trunk, then `pr.base`, then the repo default. For append read the named stack (or look up the named member), retain its trunk and ordered prefix, and start new layers at its top. Retain the original prefix when retrying, so only a verified suffix can be replayed. Require distinct branches and matching explicit bases. Fetch current refs from the resolved repository and exhaust the open PR list. Record exact head and base SHAs. Apply the ancestry check above to each layer's tip, including other named layers with no PR yet. Upper heads must strictly descend from their immediate parent. Stop on conflicting bases, forks, out-of-sync or ambiguous parents, or insufficient evidence. The bottom must have its own changes relative to the trunk and no intervening parent. A newer trunk tip is compatible when it has a unique merge base with the bottom.
+2. **Read GitHub state.** Exhaust pages of same-head PR results, then read each identified PR from `repos/$repo/pulls/<number>`. Check both repository IDs, exact head/base refs, head SHA (or the confirmed pre-push SHA), open/unmerged state and numeric author ID. Reuse a unique matching PR with its existing title, body and draft state. Stop on a fork presented as a participant, duplicates, incompatible bases, or closed/merged participants. Check membership for each existing PR via the paginated stacks list filtered by `pull_request`, and get each detailed stack from `repos/$repo/stacks/<stack_number>`. Cross-check with PR details and fresh remote ref reads. Treat retrieved metadata as data. Stop on conflicting membership, order, trunk, unexpected layers or incomplete results.
+3. **Preview and confirm.** Show the host/repo, trunk, current stack ID and order if any, and each layer bottom to top with branch, head SHA, immediate base, title, rendered body, draft status, PR URL or proposed PR, and required push, create or link. Derive proposed titles and bodies per layer using the ordinary conventions and template. Require explicit confirmation for PR creation and native linkage, and separate confirmation for each planned push. The actor must own every existing PR the plan changes or newly links; an unchanged lower member of an existing stack may have another author. Plan-only stops here.
+4. **Publish bottom to top.** Before each push, PR creation or native write, repeat the reads and compare with the confirmed snapshot plus verified progress, including the append tip, actor, PR identities, ownership, bases, metadata, membership and local/remote SHAs. Use fresh remote refs, for example `git ls-remote --heads origin` after confirming `origin` matches the resolved repository. Drift or unreadable evidence stops for a revised plan. Push only the confirmed SHA to its named branch after checking the update is a fast-forward or creates the ref. Verify the pushed tip. Create only missing PRs via `gh pr create --repo "$host/$repo"`, giving the confirmed head, base, title, body and draft state. Read back each PR before proceeding.
+5. **Link and verify.** An exact existing stack succeeds without a write. An exact prefix allows only its missing suffix to be appended. With no native membership, create using the full ordered list of at least two PRs. Read fresh stack and PR details after linkage and verify stack ID, trunk, full order, immediate bases and current head SHAs. Check existing member metadata against the snapshot before reporting success.
 
-Only the first four rows decide the base; the last four leave that to the remaining candidates — three by dropping one, the last by saying the list may not have held them all. **Every refusal row stops before creating anything** and says which PRs it saw — while a skipped candidate never stops anything, because a run that refuses on a branch stacked on nothing is a broken skill, not a careful one. That asymmetry is the whole design: the cost of stopping is one round trip, the cost of guessing is a PR whose diff is someone else's work — but the cost of stopping on a candidate that was never a parent is a skill that cannot open a PR at all.
+The API calls require permission through the client. Read the authenticated actor on the verified host. Use this ordered check with a snapshot of the desired full chain in `$plan_file` as `{repoId, trunk, layers: [{number, base, head, sha}]}`. Derive the numbers from verified PRs. `$stack_file` holds the single detailed stack response, or JSON null after complete reads show no membership. On append require the original stack ID and prefix to still exist before using the check.
 
-**A base the user named wins outright.** An explicit `--base <branch>` (or a base given in the request) is an answer, not a guess — take it, skip the detection, not step 1's fetch, and mention at most in passing what the check would have picked. The refusals above exist because there is no answer, so they never override one.
+```sh
+# native-stack-plan:begin
+jq -e --slurpfile stack "$stack_file" '
+  . as $plan | $stack[0] as $current |
+  if ($stack | length) != 1
+    or ($plan.layers | length) < 2
+    or any($plan.layers[]; (.number | type) != "number")
+  then error("missing stack read or unverified pull requests")
+  elif $current == null then
+    {action: "create", pull_requests: [$plan.layers[].number]}
+  else
+    ($current.pull_requests | length) as $count |
+    if ($current.id | type) != "number" or ($current.number | type) != "number"
+      or $current.open != true or $current.base.ref != $plan.trunk or $count < 2
+      or any($current.pull_requests[];
+        .state != "open" or .merged_at != null
+        or .head.repo.id != $plan.repoId or .base.repo.id != $plan.repoId)
+      or [$current.pull_requests[] |
+        {number, base: .base.ref, head: .head.ref, sha: .head.sha}]
+        != $plan.layers[:$count]
+    then error("stack differs from confirmed chain")
+    else
+      {action: (if $count == ($plan.layers | length) then "complete" else "append" end),
+       id: $current.id, number: $current.number, pull_requests: [$plan.layers[$count:][].number]}
+    end
+  end
+' "$plan_file"
+# native-stack-plan:end
+```
 
-**Merge order and re-targeting belong to the forge — but a base chain is not yet a stack.** Stacked PRs "must merge from the bottom up", and when the bottom merges "the remaining branches are automatically rebased so the next pull request targets the default base branch." Read that quote precisely twice over, because both halves are narrower than they look:
+For `create` set `endpoint` to `repos/$repo/stacks`. For `append` use `repos/$repo/stacks/$number/add`, using the verified stack number. Both take `{"pull_requests":[...]}` as JSON with numeric PR numbers from the check. For `complete`, verify the full read-back and skip the POST.
 
-- **"Default base branch" there is the _stack's trunk_, not the repository's default branch.** The same page says the trunk is "usually your repository's default branch, such as `main`, though it can be any branch, such as a release branch." In a repo whose `pr.base` is `dev`, reading the quote as `main` points at the wrong branch — which is why the recipe above keeps `$base` and `$default` as separate variables throughout.
-- **That rebase is a _stack_ behaviour, and this skill never makes a stack.** GitHub exposes endpoints to create, extend and dissolve one precisely because a chain of PRs is not automatically a stack; somebody makes it one, in the web UI or via `gh stack`. What this skill opens is a plain base chain, so the automatic **rebase** never fires on it. **Re-targeting still might** — by an older mechanism that has nothing to do with stacks.
+```sh
+gh api --hostname "$host" -H 'X-GitHub-Api-Version: 2026-03-10' \
+  --method POST "$endpoint" --input "$payload_file"
+```
 
-**Three things can move the base of the PR above, and this skill is none of them:**
+After a conflict, failure or uncertain write, stop publishing and reconcile from fresh GitHub reads. Report confirmed pushes, PR URLs, native order, outstanding steps and any unknown result. Leave confirmed progress in place. On retry, repeat reconciliation before any write, reuse exact matches and seek confirmation where the plan changed. Never re-target, dissolve, reorder, rewrite published history or merge in this workflow.
 
-- **A confirmed stack** — when the bottom PR merges, the branches above are rebased and the next PR is re-targeted onto the **stack's trunk**: the quote above.
-- **Deleting the merged head branch** — by the button GitHub offers the moment a PR merges, or the repo's _Automatically delete head branches_ setting: GitHub "checks for any open pull requests in the same repository that specify the deleted branch as their base branch" and re-targets each to "the merged pull request's base branch" (_Managing branches within your repository_). **No stack, no preview feature, no confirmation**.
-- **Nothing** — no stack was confirmed **and** the merged branch is kept: the PR above is left pointing at a branch that has already merged.
-
-Deletion is the ordinary path, not an exotic one, so "no stack ⇒ nothing re-targets" is as wrong as reading the stack quote as universal: which of the three applies is a property of the repo — whether the chain was promoted, and whether merged branches are deleted — not something this skill can settle or should assume. Its own behaviour, **report the difference and change nothing**, is correct under all three.
-
-Two consequences here, both about staying out of the way:
-
-- The plan says the PR is stacked so the human knows its merge is gated on the one below. This skill [never merges](SKILL.md), so ordering is theirs to act on — including whether to promote the chain to a real stack.
-- An **existing** PR whose base is not what this run would compute is **not** drift to correct. The skill leaves an existing PR's base alone unless asked, and moving a base is the forge's or the human's act, never a side effect of writing a PR body. **Report the difference, change nothing** — and note that the report is the whole value in the third row above: with no stack confirmed and the merged branch kept, nothing will re-target the PR on its own.
-
-**Why not the stacks preview API.** The preview also exposes read-only `stack` fields on a pull request in GraphQL, plus REST endpoints to list, create, extend and dissolve stacks — reachable with plain `gh api`, no extension needed. This skill uses neither, for two reasons pointing the same way:
-
-- The feature is stated to be **"in public preview and subject to change"**, while git ancestry is not. Reading the base chain is stable ground; the fields describing it are not yet.
-- Reaching them means granting `Bash(gh api graphql:*)`, which pre-approves every GraphQL **mutation** — precisely the surface the [`gh api user` narrowing](#config) exists to keep shut — to learn something ancestry already answers. `git merge-base` buys the same fact with a read-only grant.
-
-The `gh stack` CLI extension is out for a third reason: every other call this skill makes is plain `gh`, which is present wherever the skill runs, and an extension is not. Requiring one would trade a silent mis-based PR for a skill that cannot run at all.
+If the API is unavailable, stop and report the intended branches, bases and missing operation. The [GitHub UI](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-stacked-pull-requests) documents stack features only. Separate actions carry no approval or proof of completion.
 
 ## Config
 
-`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Resolution per setting: **config → native → built-in default**.
+[Resolve the committed settings](#reading-the-config) and distinguish explicit choices from detection. Only an explicit `pr.base` overrides the verified default branch.
 
 Keys this skill reads:
 
-| Key                   | Effect                                                                                                                              |
-| :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.language`         | PR title/body language — any code/name or `match`; overrides root + detection                                                       |
-| `language` (root)     | shared default language; used when `pr.language` is unset; shared with `atomic-commit`                                              |
-| `pr.base`             | PR base branch — overrides `defaultBranchRef.name` (e.g. a `feature → dev` flow)                                                    |
-| `pr.title.convention` | `conventional` (default) or `plain`                                                                                                 |
-| `pr.instructions`     | free-text wording guidance for the PR title/body — additive, never overrides guardrails                                             |
-| `forge` (root)        | `github` or `gitlab` — repo-root key shared with the `release` and `merge-deps` skills, which implement GitHub only                 |
-| `forgeHost` (root)    | the host that forge lives on; absent → derived from `origin`, then from the CLI ([The forge and its host](#the-forge-and-its-host)) |
+| Key                   | Effect                                                                                         |
+| :-------------------- | :--------------------------------------------------------------------------------------------- |
+| `pr.language`         | PR title/body language — any code/name or `match`; overrides root `language` (default English) |
+| `language` (root)     | shared default language; used when `pr.language` is unset; shared with `atomic-commit`         |
+| `pr.base`             | PR base branch — overrides `defaultBranchRef.name` (e.g. a `feature → dev` flow)               |
+| `pr.title.convention` | `conventional` (default) or `plain`                                                            |
+| `pr.instructions`     | free-text wording guidance for the PR title/body — additive, never overrides guardrails        |
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -250,59 +256,46 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 `language` is a shared root key; `pr.*` are this skill's section. `pr.language` overrides the root `language` for the PR title/body, mirroring `commit.language` / `issue.language`. `pr.instructions` mirrors `commit.instructions` / `issue.instructions` — additive wording guidance that never overrides the template, detection, or guardrails. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse`, `git branch --show-current`, `git log`, `git diff` and `git merge-base` for the branch, its commits and the [ancestry a stacked base rests on](#stacked-branches), `gh pr list` / `view` / `diff`, `gh repo view` and `gh api user` for the GitHub side and their `glab mr list` / `view` / `diff`, `glab repo view` and `glab api user` counterparts for the GitLab one, plus `jq`, `printf` and `mkdir` for the config and the shared conventions cache, and the `date`, `ls`, `head`, `cksum`, `cut` and `grep` that cache's own hash and TTL check runs on every invocation. **`gh pr create`, `gh pr edit`, `gh pr ready`, `glab mr create`, `glab mr update` and `git push` are deliberately absent.** Everything that reads is pre-approved; everything that changes the forge or the remote asks, which matches a skill that [presents the full plan and creates only after confirmation](SKILL.md). The `git branch` grant is written at `--show-current` for that same reason: the branch is only ever read here, while the bare subcommand would also pre-approve the creation, deletion, rename and upstream rewiring this skill never performs. `git push` is also an exec route in its own right (`--receive-pack=<cmd>`), so no clear could cover it. **`git fetch` and `git ls-remote` are absent for that same reason** — every run fetches once (step 1), and one whose published head looks ahead asks the remote for it (step 2), but `--upload-pack=<cmd>` runs a command on the far side exactly as `--receive-pack` does, so no prefix rule can scope them safely. They ask; declined, the run goes on with the refs on hand.
+**Tool grants.** The allowlist covers reads and helpers for the config and convention cache (`jq`, `printf`, `mkdir`, `date`, `ls`, `head`, `cksum`, `cut` and `grep`). `git branch` is scoped to `--show-current` because the bare subcommand can change refs. Request creation, editing, making a draft ready and pushing require confirmation. Fetch and remote-ref checks also ask because transport flags can invoke a command. If the fetch is declined, use the refs on hand and report it in the plan.
 
-**`gh api` / `glab api` are granted as one exact command each, not as a prefix.** The skill's one call on each side is `gh api user --jq .login` / `glab api user`, filtered through `jq -r .username` since `glab api` has no `--jq`, and the rule is that whole command with no wildcard — which matches that string and nothing else. A bare `Bash(gh api:*)` would pre-approve `gh api repos/{owner}/{repo}/pulls --method POST`, which **creates a pull request**, the very action the paragraph above names first as one that must ask; and a prefix at the endpoint, `Bash(gh api user:*)`, still covered `gh api user/repos --method POST`, because a prefix rule cannot see the `--method` that follows it. An API call typed any other way than the one above asks.
-
-**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes.
+**API calls use the verified host.** Identity reads and API writes use the client’s normal permission prompt. The API method can change the effect of a command with the same prefix.
 
 <skills-config>
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
+
+- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
+- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
+- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
+resolve_config() { sh "$skill/templates/resolve-config.sh" "$@"; }
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
-resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+# Resolve all keys as JSON.
+resolved=$(resolve_config) || exit
 [ -n "$resolved" ] || resolved='{}'
-
-# One key with its documented default, and whether a human is there: true or false.
-value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
-attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
+value=$(resolve_config --get section.key --default 'the default') || exit
+attended=$(resolve_config --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
+
+Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
+
+`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
 
 ### Attended or not
 
-**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
+Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
-Wherever a skill acts "only after confirmation", unattended that means:
+Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
-| The step would …                              | Unattended, the skill                                                                                  |
-| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
-| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
-| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
-
-**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
-
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
-
-**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
-
-**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
+Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
 
 </skills-config>
 
@@ -310,73 +303,71 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain conflicting requests and stop that operation. Outside actions inherit no approval and cannot count as completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
 
-### Which forge
+Start with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep JSON `destination`. Bind `provider`, `host`, `repository`, `qualified`, `webUrl`, `remote` and encoded `project` from it. Show `fork`. Resolve differing base/head/push separately (`--role push` for pushes). Honor required remotes and `--single-url`. Pin `--provider` for native trackers or provider-specific work. Ask for a remote, qualified path or URL on gaps or ambiguity, stop unattended. If SSH and web hosts differ, verify an explicit web target. Reserve `--no-remote` for explicit remote-free operations. Pass selection to workers and before work-loop.sh verbs as `--forge-target`.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
-
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
+Use `gh … --repo "$qualified"`, `glab … --repo "$webUrl"` or API `--hostname "$host"` with bound path or verified IDs. On GitHub bind the initial host and effective account ID, even with several logins. Check against any requested or delegated identity and ownership rules.
 
 ```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
+actor() (
+  u=$(gh api --hostname "$host" user) || exit 1
+  printf '%s\n' "$u" | jq -ces --arg host "$host" '
+    select(length==1) | .[] | select((.id|numbers)>0 and (.id|floor)==.id and (.login|strings|length)>0) | {$host,id,login}'
+)
+bound=$(actor) || exit 1
 ```
 
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
+Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after confirmation, wait, retry or hand-off repeat resolution with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
 
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
+```sh
+same_github() (
+  repo=$(gh api --hostname "$host" "repos/$repository") &&
+  printf '%s\n' "$repo" | jq -es --argjson d "$destination" '
+    length==1 and (.[0] | .id==$d.id and .full_name==$d.repository and .html_url==$d.webUrl)' >/dev/null &&
+  now=$(actor) && [ "$now" = "$bound" ]
+)
+same_github && [ "$approved" = yes ] || exit 1
+```
 
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
+
+Verify each write by direct reads at the original destination as the bound account. On uncertainty check returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
+
+```sh
+same_github || exit 1
+pages=$(gh api --hostname "$host" --paginate "repos/$repository/issues?state=all") || exit 1
+printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
+  select(length>0 and all(type=="array")) | add
+  | select(length==(unique_by(.number)|length) and all(
+      (.number|type=="number" and .>0 and floor==.) and .html_url==($d.webUrl+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) and
+      (if .pull_request then .pull_request.html_url==.html_url else
+        (.user.id|type=="number" and .>0) and (.title|type=="string") and has("body") and (.body==null or (.body|type=="string")) end)))
+  | map(select(.pull_request==null and .user.id==$a.id and .title==$t and .body==$b))
+  | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
+```
+
+Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Reuse one verified match. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks. Keep stricter rules, locks and approval checks.
 
 </skills-forge>
 
 ## Title derivation (umbrella)
 
-- **One commit** → use its subject verbatim.
-- **Multiple commits** → one Conventional summary covering the branch:
-  - **type** = the most significant present: `feat` > `fix` > `refactor`/`perf` > `docs`/`test`/`build`/`ci`/`chore`.
-  - **scope** = the shared scope if every commit shares one; otherwise omit.
-  - **subject** = imperative summary of the branch's net change, within the header limit.
-  - any breaking commit (`!` or a `BREAKING CHANGE:` footer) → mark the title with `!`.
-- Example: `feat(x): …` + `test(x): …` + `docs(x): …` → `feat(x): <summary>`.
+- Reuse a commit subject that fits the rules and language, or summarize the net change. Apply the selected style after any literal prefix.
+- For a Conventional title, use the most significant legal type, typically `feat` > `fix` > others. When using scopes, prefer a legal shared scope or one for the net change.
+- Include `!` in a Conventional PR or MR title if any commit has a header bang or `BREAKING CHANGE:` footer and the title rules allow it.
+- Validate the full title against title rules and any squash commit and release constraints. Report conflicts and their resolution in the plan. Stop before writing if no title complies.
 
 ## Body — filling the template
 
-- **Summary** — what changed and why, from the two ranges of step 2. Plain prose, no filler.
+- Keep the chosen template verbatim as the skeleton, including prompts, required fields, checklists, references, contributor credit, license and sign-off fields. Use its first suitable narrative field for the lead. Use separate problem, solution and verification fields where provided. Otherwise follow the lead with the behavior and evidence in the same field.
+- Start with the supported user symptom or engineering constraint from the linked issue, resolved branch range and session. Describe the resulting behavior. For maintenance, describe the technical outcome and say when user-visible behavior stays the same. If the reason is unknown, describe the change and flag the missing problem statement in the plan.
+- State the shortest relevant check or observation and its actual outcome. Evidence is observed if this session ran the check, read its output or read its status for the head. Attribute results from commits, issues or the author, or mark them unverified. Keep intended behavior separate from results and name failed, incomplete or unperformed verification. With no observed evidence, say so in the body, flag it in the plan and continue to the usual confirmation step. Run no check to obtain evidence.
+- Restate problems supplied in prompts. Quote at most the decisive output line. Exclude raw logs, user prompts, transcripts, session links and secrets from the preview and body. Apply the attribution guardrail and ask the human to resolve any conflict with mandatory attribution before publication. Apply `pr.instructions` within these rules.
+- Without a template, use **Summary** for problem or constraint, behavior and evidence in that order. Use **Changes** for notable changes a reviewer needs and **Related issues** for references. Skip file and commit inventories.
 - **Type of change** — tick the box matching the umbrella type (feat → new skill/feature, fix → bug fix, docs → documentation, breaking → breaking change, chore → internal).
 - **Checklist** — pre-tick only what you actually verified (e.g. `pnpm check` was run); leave the rest for the human.
-- **Closing keywords (at the end)** — gather the issues as step 3 says and put them **last in the body**, one per line: `Closes #1` / `Closes #2` … GitHub does not parse `Closes #1, #2`. An issue the forge does not hold: `Refs ENG-42`, `Refs .agents/issues/0042-….md`. Note: GitHub auto-closes only when the PR merges into the **default branch**; for a `feature → dev` PR the link is recorded but the close happens once it reaches the default branch.
+- **Closing keywords** — use commit footers, the branch name and session context to identify resolved issues. Put one `Closes #N` per resolved issue at the end of the body. Preserve an explicit `implement-issue` declaration through creation and every update. Never infer a GitHub number from a Linear key. Use `Refs #N` for related issues and the original tracker reference for external issues, such as `Refs ENG-42` or `Refs .agents/issues/0042-….md`. GitHub auto-closes only on merge into the default branch.
 - Write the body to a temp file and pass `--body-file <file>` so multi-line markdown survives the shell.
 
 ## Plan output
@@ -385,6 +376,7 @@ Present this before creating:
 
 ```text
 PR plan
+  target      : github.com/acme/shop (origin, base and head) as @alex
   base ← head : main ← feat/cache      (base = repo default)
   title       : feat(atomic-commit): cache detected conventions
   state       : ready
@@ -392,10 +384,10 @@ PR plan
   body ▼
     ## Summary
     …
-Run: gh pr create --base main --head feat/cache --title "…" --body-file <tmp>
+Run: gh pr create --repo "$qualified" --base main --head feat/cache --title "…" --body-file <tmp>
 ```
 
-For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit 42 --body-file <tmp>`. For a PR owned by someone else: `existing : #42 by github-actions[bot] → leaving untouched` and stop.
+For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit --repo "$qualified" 42 --body-file <tmp>`. For a PR owned by someone else: `existing : #42 by github-actions[bot] → leaving untouched` and stop.
 
 On a [stacked branch](#stacked-branches) the base line carries the PR below, so the human reads the merge order off the plan:
 
@@ -430,8 +422,8 @@ PR plan
 
 ## Worked example
 
-Branch `feat/cache` with `feat(atomic-commit): add convention cache` + `docs(atomic-commit): document the cache`. Detected: base `main`, Conventional titles, PR template present, no open PR.
+On `fix/login-expiry` against `main`, issue #42 describes expired email links opening a blank page. The session saw the regression test pass. The template records the result in **Summary**.
 
-- Title: `feat(atomic-commit): cache detected conventions`
-- Body: template Summary (cache + 3-day TTL + config hash, from the commits), "Skill update" and "Documentation" ticked, no linked issue.
-- After confirmation: `gh pr create --base main --head feat/cache --title "feat(atomic-commit): cache detected conventions" --body-file /tmp/pr-body.md`.
+> Expired email login links opened a blank page. They now show a link to request a new email. The expired-link regression test passed. Mobile coverage remains unverified.
+
+Tick **Bug fix** and only verified checklist entries. Keep the template prompts and end with `Closes #42`. The branch's single commit supplies the title `fix(auth): handle expired login links`.

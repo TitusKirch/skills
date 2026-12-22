@@ -1,0 +1,18 @@
+skill	refine-issue
+core	resolve-config	4	shared	tituskirch-core
+core	work-loop	3	shared	tituskirch-core
+core	worklock	3	shared	tituskirch-core
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
+file	templates/work-loop.sh
+file	templates/worker-guard.py
+file	templates/worklock.sh
+file	trackers/github.md
+file	trackers/gitlab.md
+file	trackers/linear.md
+file	trackers/local.md
+optional	decide	decide	sibling
+optional	grilling	grilling	external
+optional	implement-issue	implement-issue	sibling
+optional	issue	issue	sibling

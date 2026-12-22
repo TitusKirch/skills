@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
   "title": "TitusKirch skills config",
-  "description": "Optional, committed config shared by the TitusKirch skills (atomic-commit, pull-request, issue, release, merge-deps, prune-branches, work-issue, work-queue, write-docs; update-deps and handoff read shared keys only). Place at the repo root as .tituskirch-skills.json. Absent → skills behave on detection/native defaults only. Resolution per setting: config → native → built-in default.",
+  "description": "Choose one optional project config, either a committed .tituskirch-skills.json, .yaml or .yml at the repository root or a separately confirmed private file. Omitted settings use unambiguous project facts or common defaults. Detection and private preferences grant no permission. Standing repository approvals require pushed config and revalidation of the destination, scope and revision. Pushed refusals still apply.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -10,60 +10,41 @@
       "type": "string",
       "description": "Optional pointer to this schema for editor validation."
     },
-    "forge": {
-      "type": "string",
-      "enum": ["github", "gitlab"],
-      "default": "github",
-      "description": "Code forge for the forge-bound skills — where pull requests (GitLab: merge requests) and releases live. github is driven by the gh CLI, gitlab by glab. This is the single home for the forge axis; the issue tracker is a separate axis (issue.tracker / work.tracker). Not every forge-bound skill implements every forge: pull-request, prune-branches and merge-deps speak both — merge-deps needs mergeDeps.gitlab.bot on GitLab, since its queue's author is not a constant there — while release is GitHub-only and says so when it meets another forge rather than degrading silently."
-    },
-    "forgeHost": {
-      "type": ["string", "null"],
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
-      "description": "The host this repo's forge lives on — a bare hostname with an optional port (gitlab.example.com, github.example.com:8443), never a URL and never a path. Self-hosted GitLab is the normal GitLab deployment and GitHub Enterprise has the same shape, so which host a repo talks to is a per-repo fact and must never be resolved once and reused across repos. null or absent means derive it — the origin remote's host first (a repo-level fact), then whatever the forge CLI is already authenticated against (glab's GITLAB_HOST or configured hostname, gh's GH_HOST or hosts.yml). Authentication is never duplicated here: this key names the host, the CLI holds the credentials."
-    },
     "language": {
       "$ref": "#/$defs/language",
-      "description": "Shared default message/title/body language for all skills. Overridable per skill section."
+      "description": "Default language for messages, titles and bodies. Each section can override it.",
+      "default": "en"
     },
     "verify": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+      "description": "Project check command shared by all skills. Omit it or use null for detection. An unresolved check remains unrun and cannot pass. For isolated verification, the runner installs the lockfile of the revision under test. A distinct mergeDeps.verify still runs after the project check.",
+      "pattern": "\\S"
     },
     "verifyRefs": {
       "$ref": "#/$defs/verifyRefs",
-      "x-repoLocalLayer": true,
-      "description": "The Git refs this repo's checks read (origin/dev, origin/main). The committed value is the shared default. The repo-local file can supply or replace the list. Every gate carries the effective refs as last fetched, with full names and history. Each ref must resolve or the gate is unavailable. An absent, null or empty effective list yields a snapshot without Git metadata."
+      "description": "Git refs the checks require, such as origin/dev and origin/main. Each must resolve. The isolated runner carries their last fetched history. Omit the list or use null or [] for a snapshot without Git metadata."
     },
     "verifyTiers": {
       "$ref": "#/$defs/verifyTiers",
-      "description": "Narrower gates beside the root verify key, which review-issue may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by review-issue, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and implement-issue always runs it before it pushes. A tier can return a change but never accept one: before a done the review runs the full gate too. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
+      "description": "Ordered narrower gates for worktree requests. Review runs the first tier covering the whole diff, then the full local gate before acceptance unless verifyCi applies. With verifyCi, implement also runs the tier for an eligible bound request. Shared branches keep the full local gate. Absent or null means no tiers."
+    },
+    "verifyCi": {
+      "$ref": "#/$defs/verifyCi",
+      "default": false,
+      "x-feature": {
+        "id": "ci-verification",
+        "summary": "The work loops use local verification tiers and require proof of the equivalent full suite from CI on an eligible pull request head.",
+        "recommend": "no",
+        "since": "0.45.0"
+      }
     },
     "trustedBots": {
       "$ref": "#/$defs/trustedBots",
       "description": "Allowlist of automated authors (apps and bots) the third-party-reading skills may treat as authoritative — a repo-level trust fact, empty by default. Lives at the root, not in a skill section, because several skills share it and it must not be withdrawn by disabling one of them."
     },
-    "grillWith": {
-      "$ref": "#/$defs/grillWith",
-      "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart. It applies to attended runs only: attended: false turns every interview off whatever this key says."
-    },
-    "featuresOffered": {
-      "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$",
-      "description": "The version of the feature catalogue (configure-tituskirch-skills's templates/features.json) that the last attended feature offer showed — written by configure-tituskirch-skills alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
-    },
-    "attended": {
-      "type": "boolean",
-      "default": true,
-      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the approved label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
-      "x-privateLayer": true
-    },
-    "launcher": {
-      "$ref": "#/$defs/launcher"
-    },
-    "agents": {
-      "$ref": "#/$defs/agents"
+    "grilling": {
+      "$ref": "#/$defs/grilling"
     },
     "preview": {
       "$ref": "#/$defs/preview"
@@ -91,7 +72,7 @@
       ]
     },
     "release": {
-      "description": "release skill settings, or false to disable the release skill for the repo. Drives release-please or release-me; the release tool itself is detected from the repo, never configured here.",
+      "description": "Settings for the detected release tool (release-please, release-me or bumpthis). Use false to disable the skill. Default-branch merges and releases require human approval.",
       "oneOf": [
         {
           "$ref": "#/$defs/releaseShape"
@@ -100,49 +81,6 @@
           "const": false
         }
       ]
-    },
-    "syncTemplate": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["tag"],
-      "description": "sync-template's committed record of the scaffold template (TitusKirch/scaffold) in this repo — written by sync-template alone, after a confirmed sync, and by no other skill. It is a record of facts, not a setting: there is no switch, and absent only means no baseline is recorded yet, which a sync answers by asking the maintainer for the tag the repo was generated from, never by inferring one. Base config only, never in a profile: an overlay cannot have been synced.",
-      "properties": {
-        "tag": {
-          "type": "string",
-          "pattern": "^v\\d+\\.\\d+\\.\\d+$",
-          "description": "The scaffold release tag this repo was last synced to — the baseline the next sync computes the template change from. Written on adoption from the tag the maintainer states, and advanced only when a sync has given every change in it an outcome."
-        },
-        "deviations": {
-          "type": "array",
-          "description": "One entry per template change a human decided not to take, so it is not raised again. A skip covers that one change: the item's next upstream change is judged afresh. A keep is a deliberate local deviation and holds until the template's item or the local policy behind it materially changes. Applied changes leave no entry.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["item", "verdict", "reason", "revision"],
-            "properties": {
-              "item": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The affected template item: a path in the template, relative to its root, as the template's own tree names it."
-              },
-              "verdict": {
-                "enum": ["skip", "keep"],
-                "description": "skip — the change does not fit this repo; keep — the repo deliberately deviates from the template here."
-              },
-              "reason": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Why the change was not taken, in the words the human confirmed."
-              },
-              "revision": {
-                "type": "string",
-                "pattern": "^v\\d+\\.\\d+\\.\\d+$",
-                "description": "The scaffold release tag the item was compared against when the verdict was given."
-              }
-            }
-          }
-        }
-      }
     },
     "mergeDeps": {
       "description": "merge-deps skill settings, or false to disable the merge-deps skill for the repo. Absent is not disabled — it means report-only, since mergeDeps.merge defaults to false. Named mergeDeps (not deps) to disambiguate against the separate update-deps skill: this section is only ever about merging the dependency-bot request queue. Scope is fixed to a single author: on GitHub the constant app/dependabot, deliberately not configurable; on GitLab the one identity mergeDeps.gitlab.bot names, since no constant exists there. Either way it is one author and never a selector — the key can only narrow.",
@@ -224,63 +162,25 @@
     "links": {
       "$ref": "#/$defs/linksShape"
     },
+    "taskAllowance": {
+      "$ref": "#/$defs/taskAllowance",
+      "description": "Optional hard limit across the authorized batch task including its drains. Stricter limits always apply."
+    },
     "work": {
-      "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
+      "description": "Work loop settings. An enabled queue inherits issue.tracker unless work.tracker overrides it. Set work to false to disable the work loop.",
       "oneOf": [
         {
-          "allOf": [
-            {
-              "$ref": "#/$defs/workShape"
-            },
-            {
-              "if": {
-                "properties": {
-                  "tracker": {
-                    "const": "linear"
-                  }
-                },
-                "required": ["tracker"]
-              },
-              "then": {
-                "required": ["tracker", "linear", "labels"],
-                "properties": {
-                  "linear": {
-                    "required": ["statuses"]
-                  },
-                  "labels": {
-                    "required": ["repo"]
-                  }
-                }
-              }
-            }
-          ]
+          "$ref": "#/$defs/workShape"
         },
         {
           "const": false
         }
       ]
     },
-    "profiles": {
-      "type": "object",
-      "minProperties": 1,
-      "propertyNames": {
-        "minLength": 1
-      },
-      "additionalProperties": {
-        "$ref": "#/$defs/profile"
-      },
-      "description": "Named execution-context overlays. Definitions merge by name in global, committed, then repo-local order. Private profile fragments follow their file's layer rules: x-privateLayer in either private file, and x-repoLocalLayer in the repo-local file. Selected by TITUSKIRCH_SKILLS_PROFILE, then truthy CI for \"ci\", then the repo-local defaultProfile, then the global one. The selected profile overlays the merged layers once and last: objects merge recursively, arrays and scalars replace, and explicit null sets null. With no selected profile or an undefined implicit profile, the base config applies. An explicit undefined TITUSKIRCH_SKILLS_PROFILE is an error (exit 11). Profiles do not nest or appear in resolved output."
-    },
-    "defaultProfile": {
-      "type": "string",
-      "minLength": 1,
-      "x-privateLayer": true,
-      "description": "The profile this machine or user runs when neither TITUSKIRCH_SKILLS_PROFILE nor CI detection names one. Read from the private layers only — the repo-local .tituskirch-skills.local.json first, then the global file ($XDG_CONFIG_HOME/tituskirch-skills/config.json, else ~/.config/tituskirch-skills/config.json); in the committed config it selects nothing, and the resolver says so. A name no layer defines falls back to the base config with a notice. Dropped from the resolved config, like profiles."
-    },
     "trust": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The repo's trust policy: what an author may set in motion, per action, under the author-authority rule (a repo permission of write/maintain/admin or a trustedBots entry on GitHub; Developer and above on GitLab; a workspace member on Linear; the push that brought a file in on local). Tracker-neutral, and it can only tighten: no value lets an author below the authority rule through. Every author's issue is read and assessed, and every author's pull request reviewed read-only, whatever it says — reading is safe for everyone because the text is data — so the policy governs what follows a read, never whether one is made. A root key and nowhere else: it is a fact about the repo, not about an execution context, so a profile cannot carry it and cannot loosen it for one runner.",
+      "description": "Repository author policy by action. Verify pushed decisions separately from issue text and detection.",
       "properties": {
         "refine": {
           "type": "string",
@@ -320,21 +220,45 @@
     }
   },
   "if": {
-    "$comment": "A Linear queue needs a team: its own, or the one of issue.",
-    "required": ["work"],
-    "properties": {
-      "work": {
-        "type": "object",
-        "required": ["tracker"],
+    "anyOf": [
+      {
+        "required": ["work"],
         "properties": {
-          "tracker": {
-            "const": "linear"
+          "work": {
+            "type": "object",
+            "required": ["tracker"],
+            "properties": {
+              "tracker": {
+                "const": "linear"
+              }
+            }
+          }
+        }
+      },
+      {
+        "required": ["issue"],
+        "properties": {
+          "issue": {
+            "type": "object",
+            "required": ["tracker"],
+            "properties": {
+              "tracker": {
+                "const": "linear"
+              }
+            }
+          },
+          "work": {
+            "type": "object",
+            "not": {
+              "required": ["tracker"]
+            }
           }
         }
       }
-    }
+    ]
   },
   "then": {
+    "required": ["work"],
     "anyOf": [
       {
         "properties": {
@@ -361,15 +285,77 @@
           }
         }
       }
-    ]
+    ],
+    "properties": {
+      "work": {
+        "type": "object",
+        "required": ["linear", "labels"],
+        "properties": {
+          "linear": {
+            "required": ["statuses"],
+            "properties": {
+              "statuses": {
+                "minItems": 1
+              }
+            }
+          },
+          "labels": {
+            "required": ["repo"]
+          }
+        }
+      }
+    }
   },
   "$defs": {
-    "launcher": {
+    "taskAllowance": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "featureOfferRecord": {
       "type": "string",
-      "enum": ["builtin", "hc"],
-      "default": "builtin",
-      "description": "How the work-loop queues start each fresh worker. builtin (default) → the host client's own spawn (Claude Code's Agent tool, OpenCode's task), which runs the host client only. hc → herdr's hc, which starts the worker as its own terminal session that an operator can attach to, from the launch table implement-issue's REFERENCE carries per client (claude, codex, opencode). A name, never a command: the queue builds each start from that table and hands the issue reference, skill, checkout and run id to the launcher as data. A launcher that is not available is reported before any issue is claimed and is never replaced by builtin. Usually switched in a profile rather than in the base config. A machine setting: the global and repo-local files may set it as well as the committed one.",
-      "x-privateLayer": true
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "syncTemplateRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag"],
+      "properties": {
+        "tag": {
+          "type": "string",
+          "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+          "description": "The scaffold release tag this repo was last synced to — the baseline the next sync computes the template change from. Written on adoption from the tag the maintainer states, and advanced only when a sync has given every change in it an outcome."
+        },
+        "deviations": {
+          "type": "array",
+          "description": "One entry per template change a human decided not to take, so it is not raised again. A skip covers that one change: the item's next upstream change is judged afresh. A keep is a deliberate local deviation and holds until the template's item or the local policy behind it materially changes. Applied changes leave no entry.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "verdict", "reason", "revision"],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The affected template item: a path in the template, relative to its root, as the template's own tree names it."
+              },
+              "verdict": {
+                "enum": ["skip", "keep"],
+                "description": "skip — the change does not fit this repo; keep — the repo deliberately deviates from the template here."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the change was not taken, in the words the human confirmed."
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+                "description": "The scaffold release tag the item was compared against when the verdict was given."
+              }
+            }
+          }
+        }
+      }
     },
     "preview": {
       "type": ["object", "null"],
@@ -387,222 +373,25 @@
           "description": "How a client reaches the origin: local (the operator's machine), private (a private network) or public (anyone)."
         }
       },
-      "description": "Where a client reaches this repo's running app: the client-visible origin and how it is reached. A skill that configures the app's environment reads the route from here instead of assuming localhost; write-devcontainer is the first that does. origin is scheme, host and any port (http://localhost:3000, https://server.tailnet.ts.net), never a path. reachability is local (the operator's own machine), private (a private network such as a tailnet) or public (anyone, through a tunnel — for clients, webhooks or OAuth callbacks). Settings of a tunnel product stay with whatever provisions the route, never here. Skills only read the route: provisioning one, a public one above all, is a separately authorized action with a named owner for closing it. One origin serves one active preview, so concurrent workers each need a distinct origin configured explicitly, for example one profile each. Usually declared per execution context — a local profile and a remote one. null or absent → no route is declared and no skill assumes one."
-    },
-    "worker": {
-      "type": "string",
-      "description": "One worker, as client:model@effort. client is claude, codex or opencode; the model is passed to that client unchanged, so a client's own short selector (opus in Claude Code) is allowed, and an OpenCode model carries its provider (opencode:anthropic/claude-opus-5-5). @effort is optional and must be a level that client accepts: claude low, medium, high, xhigh or max; codex low, medium, high, xhigh, max or ultra, of which each model accepts its own subset; opencode a provider-specific variant. Without it the client's own default applies. Nothing else goes in it — no flag, no permission, no profile.",
-      "anyOf": [
-        {
-          "pattern": "^claude:[^\\s@:]+(@(low|medium|high|xhigh|max))?$"
-        },
-        {
-          "pattern": "^codex:[^\\s@:]+(@(low|medium|high|xhigh|max|ultra))?$"
-        },
-        {
-          "pattern": "^opencode:[^\\s@:/]+/[^\\s@:]+(@[a-z0-9-]+)?$"
-        }
-      ]
-    },
-    "agents": {
-      "type": "object",
-      "minProperties": 1,
-      "additionalProperties": false,
-      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker. A machine setting: the global and repo-local files may set it as well as the committed one. An entry is never mixed from two files: the last layer that sets a skill's entry supplies it whole.",
-      "properties": {
-        "implement-issue": {
-          "$ref": "#/$defs/implementAgentEntry"
-        },
-        "review-issue": {
-          "$ref": "#/$defs/agentEntry"
-        },
-        "refine-issue": {
-          "$ref": "#/$defs/refineAgentEntry"
-        },
-        "design-brand": {
-          "$ref": "#/$defs/designBrandAgentEntry"
-        },
-        "merge-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "update-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "configure-tituskirch-skills": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "sync-manifest-links": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "write-agent-instructions": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "write-contributing": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "compact-readme": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "write-docs": {
-          "$ref": "#/$defs/stepAgentEntry"
-        }
-      },
-      "x-privateLayer": true
-    },
-    "agentEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["run"],
-      "properties": {
-        "run": {
-          "$ref": "#/$defs/worker",
-          "description": "The one worker this skill runs as."
-        }
-      }
-    },
-    "implementAgentEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["run"],
-      "description": "What implement-issue-queue starts for each issue: the run worker, or the hard worker where the brief the approved label approved recommends it with an agent-decided Implement: hard entry. That entry with no hard worker here, or more than one such entry, holds the issue unworked and reported.",
-      "properties": {
-        "run": {
-          "$ref": "#/$defs/worker",
-          "description": "The worker started for every issue whose approved brief does not recommend the hard one."
-        },
-        "hard": {
-          "$ref": "#/$defs/worker",
-          "description": "The worker started for an issue whose approved brief carries Implement: hard. Any worker, another client included."
-        }
-      }
-    },
-    "refineAgentEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "What refine-issue runs as: one worker under run, or under consensus two workers that refine the issue independently, cross-check each other and write only what both agree on — never both. rounds belongs to a consensus only.",
-      "oneOf": [
-        {
-          "required": ["run"]
-        },
-        {
-          "required": ["consensus"]
-        }
-      ],
-      "dependentRequired": {
-        "rounds": ["consensus"]
-      },
-      "properties": {
-        "run": {
-          "$ref": "#/$defs/worker",
-          "description": "The one worker refine-issue-queue starts for each issue."
-        },
-        "consensus": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {
-            "$ref": "#/$defs/worker"
-          },
-          "description": "Exactly two workers, started through the root launcher: a direct refine-issue run starts both, and under refine-issue-queue the queue starts the first, which starts the second. Each refines the issue on its own, then states agreement or a counter-position on each of the other's decisions; what both agree on is written as agent-decided, and what stays disputed, or what both hold open, goes to the human with both positions. The first drafts the block, the second checks it before anything is written. Whichever two are configured run; a pair from one provider is allowed."
-        },
-        "rounds": {
-          "type": "array",
-          "prefixItems": [
-            {
-              "type": "integer",
-              "minimum": 1,
-              "description": "cross: the most rounds in which the two workers answer each other's counter-positions."
-            },
-            {
-              "type": "integer",
-              "minimum": 1,
-              "description": "check: the most rounds in which the second worker checks the drafted block against every sorted point."
-            }
-          ],
-          "minItems": 2,
-          "maxItems": 2,
-          "items": false,
-          "default": [2, 2],
-          "description": "[cross, check], default [2, 2]. A point still disputed after the cross rounds, or an agreed entry the check still disputes after the check rounds, goes to the human; any other draft the last check does not accept leaves the pass incomplete, with nothing written."
-        }
-      }
-    },
-    "designBrandAgentEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["consensus"],
-      "properties": {
-        "consensus": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {
-            "$ref": "#/$defs/worker"
-          },
-          "description": "Two workers that independently propose and cross-critique brand.json variants through the root launcher."
-        },
-        "rounds": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 2,
-          "description": "Maximum cross-critique rounds before design-brand reports its shortlist and disagreements."
-        }
-      }
-    },
-    "stepAgentEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "The worker a step of maintain-repo's pass runs as: one worker under run, or two under escalate — never both.",
-      "oneOf": [
-        {
-          "required": ["run"]
-        },
-        {
-          "required": ["escalate"]
-        }
-      ],
-      "properties": {
-        "run": {
-          "$ref": "#/$defs/worker",
-          "description": "The one worker this step runs as."
-        },
-        "escalate": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {
-            "$ref": "#/$defs/worker"
-          },
-          "description": "One level of escalation, cheapest first. The first worker assesses the task, does routine work itself and hands hard work on at once; a red gate, a failed command or a run ending blocked hands on too. The second takes over with the same tree, the first attempt's diff and what failed; when it fails, the step goes to the human. A conflict is no trigger. Acted on for merge-deps and update-deps only."
-        }
-      }
+      "description": "The project's client-visible preview origin and reachability. Concurrent previews need distinct origins."
     },
     "instructions": {
       "type": "string",
       "minLength": 1,
-      "description": "Free-text, repo-wide guidance appended to a skill's prompt (committed, so it applies for every agent). Additive preference only: it steers wording and emphasis but never overrides hard constraints — commitlint rules, schema values, forge/tracker rules, templates, or the skill's built-in guardrails."
+      "description": "Free-text guidance from the selected project config, appended to a skill's prompt. It steers wording and emphasis but never overrides commitlint rules, schema values, forge or tracker rules, templates or the skill's built-in guardrails."
     },
-    "grillWith": {
-      "description": "The name of a model-invocable interview skill, or null/false to never grill. It names a SKILL, not an interview mode: a round-based engine docks by having its name typed here, with no schema change and no release. Absent → drive grilling. What no drivable engine means is the consumer's to state rather than this key's, because it differs: with null/false, or with a named skill that is not installed, the drafting skills (issue, refine-issue) skip the pass, draft as today and say so, while decide still asks — it forms the questions from the context itself and puts them in dialogs, since the dialog rather than the engine is its own contribution. A named skill that declares disable-model-invocation (grill-me and batch-grill-me both do, so neither is a valid value) → report it as a config error and take that same per-consumer no-engine path; never silently fall back to another engine, which would run a different interview than the one configured and report success.",
-      "oneOf": [
-        {
-          "type": "string",
-          "minLength": 1
-        },
-        {
-          "type": "null"
-        },
-        {
-          "const": false
-        }
-      ]
+    "grilling": {
+      "type": "boolean",
+      "default": true,
+      "description": "Enable the grilling integration where available, subject to the applicable approval rules."
     },
     "labelOrOff": {
-      "description": "A label name, or false to switch the mechanic off.",
+      "description": "Repository scope label. A Linear queue requires a unique label on a shared team or explicit false for a single-repository team. The opt-out leaves PR binding checks in force.",
       "oneOf": [
         {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         {
           "const": false
@@ -610,7 +399,7 @@
       ]
     },
     "hintRoute": {
-      "description": "Where the review sends the hints of one kind that are left when it accepts. \"list\" — nowhere beyond the verdict's list (work.review.hints.onDone), no tracker write. \"issue\" — one follow-up issue per hint, created untriaged (the repo's needsTriage label where it names one) and with no lifecycle label, deduplicated by hint id against the open issues. {\"collect\": <issue>} — one checkbox entry per hint added to that one collection issue (a comment of its own on a forge or Linear, a line of its file on local), carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id. \"collect\" — a collection issue the repo has not created yet: an attended run offers to create it and prints its id and the config line to add; an unattended run, or a declined offer, falls back to \"list\" for that run and reports the missing destination — exactly as for a configured issue that is closed or does not exist. false — the kind is dropped on acceptance: no follow-up and no entry in the verdict's list. A committed value is the standing approval for the tracker writes it names, unattended runs included — the value committed at HEAD, resolved under the run's profile: a value only the working tree carries authorizes nothing and routes as \"list\". The review itself never writes this key.",
+      "description": "Where the review sends the hints of one kind that are left when it accepts. \"list\" — nowhere beyond the verdict's list (work.review.hints.onDone), no tracker write. \"issue\" — one follow-up issue per hint, created untriaged (the repo's needsTriage label where it names one) and with no lifecycle label, deduplicated by hint id against the open issues. {\"collect\": <issue>} — one checkbox entry per hint added to that one collection issue (a comment of its own on a forge or Linear, a line of its file on local), carrying the hint id, the source issue and the reviewed SHA, deduplicated by hint id. \"collect\" — a collection issue the repo has not created yet: an attended run offers to create it and prints its id and the config line to add; an unattended run, or a declined offer, falls back to \"list\" for that run and reports the missing destination — exactly as for a configured issue that is closed or does not exist. false — the kind is dropped on acceptance: no follow-up and no entry in the verdict's list. A committed value is the standing approval for the tracker writes it names, unattended runs included — the value pushed to the governing repository revision: a value only the working tree carries authorizes nothing and routes as \"list\". The review itself never writes this key.",
       "oneOf": [
         {
           "enum": ["list", "issue", "collect"]
@@ -677,10 +466,41 @@
           "verify": {
             "type": "string",
             "minLength": 1,
-            "description": "The check command this tier runs, in place of the root verify key, inside the same runner and after the same install from the head's lockfile. Write the check command only."
+            "description": "The check command this tier runs, in place of the root verify key, inside the same runner and after the same install from the head's lockfile. Write the check command only.",
+            "pattern": "\\S"
           }
         }
       }
+    },
+    "verifyCi": {
+      "description": "Committed opt-in for worktree pull requests on GitHub Actions. Declare the equivalent full-suite workflow and its complete list of job names. Each job must assert the checked-out pull request head and run its share of verify in a step named Verify exact head. False or absent keeps existing local verification.",
+      "oneOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["workflow", "jobs"],
+          "properties": {
+            "workflow": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*\\.ya?ml$",
+              "description": "Filename in .github/workflows."
+            },
+            "jobs": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "All displayed job names, including expanded matrix jobs."
+            }
+          }
+        }
+      ]
     },
     "trustedBots": {
       "type": "array",
@@ -746,7 +566,7 @@
       }
     },
     "commitShape": {
-      "description": "Shape of the commit section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for commit.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -757,7 +577,7 @@
         "scopes": {
           "enum": [true, false, "auto"],
           "default": "auto",
-          "description": "Force Conventional-Commit scope usage: true = always, false = never, \"auto\" = detect from history/commitlint. Default: \"auto\". A commitlint scope-enum / scope-empty rule still wins (hard constraint)."
+          "description": "Optional scope preference. Use true or false to request or omit a scope within enforced rules, or \"auto\" for inference (the default). Scope presence and allowed names are separate."
         },
         "scopeVocab": {
           "type": "array",
@@ -766,7 +586,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "Preferred scope vocabulary, unioned with scopes detected from the git log; filtered against a commitlint scope-enum when one exists. Use when the intended scopes (e.g. monorepo packages or not-yet-committed areas) aren't all in the history yet."
+          "description": "Extra scope names that project structure or reliable history cannot supply. Active rules still govern allowed names."
         },
         "instructions": {
           "$ref": "#/$defs/instructions",
@@ -775,14 +595,14 @@
       }
     },
     "prShape": {
-      "description": "Shape of the pr section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for pr.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "base": {
           "type": "string",
           "minLength": 1,
-          "description": "PR base branch. Overrides the GitHub default branch (e.g. a feature → dev flow)."
+          "description": "Integration branch for pull or merge requests. An explicit branch overrides detection."
         },
         "title": {
           "$ref": "#/$defs/titleConvention",
@@ -802,14 +622,14 @@
       }
     },
     "releaseShape": {
-      "description": "Shape of the release section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for release.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "promote": {
           "enum": [false, "auto", "create"],
           "default": false,
-          "description": "Who opens a promotion PR (for each head → base edge of the chain). false = release-only, never promote; promotion is opt-in and this is the default. \"auto\" = automation already opens it, so the skill only finds, undrafts and merges it and never creates one. \"create\" = no such automation, the skill may open it (the only PR it ever opens, in any mode). Default: false.",
+          "description": "Promotion policy for each edge of the release chain. The default false skips promotion. With auto, automation opens the promotion PR. With create, the release skill may open it. Each merge still needs confirmation.",
           "x-feature": {
             "id": "release-promotion",
             "summary": "release merges your integration branch onto the release branch through a promotion pull request before it ships, instead of releasing only what is already there.",
@@ -825,17 +645,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Ordered promotion chain: lowest integration stage first, release branch last (where the release tool runs). Each consecutive pair is a promotion edge — [\"dev\",\"staging\",\"main\"] is two edges (dev → staging, staging → main). The canonical N-stage form of head/base: when present it wins over both; when absent the chain is [head, base]. A single element [\"main\"] means the release is cut directly on base with no promotion. Branches must be distinct (enforced). Default: absent (falls back to head/base)."
-        },
-        "base": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Release branch, where releases are cut — the last element of stages when that is set. Default: the repo's default branch."
-        },
-        "head": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Integration branch promoted onto base — the first element of stages when that is set, and ignored when it is. Default: pr.base, else the repo's default branch."
+          "description": "Explicit ordered promotion chain of distinct branch names. The last stage cuts releases and each consecutive pair is a promotion edge. A single stage cuts a direct release. When absent, the chain is inferred on each run from pr.base and the repository default branch, collapsing to the default branch alone when pr.base is absent or equal. An explicit chain is independent of pr.base."
         },
         "timeout": {
           "type": "integer",
@@ -846,7 +656,7 @@
       }
     },
     "mergeDepsShape": {
-      "description": "Shape of the mergeDeps section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for mergeDeps.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -864,18 +674,20 @@
         "confirm": {
           "enum": ["major", "always"],
           "default": "major",
-          "description": "Once merging is opted in via merge, which merges still wait for an explicit per-PR confirmation. \"major\" (default) = only major / semver-breaking bumps; the low-risk tier the mode allows (patch, minor, grouped minor+patch) merges on the standing opt-in once it clears assessment, so an opted-in repo is not asked twice for routine updates. \"always\" = every merge waits, the strict prior behaviour. Independent of merge: merge is the ceiling on what may merge at all, confirm is which of those still need a human yes. The plan is always shown first regardless, a major never auto-merges, and confirm can neither raise the ceiling nor lower a gate — an unknown check list, a failed verify or an undeterminable update type still holds the PR. Default: \"major\"."
+          "description": "Per-request confirmation policy within the merge ceiling. The default major requires confirmation for major or breaking updates. Choose always to confirm every merge. The skill shows the plan first. All required checks, a known update type and human approval for default-branch merges remain mandatory."
         },
         "verify": {
           "type": "string",
           "minLength": 1,
-          "description": "Command run against the PR's own head before merging, in a throwaway worktree whose dependencies the skill installs from that head's own lockfile first. The primary safety gate, not a fallback: a Dependabot PR into an integration branch often triggers no relevant CI at all, and an empty check list is never read as green. Set this only for a genuinely different command (an audit, a narrower suite) — never to prepend an install, which is the skill's job and silently reports green when forgotten. Default: the root verify key, else detected."
+          "deprecated": true,
+          "description": "Deprecated. A distinct command runs after the project check on the same isolated dependency request head. Move any check you want to keep into the root verify command. The skill installs the head's committed lockfile before either check.",
+          "pattern": "\\S"
         },
         "cap": {
           "type": "integer",
           "minimum": 1,
           "default": 5,
-          "description": "Max PRs merged per run; a merge the forge accepted but only queued counts too. Default: 5."
+          "description": "Maximum accepted dependency merges per task, including queued merges. Defaults to five. Stricter limits still apply."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
@@ -897,7 +709,7 @@
               "type": "object",
               "additionalProperties": false,
               "required": ["id", "login"],
-              "description": "The single account whose merge requests are this repo's dependency queue on GitLab. Required there, with no default: GitHub's app/dependabot is a constant the forge itself runs, while Renovate on GitLab is always self-run — its author is either a dedicated user holding a personal access token or the internal bot user GitLab mints for a project or group access token, a per-repo, per-instance fact. No identity configured means the skill stops; it never infers one from a branch prefix, a label or a title. It names exactly one identity and never a selector type, which is the one shape that could widen the guarantee the skill rests on. The schema does not demand it alongside forge:gitlab, because a profile fragment must stay valid on its own and a gitlab repo need not use this skill at all — the stop is a runtime rule.",
+              "description": "The single account whose merge requests form the GitLab dependency queue. Require it at runtime, never infer authority from a label or branch.",
               "properties": {
                 "id": {
                   "type": ["integer", "string"],
@@ -917,7 +729,7 @@
       }
     },
     "maintainRepoShape": {
-      "description": "Shape of the maintainRepo section: properties and types only, with no required keys. Referenced twice — by the root section and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for maintainRepo.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -926,28 +738,20 @@
           "default": false,
           "x-feature": {
             "id": "maintenance-schedule",
-            "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due: weekly for the dependencies and every 30 days for the rest, or on intervals you set per step.",
+            "summary": "Check for due maintenance. The interval is 7 days for merge-deps and update-deps and 30 days for all other steps. A map enables individual steps.",
             "recommend": "no",
             "since": "0.31.0"
           },
           "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["days"],
-            "properties": {
-              "days": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "Days after the step's last completed run at which it is due again — e.g. 1 for the bot requests, 7 for the dependency updates, 30 for the docs."
-              }
-            }
+            "type": "boolean"
           },
-          "description": "Opt-in schedule of the maintenance pass. true → the default one: merge-deps and update-deps every 7 days, every other step every 30 days where the repo has the file or folder it maintains. An object → only the steps it names, keyed by the step's skill name, each with its interval. false → the recorded decline of the feature, which schedules nothing exactly like an absent or empty schedule. Only a scheduled step takes part in the status, the due-only run and the model-free check (templates/schedule.sh); any other is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent, empty or false → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key. Default: false.",
+          "description": "Schedule all applicable maintenance with true, or enable individual steps with true in a map. An absent value, false or empty map schedules nothing. The interval is 7 days for merge-deps and update-deps and 30 days for every other step, including triage-security. Ordinary maintenance ignores the schedule.",
           "propertyNames": {
             "enum": [
+              "triage-security",
               "merge-deps",
               "update-deps",
-              "configure-tituskirch-skills",
+              "tituskirch-skills-setup",
               "sync-manifest-links",
               "write-agent-instructions",
               "write-contributing",
@@ -959,14 +763,14 @@
       }
     },
     "superviseRepoShape": {
-      "description": "Shape of the superviseRepo section: properties and types only, with no required keys. Referenced twice — by the root section and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for superviseRepo.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "refine": {
           "type": "boolean",
           "default": true,
-          "description": "Whether a supervised run drains refine-issue-queue. On by default, but the loop is skipped with one line where work.labels.awaitingApproval is not set: without that state a refinement drain is only a preview."
+          "description": "Drain refine-issue-queue during supervision. Skip the drain when the awaitingApproval state is disabled or unavailable."
         },
         "implement": {
           "type": "boolean",
@@ -981,12 +785,12 @@
         "maintain": {
           "type": "boolean",
           "default": true,
-          "description": "Whether a supervised run ends with maintain-repo, for the due steps only, once the loops are quiet. On by default, but skipped with one line where maintainRepo.schedule is not set, since nothing is ever due then. The upkeep commits are pushed after a green gate only where work.branch is \"branch:<pr.base>\"; anywhere else they stay local and are reported."
+          "description": "Run due maintenance steps once the supervised loops are quiet. Only scheduled steps qualify."
         },
         "closeAccepted": {
           "type": "boolean",
           "default": false,
-          "description": "The repo's standing approval for closing accepted issues: true → a supervised run closes each issue that was accepted during that run and whose work is on pr.base, except where the accepting verdict records a finding of severity high. Read as committed, never from an uncommitted edit. Older accepted issues and those with an unmerged pull request stay open. On Linear it moves the issue to work.linear.states.done and does nothing where that state is not mapped; the local tracker has no close. false or absent → accepted issues stay open.",
+          "description": "Opt in to closing issues accepted during this run after verifying the landing on pr.base. High-severity findings prevent closure. Local issues have no close action. Linear requires a mapped done state and evidence of shipment.",
           "x-feature": {
             "id": "close-accepted",
             "summary": "supervise-repo closes the issues its run accepted once their work is on the base branch, unless the accepting review recorded a finding of severity high.",
@@ -997,7 +801,7 @@
       }
     },
     "triageInboxShape": {
-      "description": "Shape of the triageInbox section: properties and types only, with no required keys. Referenced twice — by the root section and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for triageInbox.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1015,22 +819,15 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "default": 10,
-          "description": "The most issues one run assesses, newest first. The report names how many were left for the next run."
+          "description": "Explicit ceiling on assessments across the authorized task. Without it, a run defaults to ten assessments. Stricter limits still apply."
         }
       }
     },
     "pruneBranchesShape": {
-      "description": "Shape of the pruneBranches section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for pruneBranches.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "age": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 90,
-          "description": "Days without a commit after which a branch counts as stale by age — the skill's fourth category, measured from the tip commit's committer date. That category is always listed and never preselected, so this threshold widens or narrows what is reported, never what is deleted unasked. Default: 90."
-        },
         "protect": {
           "type": "array",
           "default": [],
@@ -1044,14 +841,14 @@
       }
     },
     "issueShape": {
-      "description": "Shape of the issue section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for issue.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "tracker": {
           "type": "string",
           "enum": ["github", "gitlab", "linear", "local"],
-          "description": "Active issue tracker (github = GitHub Issues, gitlab = GitLab Issues, linear = Linear, local = committed issue files under issue.local.dir). Set by the guided setup; never guessed silently. Distinct from the forge axis (root forge): a repo can file its issues in Linear or in-tree and still open its pull requests on GitHub, and the two axes are set independently. Where a forge-native tracker is chosen it talks to the same host the forge axis resolves (root forgeHost) — GitHub Issues and GitLab Issues live on the instance that hosts the code."
+          "description": "Issue destination and default work tracker. Choose GitHub Issues, GitLab Issues, Linear or local files. Local files are committed by default or kept in a confirmed external store. A native tracker must match the verified code host and repository. For Linear intake, supply issue.linear.team and configure the inherited queue or explicitly override or disable work."
         },
         "language": {
           "$ref": "#/$defs/language",
@@ -1077,7 +874,8 @@
             "team": {
               "type": "string",
               "minLength": 1,
-              "description": "Required to create on Linear. Human name/key (e.g. \"ENG\"); resolved to the team id via the catalog cache."
+              "description": "Required to create on Linear. Human name/key (e.g. \"ENG\"); resolved to the team id via the catalog cache.",
+              "pattern": "\\S"
             },
             "project": {
               "type": ["string", "null"],
@@ -1085,7 +883,7 @@
             },
             "priority": {
               "enum": ["none", "low", "medium", "high", "urgent", null],
-              "description": "Default priority, seeding Linear's native priority field on the create call. Named here, numeric there: the call takes 0 none, 1 urgent, 2 high, 3 medium, 4 low, so the word is mapped across and the scale runs opposite to it. Absent or none sends nothing (Linear stores 0 either way). Priority is a field on Linear, never a label: the priority: label group is a GitHub convention (see work.priorityLabels) and is not reproduced on Linear, so its absence from a Linear label catalog is not a finding."
+              "description": "Native priority on new Linear issues. Never replicate the forge priority label."
             },
             "defaultState": {
               "type": ["string", "null"],
@@ -1096,13 +894,13 @@
         "local": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Local file-tracker options (used when tracker = local). Needs nothing set: unlike linear, whose team cannot be derived, every key here has a default, so tracker = local is complete on its own and the schema requires no companion.",
+          "description": "Optional settings for local issue files. Selecting local in a private config requires a separately confirmed issue store before writing.",
           "properties": {
             "dir": {
               "type": "string",
               "minLength": 1,
               "default": ".agents/issues",
-              "description": "Repo-relative directory holding the issue files, one NNNN-slug.md per issue. Committed on purpose — being reviewable and shareable is the reason for choosing files over a service — and a sibling of .agents/handoffs/ for the same reason. Default: \".agents/issues\"."
+              "description": "Directory for one NNNN-slug.md file per issue. Defaults to .agents/issues relative to the repository root for committed issues. An outside path alone never authorizes a write. Confirm the external store separately for both intake and work."
             }
           }
         },
@@ -1124,7 +922,7 @@
         },
         "template": {
           "type": ["string", "null"],
-          "description": "Forces one issue template, as a repo-relative path to the file under .github/ISSUE_TEMPLATE/ (a .md template or a .yml form). Unset is the normal case and does not mean \"no template\": the skill then chooses per issue by reading the templates' own description (.yml) / about (.md), so this key exists to override that choice, not to supply a default for it. An explicit null means the same thing — no forced template — but it is terminal: it does not fall back to the deprecated issue.github.template, so a profile can clear a forced template without resurrecting the old key. Only an absent issue.template reaches that fallback, so presence must be tested before the value is read. Applies on both trackers: a committed template states how the repo writes issues, which the tracker receiving them does not change, so the same files are read on Linear as on GitHub. The skill reads the file and composes the body itself, so this is a path and not a template name: `gh issue create --template` takes the name: from a template's frontmatter, is rejected alongside --body/--body-file, and cannot see .yml forms at all."
+          "description": "An issue template path under .github/ISSUE_TEMPLATE/. Null permits automatic selection without using the legacy fallback."
         },
         "github": {
           "type": "object",
@@ -1134,7 +932,7 @@
             "template": {
               "type": ["string", "null"],
               "deprecated": true,
-              "description": "Deprecated — use issue.template, which applies on both trackers. Still read as a fallback when issue.template is absent, so existing configs keep working; setup writes the new key. An explicit null on issue.template means \"no forced template\" and ends the lookup — it does not reach this key."
+              "description": "Deprecated GitHub template fallback when issue.template is absent. An explicit null in issue.template stops the lookup."
             }
           }
         },
@@ -1153,27 +951,18 @@
           "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
           "description": "Absolute HTTP(S) URL of the project's community chat. sync-manifest-links uses it where a package format supports a chat link."
         }
-      }
+      },
+      "description": "Project settings for links."
     },
     "docsShape": {
-      "description": "Shape of the docs section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for docs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "url": {
           "type": "string",
           "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
-          "description": "Absolute HTTP(S) URL of the project's published documentation. Setting it enables the minimal hosted-docs README in write-readme and compact-readme. Omit it for the ordinary README rules."
-        },
-        "preset": {
-          "type": "string",
-          "enum": ["package", "cli", "app", "service", "infra"],
-          "description": "Project type — selects the whole set of sections to scaffold; none is implicit. Falls back to repo detection, then asks."
-        },
-        "render": {
-          "type": ["string", "null"],
-          "enum": ["duxt", null],
-          "description": "The rendering target this repo's docs/ tree is published through, which flips the five page rules a rendered site needs (no body H1, absolute doc paths, ::page-cards in a section index, theme frontmatter fields, ::callout for the status marker). null or absent is the portable default: plain Markdown with relative .md links, which is what a tree read on the forge needs and what most repos are. Declared, never detected — duxt is multi-repo, so a tree pulled into someone else's site carries no dependency to detect, and detection would read that tree as portable and write the wrong contract into exactly the one that needs the other."
+          "description": "Explicit absolute HTTP(S) URL of the project's published documentation. It overrides publication evidence in write-readme and compact-readme. When omitted, those skills infer the URL from unambiguous production documentation evidence or use the ordinary README layout."
         },
         "language": {
           "$ref": "#/$defs/language",
@@ -1197,26 +986,19 @@
       }
     },
     "workShape": {
-      "description": "Shape of the work section: properties and types only, with no required keys and no cross-key constraints. Referenced twice — by the root section, which composes it with its constraints, and by a profile, where a fragment must stay valid on its own. Never referenced directly by a config.",
+      "description": "Project settings for work.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "tracker": {
           "type": "string",
           "enum": ["github", "gitlab", "linear", "local"],
-          "description": "Active tracker for working issues (github = GitHub Issues, gitlab = GitLab Issues, linear = Linear, local = committed issue files under work.local.dir). Falls back to issue.tracker."
+          "description": "Set the queue tracker when it differs from issue.tracker or issue intake is disabled or unconfigured. Native tracker destinations must match the verified repository."
         },
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "default": 10,
-          "description": "Max issues a single drain works across the whole run (mandatory bound) — throughput, not simultaneity. How many of them run at once is work.concurrency. Default: 10."
-        },
-        "concurrency": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Max workers a drain runs at the same time under parallel: true — the ceiling the machine can stand (each worker costs a worktree, a full dependency install, CPU and tracker rate limit), which is a different question from how many issues the run may work in total. Never raises cap: the effective concurrency is the lower of the two. Inert when parallel is false, where one worker at a time is the construction. No static default — it defaults to work.cap, so a config that does not set it behaves exactly as before this key existed. A machine setting: the global and repo-local files may set it as well as the committed one.",
-          "x-privateLayer": true
+          "description": "Explicit ceiling on starts in each work loop across all drains of the authorized task. Ordinary drains default to ten starts. Stricter limits still apply."
         },
         "branch": {
           "oneOf": [
@@ -1231,126 +1013,64 @@
           "default": "worktree",
           "description": "Where work lands: \"worktree\" (own branch + PR per issue) or \"branch:<name>\" (all issues on one shared branch, e.g. \"branch:dev\"). Default: worktree."
         },
-        "parallel": {
-          "type": "boolean",
-          "default": false,
-          "description": "Run workers concurrently in isolated git worktrees instead of sequentially. Independent of branch. Default: false.",
-          "x-feature": {
-            "id": "parallel-workers",
-            "summary": "The implement drain runs several workers at once, each in its own git worktree, instead of one issue after another.",
-            "recommend": "no",
-            "since": "0.8.0"
-          }
-        },
         "feedback": {
           "type": "string",
           "enum": ["pr", "issue"],
-          "description": "Where the two loops write their round-by-round output — review verdicts and their rationale, the implementer's blocked reason, a surfaced label/body conflict. \"pr\" puts it on the pull request, leaving the issue its requirement, its lifecycle label and a link to the thread; \"issue\" puts it in the issue's comments, for a loop that opens no pull request. No fixed default: it follows work.branch, so worktree defaults to \"pr\" and branch:<name> to \"issue\". In \"pr\" mode with no pull request to post to, the feedback falls back to the issue rather than being dropped, and a formal review the forge refuses on a self-authored pull request falls back to a plain pull-request comment."
+          "description": "Destination for review verdicts, blockers and other feedback. An external local tracker keeps feedback private unless the operator explicitly authorizes publication. Otherwise defaults to pr for worktrees and issue for a shared branch. Use the bound PR or MR for pr. Only confirmed absence permits fallback to the issue. Unverified access leaves the write pending. A refused self-review can use a plain comment on the same thread."
         },
-        "resolveConflictsWith": {
-          "description": "The skill implement-issue drives when a rebase onto a shared branch (branch:<name>) halts on conflicted files, or null/false to never resolve a conflict by an agent. Read by presence, like the root grillWith: absent → drive resolving-merge-conflicts; a name → drive that skill; null/false → drive none, and the conflict ends the run blocked with the work unpushed. A named skill that is not installed takes the same fallback, blocked. A named skill that declares disable-model-invocation is a config error: the run reports it and ends blocked, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it. The called skill governs only the method: whether the intents carry, and so whether the run stops blocked, stays implement-issue's decision.",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "null"
-            },
-            {
-              "const": false
-            }
-          ]
+        "resolveConflicts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the optional resolving-merge-conflicts integration for shared-branch rebases. When disabled or unavailable, the implementer blocks at the conflict without making resolution edits."
         },
-        "diagnoseWith": {
-          "description": "The skill implement-issue drives to build a feedback loop before hypothesising — when the issue itself is a bug, and when the gate is red before the run may call it unfixable — or null/false to never drive one. Read by presence, like the root grillWith: absent → drive diagnosing-bugs; a name → drive that skill; null/false → drive none: a bug issue is implemented without the loop, and a red gate ends blocked with a comment saying diagnosis is turned off instead of listing loop constructions. A named skill that is not installed takes today's fallback — implement as without it, block as without it. A named skill that declares disable-model-invocation is a config error: the run reports it and takes that same fallback, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it.",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "null"
-            },
-            {
-              "const": false
-            }
-          ]
+        "diagnosingBugs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the optional diagnosing-bugs integration for bug reports and failed checks. When disabled or unavailable, a bug proceeds without the helper and a failed check blocks."
         },
         "labels": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Label names the work skills reason about. Each is a label string, or false to disable that mechanic. Most are lifecycle states the loops write; refining and awaitingApproval are the two states before ready, which refine-issue writes; repo and needsTriage are markers the loops only read.",
+          "description": "Omit a lifecycle or marker key to use tracker conventions. Set it to false to disable that mechanic. Reconcile existing mappings and leases before migration. Only external sync manages PR lifecycle labels.",
           "properties": {
             "approved": {
-              "$ref": "#/$defs/labelOrOff"
+              "const": false
             },
             "implementing": {
-              "$ref": "#/$defs/labelOrOff"
+              "const": false
             },
             "awaitingReview": {
-              "$ref": "#/$defs/labelOrOff",
-              "description": "The \"pushed, awaiting AI review\" hand-off label — the review queue's input, written by the implement loop and consumed by the review loop. Default: \"ai: awaiting review\", which reads symmetrically with changesRequested. A repo whose tracker labels this state differently pins its own string here; the label must already exist on the tracker before a skill copy adopts it, because a label query answers a missing label with an empty result rather than an error."
+              "const": false
             },
             "reviewing": {
-              "$ref": "#/$defs/labelOrOff",
-              "default": "ai: reviewing",
-              "description": "The review loop's lease label — the tracker-global claim ai: implementing is for the implement loop. On a tracker that is a server a second clone that re-reads the label skips the issue, which narrows the race between two clones reviewing one issue; the label flip and the assignment are not a compare-and-swap, so two clones can still both claim it, and it is no guarantee. On the local tracker the store lives inside the checkout and the lease adds nothing across clones. Default: \"ai: reviewing\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. false switches the lease off and leaves the checkout-local review lock. A reviewing orphan always reclaims to awaitingReview (a review pushes no artifact, so there is no crash-before/after-push split), gated by the reconcile's assignee/age guard."
+              "const": false
             },
             "changesRequested": {
-              "$ref": "#/$defs/labelOrOff"
+              "const": false
             },
             "escalated": {
-              "$ref": "#/$defs/labelOrOff"
+              "const": false
             },
             "accepted": {
-              "$ref": "#/$defs/labelOrOff"
+              "const": false
             },
             "blocked": {
-              "$ref": "#/$defs/labelOrOff"
+              "const": false
             },
             "needsTriage": {
-              "$ref": "#/$defs/labelOrOff",
-              "default": "needs triage",
-              "description": "The repo's \"nobody has assessed this yet\" label, which the work loops never write and only read; the one write is refine-issue removing it when an attended pass records awaitingApproval. It decides two things. refine-issue-queue takes only open issues that carry it; with it off, every open issue without a lifecycle state. And an issue carrying it alongside a lifecycle label (approved / changesRequested) claims both \"unassessed\" and \"approved for an agent\", so the implement queue withholds that issue and names it in the run's report rather than obeying the more permissive label — it is not worked, and it is not marked blocked, because nothing is wrong with the work. Default: \"needs triage\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. false switches both off."
+              "const": false
             },
             "refining": {
-              "$ref": "#/$defs/labelOrOff",
-              "default": "ai: refining",
-              "description": "refine-issue's claim on an issue while a refinement pass runs on it, written by the pass in direct and queued runs alike, before it reads the issue against the repo. On a tracker that is a server a second clone that re-reads the label skips the issue; the flip is no compare-and-swap, so it narrows the race and guarantees nothing. Default: \"ai: refining\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. With it off a pass is guarded by its checkout-local refine lock only. Never an input of the implement loop, also where labels.approved is false. A claim left behind by a crashed pass is reconciled against the stored brief and the live locks, never reclaimed blindly."
+              "const": false
             },
             "awaitingApproval": {
-              "$ref": "#/$defs/labelOrOff",
-              "default": "ai: awaiting approval",
-              "description": "The state of an issue whose refined brief waits for a human's approval — the approval inbox, queryable as one label. refine-issue records it with its finished brief, an attended pass removing the untriaged marker in that same write; only an authorized human moves the issue on, in one edit that sets approved and removes this label and the untriaged marker where it is still on, or sends the issue back for another pass — by asking refine-issue for that pass directly, or by removing this label, restoring the untriaged marker in the same edit where it is configured and an attended record removed it, since refine-issue-queue selects only marked issues then. Default: \"ai: awaiting approval\". Unset, the default counts only where the tracker has that label; where it does not, the mechanic is off for the run and the run says so. The local tracker has no labels to look up, so there it is on only where set. With it off a pass reports its hand-off and records no state, and refine-issue-queue only previews. Never an input of the implement loop, also where labels.approved is false."
+              "const": false
             },
             "hold": {
-              "$ref": "#/$defs/labelOrOff",
-              "default": "ai: hold",
-              "description": "Parks an issue on GitHub, Linear or local while preserving intake and lifecycle state. A held issue takes no queue slot and is skipped even when named. Claims and reconcile recheck the hold. An existing lease can finish. Only a human sets or removes it. On GitHub and Linear, the default is \"ai: hold\" when the catalog contains it. On local, only the configured string counts, as an entry in the issue's opening frontmatter labels array. False disables the hold. GitLab ignores this key."
+              "const": false
             },
             "repo": {
               "$ref": "#/$defs/labelOrOff"
-            },
-            "ready": {
-              "not": {},
-              "description": "Renamed to approved. No release accepts both names: a config setting ready is an error, and the value moves unchanged to approved."
-            },
-            "working": {
-              "not": {},
-              "description": "Renamed to implementing. No release accepts both names: a config setting working is an error, and the value moves unchanged to implementing."
-            },
-            "reviewRequested": {
-              "not": {},
-              "description": "Renamed to awaitingReview. No release accepts both names: a config setting reviewRequested is an error, and the value moves unchanged to awaitingReview."
-            },
-            "needsHuman": {
-              "not": {},
-              "description": "Renamed to escalated. No release accepts both names: a config setting needsHuman is an error, and the value moves unchanged to escalated."
-            },
-            "done": {
-              "not": {},
-              "description": "Renamed to accepted. No release accepts both names: a config setting done is an error, and the value moves unchanged to accepted."
             }
           }
         },
@@ -1359,24 +1079,29 @@
           "additionalProperties": false,
           "description": "AI-review-gate options (review-issue / review-issue-queue). Absent → defaults.",
           "properties": {
-            "maxRounds": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 3,
-              "description": "Max blocking review rounds before the reviewer moves the issue to escalated instead of changesRequested. Counts the review verdicts that carried at least one blocking finding, read from the verdicts themselves at the feedback destination, earlier destinations included — not a stored counter; a duplicate report of one verdict counts once, and a round with hints only counts zero. A blocking round that makes no progress — a blocker of the previous blocking round persists or returns, or the number of blockers does not drop — escalates before this limit. Default: 3."
-            },
-            "hardCap": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "The emergency brake beside maxRounds: max entries into review, blocking or not, before unresolved work moves to escalated. Counts every entry with the existing round count, derived from the issue's `awaitingReview` label-transition events, its over-count after an orphan reclaim included. A head that passes is still accepted at the cap. Default: the larger of 5 and maxRounds. A value below maxRounds is rejected by the review with a diagnostic, and the cap then cannot be established, so unresolved work escalates.",
-              "$comment": "No static default: it follows maxRounds. The relation to maxRounds is checked at run time, since a profile overlay can set either key alone."
-            },
-            "timeout": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 600,
-              "description": "Seconds bounding the review unit's wait for CI on a pull request it has marked ready for review (the draft gate). Measured from the later of the un-draft and the head's own commit, so on a round answering a CI failure — where the PR is already ready and nothing un-drafts — the budget starts at the push and is partly spent before the first poll, by the review's own worktree, install and verify. Size it against that wall-clock span, not against the pipeline's duration alone. Still running when it elapses → escalated, never an accepted verdict and never back into draft. Sized per repo because CI duration is: a repo whose pipeline outlasts this default escalates every issue without it. Deliberately not work.loop.*, which paces a drain between runs and which the units never read. Default: 600.",
-              "$comment": "Mirrors release.timeout — seconds, bounding one wait rather than the run."
+            "githubLabelMirror": {
+              "description": "GitHub only. The repository may designate one account for exact PR label mirrors of a proven issue escalation during late CI reconciliation. Absent or false disables the exception. The account does not gain authority to give instructions or review verdicts.",
+              "default": false,
+              "oneOf": [
+                {
+                  "const": false
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "login"],
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "login": {
+                      "type": "string",
+                      "pattern": "^\\S+$"
+                    }
+                  }
+                }
+              ]
             },
             "blockOn": {
               "type": "array",
@@ -1397,14 +1122,14 @@
                 "duringRound": {
                   "type": "string",
                   "enum": ["optional", "required", "ignore"],
-                  "default": "optional",
-                  "description": "What the re-work does with the hints of a round that a blocking finding already opened. \"optional\" — the implementer may address a hint, with the smallest change that removes it, or leave it. \"required\" — it addresses every hint the round's feedback lists. \"ignore\" — it leaves every hint alone. Inside that round only: a hint left unaddressed never blocks the next review, \"required\" included — a kind that should block belongs in blockOn. Default: \"optional\"."
+                  "deprecated": true,
+                  "description": "Deprecated. An existing setting still applies during rework opened by a blocker. optional permits the smallest in-scope fix, required asks for each listed hint to be addressed, and ignore leaves them alone. A hint never blocks rework or the next review. Removing this key restores optional rework."
                 },
                 "onDone": {
                   "type": "string",
                   "enum": ["list", "drop"],
-                  "default": "list",
-                  "description": "What an accepting review does with the hints still left. \"list\" — lists them in the verdict and, where there is one, in the bound pull request's body, each with its id and any follow-up it went to. \"drop\" — lists none. A destination that holds a hint's id more than once is named — the id and every match — where these lists go: in the verdict under \"list\", in the run's report under \"drop\"; the matches are kept and the source is accepted either way. There is no nit pass: a hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head. Default: \"list\"."
+                  "deprecated": true,
+                  "description": "Deprecated. list includes outstanding hints in the verdict and bound request with id, kind, severity, location and destination. drop suppresses both listings while preserving committed follow-up routes and duplicate reporting. Removing this key restores listing."
                 },
                 "followUp": {
                   "type": "object",
@@ -1425,46 +1150,6 @@
             }
           }
         },
-        "loop": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "How a repeating driver (/loop, cron, a human) paces re-runs of a queue drain that ended in backpressure — nothing eligible right now, but the counterpart loop can still produce this loop's input. Read by implement-issue-queue and review-issue-queue only; the units never wait. A drain that ended on the cap is work remaining, not backpressure, and re-runs immediately without consulting these. `mode` says how a wait is paced, `wait` and `maxWait` how long it may last; none of them decides WHETHER to wait, which is the queue-state cascade's job. Deliberately not the single-flight lock's stale window, which is crash detection measured in hours: two jobs, two numbers.",
-          "properties": {
-            "mode": {
-              "type": "string",
-              "enum": ["fixed", "adaptive", "auto"],
-              "default": "auto",
-              "description": "How the backpressure wait is paced. \"fixed\" waits work.loop.wait every round — no lock read, no state, the portable floor. \"adaptive\" starts at work.loop.wait and multiplies it by 1.5 after each empty check, capped at work.loop.maxWait, resetting to the floor the moment anything is eligible: deliberately asymmetric, because work arrives in clusters. \"auto\" (the default) blocks on the counterpart's single-flight lock instead of estimating — its `refreshed` heartbeat moves once per counterpart iteration, so one Bash call polls that local file and returns exactly when there is something to query for, falling back to \"adaptive\" wherever that lock or its stamp is unreadable (a drain between cap-ended runs, or a counterpart in an unsupported second clone). Only \"auto\" reads the counterpart's lock; none of the three changes what the drain does with the work it finds.",
-              "$comment": "The default is the one that adapts, so a repo tuning nothing gets a wait sized to its own counterpart rather than to the repo this number was first measured on."
-            },
-            "wait": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 120,
-              "description": "Seconds to wait before re-checking the queue when a drain ends in backpressure. Its role follows work.loop.mode: the whole wait under \"fixed\", the floor and starting value under \"adaptive\", and the fallback wait under \"auto\" wherever the counterpart's lock or stamp cannot be read. Calibrated to one counterpart iteration, which runs in minutes (a fresh worktree installs its dependencies before the gate, and the model reads the issue and the diff before either), so the usual 60 s driver floor would poll 3-5x per counterpart issue and re-read the skill each time — a calibration measured on one repo, which is why the default mode adapts rather than trusting this number. Default: 120."
-            },
-            "maxWait": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 600,
-              "description": "Ceiling on a SINGLE backpressure wait, not a budget for the run's total waiting — a drain that is right to keep waiting keeps waiting, and what ends a wait that should end is the cascade (a frozen heartbeat, a frozen updatedAt, terminal states only), never this number. Unused under mode \"fixed\", where the wait never grows; the cap on the backoff under \"adaptive\"; the cap on one blocking wait under \"auto\", where it doubles as the minimum wake rate, since a human labelling an issue ai: approved produces no heartbeat event. Default: 600, because Claude Code truncates a Bash call there — lower it to make \"auto\" behave more like \"fixed\"."
-            }
-          }
-        },
-        "lock": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "The single-flight locks of the work loops — settings of the lock itself, never of what a run does once it holds one.",
-          "properties": {
-            "staleAfter": {
-              "type": "integer",
-              "minimum": 60,
-              "default": 14400,
-              "description": "Seconds after its last heartbeat at which a held lock is judged probably orphaned rather than live. A holder re-stamps at every step boundary, so this has to outlast the longest single step — the implementation itself — and it is a number so that two runs judging one lock agree. A lock past it is reported with its owner, age and the removal command, never removed by a run: the window decides what is SAID about a lock, not what is done to it. Under work.branch \"branch:<name>\" it is also the longest an implement push waits for the review gates running on that branch; past it the push goes ahead. Deliberately not work.loop.*, which paces a drain between runs. Default: 14400 (four hours).",
-              "$comment": "Seconds, like the other waits. The floor of 60 only rejects a typo; a window shorter than a step reports live runs as orphaned."
-            }
-          }
-        },
         "refine": {
           "type": "object",
           "additionalProperties": false,
@@ -1473,7 +1158,7 @@
             "append": {
               "type": "boolean",
               "default": false,
-              "description": "Standing approval for refine-issue's autonomous mode to append its refinement blocks — the agent-decided Decided block and the Open questions block — to the bodies of issues on this repo's configured tracker. The write stays append-only, dated and marked as the autonomous pass's; it changes no line a human wrote and never accompanies a label change. false or absent → an autonomous run writes nothing and returns the complete proposal and the pending write in its report, unless the human's own request explicitly authorizes appending to the named issue. attended: false grants nothing here by itself.",
+              "description": "Allow appending dated agent decisions and open questions. Revalidate the destination. A standing repository grant requires pushed config. For an external issue store, require a revocable operator grant specific to appending there. A pushed refusal wins. Existing text and labels stay untouched. Default off.",
               "x-feature": {
                 "id": "refine-append",
                 "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
@@ -1484,35 +1169,26 @@
             "replaceBody": {
               "type": "boolean",
               "default": false,
-              "description": "Separate committed and pushed approval for autonomous refinement to replace an issue body on GitHub, GitLab, or Linear without native append. It permits sending the exact revision read followed by the proposed blocks and accepts the risk of overwriting an edit made between the last read and the write. The pass checks and reads back the revision, reports detected overwritten text, and never retries or rolls back an unconfirmed write. The append grant cannot authorize a replacement."
+              "description": "Separate approval for autonomous whole-body replacement. GitHub, GitLab and Linear without native append require pushed repository approval for this destination. An external issue store requires its own revocable replacement grant and honors pushed refusals. Replacement sends the exact revision read plus the blocks, accepting the race between the last compare and replacement. The pass reads back the revision, reports replaced edits it detects and leaves unconfirmed writes to the operator."
             }
           }
-        },
-        "priorityLabels": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "uniqueItems": true,
-          "description": "GitHub priority labels, highest first (e.g. [\"urgent\", \"high\", \"medium\", \"low\"]). Linear uses its native priority field and ignores these. The local tracker reads this same ladder, matching an issue file's `priority` field against it, so the ordering is configured once for both label-shaped trackers."
         },
         "local": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Local file-tracker options (used when tracker = local). Every key has a default, so unlike linear this section may be omitted entirely and the root's if/then requires nothing alongside tracker = local.",
+          "description": "Optional settings for a local work queue. Choosing a storage location alone never selects the tracker.",
           "properties": {
             "dir": {
               "type": "string",
               "minLength": 1,
-              "description": "Repo-relative directory holding the issue files. Falls back to issue.local.dir, then to \".agents/issues\" — the same two-step fallback linear.team takes to issue.linear.team, so the directory is stated once for both skills."
+              "description": "For committed issues, the repository-relative directory defaults to issue.local.dir, then .agents/issues. External intake and work share one confirmed store. Resolve conflicting directory settings before writing."
             }
           }
         },
         "linear": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Linear options (used when tracker = linear).",
+          "description": "An explicit or inherited Linear queue requires a team, nonempty statuses and work.labels.repo. Verify workflow mappings and PR linkage independently. Sync status comes from observed evidence for each issue.",
           "properties": {
             "workspace": {
               "type": "string",
@@ -1522,21 +1198,23 @@
             "team": {
               "type": "string",
               "minLength": 1,
-              "description": "Team name/key/id, resolved via the catalog cache. Falls back to issue.linear.team."
+              "description": "Team name/key/id, resolved via the catalog cache. Falls back to issue.linear.team.",
+              "pattern": "\\S"
             },
             "statuses": {
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               "uniqueItems": true,
-              "description": "Workflow states that count as startable (e.g. [\"Todo\", \"In Progress\"]). ANDed with the label filter, so every state an eligible issue can legitimately sit in has to appear here — the ones states.ready and states.changesRequested name, plus states.accepted, which is where a human hands an already-accepted issue back from. A state the mapping can produce but this list omits takes the issue out of the queue for good, silently. That much is required, and stays required however the board is written — a human moving a card writes this same field, with no automation to switch off. Covering what Linear's GitHub integration writes on pull-request events is a SEPARATE, optional widening, and worth it only where labels.approved is a real label: the label filter is what absorbs a foreign state landing INSIDE this list. Under labels.approved: false this list is the sole positive gate, so widening hands the queue to whatever the integration writes; there, silence that integration's pull-request state automation or restore a positive label gate instead. Omitting linear.states is not an answer to that: this key is separate, required, and read regardless."
+              "description": "Workflow states eligible for the Linear queue. Include the startable, changes-requested and accepted states where mapped. The queue also applies label filters. With labels.approved disabled, keep this list narrow and prevent PR automation from making unapproved issues eligible."
             },
             "states": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Linear workflow state names, written alongside the lifecycle label. State names are per-team and cannot be derived, so there is no default: an unmapped step leaves the workflow state untouched, and omitting the key drives the lifecycle by label alone. Never guess a state name. Every key but `done` is a step the work loop writes; `done` is the terminal shipped state, which the work loop deliberately never writes. Each state is a BEST-EFFORT write, not a state these skills maintain: Linear's own GitHub integration writes the same field on any event on the linked pull request, label-blind, and no reconcile sweep inspects a workflow state, let alone puts a drifted one back — so turn that integration's pull-request state automation off, keep statuses wide enough to cover what the integration writes (only where labels.approved is a real label), or leave this key unmapped. Turning that automation off removes the automated writer, not every one: a human moving a card writes this same field. Leaving this key unmapped settles what the BOARD claims and nothing about the queue — statuses is a separate, required key the selection query reads either way — so under labels.approved: false it has to be paired with silencing that automation.",
+              "description": "Optional team-specific state names for Linear. Verify each mapping against the selected team. Unmapped steps leave the state untouched. Check how PR automation affects eligibility. Reserve done for shipment and keep it distinct from every work state.",
               "properties": {
                 "ready": {
                   "type": "string",
@@ -1566,199 +1244,16 @@
                 "accepted": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Set when AI review accepts the work — the `accepted` lifecycle step, whose label (work.labels.accepted, \"ai: accepted\") means AI-accepted, not shipped. Deliberately NOT a terminal board column: the work sits on pr.base, unmerged and unreleased, so name the column that says so (\"Accepted\", \"Ready for release\"). Belongs in statuses too, because a human handing an accepted issue back relabels it without moving the state. Unmapped leaves the state untouched, which is the safe outcome — the wrong write is a Done the work has not earned."
+                  "description": "State for work accepted by review before shipment, such as Accepted or Ready for release. Include it in statuses so a human can return the issue for changes."
                 },
                 "done": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Terminal shipped state, e.g. \"Done\" — the change is on the repo's default branch. Never written by the work loop, which by its own contract stops at pr.base: written by Linear's GitHub integration where pr.base IS the default branch, and otherwise by the release skill when it merges the promotion edge whose base is the default branch. A repo that promotes by hand, with no release tool for that skill to drive, has no writer for this state and should leave it unmapped rather than let the board claim a ship that nothing observed."
+                  "description": "Terminal state after verified shipment to the default branch. The work loop never writes it. Leave it unmapped when shipment cannot be verified."
                 }
               }
             }
           }
-        }
-      }
-    },
-    "profile": {
-      "type": "object",
-      "additionalProperties": false,
-      "minProperties": 1,
-      "description": "A partial config, deep-merged onto the base when its profile is selected. Sections are referenced by shape, not by their constrained form: a fragment such as {\"tracker\":\"linear\"} must be valid on its own, while the constraints (a linear tracker requiring team and labels) are satisfied by the merged result. Setting a section to false disables that skill for the profile.",
-      "properties": {
-        "forge": {
-          "type": "string",
-          "enum": ["github", "gitlab"],
-          "default": "github",
-          "description": "Code forge for the forge-bound skills, overlaid for this execution context. Same axis and same values as the root key."
-        },
-        "forgeHost": {
-          "type": ["string", "null"],
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
-          "description": "The host this repo's forge lives on, overlaid for this execution context — a runner reaching a self-hosted instance by a different name than a local session does. Same shape as the root key."
-        },
-        "language": {
-          "$ref": "#/$defs/language",
-          "description": "Shared default message/title/body language for all skills. Overridable per skill section."
-        },
-        "verify": {
-          "type": ["string", "null"],
-          "minLength": 1,
-          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
-        },
-        "verifyRefs": {
-          "$ref": "#/$defs/verifyRefs",
-          "x-repoLocalLayer": true,
-          "description": "The Git refs the gate reads, overlaid for this execution context — null or an empty list carries none. Same shape and meaning as the root key; replaces the base array wholesale."
-        },
-        "verifyTiers": {
-          "$ref": "#/$defs/verifyTiers",
-          "description": "Narrower gates for the review, overlaid for this execution context — null clears them, so the review runs the full gate every time. Same shape and meaning as the root key; the array replaces the base one wholesale."
-        },
-        "trustedBots": {
-          "$ref": "#/$defs/trustedBots",
-          "description": "Allowlist of automated authors the third-party-reading skills may treat as authoritative, overlaid for this execution context. Replaces the base array wholesale (arrays are replaced, not concatenated, on profile merge)."
-        },
-        "grillWith": {
-          "$ref": "#/$defs/grillWith",
-          "description": "The interview engine for this execution context. Where nobody is at the terminal, set attended: false instead — it turns every interview off whatever this key says, while grillWith keeps its three-state meaning for attended runs."
-        },
-        "attended": {
-          "type": "boolean",
-          "description": "Whether a human is at the terminal, overlaid for this execution context — false in the profile an unattended runner selects (the documented one is named unattended). Same meaning as the root key."
-        },
-        "launcher": {
-          "$ref": "#/$defs/launcher"
-        },
-        "agents": {
-          "$ref": "#/$defs/agents"
-        },
-        "preview": {
-          "$ref": "#/$defs/preview"
-        },
-        "commit": {
-          "description": "atomic-commit settings, or false to disable the atomic-commit skill for the repo.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/commitShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "pr": {
-          "description": "pull-request settings, or false to disable the pull-request skill for the repo.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/prShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "release": {
-          "description": "release skill settings, or false to disable the release skill for the repo. Drives release-please or release-me; the release tool itself is detected from the repo, never configured here.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/releaseShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "mergeDeps": {
-          "description": "merge-deps skill settings, or false to disable the merge-deps skill for the repo. Absent is not disabled — it means report-only, since mergeDeps.merge defaults to false. Named mergeDeps (not deps) to disambiguate against the separate update-deps skill: this section is only ever about merging the dependency-bot request queue. Scope is fixed to a single author: on GitHub the constant app/dependabot, deliberately not configurable; on GitLab the one identity mergeDeps.gitlab.bot names, since no constant exists there. Either way it is one author and never a selector — the key can only narrow.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/mergeDepsShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "pruneBranches": {
-          "description": "prune-branches skill settings, or false to disable the prune-branches skill for the repo. Absent is not disabled — it means the built-in defaults, since the skill deletes nothing without an explicit per-run confirmation. Scope is fixed to the integration branch's own remote, and the built-in protected set is fixed too; pruneBranches.protect only ever adds to it.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/pruneBranchesShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "maintainRepo": {
-          "description": "maintain-repo skill settings, or false to disable the maintain-repo skill for the repo. Absent is not disabled — the ordinary pass needs no config, and absent only means nothing is scheduled. The schedule is opt-in per step and changes nothing about the ordinary pass: it applies only when the status, a due-only run or a forced step is asked for. The run log it is measured against is local to one clone (in the git common dir), never committed.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/maintainRepoShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "issue": {
-          "description": "issue skill settings, or false to disable the issue skill for the repo.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/issueShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "docs": {
-          "description": "Settings for documentation and README skills, or false to opt the repo out of docs entirely.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/docsShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "links": {
-          "$ref": "#/$defs/linksShape"
-        },
-        "work": {
-          "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/workShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "triageInbox": {
-          "description": "triage-inbox settings, or false to disable the triage-inbox skill for this execution context.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/triageInboxShape"
-            },
-            {
-              "const": false
-            }
-          ]
-        },
-        "superviseRepo": {
-          "description": "supervise-repo settings, or false to disable the supervise-repo skill for this execution context.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/superviseRepoShape"
-            },
-            {
-              "const": false
-            }
-          ]
         }
       }
     }

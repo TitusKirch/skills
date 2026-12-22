@@ -18,7 +18,7 @@ allowed-tools:
 
 # write-agent-instructions
 
-Coding agents load `AGENTS.md` in full before each task. Use plain Markdown for **current standing rules an agent cannot cheaply derive from the repo**.
+Use plain Markdown in `AGENTS.md` for current standing rules an agent cannot cheaply derive.
 
 ## What earns a line
 

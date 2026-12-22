@@ -8,20 +8,27 @@
 // verdict about the change.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { boundByPermissions, ROOT } from './helpers.ts';
+import {
+  bindRuntime,
+  boundByPermissions,
+  copyStandalone,
+  ROOT
+} from './helpers.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'verify-run.sh');
 const NODE = dirname(dirname(process.execPath));
@@ -40,10 +47,47 @@ const skip =
   !usable &&
   'bubblewrap, prlimit or timeout is missing or not allowed to work here';
 
-/** A repository with one commit: a gate script, an ignore rule, a lockfile. */
-function repo(files: Record<string, string> = {}): string {
+function temporary() {
   const dir = mkdtempSync(join(tmpdir(), 'verify-run-'));
   dirs.push(dir);
+  return dir;
+}
+
+// Build each Git layout only when needed. Every caller gets private files,
+// indexes, hooks and refs, including those of any initialized submodules.
+function copies(build: () => string) {
+  let seed: string | undefined;
+  return () => {
+    seed ??= build();
+    const dir = temporary();
+    cpSync(seed, dir, { recursive: true, verbatimSymlinks: true });
+    return dir;
+  };
+}
+
+function git(dir: string, ...args: string[]) {
+  return execFileSync('git', ['-c', 'tag.gpgsign=false', ...args], {
+    cwd: dir,
+    stdio: 'pipe',
+    encoding: 'utf8'
+  }).trim();
+}
+
+function submodule(dir: string, ...args: string[]) {
+  git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', ...args);
+}
+
+const initialized = copies(() => {
+  const dir = temporary();
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 't');
+  git(dir, 'config', 'user.email', 't@example.invalid');
+  return dir;
+});
+
+/** A repository with one commit: a gate script, an ignore rule, a lockfile. */
+function initialRepo(files: Record<string, string> = {}): string {
+  const dir = initialized();
   const all = {
     'gate.js': 'console.log("gate ran on " + process.version);\n',
     '.gitignore': 'ignored.txt\nnode_modules\n',
@@ -54,23 +98,35 @@ function repo(files: Record<string, string> = {}): string {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), body);
   }
-  const git = (...args: string[]) =>
-    spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
-  git('init', '-q', '-b', 'main');
-  git('config', 'user.name', 't');
-  git('config', 'user.email', 't@example.invalid');
-  git('add', '-A');
-  git('commit', '-qm', 'init');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'init');
   return dir;
+}
+
+const plainRepo = copies(initialRepo);
+function repo(files?: Record<string, string>) {
+  return files ? initialRepo(files) : plainRepo();
+}
+
+function commandPaths(...tools: string[]) {
+  return execFileSync(
+    'sh',
+    ['-c', 'for tool do command -v "$tool" || :; done', 'sh', ...tools],
+    { encoding: 'utf8' }
+  )
+    .trim()
+    .split('\n')
+    .filter(Boolean);
 }
 
 function run(
   dir: string,
   args: string[],
   env: Record<string, string> = {},
-  prefix: string[] = []
+  prefix: string[] = [],
+  script = SCRIPT
 ) {
-  const [command = 'sh', ...rest] = [...prefix, 'sh', SCRIPT, ...args];
+  const [command = 'sh', ...rest] = [...prefix, 'sh', script, ...args];
   const out = spawnSync(command, rest, {
     cwd: dir,
     encoding: 'utf8',
@@ -89,11 +145,376 @@ function run(
   return { status: out.status, stdout, stderr: out.stderr, record };
 }
 
-const head = (dir: string) =>
-  spawnSync('git', ['rev-parse', 'HEAD'], {
-    cwd: dir,
-    encoding: 'utf8'
-  }).stdout.trim();
+const head = (dir: string) => git(dir, 'rev-parse', 'HEAD');
+
+it('shared and standalone runners produce independent evidence for the requested head', () => {
+  const dir = repo();
+  const skill = 'repo/verify-behavior';
+  const shared = join(ROOT, 'skills', skill);
+  const standalone = join(dir, 'standalone', 'verify-behavior');
+  copyStandalone(skill, standalone);
+  const env = bindRuntime(shared, [join(ROOT, 'cores')]);
+  const checked = head(dir);
+  for (const [command, code, verdict] of [
+    [
+      'printf "%s\\n" verified',
+      usable ? 0 : 3,
+      usable ? 'green' : 'unavailable'
+    ],
+    ['exit 7', usable ? 1 : 3, usable ? 'red' : 'unavailable']
+  ] as const) {
+    const args = ['--commit', checked, '--', 'sh', '-c', command];
+    const first = run(
+      dir,
+      args,
+      env,
+      [],
+      join(shared, 'templates/verify-run.sh')
+    );
+    const second = run(
+      dir,
+      args,
+      {},
+      [],
+      join(standalone, 'templates/verify-run.sh')
+    );
+    assert.equal(first.status, code, first.stderr);
+    assert.equal(first.record.verdict, verdict);
+    assert.deepEqual(second, first);
+    if (usable)
+      assert.deepEqual(first.record.source, {
+        kind: 'commit',
+        commit: checked
+      });
+    if (usable && code === 0) assert.equal(first.stdout.trimEnd(), 'verified');
+  }
+});
+
+it(
+  'shortens equivalent green, red and timed-out runs while retaining their evidence',
+  { skip },
+  () => {
+    const noise = 'routine check output\n'.repeat(2500);
+    const lateError =
+      'src/gate.ts:42: error TS2322: boolean is not assignable to string';
+    const cases = [
+      { name: 'green', status: 0, after: '', diagnostic: null },
+      {
+        name: 'red',
+        status: 1,
+        after: 'echo "$1" >&2; cat noise.txt; exit 7',
+        diagnostic: lateError
+      },
+      {
+        name: 'unavailable',
+        status: 3,
+        after: 'exec sleep 10',
+        diagnostic: null
+      }
+    ];
+    const dir = repo({ 'noise.txt': noise });
+    for (const { name, status, after, diagnostic } of cases) {
+      const log = join(dir, `${name}.log`);
+      const args = [
+        '--timeout',
+        '2',
+        '--',
+        'sh',
+        '-c',
+        `cat noise.txt; ${after}`,
+        'gate',
+        lateError
+      ];
+      const verbose = run(dir, args);
+      const short = run(dir, ['--log', log, ...args]);
+      assert.equal(verbose.status, status);
+      assert.equal(short.status, status, short.stderr);
+      assert.equal(short.record.verdict, name);
+      assert.deepEqual(short.record, verbose.record);
+      assert.ok(
+        Buffer.byteLength(short.stdout + short.stderr) <
+          Buffer.byteLength(verbose.stdout + verbose.stderr),
+        name
+      );
+      assert.match(short.stderr, /log complete/);
+      assert.ok(short.stderr.includes(log));
+      const captured = readFileSync(log, 'utf8');
+      assert.ok(captured.startsWith(noise));
+      if (diagnostic) {
+        assert.match(short.stderr, /error TS2322/);
+        assert.ok(captured.includes(diagnostic));
+      }
+    }
+  }
+);
+
+it(
+  'reports actionable pnpm check failures and identifies inconclusive output',
+  { skip },
+  () => {
+    const cases = [
+      {
+        check: '$ oxlint . --deny-warnings',
+        failure: [
+          '  \x1b[38;2;225;80;80;1m× eslint(no-debugger): `debugger` statement is not allowed\x1b[0m',
+          '   ╭─[scripts/zz-probe.ts:1:1]',
+          '   ╰────'
+        ],
+        evidence: /\[oxlint .*eslint\(no-debugger\).*scripts\/zz-probe\.ts:1:1/
+      },
+      {
+        check: '$ oxfmt --check .',
+        failure: [
+          'Checking formatting...',
+          'scripts/zz-probe.ts (0ms)',
+          'Format issues found in above 1 files. Run without `--check` to fix.'
+        ],
+        evidence:
+          /\[oxfmt --check \.\].*scripts\/zz-probe\.ts[\s\S]*Format issues found/
+      },
+      {
+        check: '$ node scripts/gen-skills.ts --check',
+        failure: [
+          'skills registry out of sync: skills/work/implement-issue/templates/verify-run.sh'
+        ],
+        evidence:
+          /\[node scripts\/gen-skills\.ts --check\].*skills registry out of sync:/
+      },
+      {
+        check: '$ tsc',
+        failure: [
+          "scripts/zz-probe.ts(1,14): error TS2322: Type 'boolean' is not assignable to type 'number'."
+        ],
+        evidence: /\[tsc\].*scripts\/zz-probe\.ts.*error TS2322/
+      },
+      {
+        check: '$ unknown-check',
+        failure: ['something broke'],
+        evidence: /inconclusive.*unknown-check.*captured log/i
+      },
+      {
+        check: '$ node --test import.test.mjs',
+        failure: [
+          '✖ failing tests:',
+          'test at import.test.mjs:1:1',
+          '✖ import.test.mjs (161.197384ms)',
+          "  'test failed'"
+        ],
+        evidence: /inconclusive.*node --test import\.test\.mjs.*captured log/i
+      },
+      {
+        check: '$ cargo test --locked',
+        failure: [
+          'error: could not compile `gate-probe` due to 1 previous error',
+          'error: test failed, to rerun pass `--lib`'
+        ],
+        evidence: /inconclusive.*cargo test --locked.*captured log/i
+      }
+    ];
+    for (const { check, failure, evidence } of cases) {
+      const dir = repo({
+        'output.txt': [
+          '$ pnpm check && pnpm skills:check && pnpm typecheck && pnpm test',
+          check,
+          ...failure,
+          '[ELIFECYCLE] Command failed with exit code 1.',
+          '[ELIFECYCLE] Command failed with exit code 1.'
+        ].join('\n')
+      });
+      const log = join(dir, 'gate.log');
+      const result = run(dir, [
+        '--log',
+        log,
+        '--',
+        'sh',
+        '-c',
+        'cat output.txt; exit 1'
+      ]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, evidence, check);
+      assert.doesNotMatch(result.stderr, /ELIFECYCLE/);
+      assert.ok(result.stderr.includes(log));
+    }
+  }
+);
+
+it(
+  'reports multiple Node failures with their locations and errors amid passing and skipped tests',
+  { skip },
+  () => {
+    const noise =
+      '✔ reports an example: error TS2322: when appropriate (0.18ms)\n﹣ font test (npm font download unavailable) (0.13ms) # SKIP\n'.repeat(
+        2500
+      );
+    const failure = (line: number, name: string, value: number) =>
+      [
+        `test at test/zz-probe.test.ts:${line}:1`,
+        `✖ ${name} (2.036016ms)`,
+        '  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:',
+        '',
+        `  ${value} !== 1`,
+        '',
+        `      at TestContext.<anonymous> (file:///work/src/test/zz-probe.test.ts:${line}:45)`,
+        "    code: 'ERR_ASSERTION',",
+        ''
+      ].join('\n');
+    const output = [
+      "$ node --test 'test/*.test.ts'",
+      noise,
+      '✖ the export keeps its header row (2.036016ms)',
+      noise,
+      '✖ the export keeps its order (1.896073ms)',
+      'ℹ fail 2',
+      '✖ failing tests:',
+      '',
+      failure(3, 'the export keeps its header row', 2),
+      failure(4, 'the export keeps its order', 3),
+      '[ELIFECYCLE] Command failed with exit code 1.'
+    ].join('\n');
+    const dir = repo({ 'output.txt': output });
+    const log = join(dir, 'gate.log');
+    const result = run(dir, [
+      '--log',
+      log,
+      '--',
+      'sh',
+      '-c',
+      'cat output.txt; exit 1'
+    ]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /\[node --test .*zz-probe\.test\.ts:3:1.*header row.*AssertionError.*2 !== 1/
+    );
+    assert.match(
+      result.stderr,
+      /\[node --test .*zz-probe\.test\.ts:4:1.*order.*AssertionError.*3 !== 1/
+    );
+    assert.doesNotMatch(result.stderr, /font test|when appropriate|ELIFECYCLE/);
+    assert.ok(Buffer.byteLength(result.stderr) < Buffer.byteLength(output));
+    assert.equal(readFileSync(log, 'utf8'), output);
+  }
+);
+
+it(
+  'reports the Node import error before the test-file failure summary',
+  { skip },
+  () => {
+    const dir = repo({ 'import.test.mjs': 'import "./missing-module.mjs";\n' });
+    const log = join(dir, 'gate.log');
+    const args = [
+      '--tool',
+      NODE,
+      '--',
+      'node',
+      '--test',
+      '--test-reporter=spec',
+      'import.test.mjs'
+    ];
+    const result = run(dir, ['--log', log, ...args]);
+    assert.equal(result.status, 1, result.stderr);
+    const captured = readFileSync(log, 'utf8');
+    assert.match(captured, /Error \[ERR_MODULE_NOT_FOUND\]/);
+    assert.match(
+      result.stderr,
+      /\[node --test .+\].*Error \[ERR_MODULE_NOT_FOUND\].*missing-module\.mjs/
+    );
+    assert.ok(result.stderr.includes(log));
+  }
+);
+
+it(
+  'reports Cargo compiler errors and test panics with their source locations',
+  { skip },
+  () => {
+    const cases = [
+      {
+        output: [
+          'error[E0308]: mismatched types',
+          ' --> src/lib.rs:1:24',
+          '  |',
+          '  | expected `i32`, found `bool`',
+          'error: could not compile `gate-probe` (lib) due to 1 previous error'
+        ],
+        evidence: /\[cargo test --locked\].*error\[E0308\].*src\/lib\.rs:1:24/
+      },
+      {
+        output: [
+          '---- tests::keeps_header_row stdout ----',
+          '',
+          "thread 'tests::keeps_header_row' (53) panicked at src/lib.rs:2:25:",
+          'assertion `left == right` failed',
+          '  left: 2',
+          ' right: 1',
+          'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace',
+          'error: test failed, to rerun pass `--lib`'
+        ],
+        evidence:
+          /\[cargo test --locked\].*keeps_header_row.*src\/lib\.rs:2:25.*assertion.*left: 2.*right: 1/
+      }
+    ];
+    for (const { output, evidence } of cases) {
+      const dir = repo({
+        'output.txt': ['$ cargo test --locked', ...output].join('\n')
+      });
+      const log = join(dir, 'gate.log');
+      const result = run(dir, [
+        '--log',
+        log,
+        '--',
+        'sh',
+        '-c',
+        'cat output.txt; exit 101'
+      ]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.record.exit, 101);
+      assert.match(result.stderr, evidence);
+      assert.doesNotMatch(
+        result.stderr,
+        /error: could not compile|error: test failed/
+      );
+      assert.ok(result.stderr.includes(log));
+    }
+  }
+);
+
+it(
+  'preserves the command status when the log is missing or truncated',
+  { skip },
+  () => {
+    const dir = repo();
+    const existing = join(dir, 'existing.log');
+    writeFileSync(existing, 'another attempt\n');
+    const missing = run(dir, [
+      '--log',
+      existing,
+      '--',
+      'sh',
+      '-c',
+      'echo diagnostic; exit 7'
+    ]);
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.equal(missing.record.exit, 7);
+    assert.match(missing.stderr, /log missing/);
+    assert.equal(readFileSync(existing, 'utf8'), 'another attempt\n');
+
+    const log = join(dir, 'large.log');
+    const truncated = run(dir, [
+      '--log',
+      log,
+      '--filesize',
+      '1',
+      '--',
+      'sh',
+      '-c',
+      'head -c 2097152 /dev/zero; exit 7'
+    ]);
+    assert.equal(truncated.status, 1, truncated.stderr);
+    assert.equal(truncated.record.exit, 7);
+    assert.match(truncated.stderr, /log truncated.*omitted bytes unknown/);
+    assert.equal(readFileSync(log).length, 1_048_576);
+  }
+);
 
 describe('green, red and "could not run" are three different answers', () => {
   it(
@@ -181,38 +602,45 @@ describe('green, red and "could not run" are three different answers', () => {
     { skip },
     () => {
       const dir = repo();
-      const expecting = (printed: string, version: string) => {
-        const bin = mkdtempSync(join(tmpdir(), 'verify-run-tool-'));
-        dirs.push(bin);
-        for (const [tool, line] of [
-          ['first', 'first 1.0'],
-          ['tool', printed]
-        ] as const) {
-          writeFileSync(join(bin, tool), `#!/bin/sh\necho '${line}'\n`);
-          chmodSync(join(bin, tool), 0o755);
-        }
-        const expect = ['--expect', 'first=first 1', '--expect'];
-        return run(dir, [
+      const expecting = (versions: [string, string][]) => {
+        const bin = temporary();
+        const tools = versions.map(([resolved, expected], index) => {
+          const tool = `tool${index}`;
+          writeFileSync(join(bin, tool), `#!/bin/sh\necho '${resolved}'\n`, {
+            mode: 0o755
+          });
+          return { tool, expected, resolved };
+        });
+        const out = run(dir, [
           '--tool',
           bin,
-          ...expect,
-          `tool=${version}`,
+          ...tools.flatMap(({ tool, expected }) => [
+            '--expect',
+            `${tool}=${expected}`
+          ]),
           '--',
           'true'
         ]);
+        assert.deepEqual(out.record.toolchain, tools, out.stderr);
+        return out;
       };
+      // The runner stops at the first mismatch. Keep those runs separate.
       for (const [printed, version] of [
         ['Python 3.10.12', 'Python 3.10.1'],
         ['v220.1.0', 'v22']
       ] as const) {
-        const out = expecting(printed, version);
+        const out = expecting([
+          ['first 1.0', 'first 1'],
+          [printed, version]
+        ]);
         assert.equal(out.status, 3, `${version} took ${printed}`);
         assert.equal(
           out.record.reason,
-          `wrong toolchain: tool resolves to ${printed} inside the runner, expected ${version}`
+          `wrong toolchain: tool1 resolves to ${printed} inside the runner, expected ${version}`
         );
       }
-      for (const [printed, version] of [
+      const accepted = expecting([
+        ['first 1.0', 'first 1'],
         ['v22.14.0', 'v22.14.0'],
         ['v22.14.0', 'v22.'],
         ['v22.14.0', 'v'],
@@ -221,10 +649,8 @@ describe('green, red and "could not run" are three different answers', () => {
         ['GNU Make 4.4', 'GNU Make 4.4'],
         ['GNU Make 4.4.1', 'GNU Make 4.4'],
         ['rustc 1.100.1 (20ddd0171 2026-11-25)', 'rustc 1.100.1']
-      ] as const) {
-        const out = expecting(printed, version);
-        assert.equal(out.status, 0, `${version} refused ${printed}`);
-      }
+      ]);
+      assert.equal(accepted.status, 0, accepted.stderr);
     }
   );
 
@@ -318,7 +744,7 @@ describe('green, red and "could not run" are three different answers', () => {
     // Everything the script needs except bubblewrap.
     const bin = mkdtempSync(join(tmpdir(), 'verify-run-bin-'));
     dirs.push(bin);
-    for (const tool of [
+    for (const path of commandPaths(
       'sh',
       'git',
       'tar',
@@ -338,12 +764,8 @@ describe('green, red and "could not run" are three different answers', () => {
       'readlink',
       'rm',
       'mkdir'
-    ]) {
-      const real = spawnSync('sh', ['-c', `command -v ${tool}`], {
-        encoding: 'utf8'
-      }).stdout.trim();
-      if (real) symlinkSync(real, join(bin, tool));
-    }
+    ))
+      symlinkSync(path, join(bin, basename(path)));
     const out = run(repo(), ['--', 'true'], { PATH: bin });
     assert.equal(out.status, 3, out.stderr);
     assert.equal(out.record.verdict, 'unavailable');
@@ -351,12 +773,10 @@ describe('green, red and "could not run" are three different answers', () => {
   });
 
   it('a call it cannot read is a usage error, before anything runs', () => {
-    assert.equal(run(repo(), ['--']).status, 2);
-    assert.equal(run(repo(), ['--timeout', 'soon', '--', 'true']).status, 2);
-    assert.equal(
-      run(repo(), ['--deps', 'node_modules', '--', 'true']).status,
-      2
-    );
+    const dir = repo();
+    assert.equal(run(dir, ['--']).status, 2);
+    assert.equal(run(dir, ['--timeout', 'soon', '--', 'true']).status, 2);
+    assert.equal(run(dir, ['--deps', 'node_modules', '--', 'true']).status, 2);
   });
 });
 
@@ -407,14 +827,8 @@ describe('the boundary', () => {
     () => {
       const dir = repo({ '.gitattributes': '*.js filter=marker\n' });
       const ran = join(dir, 'filter-ran');
-      spawnSync(
-        'git',
-        ['config', 'filter.marker.smudge', `sh -c 'touch ${ran}; cat'`],
-        { cwd: dir }
-      );
-      spawnSync('git', ['config', 'filter.marker.required', 'true'], {
-        cwd: dir
-      });
+      git(dir, 'config', 'filter.marker.smudge', `sh -c 'touch ${ran}; cat'`);
+      git(dir, 'config', 'filter.marker.required', 'true');
       const out = run(dir, ['--tool', NODE, '--', 'node', 'gate.js']);
       assert.equal(out.status, 0, out.stderr);
       assert.ok(
@@ -507,18 +921,8 @@ describe('the source', () => {
     () => {
       const dir = repo();
       const lib = repo();
-      const git = (...args: string[]) =>
-        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
-      git(
-        '-c',
-        'protocol.file.allow=always',
-        'submodule',
-        '--quiet',
-        'add',
-        lib,
-        'vendor/größe'
-      );
-      git('commit', '-qm', 'submodule');
+      submodule(dir, 'add', lib, 'vendor/größe');
+      git(dir, 'commit', '-qm', 'submodule');
       const needs = ['--', 'test', '-f', 'vendor/größe/gate.js'];
       const fails = ['--', 'false'];
       const lacking = (...args: string[]) => {
@@ -540,7 +944,7 @@ describe('the source', () => {
         run(dir, ['--tree', ...fails]).record.reason,
         /submodule/
       );
-      git('submodule', '--quiet', 'deinit', '-f', 'vendor/größe');
+      git(dir, 'submodule', '--quiet', 'deinit', '-f', 'vendor/größe');
       lacking('--tree', ...needs);
       assert.equal(run(dir, ['--tree', '--', 'true']).status, 0);
 
@@ -561,13 +965,8 @@ describe('the source', () => {
         'app/old.js': '\n',
         'tests/main.test.js': 'process.exit(1);\n'
       });
-      const sparse = (...args: string[]) =>
-        assert.equal(
-          spawnSync('git', ['sparse-checkout', ...args], { cwd: dir }).status,
-          0
-        );
-      sparse('init', '--cone');
-      sparse('set', 'app');
+      git(dir, 'sparse-checkout', 'init', '--cone');
+      git(dir, 'sparse-checkout', 'set', 'app');
       assert.ok(!existsSync(join(dir, 'tests')));
       const out = run(dir, ['--tree', '--', 'echo', 'ran']);
       assert.equal(out.status, 3, out.stderr);
@@ -576,7 +975,7 @@ describe('the source', () => {
       assert.doesNotMatch(out.stdout, /ran/);
 
       // With every tracked file selected, a deletion is part of the change as ever.
-      sparse('set', 'app', 'tests');
+      git(dir, 'sparse-checkout', 'set', 'app', 'tests');
       rmSync(join(dir, 'app/old.js'));
       const whole = run(dir, ['--tree', '--', 'ls', 'app', 'tests']);
       assert.equal(whole.status, 0, whole.stderr);
@@ -585,44 +984,33 @@ describe('the source', () => {
     }
   );
 
-  /**
-   * A working tree with a submodule that has one of its own, and a repository it does not track.
-   * Each holds a file tracked although a rule ignores it, a changed, a deleted, an untracked and an ignored file, and a directory that a link
-   * out of the repository has replaced.
-   */
-  const nesting = () => {
-    const git = (cwd: string, ...args: string[]) => {
-      const out = spawnSync(
-        'git',
-        ['-c', 'protocol.file.allow=always', ...args],
-        { cwd, encoding: 'utf8' }
-      );
-      assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
-    };
-    const outside = mkdtempSync(join(tmpdir(), 'verify-run-'));
-    dirs.push(outside);
-    writeFileSync(join(outside, 'b.txt'), 'outside\n');
-    const files = {
+  // A submodule with a submodule of its own, plus an untracked repository.
+  const nestedRepo = copies(() => {
+    const inner = repo({
       'deep/a.txt': 'old\n',
       'gone.txt': 'x\n',
       'moved/b.txt': 'x\n'
-    };
-    const library = () => {
-      const at = repo(files);
-      writeFileSync(join(at, 'deep/ignored.txt'), 'tracked\n');
-      git(at, 'add', '-f', 'deep/ignored.txt');
-      git(at, 'commit', '-qm', 'tracked all the same');
-      return at;
-    };
-    const inner = library();
-    const lib = library();
-    git(lib, 'submodule', '--quiet', 'add', inner, 'inner');
+    });
+    writeFileSync(join(inner, 'deep/ignored.txt'), 'tracked\n');
+    git(inner, 'add', '-f', 'deep/ignored.txt');
+    git(inner, 'commit', '-qm', 'tracked all the same');
+    const lib = temporary();
+    cpSync(inner, lib, { recursive: true });
+    submodule(lib, 'add', inner, 'inner');
     git(lib, 'commit', '-qm', 'submodule');
     const dir = repo();
-    git(dir, 'submodule', '--quiet', 'add', lib, 'lib');
-    git(dir, 'submodule', '--quiet', 'update', '--init', '--recursive');
+    submodule(dir, 'add', lib, 'lib');
+    submodule(dir, 'update', '--init', '--recursive');
     git(dir, 'commit', '-qm', 'submodule');
     git(dir, 'clone', '-q', inner, 'own');
+    return dir;
+  });
+
+  // Change each checkout independently, including a link to a private outside directory.
+  const nesting = () => {
+    const dir = nestedRepo();
+    const outside = temporary();
+    writeFileSync(join(outside, 'b.txt'), 'outside\n');
     for (const nested of ['lib', 'lib/inner', 'own']) {
       const at = join(dir, nested);
       writeFileSync(join(at, 'deep/a.txt'), 'changed\n');
@@ -688,11 +1076,8 @@ describe('the source', () => {
       const ran = join(dir, 'own/.git/ran');
       const hook = join(dir, 'own/.git/monitor');
       writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
-      for (const args of [
-        ['config', 'core.fsmonitor', hook],
-        ['update-index', '--fsmonitor']
-      ])
-        spawnSync('git', args, { cwd: join(dir, 'own') });
+      git(join(dir, 'own'), 'config', 'core.fsmonitor', hook);
+      git(join(dir, 'own'), 'update-index', '--fsmonitor');
       rmSync(ran, { force: true });
       const out = run(dir, ['--tree', '--', 'test', '-f', 'own/gate.js']);
       assert.equal(out.status, 0, out.stderr);
@@ -731,15 +1116,13 @@ describe('the source', () => {
     { skip },
     () => {
       const dir = nesting();
-      const git = (...args: string[]) =>
-        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
       symlinkSync('deep', join(dir, 'vendor'));
-      git('add', 'vendor');
-      git('commit', '-qm', 'link');
+      git(dir, 'add', 'vendor');
+      git(dir, 'commit', '-qm', 'link');
       rmSync(join(dir, 'vendor'));
       mkdirSync(join(dir, 'vendor'));
       writeFileSync(join(dir, 'vendor/plain.txt'), 'x\n');
-      git('clone', '-q', 'own', 'vendor/widget');
+      git(dir, 'clone', '-q', 'own', 'vendor/widget');
       writeFileSync(join(dir, 'vendor/widget/ignored.txt'), 'local\n');
       for (const refs of [[], ['--ref', 'main']]) {
         const list = 'ls -A vendor vendor/widget';
@@ -921,8 +1304,9 @@ describe('other inputs', () => {
     () => {
       const store = mkdtempSync(join(tmpdir(), 'verify-run-store-'));
       dirs.push(store);
+      const dir = repo();
       writeFileSync(join(store, 'pkg.tgz'), 'artifact');
-      const out = run(repo(), [
+      const out = run(dir, [
         '--input',
         store,
         '--',
@@ -933,12 +1317,7 @@ describe('other inputs', () => {
       assert.equal(out.status, 0, out.stderr);
       assert.match(out.stdout, /artifact/);
       assert.doesNotMatch(out.stdout, /STORE-WRITABLE/);
-      const missing = run(repo(), [
-        '--input',
-        join(store, 'nope'),
-        '--',
-        'true'
-      ]);
+      const missing = run(dir, ['--input', join(store, 'nope'), '--', 'true']);
       assert.equal(missing.status, 3);
       assert.match(missing.record.reason, /missing input/);
     }
@@ -946,15 +1325,6 @@ describe('other inputs', () => {
 });
 
 describe('the Git history a gate needs', () => {
-  const git = (dir: string, ...args: string[]) => {
-    const out = spawnSync('git', ['-c', 'tag.gpgsign=false', ...args], {
-      cwd: dir,
-      encoding: 'utf8'
-    });
-    assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
-    return out.stdout.trim();
-  };
-
   it(
     'a carried ref resolves inside to the commit it names outside, under its full name, with its history',
     { skip },
@@ -1275,16 +1645,7 @@ describe('the Git history a gate needs', () => {
     () => {
       const dir = repo();
       const sub = repo();
-      git(
-        dir,
-        '-c',
-        'protocol.file.allow=always',
-        'submodule',
-        '--quiet',
-        'add',
-        sub,
-        'sub'
-      );
+      submodule(dir, 'add', sub, 'sub');
       git(dir, 'commit', '-qm', 'submodule');
       const out = run(dir, [
         '--tree',
@@ -1338,15 +1699,11 @@ describe('the Git history a gate needs', () => {
 
 describe('the script itself', () => {
   it('parses under the shells a skill may meet', () => {
-    for (const shell of ['sh', 'dash', 'bash', 'busybox']) {
-      const found = spawnSync('sh', ['-c', `command -v ${shell}`], {
-        encoding: 'utf8'
-      }).stdout.trim();
-      if (!found) continue;
-      const args = shell === 'busybox' ? ['sh', '-n', SCRIPT] : ['-n', SCRIPT];
-      const out = spawnSync(found, args, { encoding: 'utf8' });
+    for (const shell of commandPaths('sh', 'dash', 'bash', 'busybox')) {
+      const args =
+        basename(shell) === 'busybox' ? ['sh', '-n', SCRIPT] : ['-n', SCRIPT];
+      const out = spawnSync(shell, args, { encoding: 'utf8' });
       assert.equal(out.status, 0, `${shell}: ${out.stderr}`);
     }
-    chmodSync(SCRIPT, 0o755);
   });
 });

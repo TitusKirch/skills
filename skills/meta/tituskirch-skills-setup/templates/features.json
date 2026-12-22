@@ -1,0 +1,61 @@
+{
+  "version": "0.45.0",
+  "features": [
+    {
+      "id": "maintenance-schedule",
+      "key": "maintainRepo.schedule",
+      "summary": "Check for due maintenance. The interval is 7 days for merge-deps and update-deps and 30 days for all other steps. A map enables individual steps.",
+      "recommend": "no",
+      "since": "0.31.0"
+    },
+    {
+      "id": "dependency-merging",
+      "key": "mergeDeps.merge",
+      "summary": "merge-deps merges the dependency-bot pull requests that pass its checks, up to a ceiling you choose, instead of only reporting them.",
+      "recommend": "no",
+      "since": "0.11.0"
+    },
+    {
+      "id": "zero-minor-as-major",
+      "key": "mergeDeps.zeroMinorIsMajor",
+      "summary": "merge-deps treats a minor bump of a 0.x dependency (0.3 to 0.4) as a major, so it is held or waits for your confirmation instead of merging as a routine update.",
+      "recommend": "no",
+      "since": "0.30.0"
+    },
+    {
+      "id": "release-promotion",
+      "key": "release.promote",
+      "summary": "release merges your integration branch onto the release branch through a promotion pull request before it ships, instead of releasing only what is already there.",
+      "recommend": "no",
+      "since": "0.11.0"
+    },
+    {
+      "id": "close-accepted",
+      "key": "superviseRepo.closeAccepted",
+      "summary": "supervise-repo closes the issues its run accepted once their work is on the base branch, unless the accepting review recorded a finding of severity high.",
+      "recommend": "no",
+      "since": "0.31.0"
+    },
+    {
+      "id": "triage-comment",
+      "key": "triageInbox.comment",
+      "summary": "triage-inbox posts its assessment as one marked comment on each issue it assesses, updated in place, instead of keeping it in the run report only.",
+      "recommend": "no",
+      "since": "0.31.0"
+    },
+    {
+      "id": "ci-verification",
+      "key": "verifyCi",
+      "summary": "The work loops use local verification tiers and require proof of the equivalent full suite from CI on an eligible pull request head.",
+      "recommend": "no",
+      "since": "0.45.0"
+    },
+    {
+      "id": "refine-append",
+      "key": "work.refine.append",
+      "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
+      "recommend": "no",
+      "since": "0.31.0"
+    }
+  ]
+}

@@ -12,9 +12,12 @@
   "skills": [
     "./skills/repo/address-review",
     "./skills/repo/atomic-commit",
+    "./skills/repo/create-verification-skill",
     "./skills/repo/explain-why",
     "./skills/repo/maintain-repo",
+    "./skills/repo/maintain-verification-skill",
     "./skills/repo/merge-deps",
+    "./skills/repo/modernize-pr",
     "./skills/repo/optimize",
     "./skills/repo/optimize-ci",
     "./skills/repo/prevent-regressions",
@@ -25,6 +28,8 @@
     "./skills/repo/review-external-pr",
     "./skills/repo/sync-manifest-links",
     "./skills/repo/sync-template",
+    "./skills/repo/triage-security",
+    "./skills/repo/unslop",
     "./skills/repo/update-deps",
     "./skills/repo/verify-behavior",
     "./skills/repo/write-devcontainer",
@@ -40,6 +45,7 @@
     "./skills/work/review-issue-queue",
     "./skills/work/solve-problem",
     "./skills/work/supervise-repo",
+    "./skills/work/supervise-workspace",
     "./skills/work/tldr",
     "./skills/work/triage-inbox",
     "./skills/docs/build-brand",
@@ -52,8 +58,8 @@
     "./skills/docs/write-contributing",
     "./skills/docs/write-docs",
     "./skills/docs/write-readme",
-    "./skills/meta/configure-tituskirch-skills",
     "./skills/meta/report-skill-friction",
+    "./skills/meta/tituskirch-skills-setup",
     "./skills/meta/validate-skills"
   ]
 }

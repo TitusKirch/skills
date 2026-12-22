@@ -1,73 +1,51 @@
-Canonical rule for picking a forge driver and resolving the host it talks to.
-`scripts/gen-skills.ts` writes it inside each skill's `<skills-forge>` element; `pnpm
-skills:check` fails if a copy drifts. Edit it here, never in a skill.
-
-Everything below is self-contained on purpose: a skill can be installed on its own, so it
-must not link to another skill or to a file at the repo root.
-
-Two facts travel together here because they fail together. **Which** forge a repo uses was
-already a config key; **which host** that forge lives on never was, and every skill assumed
-one. Self-hosted GitLab is the normal GitLab deployment rather than the exception, and
-GitHub Enterprise has exactly the same shape, so a host resolved once and reused is a bug
-that only shows up in the second repo a session touches.
-
-It is mirrored into the skills that **drive** a forge — `merge-deps`, `pull-request`,
-`prune-branches`, `issue`, `implement-issue`, `review-issue`. `release` is deliberately out:
-it is GitHub-only, and stating that is its own change rather than something to paper over
-with a resolution rule it does not follow. `merge-deps` was out for the same reason and no
-longer is — its author guarantee proved reproducible on GitLab from a configured identity,
-so it drives both forges. The two work queues name their worker's REFERENCE for it, as they
-already do for the config contract and the lock spec.
+Canonical forge destination contract. Edit this source and run `pnpm skills:sync`.
 
 <!-- forge:body -->
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain conflicting requests and stop that operation. Outside actions inherit no approval and cannot count as completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
 
-### Which forge
+Start with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep JSON `destination`. Bind `provider`, `host`, `repository`, `qualified`, `webUrl`, `remote` and encoded `project` from it. Show `fork`. Resolve differing base/head/push separately (`--role push` for pushes). Honor required remotes and `--single-url`. Pin `--provider` for native trackers or provider-specific work. Ask for a remote, qualified path or URL on gaps or ambiguity, stop unattended. If SSH and web hosts differ, verify an explicit web target. Reserve `--no-remote` for explicit remote-free operations. Pass selection to workers and before work-loop.sh verbs as `--forge-target`.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
-
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
+Use `gh … --repo "$qualified"`, `glab … --repo "$webUrl"` or API `--hostname "$host"` with bound path or verified IDs. On GitHub bind the initial host and effective account ID, even with several logins. Check against any requested or delegated identity and ownership rules.
 
 ```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
+actor() (
+  u=$(gh api --hostname "$host" user) || exit 1
+  printf '%s\n' "$u" | jq -ces --arg host "$host" '
+    select(length==1) | .[] | select((.id|numbers)>0 and (.id|floor)==.id and (.login|strings|length)>0) | {$host,id,login}'
+)
+bound=$(actor) || exit 1
 ```
 
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
+Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after confirmation, wait, retry or hand-off repeat resolution with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
 
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
+```sh
+same_github() (
+  repo=$(gh api --hostname "$host" "repos/$repository") &&
+  printf '%s\n' "$repo" | jq -es --argjson d "$destination" '
+    length==1 and (.[0] | .id==$d.id and .full_name==$d.repository and .html_url==$d.webUrl)' >/dev/null &&
+  now=$(actor) && [ "$now" = "$bound" ]
+)
+same_github && [ "$approved" = yes ] || exit 1
+```
 
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
+
+Verify each write by direct reads at the original destination as the bound account. On uncertainty check returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
+
+```sh
+same_github || exit 1
+pages=$(gh api --hostname "$host" --paginate "repos/$repository/issues?state=all") || exit 1
+printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
+  select(length>0 and all(type=="array")) | add
+  | select(length==(unique_by(.number)|length) and all(
+      (.number|type=="number" and .>0 and floor==.) and .html_url==($d.webUrl+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) and
+      (if .pull_request then .pull_request.html_url==.html_url else
+        (.user.id|type=="number" and .>0) and (.title|type=="string") and has("body") and (.body==null or (.body|type=="string")) end)))
+  | map(select(.pull_request==null and .user.id==$a.id and .title==$t and .body==$b))
+  | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
+```
+
+Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Reuse one verified match. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks. Keep stricter rules, locks and approval checks.

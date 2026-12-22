@@ -1,0 +1,10 @@
+skill	optimize-ci
+core	resolve-config	4	shared	tituskirch-core
+core	verify-run	1	shared	tituskirch-core
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
+file	templates/verify-run.sh
+optional	coverage-report	coverage-report	external
+optional	kirchdev-workflows	kirchdev-workflows	external
+optional	upgrade-kirchdev-workflows	upgrade-kirchdev-workflows	external

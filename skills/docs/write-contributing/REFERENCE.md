@@ -25,6 +25,8 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 ## Derivation table
 
+Apply the [GitHub account and CLI rule](SKILL.md) before any GitHub lookup, even with a configured base branch.
+
 One row per fact the guide states. **Owner** is read first; the fallback chain runs left to right; **never** names what must not stand in for it.
 
 | Fact                  | Owner → fallback                                                                                            | Never                                                                                |
@@ -45,7 +47,7 @@ One row per fact the guide states. **Owner** is read first; the fallback chain r
 | **License**           | `LICENSE` → the manifest's `license` field                                                                  | naming a license from the badge alone                                                |
 | **Repo slug / URLs**  | the `origin` remote                                                                                         | the owner name from another repo's guide                                             |
 
-**Where the config and a repo file disagree, the config wins** — it is the deliberate statement, the file the maintainer edited on purpose. Where two _files_ disagree, nothing wins: that is the **prompt** case, and it is reported with both candidates and their sources.
+Explicit committed settings take precedence. Check detected suggestions against project evidence. Report conflicting sources and resolve material ambiguity before documenting a command. Detection never authorizes execution.
 
 ### Recipes
 
@@ -56,8 +58,13 @@ Enough to read each owner without guessing. All are reads; nothing here writes.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
 # …and where the forge CLI is available and origin/HEAD is unset:
-[ -n "$base" ] || base=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null)
+if [ -z "$base" ] && destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github ${forge_target:+--target "$forge_target"}); then
+  qualified=$(printf '%s\n' "$destination" | jq -er .qualified) &&
+    base=$(gh repo view "$qualified" --json defaultBranchRef --jq '.defaultBranchRef.name')
+fi
+```
 
+```sh
 # Package manager of package.json — its lockfile, else its pin. Each other manifest has its
 # own: composer.json → composer, Cargo.toml → cargo.
 pm=
@@ -82,9 +89,9 @@ done
 grep -l . .github/ISSUE_TEMPLATE/*.yml 2>/dev/null   # then read each file's `name:` and `description:`
 ```
 
-**The gate fallback reads the script's name, never its body** — the one trap in this table, because `jq '.scripts.verify'` returns the value and looks right until you read it. The value is the **expansion** (`pnpm check && pnpm skills:check && pnpm typecheck && pnpm test`): a string no contributor types, that restates the manifest into the guide, and that goes stale the moment the script composes one command more. It is the [never transcribe a file](SKILL.md#style-rules) rule, hit on the single row the guide most needs correct — and this is the path **every repo without a config** takes. The two branches must also agree in kind: `.verify` yields a runnable command, so the fallback has to yield one too.
+Use a manifest script’s **name** to document an inferred command. Its body can change on each edit. Check the manager, script and scope. On conflicting evidence, show the sources and hold that choice.
 
-`<pm> run <key>` is always valid; pnpm, bun and yarn also accept the shorthand `<pm> <key>` for a name that collides with no built-in. Prefer whichever form the repo's own workflows and docs already type — that is another derivation, not a style choice. Where no manifest declares one — Cargo has no scripts — the [table's](#derivation-table) next fallback is the command CI runs, as CI writes it, then asking.
+Use `<pm> run <key>` or the project's unambiguous shorthand. Check Make targets and Cargo commands directly. Consult CI for missing coverage or unresolved commands, then ask if needed.
 
 A template's new-issue URL is `https://github.com/<owner>/<repo>/issues/new?template=<file>`; a `config.yml` contact link carries its own `url` verbatim.
 
@@ -102,13 +109,13 @@ A template's new-issue URL is `https://github.com/<owner>/<repo>/issues/new?temp
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns **no section of its own** — it reads three root keys, each a fact about the repo rather than about a skill. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+[Resolve the project config](#reading-the-config). Show sources for inferred values. Use `--committed-only` to distinguish explicit settings.
 
 | Key        | Effect                                                                                              |
 | :--------- | :-------------------------------------------------------------------------------------------------- |
 | `pr.base`  | the branch contributors start from and target — the guide's single most consequential derived value |
 | `verify`   | the repo's gate command, named first in the "Running the suite" table                               |
-| `language` | the guide's language; falls back to the existing guide's language, then the repo's, then `en`       |
+| `language` | default English for new files. Preserve the existing language when reconciling.                     |
 
 ```sh
 # $resolved comes from the resolver — see "Reading the config" below.
@@ -123,49 +130,38 @@ Each falls back to the [derivation table](#derivation-table) when absent — an 
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
+
+- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
+- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
+- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
+resolve_config() { sh "$skill/templates/resolve-config.sh" "$@"; }
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
-resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+# Resolve all keys as JSON.
+resolved=$(resolve_config) || exit
 [ -n "$resolved" ] || resolved='{}'
-
-# One key with its documented default, and whether a human is there: true or false.
-value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
-attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
+value=$(resolve_config --get section.key --default 'the default') || exit
+attended=$(resolve_config --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
+
+Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
+
+`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
 
 ### Attended or not
 
-**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
+Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
-Wherever a skill acts "only after confirmation", unattended that means:
+Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
-| The step would …                              | Unattended, the skill                                                                                  |
-| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
-| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
-| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
-
-**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
-
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
-
-**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
-
-**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
+Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
 
 </skills-config>
 

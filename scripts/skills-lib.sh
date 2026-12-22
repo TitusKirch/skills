@@ -15,7 +15,7 @@
 # read — the only one of the two Codex reads at all. Linking both, unconditionally
 # rather than by a client argument, is what keeps unlink deterministic: see ADR-0016.
 #
-# Shared by link-skills.sh and unlink-skills.sh so the two cannot disagree — unlink
+# Shared by link-skills.sh, unlink-skills.sh and check-skill-links.sh — unlink
 # has to remove exactly what link created, and a second copy of this list is the one
 # way that stops being true.
 SKILL_LINK_DESTS=("$HOME/.claude/skills" "$HOME/.agents/skills")
@@ -25,6 +25,29 @@ SKILL_LINK_DESTS=("$HOME/.claude/skills" "$HOME/.agents/skills")
 skills_md_paths() {
   local repo="$1"
   node "$repo/scripts/gen-skills.ts" --paths
+}
+
+# The pilot's core providers are release directories without a skill entry point.
+# Print installable folders, including either form, in checkout-relative paths.
+skill_install_dirs() {
+  local repo="$1" listing path name
+  local names='|'
+  listing="$(skills_md_paths "$repo")" || return 1
+  [ -n "$listing" ] || return 1
+  while IFS= read -r path; do
+    path="${path%/SKILL.md}"
+    names="$names${path##*/}|"
+    printf '%s\n' "$path"
+  done <<< "$listing"
+  for path in "$repo"/cores/*/capabilities.tsv; do
+    [ -f "$path" ] || continue
+    path="${path%/capabilities.tsv}"
+    name="${path##*/}"
+    case "$names" in
+      *"|$name|"*) echo "duplicate install entry $name" >&2; return 1 ;;
+    esac
+    printf 'cores/%s\n' "$name"
+  done
 }
 
 # Directories that may sit inside a skill folder for development but must never be
@@ -74,8 +97,8 @@ skill_install_entries() {
 #
 # link-skills.sh names every entry it creates after the skill folder it points at. That is
 # the proof of origin, read from the link's own text: an entry is this checkout's when it is
-# called <name> and names <this repo>/skills/<category>/<name> — or, for a link tree, when
-# every entry in the directory <name> names a file of exactly that folder. The text is read
+# called <name> and names <this repo>/skills/<category>/<name> or <this repo>/cores/<name>.
+# In a link tree, every entry in <name> names a file of exactly that folder. The text is read
 # without following the link, so it still answers for a skill that was renamed and whose
 # link now points at nothing; and it answers "no" for a link somebody made by hand under a
 # name of their own, and for another clone's.
@@ -96,22 +119,24 @@ link_origin() {
 }
 
 # A whole-folder link this checkout's link run created: named like the folder it points at.
-# Usage: skill_link_is_ours <entry> <repo>
+# Usage: skill_link_is_ours <entry> <repo> [origin]
 skill_link_is_ours() {
-  local origin
+  local origin="${3-}"
   [ -L "$1" ] || return 1
-  origin="$(link_origin "$1")" || return 1
-  case "$origin" in "$2"/skills/*/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
+  [ -n "$origin" ] || origin="$(link_origin "$1")" || return 1
+  case "$origin" in "$2"/skills/*/"$(basename "$1")" | "$2"/cores/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
 }
 
 # One entry of a link tree: a link named like the file it points at, inside the skill folder
 # the tree is named after.
-# Usage: skill_tree_entry_is_ours <entry> <repo>
+# Usage: skill_tree_entry_is_ours <entry> <repo> [origin]
 skill_tree_entry_is_ours() {
-  local origin
+  local origin="${3-}"
   [ -L "$1" ] || return 1
-  origin="$(link_origin "$1")" || return 1
-  case "$origin" in "$2"/skills/*/"$(basename "$(dirname "$1")")"/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
+  [ -n "$origin" ] || origin="$(link_origin "$1")" || return 1
+  local name="${1%/*}"
+  name="${name##*/}"
+  case "$origin" in "$2"/skills/*/"$name/${1##*/}" | "$2"/cores/"$name/${1##*/}") return 0 ;; *) return 1 ;; esac
 }
 
 # A link tree this checkout's link run created: a real directory that holds nothing but such

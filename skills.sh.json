@@ -6,9 +6,12 @@
       "skills": [
         "address-review",
         "atomic-commit",
+        "create-verification-skill",
         "explain-why",
         "maintain-repo",
+        "maintain-verification-skill",
         "merge-deps",
+        "modernize-pr",
         "optimize",
         "optimize-ci",
         "prevent-regressions",
@@ -19,6 +22,8 @@
         "review-external-pr",
         "sync-manifest-links",
         "sync-template",
+        "triage-security",
+        "unslop",
         "update-deps",
         "verify-behavior",
         "write-devcontainer"
@@ -40,6 +45,7 @@
         "review-issue-queue",
         "solve-problem",
         "supervise-repo",
+        "supervise-workspace",
         "tldr",
         "triage-inbox"
       ]
@@ -64,8 +70,8 @@
       "title": "Meta",
       "description": "Configure the skills themselves, per repo.",
       "skills": [
-        "configure-tituskirch-skills",
         "report-skill-friction",
+        "tituskirch-skills-setup",
         "validate-skills"
       ]
     }

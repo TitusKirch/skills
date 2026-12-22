@@ -21,7 +21,7 @@ Other catalogues do carry the small form: `mattpocock/skills` has nine skills un
 
 The criterion is the decision. Naming the form without it would have been worse than not naming it, because "thin" would then mean "shorter", and every full skill's first draft qualifies as shorter.
 
-Nothing in it relaxes an existing rule — the frontmatter contract and the config block are unchanged, as [the thin-shape section of `skills/README.md`](https://github.com/TitusKirch/skills/blob/main/skills/README.md#two-shapes-full-and-thin) states. **`skills/README.md` names the form and states the criterion**, so a reviewer has something to check and the next author reads a two-paragraph `SKILL.md` as complete.
+See [the two skill shapes](https://github.com/TitusKirch/skills/blob/main/skills/README.md#two-shapes-full-and-thin).
 
 Rejected: **leaving it as is** — every skill a full product, the one-line alias simply never written. It is defensible, and its argument is real: one shape to learn, and a shape with zero members risks guessing what a thin skill needs before a real case has tested it. It lost on what happens at the moment a thin skill is first wanted. Unnamed, the form is not absent then — it is re-litigated, and the skill either gets padded into the full shape to look finished or ships looking half-done. Naming it costs nothing today (no existing skill changes, no check changes) and is cheap to reverse, which is the opposite of the hardening the objection warned about.
 

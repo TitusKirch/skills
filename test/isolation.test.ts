@@ -16,6 +16,12 @@ import {
   type Sandbox
 } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+import { exportSharedGuidance } from '../scripts/shared-guidance.ts';
+
+const sharedEntry = readFileSync(
+  join(ROOT, 'scripts/shared-helper-entry.sh'),
+  'utf8'
+);
 
 const boxes: Sandbox[] = [];
 after(() => boxes.forEach((b) => b.cleanup()));
@@ -88,6 +94,15 @@ const READS_AUTHORED =
   /gh (issue|pr) view[^`]{0,80}(body|comments)|gh api[^`]{0,80}comments|list_comments|get_issue\b|handoff document/;
 
 const withConfigBlock = skillsWithTag('<skills-config>');
+
+test('only the README skills and setup carry the docs URL contract', () => {
+  assert.deepEqual(skillsWithTag('<skills-docs-url>').sort(), [
+    'docs/compact-readme',
+    'docs/write-readme',
+    'meta/tituskirch-skills-setup'
+  ]);
+});
+
 // The resolver is a file a skill *runs*, so it follows the mention, not the block: every
 // block host names it, plus the two queue skills, which delegate the contract's prose to
 // their worker's REFERENCE and still have to execute the script themselves.
@@ -105,6 +120,113 @@ const withForgeBlock = skillsWithTag('<skills-forge>');
 const withDecisionBlock = skillsWithTag('<skills-decision>');
 const withResultBlock = skillsWithTag('<skills-result>');
 const withReviewResult = skillsWithTag('<skills-result-review>');
+
+test('the staged shared distribution preserves the standalone guidance roster and anchors', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const source = paths(ROOT);
+  const catalog = discoverSkills(source);
+  const output = join(dirname(box.xdg), 'guidance');
+  exportSharedGuidance(source, catalog, output);
+  const rosters = {
+    config: withConfigBlock,
+    authority: withAuthorityFull,
+    'authority-reduced': withAuthorityReduced,
+    verify: withVerifyBase,
+    'verify-isolated': withVerifyIsolated,
+    worklock: skillsWithTag('<skills-worklock>'),
+    plan: withPlanBlock,
+    tldr: withTldrBlock,
+    forge: withForgeBlock,
+    decision: withDecisionBlock,
+    result: withResultBlock,
+    'result-review': withReviewResult
+  };
+  const retainedAnchors = new Map<string, Set<string>>();
+  for (const { path, name } of catalog) {
+    const target = join(output, name);
+    const applicable = Object.entries(rosters)
+      .filter(([, carriers]) => carriers.includes(path))
+      .map(([family]) => family);
+    assert.equal(existsSync(target), applicable.length > 0, path);
+    if (!applicable.length) continue;
+
+    const declaration = readFileSync(join(target, 'dependencies.tsv'), 'utf8');
+    const sections = [
+      ...declaration.matchAll(
+        /^core\tguidance-([^\t]+)\t1\tshared\ttituskirch-core$/gm
+      )
+    ].map((match) => match[1]);
+    assert.deepEqual(sections.sort(), applicable.toSorted(), path);
+    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+      const before = documents.get(join(source.skills, path, file));
+      if (before === undefined) continue;
+      const after = readFileSync(join(target, file), 'utf8');
+      for (const section of applicable) {
+        const block: string | undefined = before
+          .split(`<skills-${section}>`)[1]
+          ?.split(`</skills-${section}>`)[0];
+        if (!block) continue;
+        assert.ok(!after.includes(`<skills-${section}>`), `${path} ${section}`);
+        assert.ok(
+          after.includes(`read_guidance ${section}\``),
+          `${path} ${section}`
+        );
+        const headings: string[] = block.match(/^#{2,6} .+$/gm) ?? [];
+        for (const heading of headings)
+          assert.ok(after.split('\n').includes(heading), `${path} ${heading}`);
+        for (const [anchor, id] of block.matchAll(/<a id="([^"]+)"><\/a>/g)) {
+          assert.ok(after.includes(anchor), `${path}/${file}#${id}`);
+          const targetFile = join(target, file);
+          const ids = retainedAnchors.get(targetFile) ?? new Set<string>();
+          ids.add(id!);
+          retainedAnchors.set(targetFile, ids);
+        }
+      }
+    }
+  }
+  for (const { path, name } of catalog) {
+    const target = join(output, name);
+    if (!existsSync(target)) continue;
+    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+      const before = documents.get(join(source.skills, path, file));
+      if (before === undefined) continue;
+      const after = readFileSync(join(target, file), 'utf8');
+      for (const [, linkPath, id] of before.matchAll(
+        /\]\(([^)#]*)#([^)]*)\)/g
+      )) {
+        if (
+          !id ||
+          !retainedAnchors.get(join(target, linkPath || file))?.has(id)
+        )
+          continue;
+        const link = `](${linkPath}#${id})`;
+        assert.equal(
+          after.split(link).length,
+          before.split(link).length,
+          `${path}/${file} ${link}`
+        );
+      }
+    }
+  }
+});
+
+test('all journey skills ship the shared journey contract', () => {
+  assert.deepEqual(skillsWithTag('<skills-journey>').sort(), [
+    'repo/create-verification-skill',
+    'repo/maintain-verification-skill',
+    'repo/verify-behavior'
+  ]);
+});
+
+test('only the journey reader forbids creating or repairing maps', () => {
+  const mapWriteProhibition = /create or repair/;
+  assert.doesNotMatch(
+    shippedText('repo/create-verification-skill'),
+    mapWriteProhibition
+  );
+  assert.match(shippedText('repo/verify-behavior'), mapWriteProhibition);
+});
 
 /**
  * Which skills run the repo's gate, and in which tree.
@@ -128,11 +250,15 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/prevent-regressions',
     'repo/prune-comments',
     'repo/sync-manifest-links',
+    'repo/unslop',
     'repo/update-deps',
     'repo/write-devcontainer'
   ],
   isolated: [
+    'repo/create-verification-skill',
+    'repo/maintain-verification-skill',
     'repo/merge-deps',
+    'repo/modernize-pr',
     'repo/optimize-ci',
     'repo/review-external-pr',
     'repo/verify-behavior',
@@ -169,13 +295,16 @@ const PLAN_CARRIERS = [
   'docs/write-contributing',
   'docs/write-docs',
   'docs/write-readme',
-  'meta/configure-tituskirch-skills',
+  'meta/tituskirch-skills-setup',
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
   'repo/atomic-commit',
+  'repo/create-verification-skill',
   'repo/maintain-repo',
+  'repo/maintain-verification-skill',
   'repo/merge-deps',
+  'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
   'repo/prevent-regressions',
@@ -186,6 +315,8 @@ const PLAN_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/triage-security',
+  'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/decide',
@@ -195,6 +326,7 @@ const PLAN_CARRIERS = [
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
+  'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox',
   'work/implement-issue-queue',
@@ -226,6 +358,7 @@ const TLDR_CARRIERS = [
   'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
   'repo/prevent-regressions',
@@ -235,12 +368,15 @@ const TLDR_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/triage-security',
+  'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/refine-issue-queue',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
+  'work/supervise-workspace',
   'work/triage-inbox',
   'work/implement-issue-queue',
   'work/review-issue-queue'
@@ -273,7 +409,7 @@ const TLDR_CARRIERS = [
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
  * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
- * `configure-tituskirch-skills` emits them for the features an unattended run may not decide;
+ * `tituskirch-skills-setup` emits them for the features an unattended run may not decide;
  * `implement-issue` and `review-issue` emit them as the open questions of their unit result.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
@@ -281,7 +417,7 @@ const TLDR_CARRIERS = [
  * promising a format it no longer defines.
  */
 const DECISION_CARRIERS = [
-  'meta/configure-tituskirch-skills',
+  'meta/tituskirch-skills-setup',
   'work/decide',
   'work/refine-issue',
   'work/implement-issue',
@@ -309,6 +445,7 @@ const RESULT_CARRIERS = [
 const FORGE_CARRIERS = [
   'repo/address-review',
   'repo/merge-deps',
+  'repo/modernize-pr',
   'repo/optimize-ci',
   'repo/prune-branches',
   'repo/pull-request',
@@ -323,7 +460,7 @@ describe('the forge driver and its host are one rule, not one per skill', () => 
     assert.deepEqual(withForgeBlock.sort(), [...FORGE_CARRIERS].sort());
   });
 
-  test('every forge-carrier also carries the config block, so it ships the resolver it reads forge/forgeHost from', () => {
+  test('every forge-carrier also carries the config block, so it ships the resolver it verifies the destination with', () => {
     for (const path of withForgeBlock) {
       assert.ok(
         withConfigBlock.includes(path),
@@ -357,7 +494,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      39,
+      44,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -435,7 +572,7 @@ describe('the generated config block is self-contained', () => {
     assert.deepEqual(orphans, [], 'shipped resolver that nothing points at');
   });
 
-  test('the verification runner ships to exactly the skills that carry the verify block, byte for byte', () => {
+  test('exactly the verification carriers ship an entry for the shared runner', () => {
     // The block tells its reader to run the script, so the two travel together: a carrier
     // without the script has an instruction with nothing behind it.
     const named = skillsWithTag('templates/verify-run.sh').toSorted();
@@ -444,16 +581,20 @@ describe('the generated config block is self-contained', () => {
       [...VERIFY_CARRIERS.base, ...VERIFY_CARRIERS.isolated].toSorted()
     );
     const canonical = readFileSync(
-      join(ROOT, 'scripts', 'verify-run.sh'),
+      join(ROOT, 'cores/tituskirch-core/verify-run.sh'),
       'utf8'
+    );
+    assert.equal(
+      canonical,
+      readFileSync(join(ROOT, 'scripts/verify-run.sh'), 'utf8')
     );
     for (const path of allSkills()) {
       const copy = join(ROOT, 'skills', path, 'templates', 'verify-run.sh');
       if (named.includes(path))
         assert.equal(
           readFileSync(copy, 'utf8'),
-          canonical,
-          `${path} drifted from scripts/verify-run.sh`
+          sharedEntry,
+          `${path} lacks the shared verify-run entry`
         );
       else
         assert.ok(
@@ -463,19 +604,28 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the work-loop script ships to the units and their queues, byte for byte', () => {
+  test('exactly the work-loop carriers ship an entry for the shared procedures', () => {
     const named = skillsWithTag('templates/work-loop.sh').toSorted();
     assert.deepEqual(named, [
+      'repo/maintain-repo',
+      'repo/merge-deps',
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
+      'work/report-loop',
       'work/review-issue',
-      'work/review-issue-queue'
+      'work/review-issue-queue',
+      'work/supervise-repo',
+      'work/triage-inbox'
     ]);
     const canonical = readFileSync(
-      join(ROOT, 'scripts', 'work-loop.sh'),
+      join(ROOT, 'cores/tituskirch-core/work-loop.sh'),
       'utf8'
+    );
+    assert.equal(
+      canonical,
+      readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8')
     );
     for (const path of allSkills()) {
       const templates = join(ROOT, 'skills', path, 'templates');
@@ -489,15 +639,15 @@ describe('the generated config block is self-contained', () => {
       }
       assert.equal(
         readFileSync(copy, 'utf8'),
-        canonical,
-        `${path} drifted from scripts/work-loop.sh`
+        sharedEntry,
+        `${path} lacks the shared work-loop entry`
       );
       // It reads the config through the resolver beside it.
       assert.ok(existsSync(join(templates, 'resolve-config.sh')), path);
     }
   });
 
-  test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
+  test('exactly the lock carriers ship an entry for the shared lock', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,
     // refine-issue, which locks the issue it refines, the queue that drains refinement, and
@@ -514,16 +664,20 @@ describe('the generated config block is self-contained', () => {
       'work/supervise-repo'
     ]);
     const canonical = readFileSync(
-      join(ROOT, 'scripts', 'worklock.sh'),
+      join(ROOT, 'cores/tituskirch-core/worklock.sh'),
       'utf8'
+    );
+    assert.equal(
+      canonical,
+      readFileSync(join(ROOT, 'scripts/worklock.sh'), 'utf8')
     );
     for (const path of allSkills()) {
       const copy = join(ROOT, 'skills', path, 'templates', 'worklock.sh');
       if (named.includes(path))
         assert.equal(
           readFileSync(copy, 'utf8'),
-          canonical,
-          `${path} drifted from scripts/worklock.sh`
+          sharedEntry,
+          `${path} lacks the shared worklock entry`
         );
       else
         assert.ok(
@@ -541,11 +695,24 @@ describe('the generated config block is self-contained', () => {
       );
   });
 
-  test('all shipped resolvers are byte-identical to the canonical one', () => {
+  test('the work helpers use the same validated resolver and other skills bundle it', () => {
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'resolve-config.sh'),
       'utf8'
     );
+    assert.equal(
+      canonical,
+      readFileSync(
+        join(ROOT, 'cores/tituskirch-core/resolve-config.sh'),
+        'utf8'
+      )
+    );
+    const helpers = ['work-loop', 'worklock', 'verify-run'];
+    const carriers = helpers.map((name) =>
+      skillsWithTag(`templates/${name}.sh`)
+    );
+    const roster = new Set(carriers.flat());
+    assert.equal(roster.size, 26);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -553,8 +720,27 @@ describe('the generated config block is self-contained', () => {
       );
       assert.equal(
         copy,
-        canonical,
-        `${path} drifted from scripts/resolve-config.sh`
+        roster.has(path) ? sharedEntry : canonical,
+        `${path} has the wrong resolver entry`
+      );
+      const declaration = readFileSync(
+        join(ROOT, 'skills', path, 'dependencies.tsv'),
+        'utf8'
+      );
+      const selected = [
+        ...declaration.matchAll(
+          /^core\t([a-z-]+)\t\d+\tshared\ttituskirch-core$/gm
+        )
+      ].map((row) => row[1]);
+      assert.deepEqual(
+        selected,
+        roster.has(path)
+          ? [
+              'resolve-config',
+              ...helpers.filter((_, index) => carriers[index]?.includes(path))
+            ]
+          : [],
+        path
       );
     }
   });
@@ -587,6 +773,10 @@ const authorityClass: Record<
       "a pull request's review threads and review bodies, by humans and by bots"
   },
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'repo/modernize-pr': {
+    tier: 'full',
+    reads: 'request descriptions, review threads, commits and linked decisions'
+  },
   'repo/prevent-regressions': {
     tier: 'full',
     reads: 'historical review comments and user-supplied reports with quotes'
@@ -627,6 +817,10 @@ const authorityClass: Record<
     reads: 'an issue body and its comments'
   },
   // REDUCED — reads third-party text with no author to check.
+  'repo/triage-security': {
+    tier: 'reduced',
+    reads: 'existing alert metadata and linked work as evidence only'
+  },
   'repo/explain-why': {
     tier: 'reduced',
     reads:
@@ -641,9 +835,22 @@ const authorityClass: Record<
     tier: 'reduced',
     reads: "the scaffold template's files, comments and notes included"
   },
+  'repo/unslop': {
+    tier: 'reduced',
+    reads: 'the proposed diff and its context'
+  },
   'repo/verify-behavior': {
     tier: 'reduced',
     reads: 'probe output, rendered content and retrieved artifacts as evidence'
+  },
+  'repo/create-verification-skill': {
+    tier: 'reduced',
+    reads: 'project evidence and probe observations'
+  },
+  'repo/maintain-verification-skill': {
+    tier: 'reduced',
+    reads:
+      'journey maps, project requirements and probe observations as evidence'
   },
   'repo/write-devcontainer': {
     tier: 'reduced',
@@ -667,6 +874,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "the text of the skill copies that ran and a destination's open issues, compared and never obeyed"
+  },
+  'work/supervise-workspace': {
+    tier: 'none',
+    reason:
+      'only local inventory and structured receipts. Each supervisor judges authors in its own repository.'
   },
   'work/supervise-repo': {
     tier: 'reduced',
@@ -717,7 +929,7 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own project metadata — no third-party text"
   },
-  'meta/configure-tituskirch-skills': {
+  'meta/tituskirch-skills-setup': {
     tier: 'none',
     reason: "the repo's own config and signals — no third-party text"
   },
@@ -1279,23 +1491,25 @@ describe('a unit result is one shape, not one per unit', () => {
     );
     assert.deepEqual(missing, []);
   });
+});
 
-  test('a changed brief has the one outcome the implementer reports', () => {
-    const read = (path: string) =>
-      readFileSync(join(ROOT, path), 'utf8').replace(/\s+/g, ' ');
-    assert.match(
-      read('skills/work/implement-issue/SKILL.md'),
-      /`approved` or `changesRequested` for `brief changed`/
-    );
-    assert.match(
-      read('scripts/result-block.md'),
-      /exception:\*\*[^.]*changed brief[^.]*`approved` or `changesRequested`, with `head: null`/
-    );
-    assert.match(
-      read('skills/work/implement-issue-queue/SKILL.md'),
-      /`approved` or `changesRequested` without a `head` for `brief changed`/
-    );
-  });
+test('the requested outcome block ships with exactly the skills that own or hand off an outcome', () => {
+  assert.deepEqual(skillsWithTag('<skills-outcome>').sort(), [
+    'meta/tituskirch-skills-setup',
+    'repo/address-review',
+    'repo/atomic-commit',
+    'repo/maintain-repo',
+    'repo/merge-deps',
+    'repo/pull-request',
+    'repo/release',
+    'repo/sync-manifest-links',
+    'repo/update-deps',
+    'work/handoff',
+    'work/implement-issue',
+    'work/review-issue',
+    'work/supervise-repo',
+    'work/supervise-workspace'
+  ]);
 });
 
 describe('a decision record is one shape, not one per skill', () => {

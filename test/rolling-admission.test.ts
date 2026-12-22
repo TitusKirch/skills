@@ -1,0 +1,595 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, it } from 'node:test';
+
+import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
+
+type Candidate = {
+  ref: string;
+  mutex?: string[];
+  wait?: { reason: string; until: string };
+  slots?: number;
+  needs?: Partial<Record<Resource, number>>;
+  pools?: Partial<Record<Resource, string>>;
+};
+
+const resources = ['cpu', 'memory', 'disk', 'provider'] as const;
+type Resource = (typeof resources)[number];
+type Signal = {
+  available: number;
+  observedAt: number;
+  expiresAt: number;
+  retryAt?: number;
+};
+
+type Attempt = {
+  ref: string;
+  mutex?: string[];
+  state: 'starting' | 'live' | 'unresolved' | 'ended' | 'noStart';
+  priorDrain?: true;
+  pools?: Candidate['pools'];
+  slots?: number;
+  needs?: Candidate['needs'];
+};
+
+type Snapshot = {
+  cap: number;
+  deadline?: number;
+  wakeAt?: number;
+  scope: string[] | null;
+  candidates: Candidate[];
+  attempts: Attempt[];
+  stopped?: string;
+  reconciled?: boolean;
+  now?: number;
+  telemetry?: Partial<Record<Resource, Signal | Record<string, Signal>>>;
+};
+
+const installs = mkdtempSync(join(tmpdir(), 'admission-'));
+const parity = new Map<string, () => void>();
+after(() => {
+  try {
+    for (const check of parity.values()) check();
+  } finally {
+    rmSync(installs, { recursive: true, force: true });
+  }
+});
+const installed = new Set<string>();
+
+function admission(snapshot: Snapshot, queue: string) {
+  const budget = { ...adaptive([]), ...snapshot };
+  const demand = (row: Candidate) => ({
+    needs:
+      row.slots === 2 ? { cpu: 2, memory: 2, disk: 2, provider: 2 } : needs,
+    ...row
+  });
+  const input = JSON.stringify({
+    ...budget,
+    candidates: snapshot.candidates.map(demand),
+    attempts: snapshot.attempts.map(demand)
+  });
+  const run = (skill: string, env: NodeJS.ProcessEnv) => {
+    const script = join(skill, 'templates/work-loop.sh');
+    const result = spawnSync('sh', [script, 'admit'], {
+      input,
+      encoding: 'utf8',
+      env
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  // Every snapshot goes through a real installed helper. Check each outcome
+  // through the shared entry point too, without rediscovering its dependencies
+  // for every step of the same queue's long replay.
+  const standalone = join(installs, queue);
+  if (!installed.has(queue)) {
+    copyStandalone(`work/${queue}`, standalone);
+    installed.add(queue);
+  }
+  const decision = run(standalone, process.env);
+  const key = `${queue}/${decision.action}`;
+  if (!parity.has(key))
+    parity.set(key, () => {
+      const shared = join(ROOT, 'skills/work', queue);
+      assert.deepEqual(
+        run(shared, { ...process.env, ...checkoutRuntime(shared) }),
+        decision
+      );
+    });
+  return decision;
+}
+
+const implement = 'implement-issue-queue';
+const review = 'review-issue-queue';
+const refine = 'refine-issue-queue';
+
+const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+const signal = { available: 2, observedAt: 0, expiresAt: 20 };
+
+function adaptive(candidates: Candidate[]): Snapshot {
+  return {
+    cap: 6,
+    scope: null,
+    candidates,
+    attempts: [],
+    deadline: 120,
+    reconciled: true,
+    now: 0,
+    telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
+  };
+}
+
+for (const resource of resources) {
+  it(`defers only candidates conflicting with ${resource} pressure`, () => {
+    const snapshot = adaptive([
+      { ref: 'heavy', needs: { ...needs, [resource]: 3 } },
+      { ref: 'first-fit', needs },
+      { ref: 'second-fit', needs }
+    ]);
+    const result = admission(snapshot, implement);
+    assert.equal(result.start, 'first-fit');
+    assert.match(result.waiting[0].reason, new RegExp(resource));
+    assert.ok(result.waiting[0].until);
+  });
+}
+
+it('honors earlier events and ends even a busy wait at its deadline', () => {
+  const snapshot = adaptive([{ ref: 'held', needs }]);
+  snapshot.reconciled = false;
+  snapshot.deadline = 6;
+  snapshot.wakeAt = 3;
+  assert.equal(admission(snapshot, review).wakeAt, 3);
+  snapshot.now = 3;
+  assert.equal(admission(snapshot, review).wakeAt, 6);
+  snapshot.now = 6;
+  snapshot.reconciled = true;
+  snapshot.attempts = [{ ref: 'other', state: 'live' }];
+  assert.equal(admission(snapshot, review).action, 'finish');
+});
+
+it('retains a refinement pair as one indivisible dispatch across a restart', () => {
+  const snapshot = adaptive([{ ref: 'pair', slots: 2 }]);
+  const existing: Attempt = { ref: 'existing', state: 'unresolved' };
+  snapshot.attempts = [existing];
+  assert.equal(admission(snapshot, refine).start, null);
+  existing.state = 'ended';
+  const first = admission(snapshot, refine);
+  assert.equal(first.start, 'pair');
+  assert.equal(first.slots, 2);
+  const pair: Attempt = { ref: 'pair', slots: 2, state: 'starting' };
+  snapshot.attempts.push(pair);
+  snapshot.candidates.push({ ref: 'next' });
+  assert.equal(admission(snapshot, refine).start, null);
+  pair.state = 'noStart';
+  // The slot is free. The existing failed-launch stop still controls dispatch.
+  assert.equal(admission(snapshot, refine).action, 'finish');
+});
+
+it('allows a single uncertain start only with reconciled idle occupancy', () => {
+  const snapshot = adaptive([
+    { ref: 'bad', needs: { ...needs, disk: 3 } },
+    { ref: 'ok', needs }
+  ]);
+  delete snapshot.telemetry!.cpu;
+  snapshot.reconciled = false;
+  assert.equal(admission(snapshot, review).start, null);
+  snapshot.reconciled = true;
+  assert.equal(admission(snapshot, review).start, 'ok');
+  snapshot.attempts.push({ ref: 'ok', state: 'unresolved' });
+  snapshot.candidates = [{ ref: 'next', needs }];
+  const deferred = admission(snapshot, review);
+  assert.equal(deferred.start, null);
+  assert.match(deferred.waiting[0].reason, /cpu.*unknown/);
+  assert.equal(deferred.wakeAt, 15);
+});
+
+it('accounts for resource reservations until their use is included in telemetry', () => {
+  const snapshot = adaptive([{ ref: 'next', needs }]);
+  const first: Attempt = {
+    ref: 'first',
+    state: 'starting',
+    needs: { ...needs, memory: 2 }
+  };
+  snapshot.attempts = [first];
+  assert.equal(
+    admission(snapshot, review).waiting[0].reason,
+    'insufficient memory'
+  );
+  first.state = 'ended';
+  assert.equal(admission(snapshot, review).start, 'next');
+});
+
+it('treats expired telemetry as unknown even when the last sample fit', () => {
+  const snapshot = adaptive([{ ref: 'next', needs }]);
+  snapshot.now = signal.expiresAt;
+  snapshot.attempts = [{ ref: 'peer', state: 'live' }];
+  const result = admission(snapshot, review);
+  assert.equal(result.start, null);
+  assert.equal(
+    result.waiting[0].reason,
+    'cpu, memory, disk, provider capacity unknown'
+  );
+  assert.equal(result.wakeAt, signal.expiresAt + 15);
+});
+
+it('keeps provider quotas independent and honors exhaustion with unknown worker needs', () => {
+  const snapshot = adaptive([
+    { ref: 'limited', needs: {}, pools: { provider: 'one' } },
+    { ref: 'available', needs, pools: { provider: 'two' } }
+  ]);
+  snapshot.telemetry!.provider = {
+    one: { ...signal, available: 0 },
+    two: signal
+  };
+  const result = admission(snapshot, review);
+  assert.equal(result.start, 'available');
+  assert.equal(result.waiting[0].reason, 'insufficient provider');
+});
+
+it('replays a burst, telemetry outage and provider reset without admitting during a provider outage', () => {
+  const trace = () => {
+    const snapshot = adaptive(
+      ['a', 'b', 'c', 'd'].map((ref) => ({ ref, needs }))
+    );
+    let peak = 0;
+    let conflicting = 0;
+    let resumed: number | undefined;
+    const idleReasons: string[] = [];
+    for (const now of [0, 5, 10, 15, 20]) {
+      snapshot.now = now;
+      const { attempts, telemetry } = snapshot;
+      if (now === 5 || now === 15) {
+        for (const attempt of attempts)
+          if (attempt.state === 'live') attempt.state = 'ended';
+      }
+      if (now >= 10) {
+        telemetry!.provider = {
+          available: now < 20 ? 0 : 2,
+          observedAt: now,
+          expiresAt: 40,
+          retryAt: 20
+        };
+        if (now === 10) delete telemetry!.memory;
+        if (now === 20) {
+          const fresh = { available: 2, observedAt: 20, expiresAt: 40 };
+          Object.assign(telemetry!, { cpu: fresh, memory: fresh, disk: fresh });
+        }
+      }
+      // c and d arrive together during the outage. Subsequent wakes add no work.
+      if (now < 10)
+        snapshot.candidates = snapshot.candidates.filter(
+          ({ ref }) => ref < 'c'
+        );
+      if (now === 10)
+        snapshot.candidates.push({ ref: 'c', needs }, { ref: 'd', needs });
+      while (true) {
+        const result = admission(snapshot, implement);
+        if (!result.start) {
+          idleReasons.push(
+            ...result.waiting.map(({ reason }: { reason: string }) => reason)
+          );
+          if (now === 15) assert.equal(result.wakeAt, 20);
+          break;
+        }
+        snapshot.candidates = snapshot.candidates.filter(
+          ({ ref }) => ref !== result.start
+        );
+        attempts.push({ ref: result.start, state: 'live' });
+        peak = Math.max(
+          peak,
+          attempts.filter(({ state }) => state === 'live').length
+        );
+        if (now >= 10) {
+          if (now < 20) conflicting++;
+          resumed ??= now;
+        }
+      }
+    }
+    return { peak, conflicting, delay: resumed! - 10, idleReasons };
+  };
+
+  const adaptiveResult = trace();
+  assert.deepEqual(
+    [adaptiveResult.peak, adaptiveResult.conflicting, adaptiveResult.delay],
+    [2, 0, 10]
+  );
+  assert.ok(
+    adaptiveResult.idleReasons.some((reason) => reason.includes('provider'))
+  );
+});
+
+it('refills measured capacity beyond starts ten and twenty for a bound scope', () => {
+  const queue = 'refine-issue-queue';
+  for (const count of [9, 10, 11, 25]) {
+    const scope = Array.from({ length: count }, (_, i) => `local:${i + 1}`);
+    const snapshot: Snapshot = {
+      cap: scope.length,
+      scope,
+      candidates: [{ ref: 'local:arrival' }, ...scope.map((ref) => ({ ref }))],
+      attempts: []
+    };
+    for (const [i, ref] of scope.entries()) {
+      assert.equal(admission(snapshot, queue).start, ref);
+      const attempt: Attempt = { ref, state: 'live' };
+      snapshot.attempts.push(attempt);
+      if (i === 0) continue;
+      assert.equal(admission(snapshot, queue).action, 'wait');
+      attempt.state = 'ended';
+    }
+    const first = snapshot.attempts[0];
+    assert.ok(first);
+    assert.equal(first.state, 'live');
+    assert.equal(admission(snapshot, queue).start, null);
+    first.state = 'ended';
+    assert.equal(admission(snapshot, queue).action, 'finish');
+  }
+});
+
+for (const queue of [implement, review]) {
+  it(`${queue} fills a released slot at the first qualifying event`, () => {
+    const long: Attempt = { ref: 'long', state: 'starting' };
+    const short: Attempt = { ref: 'short', state: 'starting' };
+    const third: Attempt = { ref: 'third', state: 'starting' };
+    const snapshot: Snapshot = {
+      cap: 3,
+      scope: ['long', 'short', 'third'],
+      candidates: [{ ref: 'long' }, { ref: 'short' }, { ref: 'third' }],
+      attempts: []
+    };
+    const starts = new Map<string, number>();
+    const dispatch = (attempt: Attempt, time: number) => {
+      assert.equal(admission(snapshot, queue).start, attempt.ref);
+      starts.set(attempt.ref, time);
+      snapshot.attempts.push(attempt);
+    };
+
+    dispatch(long, 0);
+    dispatch(short, 0);
+    assert.equal(admission(snapshot, queue).action, 'wait');
+    long.state = 'live';
+    short.state = 'live';
+
+    // At t=10 the short worker hands off but still runs. At t=12 it ends.
+    // The identical wave scheduler could dispatch only at t=90 (long ends).
+    assert.equal(admission(snapshot, queue).action, 'wait');
+    short.state = 'ended';
+    snapshot.candidates = [{ ref: 'third' }];
+    dispatch(third, 12);
+    assert.equal(long.state, 'live');
+    const eligibleWithCapacity = 12;
+    const waveDispatch = 90;
+    const rollingDispatch = starts.get('third');
+    assert.ok(rollingDispatch !== undefined);
+    assert.deepEqual(
+      [
+        waveDispatch - eligibleWithCapacity,
+        rollingDispatch - eligibleWithCapacity
+      ],
+      [78, 0]
+    );
+  });
+}
+
+it('passes mutexes and unsatisfied prerequisites while preserving selection order', () => {
+  const waitingForLanding = {
+    reason: 'prerequisite short is off the base',
+    until: 'its bound work lands'
+  };
+  const dependent: Candidate = { ref: 'dependent', wait: waitingForLanding };
+  const long: Attempt = {
+    ref: 'long',
+    mutex: ['group:docs'],
+    state: 'starting'
+  };
+  const snapshot: Snapshot = {
+    cap: 6,
+    scope: ['long', 'short', 'conflict', 'dependent', 'safe'],
+    candidates: [
+      { ref: 'conflict', mutex: ['group:docs'] },
+      dependent,
+      { ref: 'safe' }
+    ],
+    attempts: [long, { ref: 'short', state: 'ended' }]
+  };
+
+  assert.deepEqual(admission(snapshot, implement), {
+    slots: 1,
+    wakeAt: 15,
+    start: 'safe',
+    action: 'start',
+    waiting: [
+      {
+        ref: 'conflict',
+        reason: 'mutex with long',
+        until: 'that worker releases the mutex'
+      },
+      { ref: 'dependent', ...waitingForLanding }
+    ]
+  });
+  delete dependent.wait;
+  assert.equal(admission(snapshot, implement).start, 'dependent');
+  long.state = 'ended';
+  assert.equal(admission(snapshot, implement).start, 'conflict');
+});
+
+it('retains a surviving worker and its mutex across a drain restart', () => {
+  const surviving: Attempt = {
+    ref: 'a',
+    state: 'live',
+    mutex: ['group:store-migration'],
+    priorDrain: true
+  };
+  const snapshot: Snapshot = {
+    cap: 1,
+    scope: ['a', 'conflict', 'b'],
+    candidates: [
+      { ref: 'a' },
+      { ref: 'conflict', mutex: surviving.mutex },
+      { ref: 'b' }
+    ],
+    attempts: [surviving]
+  };
+  assert.deepEqual(admission(snapshot, implement), {
+    slots: 1,
+    wakeAt: 15,
+    start: 'b',
+    action: 'start',
+    waiting: [
+      {
+        ref: 'a',
+        reason: 'worker already owns a',
+        until: 'worker completion and retry checks'
+      },
+      {
+        ref: 'conflict',
+        reason: 'mutex with a',
+        until: 'that worker releases the mutex'
+      }
+    ]
+  });
+
+  snapshot.telemetry = {
+    ...adaptive([]).telemetry,
+    cpu: { ...signal, available: 1 }
+  };
+  const full = admission(snapshot, implement);
+  assert.equal(full.start, null);
+  assert.equal(full.waiting[2].reason, 'insufficient cpu');
+  snapshot.attempts = [];
+  snapshot.candidates = [{ ref: 'b' }];
+  assert.equal(admission(snapshot, implement).start, 'b');
+  snapshot.attempts.push({ ref: 'b', state: 'starting' });
+  assert.equal(admission(snapshot, implement).start, null);
+});
+
+it('admits authorized arrivals and returned reviews only in continuous mode', () => {
+  const snapshot: Snapshot = {
+    cap: 5,
+    scope: ['long', 'held', 'returned-review'],
+    candidates: [
+      { ref: 'returned-review' },
+      { ref: 'new-handoff' },
+      {
+        ref: 'held',
+        wait: { reason: 'hold', until: 'maintainer removes hold' }
+      }
+    ],
+    attempts: [
+      { ref: 'long', state: 'live' },
+      { ref: 'returned-review', state: 'ended' }
+    ]
+  };
+
+  assert.equal(admission(snapshot, implement).start, null);
+  assert.equal(admission(snapshot, review).action, 'wait');
+  snapshot.scope = null;
+  assert.equal(admission(snapshot, implement).start, 'returned-review');
+  snapshot.candidates.shift();
+  assert.equal(admission(snapshot, review).start, 'new-handoff');
+  snapshot.candidates.shift();
+  assert.deepEqual(admission(snapshot, review).waiting, [
+    { ref: 'held', reason: 'hold', until: 'maintainer removes hold' }
+  ]);
+});
+
+it('reserves one claim and one start, then reports remaining work at the cap', () => {
+  const first: Attempt = { ref: 'first', state: 'starting' };
+  const second: Attempt = { ref: 'second', state: 'live' };
+  const snapshot: Snapshot = {
+    cap: 2,
+    scope: ['first', 'second', 'remaining'],
+    candidates: [{ ref: 'first' }, { ref: 'second' }, { ref: 'remaining' }],
+    attempts: [first]
+  };
+
+  const open = admission(snapshot, implement);
+  assert.equal(open.start, 'second');
+  assert.equal(open.waiting[0].reason, 'worker already owns first');
+  first.state = 'ended';
+  snapshot.attempts.push(second);
+  snapshot.candidates = [{ ref: 'remaining' }];
+  assert.equal(admission(snapshot, implement).action, 'wait');
+  second.state = 'ended';
+  assert.deepEqual(admission(snapshot, implement), {
+    slots: null,
+    wakeAt: null,
+    start: null,
+    action: 'finish',
+    waiting: [{ ref: 'remaining', reason: 'launch cap', until: 'a new drain' }]
+  });
+});
+
+it('stops admissions on a failed launch, hard error or unavailable gate and observes peers', () => {
+  const long: Attempt = { ref: 'long', state: 'live' };
+  const failed: Attempt = { ref: 'failed', state: 'starting' };
+  const snapshot: Snapshot = {
+    cap: 3,
+    scope: ['long', 'failed', 'safe'],
+    candidates: [{ ref: 'safe' }],
+    attempts: [long, failed]
+  };
+  for (const reason of [
+    'uncertain launch',
+    'worker error',
+    'gate unavailable'
+  ]) {
+    snapshot.stopped = reason;
+    assert.deepEqual(admission(snapshot, implement), {
+      slots: null,
+      wakeAt: 15,
+      start: null,
+      action: 'wait',
+      waiting: [
+        { ref: 'safe', reason, until: 'reconciliation and a new drain' }
+      ]
+    });
+  }
+  delete snapshot.stopped;
+  failed.state = 'noStart';
+  assert.equal(
+    admission(snapshot, implement).waiting[0].reason,
+    'launch failed for failed'
+  );
+  long.state = 'ended';
+  assert.equal(admission(snapshot, implement).action, 'finish');
+});
+
+it('reserves an unresolved prior pair and its mutex without using the new cap', () => {
+  const prior: Attempt = {
+    ref: 'prior',
+    state: 'unresolved',
+    slots: 2,
+    mutex: ['group:docs'],
+    priorDrain: true
+  };
+  const snapshot: Snapshot = {
+    cap: 1,
+    telemetry: Object.fromEntries(
+      resources.map((key) => [key, { ...signal, available: 3 }])
+    ),
+    scope: null,
+    candidates: [
+      { ref: 'conflict', mutex: prior.mutex },
+      { ref: 'pair', slots: 2 },
+      { ref: 'safe' }
+    ],
+    attempts: [prior]
+  };
+  const decision = admission(snapshot, refine);
+  assert.equal(decision.start, 'safe');
+  assert.equal(decision.waiting[0].reason, 'mutex with prior');
+  assert.equal(
+    decision.waiting[1].reason,
+    'insufficient cpu, memory, disk, provider'
+  );
+
+  snapshot.attempts.push({ ref: 'safe', state: 'ended' });
+  snapshot.candidates = [{ ref: 'another' }];
+  const counted = admission(snapshot, refine);
+  assert.equal(counted.start, null);
+  assert.equal(counted.waiting[0].reason, 'launch cap');
+});

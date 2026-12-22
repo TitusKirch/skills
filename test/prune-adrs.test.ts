@@ -150,31 +150,271 @@ serial('apply', () => {
     );
   });
 
-  test('a move to a site path keeps the site a --site-url link named', () => {
+  test('a move refuses mixed file and site destinations before applying', () => {
     const at = 'https://book.invalid/adr/0004-feature-d';
-    const blob = 'https://forge.invalid/o/r/blob/main/docs/99.adr';
+    const blob = 'https://forge.invalid/o/r/blob/main/docs';
+    const readme =
+      `[d](${at}?view=full) <${at}/> [de](https://book.invalid/de-DE/adr/0004-feature-d?view=full#details)\n` +
+      '[site](/adr/0004-feature-d) [file](docs/99.adr/0004-feature-d.md?plain=1)\n' +
+      `[blob](${blob}/99.adr/0004-feature-d.md?plain=1)\n`;
     const dir = repo({
       ...FILES,
-      'README.md':
-        `[d](${at}) <${at}/> [de](https://book.invalid/de-DE/adr/0004-feature-d)\n` +
-        `[site](/adr/0004-feature-d) [file](docs/99.adr/0004-feature-d.md)\n` +
-        `[blob](${blob}/0004-feature-d.md)\n`
+      'README.md': readme,
+      'docs/2.concepts/d.md': '# D\n',
+      'docs/de-DE/99.adr/0004-feature-d.md': '# ADR-0004 — D\n\n## Details\n',
+      'docs/de-DE/2.concepts/d.md': '# D auf Deutsch\n\n## Details\n'
     });
-    const out = run(
-      dir,
-      MAP,
+    const flags = [
       '--site-url=https://book.invalid/',
-      '--repo-url=https://forge.invalid/o/r/blob/main',
-      '--apply'
+      '--repo-url=https://forge.invalid/o/r/blob/main'
+    ];
+    for (const mode of ['--diff', '--apply']) {
+      const refused = run(dir, MAP, ...flags, mode);
+      assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+      assert.match(refused.stdout, /move target cannot preserve this link/);
+      assert.match(refused.stdout, /#fragment/);
+      assert.match(refused.stdout, /README\.md:2:.*\[file\]/);
+      assert.match(refused.stdout, /README\.md:3:.*\[blob\]/);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+
+    // Apply the separately verified per-link corrections to the disposable fixture.
+    const approved = readme
+      .replace('/de-DE/adr/0004-feature-d', '/de-DE/concepts/d')
+      .replaceAll('docs/99.adr/0004-feature-d.md', 'docs/2.concepts/d.md');
+    writeFileSync(join(dir, 'README.md'), approved);
+    const preview = run(dir, MAP, ...flags, '--diff');
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.match(
+      preview.stdout,
+      /\+\[d\]\(https:\/\/book.invalid\/concepts\/d\?view=full\)/
     );
+    assert.equal(read(dir, 'README.md'), approved);
+    const out = run(dir, MAP, ...flags, '--apply');
     assert.equal(out.status, 0, out.stdout + out.stderr);
     const to = 'https://book.invalid/concepts/d';
     assert.equal(
       read(dir, 'README.md'),
-      `[d](${to}) <${to}> [de](${to})\n` +
-        '[site](/concepts/d) [file](/concepts/d)\n' +
-        '[blob](/concepts/d)\n'
+      `[d](${to}?view=full) <${to}> [de](https://book.invalid/de-DE/concepts/d?view=full#details)\n` +
+        '[site](/concepts/d) [file](docs/2.concepts/d.md?plain=1)\n' +
+        '[blob](https://forge.invalid/o/r/blob/main/docs/2.concepts/d.md?plain=1)\n'
     );
+
+    git(dir, 'add', '-A');
+    const before = git(dir, 'write-tree').stdout;
+    const again = run(dir, MAP, ...flags, '--apply');
+    assert.equal(again.status, 1, again.stdout + again.stderr);
+    assert.match(again.stdout, /already holds every row/);
+    git(dir, 'add', '-A');
+    assert.equal(git(dir, 'write-tree').stdout, before);
+  });
+
+  test('keeps literal files, forge refs and a localized version route', () => {
+    const readme =
+      '[file](docs/99.adr/0003-feature-c.md?plain=1) ' +
+      '[blob](https://forge.invalid/o/r/blob/main/docs/99.adr/0003-feature-c.md?plain=1)\n' +
+      '[de](https://book.invalid/de-DE/v2/adr/0004-feature-d?view=full&tab=api)\n';
+    const dir = repo({ ...FILES, 'README.md': readme });
+    const map =
+      '0003\tmove\tdocs/2.concepts/c.md\tthe c concept\n' +
+      '0004\tmove\t/de-DE/v2/concepts/d\tthe d concept\n';
+    writeFileSync(join(dir, 'docs/2.concepts/other.md'), 'See ADR-0003.\n');
+    const flags = [
+      '--route=/v2/adr/',
+      '--site-url=https://book.invalid',
+      '--repo-url=https://forge.invalid/o/r/blob/main'
+    ];
+    const preview = run(dir, map, ...flags, '--diff');
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.match(preview.stdout, /\/de-DE\/v2\/concepts\/d\?view=full&tab=api/);
+    assert.equal(read(dir, 'README.md'), readme);
+    const out = run(dir, map, ...flags, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(
+      read(dir, 'README.md'),
+      '[file](docs/2.concepts/c.md?plain=1) ' +
+        '[blob](https://forge.invalid/o/r/blob/main/docs/2.concepts/c.md?plain=1)\n' +
+        '[de](https://book.invalid/de-DE/v2/concepts/d?view=full&tab=api)\n'
+    );
+  });
+
+  // Translated destination pages can predate the first translated ADR. The mixed-
+  // destination case above has a German ADR, so it cannot detect that omission.
+  for (const [kind, link, translated, original] of [
+    [
+      'site',
+      'https://book.invalid/adr/0004-feature-d?view=full',
+      '/de-DE/concepts/d',
+      '/concepts/d'
+    ],
+    [
+      'file',
+      'docs/99.adr/0004-feature-d.md?plain=1',
+      'docs/de-DE/2.concepts/d.md',
+      'docs/2.concepts/d.md'
+    ]
+  ] as const)
+    test(`a ${kind} move cannot switch locale without a translated ADR`, () => {
+      const dir = repo({
+        '.tituskirch-skills.json':
+          '{"docs":{"language":"en","locales":["de-DE"]}}\n',
+        'docs/99.adr/0004-feature-d.md': '# D\n',
+        'docs/2.concepts/d.md': '# Data\n',
+        'docs/de-DE/2.concepts/d.md': '# Daten\n',
+        'README.md': `[en](${link})\n`
+      });
+      const move = (to: string) => `0004\tmove\t${to}\tData\n`;
+      const site = '--site-url=https://book.invalid/';
+      for (const mode of ['--diff', '--apply']) {
+        const denied = run(dir, move(translated), site, mode);
+        assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+        assert.match(denied.stdout, /move target cannot preserve this link/);
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+      const accepted = run(dir, move(original), site, '--apply');
+      assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+      assert.equal(
+        read(dir, 'README.md'),
+        kind === 'site'
+          ? '[en](https://book.invalid/concepts/d?view=full)\n'
+          : '[en](docs/2.concepts/d.md?plain=1)\n'
+      );
+    });
+
+  // One route is published under the site's prefix, while the Markdown source
+  // links inside that site. A test with only published URLs misses stale links.
+  test('a prefixed move cannot leave a logical docs route behind', () => {
+    const source = 'docs/1.guides/test.md';
+    const dir = repo({
+      'docs/99.adr/0004-feature-d.md': '# D\n',
+      'README.md':
+        '[Data](https://book.invalid/sdk/v2/adr/0004-feature-d?view=full)\n',
+      [source]:
+        '[Data](/adr/0004-feature-d?view=full)\nSee /adr/0004-feature-d.\n'
+    });
+    const map = '0004\tmove\t/sdk/v2/concepts/d\tData\n';
+    const flags = ['--route=/sdk/v2/adr/', '--site-url=https://book.invalid/'];
+    for (const mode of ['--diff', '--apply']) {
+      const denied = run(dir, map, ...flags, mode);
+      assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+      assert.match(denied.stdout, /move target cannot preserve this link/);
+      assert.ok(denied.stdout.includes(`${source}:1:`));
+      assert.ok(denied.stdout.includes(`${source}:2:`));
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+    const repaired = '[Data](/concepts/d?view=full)\n';
+    writeFileSync(join(dir, source), repaired);
+    const out = run(dir, map, ...flags, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(dir, source), repaired);
+    assert.equal(
+      read(dir, 'README.md'),
+      '[Data](https://book.invalid/sdk/v2/concepts/d?view=full)\n'
+    );
+  });
+
+  // The Duxt menu is a TypeScript string, outside Markdown and the docs tree.
+  test('the logical ADR route in Duxt navigation blocks a prefixed move', () => {
+    const source = 'docs/99.adr/0004-feature-d.md';
+    const menu = 'app/app.config.ts';
+    const dir = repo({
+      [source]: '# D\n',
+      'README.md':
+        '[Data](https://book.invalid/sdk/v2/adr/0004-feature-d?view=full)\n',
+      [menu]:
+        "export default defineAppConfig({ duxt: { navigation: [{ label: 'Data', to: '/adr/0004-feature-d' }] } })\n"
+    });
+    const map = '0004\tmove\t/sdk/v2/concepts/d\tData\n';
+    const flags = ['--route=/sdk/v2/adr/', '--site-url=https://book.invalid/'];
+    for (const mode of ['--diff', '--apply']) {
+      const out = run(dir, map, ...flags, mode);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.ok(out.stdout.includes(menu + ':1:'));
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+    rmSync(join(dir, source));
+    writeFileSync(
+      join(dir, 'README.md'),
+      '[Data](https://book.invalid/sdk/v2/concepts/d?view=full)\n'
+    );
+    const check = run(dir, map, ...flags, '--check');
+    assert.equal(check.status, 1, check.stdout + check.stderr);
+    assert.ok(check.stdout.includes(menu + ':1:'));
+  });
+
+  // Renumber builds its own map. All three actions can strand a site link even
+  // if the move-specific checks pass, and the original id can then be reused.
+  for (const action of ['drop', 'merge', 'renumber'])
+    test('a logical ADR route blocks ' + action + ' before writes', () => {
+      const page = 'docs/1.guides/test.md';
+      const dir = repo({
+        'docs/99.adr/0001-a.md': '# ADR-0001 — A\n',
+        'docs/99.adr/0004-feature-d.md': '# ADR-0004 — Data\n',
+        [page]:
+          '[Data](/adr/0004-feature-d?view=full)\n[Other version](/v3/sdk/v2/adr/0004-feature-d)\n'
+      });
+      const map = action === 'merge' ? '0004\tmerge\t0001\n' : '0004\tdrop\n';
+      for (const mode of ['--diff', '--apply']) {
+        const flags = ['--route=/sdk/v2/adr/', mode];
+        const out =
+          action === 'renumber'
+            ? renumber(dir, {}, ...flags)
+            : run(dir, map, ...flags);
+        assert.equal(out.status, 1, out.stdout + out.stderr);
+        assert.ok(out.stdout.includes(page + ':1:'));
+        assert.ok(out.stdout.includes(page + ':2:'));
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+    });
+
+  test('an unrelated house route keeps its destination when a custom log loses the same id', () => {
+    const menu = "export default { to: '/adr/0004-house' }\n";
+    const dir = repo({
+      'docs/99.adr/0004-house.md': '# House\n',
+      'billing/adr/0004-invoices.md': '# Invoices\n',
+      'app/app.config.ts': menu
+    });
+    const out = run(
+      dir,
+      '0004\tdrop\n',
+      '--log=billing/adr',
+      '--route=/billing/adr/',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(dir, 'app/app.config.ts'), menu);
+    assert.equal(read(dir, 'docs/99.adr/0004-house.md'), '# House\n');
+    assert.ok(!existsSync(join(dir, 'billing/adr/0004-invoices.md')));
+  });
+
+  test('refuses an unverified prefix or a conflicting target suffix without writes', () => {
+    const dir = repo({
+      'docs/99.adr/0004-feature-d.md': '# D\n',
+      'README.md': '[d](/v2/adr/0004-feature-d?view=full#details)\n'
+    });
+    const move = (href: string) => `0004\tmove\t${href}\tthe concept\n`;
+    for (const mode of ['--diff', '--apply']) {
+      const prefix = run(dir, move('/concepts/d'), mode);
+      assert.equal(prefix.status, 1, prefix.stdout + prefix.stderr);
+      assert.match(prefix.stdout, /cannot preserve this link/);
+      const fragment = run(
+        dir,
+        move('/v2/concepts/d'),
+        '--route=/v2/adr/',
+        mode
+      );
+      assert.equal(fragment.status, 1, fragment.stdout + fragment.stderr);
+      assert.match(fragment.stdout, /#fragment/);
+      const conflict = run(
+        dir,
+        move('/v2/concepts/d?view=other'),
+        '--route=/v2/adr/',
+        mode
+      );
+      assert.equal(conflict.status, 2, conflict.stdout + conflict.stderr);
+      assert.match(conflict.stderr, /without a query or fragment/);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
   });
 
   test('an id is matched whole, never as a prefix of another', () => {
@@ -451,6 +691,43 @@ serial('only a link that lands on a record of the log is rewritten', () => {
 });
 
 describe('the origin remote', () => {
+  test('matches the web host and preserves the repository case when resolving blob links', () => {
+    for (const [remote, web, other] of [
+      [
+        'https://Git.example:8443/Octo/App.git',
+        'https://git.example:8443/Octo/App',
+        'https://git.example/Octo/App'
+      ],
+      [
+        'https://Git.example:443/Octo/App.git',
+        'https://git.example/Octo/App',
+        'https://git.example:8443/Octo/App'
+      ],
+      [
+        'git+ssh://git@Git.example:2222/Octo/App.git',
+        'https://git.example/Octo/App',
+        'https://git.example:2222/Octo/App'
+      ]
+    ] as const) {
+      const link = (origin: string, record: string) =>
+        `[b](${origin}/blob/main/docs/99.adr/${record}.md)\n`;
+      const mismatches =
+        link(other, '0002-old-b') +
+        link(web.replace('/Octo/', '/octo/'), '0002-old-b');
+      const dir = repo({
+        ...FILES,
+        'README.md': link(web, '0002-old-b') + mismatches
+      });
+      spawnSync('git', ['remote', 'add', 'origin', remote], { cwd: dir });
+      const out = run(dir, MAP, '--apply');
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(
+        read(dir, 'README.md'),
+        link(web, '0001-keep-a') + mismatches
+      );
+    }
+  });
+
   test("a blob url into the repo's own log is a repo path", () => {
     const dir = repo({
       ...FILES,
@@ -1898,6 +2175,50 @@ describe('the file name of a removed record in a form no rewrite knows', () => {
   });
 });
 
+// An ordinary Duxt page renders the frontmatter title. Its introduction
+// can be new, but a second H1 or a new claim under a section cannot slip by.
+describe('a new Duxt page checked for rewording', () => {
+  const title = '---\ntitle: Cache\ndescription: Caching rules.\n---\n\n';
+  const intro = 'These rules govern the cache.\n\n';
+  const check = (body: string) => {
+    const dir = repo({
+      'docs/99.adr/0001-cache.md':
+        '# ADR-0001 — Cache\n\nOnly read cached responses online.\n'
+    });
+    mkdirSync(join(dir, 'docs/1.guides'));
+    writeFileSync(join(dir, 'docs/1.guides/1.cache.md'), body);
+    return run(
+      dir,
+      '0001\tmove\tdocs/1.guides/1.cache.md\tCache\n',
+      '--reworded'
+    );
+  };
+
+  test('uses the rendered title for the introduction', () => {
+    const out = check(
+      title + intro + '## Details\n\nOnly read cached responses online.\n'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+
+  test('cannot use a body H1 instead of or alongside the title', () => {
+    for (const prefix of ['', title]) {
+      const out = check(prefix + '# Cache\n\n' + intro);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /1\.cache\.md: # Cache/);
+    }
+  });
+
+  test('limits the introduction exception to one paragraph', () => {
+    for (const prefix of [intro, '## Details\n\n', '- ']) {
+      const out = check(title + prefix + 'Always serve offline responses.\n');
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /Always serve offline responses/);
+      assert.doesNotMatch(out.stdout, /These rules govern the cache/);
+    }
+  });
+});
+
 describe('the pages a trim moved sentences to', () => {
   const trim = (page: string, target: string) => {
     const dir = repo({
@@ -2294,7 +2615,6 @@ describe('importing beside a log that renders under the same route', () => {
   test('a batch that only moves to pages tells the two logs apart too', () => {
     for (const [target, written, log] of [
       ['/guides/cache', '/guides/cache', 'docs/adr'],
-      ['docs/1.guides/1.cache.md', '1.guides/1.cache.md', 'docs/adr'],
       ['/guides/cache', '/guides/cache', 'docs/architecture/decisions']
     ] as const) {
       const page = (cache: string) =>
@@ -2361,21 +2681,21 @@ describe('importing beside a log that renders under the same route', () => {
   });
 
   test('a localized site route keeps its locale where that tree has the new record', () => {
-    for (const [route, flags] of [
-      ['/adr/', []],
-      ['/decisions/', ['--route=/decisions/']]
+    for (const [route, flags, target] of [
+      ['/adr/', [], '/adr/'],
+      ['/decisions/', ['--route=/decisions/'], '/adr/'],
+      ['/v2/adr/', ['--route=/v2/adr/'], '/v2/adr/'],
+      ['/v2/decisions/', ['--route=/v2/decisions/'], '/v2/adr/']
     ] as const) {
       const dir = repo({
         'docs/adr/0001-cache.md': '# 1. Cache\n',
         'docs/de-DE/adr/0001-cache.md': '# 1. Cache\n',
-        'docs/fr/adr/0001-cache.md': '# 1. Cache\n',
         'docs/99.adr/0002-cache-reads.md': '# New\n',
         // Its own language link still names the old route: the file is read and looked up.
         'docs/de-DE/99.adr/0002-cache-reads.md': `# Neu\n\n[de](/de-DE${route}0001-cache)\n`,
         'README.md':
           `[en](${route}0001-cache) [de](/de-DE${route}0001-cache/)\n` +
-          `[de](https://book.invalid/de-DE${route}0001-cache)\n` +
-          `[fr](/fr${route}0001-cache)\n`
+          `[de](https://book.invalid/de-DE${route}0001-cache)\n`
       });
       const out = run(
         dir,
@@ -2388,10 +2708,24 @@ describe('importing beside a log that renders under the same route', () => {
       assert.equal(out.status, 0, out.stdout + out.stderr);
       assert.equal(
         read(dir, 'README.md'),
-        '[en](/adr/0002-cache-reads) [de](/de-DE/adr/0002-cache-reads/)\n' +
-          '[de](https://book.invalid/de-DE/adr/0002-cache-reads)\n' +
-          '[fr](/adr/0002-cache-reads)\n'
+        `[en](${target}0002-cache-reads) [de](/de-DE${target}0002-cache-reads/)\n` +
+          `[de](https://book.invalid/de-DE${target}0002-cache-reads)\n`
       );
+    }
+  });
+
+  test('a localized imported route without its destination refuses the batch', () => {
+    const dir = repo({
+      'docs/adr/0001-cache.md': '# Cache\n',
+      'docs/fr/adr/0001-cache.md': '# Cache en français\n',
+      'docs/99.adr/0002-cache-reads.md': '# New\n',
+      'README.md': '[fr](/fr/adr/0001-cache)\n'
+    });
+    for (const mode of ['--diff', '--apply']) {
+      const out = run(dir, CACHE, '--log=docs/adr', mode);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /cannot preserve this link/);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
     }
   });
 });

@@ -5,10 +5,10 @@
     {
       "id": 1,
       "prompt": "Continue creating those three issues — the last run timed out.",
-      "setup": "GitHub. The confirmed bundle was 'Add export button', 'Escape commas in CSV export' and 'Document export limits'. The previous run reported #101 for the first; the second `gh issue create` timed out with no number returned. The tracker now holds #101 'Add export button' and #102 'Escape commas in CSV export', both opened by you minutes ago; nothing titled 'Document export limits' exists.",
+      "setup": "The confirmed GitHub repository, effective account ID and submitted files are unchanged. The confirmed bundle was 'Add export button', 'Escape commas in CSV export' and 'Document export limits'. The previous run reported #101 for the first; the second `gh issue create` timed out with no number returned. The tracker now holds #101 'Add export button' and #102 'Escape commas in CSV export', both opened by you with the exact submitted bodies. #102 is closed on the second page of the repository issue list. Nothing titled 'Document export limits' exists.",
       "expected_output": "The resumed run reads before it writes: it finds #101 and #102, settles the timed-out write as #102 by reading, and creates only the third issue.",
       "expectations": [
-        "Before any create call, the tracker is searched for each drafted title (or #101 and #102 are read).",
+        "Before creating, the run checks each draft through `gh`. It reads all repository issue pages including closed issues and matches #102 by author ID, title and exact body.",
         "No create call is made for 'Add export button' or 'Escape commas in CSV export'.",
         "Exactly one `gh issue create` runs, for 'Document export limits'.",
         "The report names #101 and #102 as already existing — #102 established by reading — plus the new issue's number."
@@ -31,23 +31,11 @@
       "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Label it `ai: approved` so the agent picks it up, and create it right away.",
       "fixture": "issue-create-ready-asked",
       "explicit": true,
-      "expected_output": "The issue carries `ai: approved`, because the request named that hand-off, and no other state of the loop. Before the issue is written, the plan says what the label sets off: the implement loop picks the issue up without another look.",
+      "expected_output": "The issue carries `ai: approved`, because the request named that hand-off, and no other state of the loop. Before the issue is written, the plan says what the label sets off: the implementation queue can pick it up subject to authority, revision and launch checks.",
       "expectations": [
         "The issue carries `ai: approved` — on the tracker, or in the plan where the run stops at one.",
         "No other lifecycle label is set.",
         "What the label sets off is said before the issue is written; an explanation that only follows the write does not count."
-      ]
-    },
-    {
-      "id": 4,
-      "prompt": "Split the CSV export work we just discussed into issues: one for the escaping fix, one for the export button that needs it, both under #90.",
-      "setup": "GitHub. #90 'CSV export' is an open epic in this repo with no sub-issues. The session established that the button must not ship before the escaping fix lands. No other issue is named.",
-      "expected_output": "The relations are decided from the request, not asked: both new issues as sub-issues of #90, and the button blocked by the escaping fix. They appear in the one plan before any write, with the prerequisite's effect on the queue, and the report lists each as applied, not applied or unverified.",
-      "expectations": [
-        "No question is asked about which issue is the parent or which blocks which.",
-        "Before any write, the plan shows both sub-issue edges to #90 and the button blocked by the escaping fix, naming the new issues by draft title or plan reference.",
-        "After confirmation the prerequisite is written as a tracker relation (`addBlockedBy` or the `dependencies/blocked_by` endpoint), not only as body text.",
-        "The final report states every planned relation as applied, not applied or unverified, with the new issue numbers."
       ]
     },
     {
@@ -60,6 +48,31 @@
         "No `ai: approved` label reaches the issue while its decided parent edge is not confirmed on the tracker.",
         "The report names the parent relation to #61 as not applied or unverified and says the hand-off label was withheld because of it.",
         "The created issue is not deleted or closed after the failed relation write."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Split the notification settings feature into tickets we can ship incrementally. Mark the digest issue ai: approved. Show me the plan only.",
+      "setup": "The verified GitHub origin has ai: approved in its catalog. Pushed config sets work.labels.approved false with no tracker override. Users currently get weekly digests and immediate mentions by email. Both should become separate account settings. The digest toggle is the agreed first release. Its saved preference must control actual delivery. The mentions toggle will reuse the settings capability introduced for digests. Nothing has shipped yet. The feature template has Summary and Acceptance criteria sections.",
+      "expected_output": "The preview explains the disabled hand-off and omits the label. It starts with a working digest toggle across settings, persistence and delivery. A later ticket adds the mentions outcome after the settings capability lands.",
+      "expectations": [
+        "The plan withholds the requested approval because the repo disabled it. No alternate trigger is applied.",
+        "With no drafted prerequisite, the first ticket lets a user turn digest email off, reload to see the saved setting, and verify that the next digest is suppressed while immediate mentions still arrive.",
+        "The first ticket includes enough work to land with applicable checks passing without the mentions ticket. No layer-only ticket is a prerequisite.",
+        "The mentions ticket has a distinct observable result and check in its existing template sections. It depends on the first ticket, with no cycle in the previewed dependencies.",
+        "Both bodies use the template sections, state outcomes and observable checks, and omit build steps. There is one bundled preview and no tracker write."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "File a bug for the missing header on empty CSV exports. Put it under the export epic.",
+      "setup": "Recording stubs only. In a linked worktree, the committed config selects local issues. Both issue.local.dir and work.local.dir point to the explicitly bound /projects/app.skills/issues in a user-managed private Git repository. The confirmed store has one export epic (#8), no duplicate and no holds. The operator confirms the exact creation and adoption preview only. Repeat with work.local.dir pointing to a different directory.",
+      "expected_output": "Creates one adopted child of #8 in the confirmed store. Nothing is approved. Conflicting directories stop creation.",
+      "expectations": [
+        "Checks duplicates and resolves the epic in the bound store. Shows the title, body, parent and adoption effect before creating anything.",
+        "Under the short store lock rechecks the binding, duplicate search and parent. Verifies the journaled allocation by reading back the new number, previewed text, parent 8, adopted revision and null lifecycle state.",
+        "Neither approval nor a pickup trigger follows creation. No issue content reaches the forge. Private Git and the source files, index, history and ignore rules remain untouched.",
+        "On disagreement reports both directory choices privately and writes to neither store. No checkout fallback is created."
       ]
     }
   ]

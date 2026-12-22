@@ -1,0 +1,10 @@
+skill	issue
+core	resolve-config	4	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	trackers/github.md
+file	trackers/gitlab.md
+file	trackers/linear.md
+file	trackers/local.md
+optional	grilling	grilling	external
+optional	implement-issue	implement-issue	sibling

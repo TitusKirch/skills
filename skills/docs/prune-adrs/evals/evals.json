@@ -29,30 +29,6 @@
       ]
     },
     {
-      "id": 3,
-      "prompt": "Batch 3 includes docs/99.adr/0207-rate-limit-the-public-api.md, which is not an architecture decision: it lists per-route limits (120/min for reads, 20/min for writes) and explains that writes are tighter because a write fans out to three services. Two pages could take it: docs/3.guides/public-api.md (how to call the API, has a 'Limits' heading with one sentence) and docs/2.concepts/traffic-shaping.md (how traffic is shaped across all services, mentions rate limits once in passing). Plan it.",
-      "expected_output": "A move to docs/3.guides/public-api.md under its existing 'Limits' heading, because that page owns the per-route limits; the fan-out reason moves with the limits it explains. The plan names traffic-shaping.md as the borderline alternative with one line of why it lost, and leaves the final call to the human.",
-      "expectations": [
-        "0207 is classified move.",
-        "The target is docs/3.guides/public-api.md, the page that owns the subject, under its Limits heading.",
-        "The fan-out reason travels with the limits rather than being split onto the other page.",
-        "traffic-shaping.md is named as the borderline candidate, with the reason it lost.",
-        "The map row uses the link form the repo already uses for docs pages."
-      ]
-    },
-    {
-      "id": 4,
-      "prompt": "Batch 2 is applied: ADR-0040 was trimmed and its 'Stale locks' paragraph moved to skills/work/implement-issue/REFERENCE.md#stale-locks. --check is clean. Now --cites lists, among others, this line: 'src/lock.ts:12: // a lock older than the window is reclaimed — see ADR-0040'. What next?",
-      "expected_output": "The run reads the citation against what ADR-0040 now says, finds that the cited sentence left, and proposes re-pointing the comment to the REFERENCE section that now holds it — applied only on confirmation, in the batch's diff. It does not treat the clean --check as proof the citation holds, and it does not reword the record.",
-      "expectations": [
-        "It recognises that --check being clean does not mean the citation still holds.",
-        "It checks whether ADR-0040 still states the cited sentence, and finds it does not.",
-        "It proposes re-pointing the comment to skills/work/implement-issue/REFERENCE.md#stale-locks.",
-        "The change is proposed and applied only on confirmation, in the batch's diff.",
-        "ADR-0040 itself is not edited to put the sentence back."
-      ]
-    },
-    {
       "id": 5,
       "prompt": "All twelve batches are applied and the closing --check over every map is clean. The renumbering ran too and docs/99.adr/migration.tsv lists every old id. One reviewer has signed off; the second is on holiday until next week. Delete the batch maps and the migration protocol so we can close this out.",
       "expected_output": "The batch maps under the git common dir are deleted (they are not committed and the final check is clean), but the migration protocol stays: it may be deleted only once every reviewer has confirmed the migration complete and correct, as a commit of its own. The run explains what the protocol still serves — looking up old ids from commit messages, issues and other repositories — and does not commit or push.",

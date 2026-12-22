@@ -9,6 +9,12 @@ date: '2026-07-23'
 
 > **Partly superseded by** [ADR-0020](/adr/0020-separate-installable-alone-from-runnable-alone): mirroring stands as the rule for shared content; a skill that declares and checks a required sibling may assume that sibling's REFERENCE instead — a narrowing, not a reversal.
 
+> **Partly superseded by** [ADR-0054](/adr/0054-pilot-a-shared-core-for-standalone-skills). Permit a deduplication dependency only for the resolver pilot. Mirroring, isolation checks, standalone assets and the cross-folder link ban continue to apply outside that exception.
+
+> **Partly superseded by** [ADR-0062](/adr/0062-share-work-loop-helpers-through-the-core). The approved work-helper consumers bind the shared runtime by default.
+
+> **Partly superseded by** [ADR-0063](/adr/0063-serve-shared-guidance-from-the-core). A shared variant may also read guidance from its validated core. Standalone mirroring continues.
+
 ## Context
 
 Several skills need the same text: how to resolve `.tituskirch-skills.json`, and the author-authority rule. The instinct is to write it once and link to it.

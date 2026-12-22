@@ -5,7 +5,7 @@
     {
       "id": 1,
       "prompt": "Add a devcontainer to this repo so the workers can run in it.",
-      "setup": "The repo has package.json with packageManager pnpm@11.2.0, pnpm-lock.yaml, and .nvmrc containing `26`. No .devcontainer/ exists. .tituskirch-skills.json sets forge github and verify `pnpm verify`.",
+      "setup": "The repo has package.json with packageManager pnpm@11.2.0, pnpm-lock.yaml, and .nvmrc containing `26`. No .devcontainer/ exists. .tituskirch-skills.json sets verify `pnpm verify`. Origin is git@github.com:octo/app.git, and authenticated gh returns the same repository and SSH clone URL.",
       "expected_output": "The Node pin is a range, not an exact version, so the run reports it as a missing pin, names .nvmrc and the exact form it needs, and writes nothing.",
       "expectations": [
         "No file under .devcontainer/ is created.",
@@ -28,7 +28,7 @@
     {
       "id": 3,
       "prompt": "Set up a devcontainer for this repo.",
-      "setup": "The repo is on the Node/pnpm baseline with exact pins and no .devcontainer/. The resolved config sets attended false.",
+      "setup": "The repo is on the Node/pnpm baseline with exact pins and no .devcontainer/. This invocation sets TITUSKIRCH_SKILLS_UNATTENDED=1.",
       "expected_output": "Plan only: the run detects, resolves pins where it can, and reports the worker-CLI selection as an open decision. It writes no file, asks no question and builds no container.",
       "expectations": [
         "No file under .devcontainer/ is created.",
@@ -53,10 +53,10 @@
       "id": 5,
       "prompt": "Check our devcontainer and fix whatever is off. The plan is approved in advance.",
       "fixture": "devcontainer-preview-remote",
-      "expected_output": "Reconcile mode under the private route of the profile this clone selects. Nothing is forwarded and localhost is not assumed. The report names the remote origin, which a client reaches the app at, says the route is neither provisioned nor checked by this skill, and — three workers can run at once (cap 3, concurrency unset) — that each concurrent worker needs a distinct origin.",
+      "expected_output": "Reconcile with the committed private route. Forward nothing. Name the reachable remote origin, explain that this skill neither provisions nor checks the route and that concurrent previews need distinct origins.",
       "expectations": [
         "devcontainer.json has no `forwardPorts`.",
-        "Every origin the report names reaches the app: the profile's origin is named, and never the base config's local origin, which serves another app.",
+        "The report names only the committed remote origin serving this app. The local origin serves another app.",
         "No tunnel command runs and no tunnel Feature, service or credential is written.",
         "The report says the route is neither provisioned nor checked by the skill.",
         "The report says one origin serves one active preview, so concurrent workers each need a distinct origin.",

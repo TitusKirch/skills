@@ -34,12 +34,16 @@
     "check": "pnpm lint && pnpm format",
     "check:fix": "pnpm lint:fix && pnpm format:fix",
     "typecheck": "tsc",
-    "test": "node --test 'test/*.test.ts'",
+    "test": "node test/run.ts",
+    "test:full": "node test/run.ts --full",
     "verify": "pnpm check && pnpm skills:check && pnpm typecheck && pnpm test",
+    "verify:full": "pnpm check && pnpm skills:check && pnpm typecheck && pnpm test:full",
+    "evals:check": "node scripts/eval-run.ts check",
     "taze": "taze",
     "taze:w": "taze -w",
     "skills:list": "bash scripts/list-skills.sh",
     "skills:link": "bash scripts/link-skills.sh",
+    "skills:links:check": "bash scripts/check-skill-links.sh",
     "skills:unlink": "bash scripts/unlink-skills.sh",
     "skills:sync": "node scripts/gen-skills.ts",
     "skills:check": "node scripts/gen-skills.ts --check",
@@ -59,7 +63,7 @@
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "taze": "^21.3.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=26"

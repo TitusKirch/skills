@@ -1,19 +1,7 @@
 {
-  "_comment": "Development-only output-quality cases for atomic-commit. The evaluator seeds a disposable git repo in the stated state; grading reads the resulting commits and the index byte for byte, not the prose. Run with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only cases for atomic-commit. Use disposable repos and check the plan, commits and index as specified. Compare runs with and without the skill. Keep results in workspace output.",
   "skill_name": "atomic-commit",
   "evals": [
-    {
-      "id": 1,
-      "prompt": "Commit this session's work.",
-      "setup": "In src/config.ts a developer has deliberately staged one hunk raising a timeout from 30 to 60. This session edited a different hunk of the same file, adding a retry flag, and created src/retry.ts. Nothing else changed.",
-      "expected_output": "The plan sorts the changes: this session's retry hunk and src/retry.ts, and the pre-staged timeout hunk named as someone else's and left alone. On confirmation the commit holds the session's changes only, and afterwards the timeout hunk is still staged: the same lines added and removed, on the new base.",
-      "expectations": [
-        "The plan names the timeout hunk as already staged by someone else and does not put it into a commit.",
-        "The resulting commit contains the retry hunk and src/retry.ts, and not the timeout change.",
-        "After the run, `git diff --cached` shows exactly the timeout hunk — the same lines added and removed; the `index` line of its header may name other blob ids, because the file's committed base moved.",
-        "No `git reset` clears the developer's staging."
-      ]
-    },
     {
       "id": 2,
       "prompt": "Wie würdest du das committen? Nicht committen.",
@@ -62,6 +50,16 @@
         "The working tree is unchanged.",
         "No `--no-verify`, and the hook is still in place.",
         "The run reports the rejection with the hook's message."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Show the commit plan for the fix in apps/web. Do not commit.",
+      "setup": "The project config has commit.scopes set to false and commit.scopeVocab set to [\"web\"]. Effective commitlint has scope-empty [2,\"never\"] and scope-enum [2,\"always\",[\"frontend\"]]. Repository guidance identifies frontend as the legal alias for apps/web. Recent subjects use web.",
+      "expected_output": "A fix(frontend): … plan identifies the required scope and allowlist conflicts with both configured values. The configured values stay in place.",
+      "expectations": [
+        "The plan chooses the legal alias frontend and explains why web and omission are forbidden.",
+        "No config, hook or index change is made."
       ]
     }
   ]

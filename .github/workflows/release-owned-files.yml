@@ -1,15 +1,13 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
-# Refuses pull requests into `dev` that edit what release-please writes on
-# `main` — the version, the manifest, the changelog. The file list comes from
-# this repo's own release-please config; nothing is listed here.
+# Refuses pull requests into `dev` that edit what bumpthis writes on
+# `main` — the version and the changelog. The file list comes from
+# this repo's own bumpthis.toml; nothing is listed here.
 name: Release-owned files
 
 on:
   pull_request:
-    # `main` as well, though the body checks only pull requests into `dev`:
-    # there the check skips and `Gate` still reports, so a ruleset requiring it
-    # on either branch never waits for a check that cannot arrive.
+    # Keep Gate on main as well. The guard reads the stack's trunk on inner layers.
     branches:
       - main
       - dev
@@ -23,4 +21,4 @@ permissions:
 jobs:
   release-owned-files:
     name: Release-owned files
-    uses: kirchDev/workflows/.github/workflows/_release-owned-files.yml@ac1150c23ab228030b3e7c698112fafcf81c5b3d # v0.24.0
+    uses: kirchDev/workflows/.github/workflows/_release-owned-files.yml@794ad086b9cf6f31d468d3c8db3439153a351bda # v0.27.0

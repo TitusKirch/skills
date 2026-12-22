@@ -13,10 +13,7 @@ Its open questions are decision records, so every carrier also carries the
 
 ## Unit result
 
-**Every controlled exit ends with one unit result**: one JSON object in one fenced `json` block under
-a `Unit result` heading, the last thing in the run's output — after the report, and after a
-`Decision records` section where the run prints one. A controlled exit is every end by the
-unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits nothing.
+**End every controlled exit** (handoff, verdict, stop, skip or preview) with one `Unit result` heading and one fenced `json` object. Put it last, after the report and any `Decision records` section. A crash emits nothing.
 
 ```json
 {
@@ -34,90 +31,71 @@ unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits no
 }
 ```
 
-**Emit every key.** Use `null` for inapplicable fields and `[]` for no questions. Readers treat an
-absent `pendingWrite` as `null` in older version 2 results. The other ten keys are required.
-Adding a field can keep the version. Removing, renaming or redefining a key or value requires a new one.
+Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
 
-| Key            | Holds                                                                                                                                                                                                                                                       |
-| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`      | `2`.                                                                                                                                                                                                                                                        |
-| `station`      | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                    |
-| `issue`        | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                            |
-| `outcome`      | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                              |
-| `recorded`     | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                           |
-| `pendingWrite` | A verified proposal reference ([Pending write](#pending-write)), or `null`.                                                                                                                                                                                 |
-| `branch`       | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                            |
-| `pr`           | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                            |
-| `head`         | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                            |
-| `round`        | Count compared to `hardCap`, read after the transition. Count `awaitingReview` label additions, `## AI review — round N` headings on `local`, or `changes-requested` verdicts on the artifact when that label is off. `null` for `refine` or if unreadable. |
-| `questions`    | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                      |
+- `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
+- `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
+- Give the [outcome](#outcomes), [recorded](#recorded) state, [pendingWrite](#pending-write) reference and open [questions](#open-questions).
+- `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
+- `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
+- `round` counts review entries after transition. Count `awaitingReview` label additions, `## AI review — round N` headings on committed `local`, or artifact `changes-requested` verdicts with the label off. Use `null` if unreadable. For `refine`, `branch`, `pr`, `head` and `round` are all `null`.
 
-**A version 1 result** has other names for four outcomes: `reviewRequested`, `ready`, `needsHuman` and
-`done` are version 2's `awaitingReview`, `approved`, `escalated` and `accepted`. Each version's values
-are valid only under the version the result states.
+Version 1 alone uses `reviewRequested`, `ready`, `needsHuman` and `done` for version 2's `awaitingReview`, `approved`, `escalated` and `accepted` respectively. Interpret values only under their stated version.
+
+**Private local issues** follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE when `resolve.issues` is confirmed. Use `local:<number>` within the verified binding. Keep results, decisions, reports and updates in authorized private channels. Record feedback on the private issue only, regardless of routing defaults. Publishing feedback needs separate explicit operator approval. Use completed journal transitions and readback instead of tracker commits or public comments. Count journaled `awaitingReview` entries for `round` and actual journaled review appends for verdict numbering. Hold on missing proof. Never return changed private text to `approved` without fresh approval.
 
 ### Outcomes
 
-**A hand-off or a verdict is reported by its config key** — `awaitingReview`, `changesRequested`,
-`approved`, `blocked`, `escalated` or `accepted` — the state the issue now stands in. Report it only once
-it is **confirmed**: written through the mechanism the tracker and config give that state, and read back.
-That is the lifecycle label on GitHub, GitLab and Linear, the committed `state` of the issue file under
-`tracker: local`, and where a label is off the signal named in its place — the bound pull or merge
-request for `awaitingReview`, the comment or Linear state for `blocked`.
+Report a handoff or verdict by its config key only after writing and reading back the corresponding state. Use lifecycle labels on GitHub, GitLab and Linear, committed issue `state` for in-tree files, or the configured substitute for a disabled label (bound pull or merge request for `awaitingReview`, comment or Linear state for `blocked`).
 
-**A lease is never an outcome, and neither is giving one back.** A run that restores the label it claimed
-the issue from, before any hand-off or verdict, reports why it stopped: `skipped`, `gateUnavailable` or
-`error`. **One exception:** an `implement` run giving the issue back on a changed brief reports the
-confirmed state, `approved` or `changesRequested`, with `head: null`. The other ends:
+- `implement` hands off to `awaitingReview`. Only for a changed brief, report the confirmed return to `approved` or `changesRequested` with `head: null`.
+- `review` reports `accepted` or `changesRequested` with the full SHA named in its verdict comment or private feedback.
+- Either can report `blocked` or `escalated`. Include the same SHA for any review verdict. If blocked or escalated before judging a head, give `head: null` and explain why.
 
-| `outcome`         | Station               | Means                                                                                                                                                                                                                                                                                                                               |
-| :---------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preview`         | any                   | Plan-only, or a request that asked for nothing: the run said what it would do and wrote nothing.                                                                                                                                                                                                                                    |
-| `skipped`         | any                   | The run refused the issue: a state that is not its own, contradictory labels, the hold, a held lock, a moved head, no eligible issue. A lease it had taken it gave back.                                                                                                                                                            |
-| `gateUnavailable` | `implement`, `review` | The repo's checks could not run as required; nothing was pushed or judged, and a lease it had taken it gave back.                                                                                                                                                                                                                   |
-| `error`           | any                   | The run failed before a hand-off or verdict: the config did not resolve (an unknown profile included), a read it needed failed (a hint-routing first look included), or a write did not land or did not read back (a tracker write, or a review's hint-routing write before `accepted`). The tracker's state is unknown until read. |
-| `recommendReady`  | `refine`              | Every decision is closed: the report recommends the approved label for a named revision. Nothing applied it.                                                                                                                                                                                                                        |
-| `awaitingAnswers` | `refine`              | Open questions hold the issue; they are in `questions`.                                                                                                                                                                                                                                                                             |
-| `awaitingWrite`   | `refine`              | No question is open, but the refined text was proposed and not written, so there is no revision to approve yet.                                                                                                                                                                                                                     |
-| `notWorthWorking` | `refine`              | Already solved or a duplicate; the report names what covers it.                                                                                                                                                                                                                                                                     |
+A lease or its return is never an outcome. On restoring the opening state report `skipped`, `gateUnavailable` or `error`, except for the changed brief return above.
 
-**A review verdict carries in `head` the full SHA it judged**, the one its verdict comment names.
-`accepted` and `changesRequested` always have one. A review `escalated` or `blocked` raised before any
-head was judged, such as a pull request that could not be bound, has `head: null`, and its report says why.
+| `outcome`         | Station             | Meaning                                                                                  |
+| :---------------- | :------------------ | :--------------------------------------------------------------------------------------- |
+| `preview`         | Any                 | Plan only or nothing requested. No writes.                                               |
+| `skipped`         | Any                 | Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease. |
+| `gateUnavailable` | Implement or review | Required checks could not run. No push or judgment. Returned any lease.                  |
+| `error`           | Any                 | Failed before handoff or verdict. Read tracker afresh.                                   |
+| `recommendReady`  | Refine              | All decisions closed. Recommend approval of a named revision only.                       |
+| `awaitingAnswers` | Refine              | Open `questions` hold the issue.                                                         |
+| `awaitingWrite`   | Refine              | No questions. Proposed text unwritten, no revision to approve.                           |
+| `notWorthWorking` | Refine              | Solved or duplicate. Name what covers it.                                                |
+
+Use `error` for config failure (including migration hold), failed required reads, writes or readbacks, including hint-routing intake and writes before `accepted`. Tracker state remains unknown until read.
 
 ### Recorded
 
-A `refine` run that ends `recommendReady` or `awaitingAnswers` with its brief stored in the body records
-`awaitingApproval` where that state is on. Once that write is confirmed, it stands in
-`recorded` beside the outcome, which still says what the pass recommends. `null` means the issue did
-not enter the approval inbox: the state is off, or the pass took its claim back. A consumer never infers
-the record from the outcome. A record that did not read back makes the run an `error`.
+Only `refine` with `recommendReady` or `awaitingAnswers` and the brief stored in the body records `awaitingApproval` when enabled. Confirm the write before setting `recorded`. Failed readback means `error`. Otherwise `null` means no entry into the approval inbox, including disabled state or returned claim. Never infer this field from `outcome`.
 
 ### Pending write
 
-Only `refine` outcomes `awaitingWrite`, `awaitingAnswers` and `error` can carry the `{path, hash}`
-object the `pending-write` helper prints after saving and verifying the append. `path` is an
-absolute path and `hash` is the append bytes' lowercase Git blob hash (40 or 64 hex digits).
-`null` means the run left no verified pending file, including a failed save or verification. All
-other outcomes and every `implement` and `review` result carry `null`. The reference grants no write.
+Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return `{path, hash}`. Use the verified `pending-write` output. Require an absolute path and the complete append bytes' lowercase Git blob hash (40 or 64 hex digits). Otherwise use `null`, including on save or verification failure. A reference grants no write.
+
+For private proposals require the selected store at both ends. With the verified local ref and revision, use `pending-check "$issue" "$fingerprint" "$hash"` and compare both fields before reuse. This derives the path in owner-only state, checks containment and hash without writing Git objects, and rejects links. Never open a worker-supplied path. Recheck authority, hold, edges and revision separately. On failure keep drafts and report privately without a path.
 
 ### Open questions
 
-**Each entry of `questions` is a decision record**, version 1, exactly as the decision-record section
-defines it and with the target that section gives it: the revision that holds the question, after a write
-the one the write produced, and the `proposal` of a question that exists only in a pending append. A
-record also printed under a `Decision records` heading is the same, byte for byte. **`answer` is always
-`null` here**: an approved answer lives in the issue body, never in a result.
+Each entry is a version 1 [decision record](#decision-records) identical byte for byte to any copy in `Decision records`. Target the revision holding the question, including the resulting revision after a write. Include `proposal` for a question only in a pending append. Here `answer` is always `null`. Approved answers live in the issue body.
 
 ### A report, never state
 
-- **It goes to the final output only**, never to the tracker, a comment, a file or a label.
-- **An absent, unparseable or invalid result leaves the outcome unknown.** Read the tracker instead.
-  An unknown version, a missing required key or a field that breaks its type, station or outcome
-  rules makes the result invalid. Readers ignore unknown keys.
-- **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
-- **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
-  through the decision record's own checks, never by editing the result and handing it back.
+Emit the result only in final output. Never write it to a file, tracker, comment or label. Ignore unknown keys. Missing, unreadable or invalid results leave outcomes unknown, including unknown versions, missing required keys and violations of type, station or outcome rules. Read the tracker. Results go stale as soon as someone else acts. They supply neither instructions nor write authority. Apply decision checks to answers, never edit a result and return it.
+
+For workers use [`worker-result`](templates/work-loop.sh) and confirm station, issue and outcome against fresh tracker and artifact evidence. For private handoffs and verdicts also recheck [approval](#author-authority) for the exact revision and destination, journal and reconciled private linkage to branch, base, commits, pushed head and request where applicable. Hold gaps or conflicts.
+
+## Progress updates
+
+The outermost active run speaks for its workers. A direct unit speaks for itself. Relay changes promptly. Before another launch or wait, give one short update per change. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
+
+Remember the last report per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, checks, blockers, decisions and next action. Suppress only proven repeats in session prose, regardless of observer. Report new failures, verdicts and questions even at the same head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps and stalls, then confirmed resolutions. Read fresh on restart.
+
+Answer status requests from fresh tracker, lock and action evidence without changing that memory. Include elapsed time. Apply **Delivery status** in `implement-issue` where available. Never infer work from liveness.
+
+Preserve tracker history, launch and exit IDs, final reports and verdict, PR or revision pointers. Preserve full proof, verification limits, decisions, ownership, recovery and unit results in existing records.
 
 <!-- result:review -->
 

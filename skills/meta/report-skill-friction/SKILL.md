@@ -18,13 +18,13 @@ allowed-tools:
 
 ### 1. Collect the findings
 
-Use **only the conversation in context**, without transcripts, logs or stored history.
+Use **only the conversation in context**. Find skill-caused questions, retries, stalls, corrections, broken guardrails, workarounds or rewrites. Exclude unrelated failures. No findings → report in one line and stop.
 
-Look for needless questions, retries, stalls, corrections, broken guardrails, workarounds or rewrites caused by skills. Exclude unrelated task, repo or tool failures. No findings → say so in one line and stop.
-
-Count one occurrence per independent opportunity. Retries and corrections of the same unresolved mistake count once. Mark recurrence from two independent occurrences, even within one task. A single actionable incident qualifies.
+Count retries and corrections of one unresolved mistake once. Two independent occurrences mark recurrence, even within one task. One actionable incident qualifies.
 
 ### 2. Resolve each skill's origin
+
+For GitHub origin and duplicate checks, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Hold filing on failed checks. Apply **The forge and its host** in `issue` to your own reads too when filing. Pass bindings to that worker. Keep Linear tools on Linear records.
 
 Route by [the origin of the copy that ran](REFERENCE.md#origin).
 
@@ -36,7 +36,7 @@ Make **one proposal per resolved skill**. Group occurrences by likely cause. Kee
 
 ### 3. Write the proposals, anonymised
 
-For each finding, give a small anonymised scenario, observed mistake, impact, expected observable result and the lightest reliable prevention at the source. Prefer fixing an example or generator, or adding a fixture, eval or deterministic check when it can catch the error. Explain when valid outcomes depend on judgment.
+Give each finding an anonymised scenario, mistake, impact, observable expectation and the lightest reliable fix at the source. Prefer an example or generator fix, fixture, eval or deterministic check when it catches the error. Explain outcomes that depend on judgment.
 
 Sanitise [every field](REFERENCE.md#the-proposal) before preview and handoff. Report and pass along proposal relations and order.
 
@@ -46,9 +46,9 @@ Fetch [all open issues at the destination](REFERENCE.md#the-destination) without
 
 ### 5. Preview, then ask per proposal
 
-Show each proposal in full (destination, title, body, relations), alongside covered and report-only findings. With root `attended: false`, end here with the report.
+Show each proposal in full (destination, title, body, relations), alongside covered and report-only findings. If `--attended` returns `false`, end here with the report.
 
-Offer each eligible action. Pass only the anonymised proposal and relations to [`issue` in the destination context](REFERENCE.md#the-destination). Check its exact draft against step 3 and show it. If filing is unavailable, show the full unfiled proposal and continue independent actions.
+Offer each eligible action. Pass only the anonymised proposal and relations to **Optional** `issue` in [the destination context](REFERENCE.md#the-destination). Check its exact draft against step 3 and show it. If filing is unavailable, show the full unfiled proposal and continue independent actions.
 
 ### 6. Write what was confirmed
 

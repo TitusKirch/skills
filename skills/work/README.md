@@ -4,18 +4,19 @@
 
 Issues, the two AI work loops (implement and review), handing work between sessions, and summarising one.
 
-- **[decide](./decide/SKILL.md)** — Closes the open decisions a run already named by asking each one as a select dialog.
+- **[decide](./decide/SKILL.md)** — Asks named decisions in dependency order while letting independent work continue.
 - **[handoff](./handoff/SKILL.md)** — Hands off in-progress work to another agent or session via a committed handoff document.
 - **[implement-issue](./implement-issue/SKILL.md)** — Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 - **[implement-issue-queue](./implement-issue-queue/SKILL.md)** — Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
 - **[issue](./issue/SKILL.md)** — Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
 - **[refine-issue](./refine-issue/SKILL.md)** — Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 - **[refine-issue-queue](./refine-issue-queue/SKILL.md)** — Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-- **[report-loop](./report-loop/SKILL.md)** — Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates.
+- **[report-loop](./report-loop/SKILL.md)** — Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates.
 - **[review-issue](./review-issue/SKILL.md)** — Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.
 - **[review-issue-queue](./review-issue-queue/SKILL.md)** — Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.
 - **[solve-problem](./solve-problem/SKILL.md)** — Explore alternatives, execute a plan and verify the whole outcome.
-- **[supervise-repo](./supervise-repo/SKILL.md)** — Runs the review, implement and refine queues until they are quiet, then the due upkeep, and ends in one report.
+- **[supervise-repo](./supervise-repo/SKILL.md)** — Runs the work queues, any authorized dev delivery and due upkeep.
+- **[supervise-workspace](./supervise-workspace/SKILL.md)** — Gives selected repositories one turn each, then resumes unfinished work in order.
 - **[tldr](./tldr/SKILL.md)** — Summarises the last answer, the task just finished, or the whole session into a fixed section order.
 - **[triage-inbox](./triage-inbox/SKILL.md)** — Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.
 

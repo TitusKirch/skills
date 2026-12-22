@@ -1,5 +1,5 @@
 // The opt-in feature catalogue: which config keys count as features is marked in the
-// schema (`x-feature`), and the catalogue that ships with `configure-tituskirch-skills` is
+// schema (`x-feature`), and the catalogue that ships with `tituskirch-skills-setup` is
 // generated from those marks. The generator is the seam — a feature marked in the schema
 // has to reach the catalogue, a stale catalogue has to fail `--check`, and the marks
 // themselves have to carry everything the skill offers a human from them.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Ajv2020, type AnySchema } from 'ajv/dist/2020.js';
-import { ROOT, registry, type Registry } from './helpers.ts';
+import { ROOT, landRegistry, registry, type Registry } from './helpers.ts';
 import { main, featureCatalogue } from '../scripts/gen-skills.ts';
 
 const boxes: Registry[] = [];
@@ -18,7 +18,7 @@ after(() => boxes.forEach((b) => b.cleanup()));
 const CATALOGUE = join(
   'skills',
   'meta',
-  'configure-tituskirch-skills',
+  'tituskirch-skills-setup',
   'templates',
   'features.json'
 );
@@ -153,16 +153,11 @@ describe('the catalogue ships with the config skill', () => {
       JSON.stringify(miniSchema)
     );
     if (withSkill) {
-      const dir = join(
-        box.root,
-        'skills',
-        'meta',
-        'configure-tituskirch-skills'
-      );
+      const dir = join(box.root, 'skills', 'meta', 'tituskirch-skills-setup');
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         join(dir, 'SKILL.md'),
-        '---\nname: configure-tituskirch-skills\ndescription: Config.\n---\n\n# config\n'
+        '---\nname: tituskirch-skills-setup\ndescription: Config.\n---\n\n# config\n'
       );
     }
     return box;
@@ -177,7 +172,8 @@ describe('the catalogue ships with the config skill', () => {
 
   test('a stale catalogue is drift, and a write makes --check clean', () => {
     const { root } = open(true);
-    main(['--write'], root);
+    assert.equal(main(['--write'], root).code, 0);
+    landRegistry(root);
     writeFileSync(join(root, CATALOGUE), '{"version":"0.0.0","features":[]}\n');
     const stale = main(['--check'], root);
     assert.equal(stale.code, 1);
@@ -215,12 +211,16 @@ describe("the real schema's marks", () => {
 
   test('every user-facing opt-in is in the catalogue', () => {
     const keys = features.map((f) => f.key);
+    assert.ok(
+      !keys.includes('work.parallel'),
+      'retired dispatch must not solicit a decision'
+    );
     for (const key of [
       'release.promote',
       'mergeDeps.merge',
       'mergeDeps.zeroMinorIsMajor',
       'maintainRepo.schedule',
-      'work.parallel',
+      'verifyCi',
       'work.refine.append',
       'superviseRepo.closeAccepted',
       'triageInbox.comment'
@@ -246,6 +246,10 @@ describe("the real schema's marks", () => {
 
   test('every feature is off unless a repo says otherwise', () => {
     const lookup = (key: string): Record<string, unknown> | undefined => {
+      const root = (
+        schema.properties as Record<string, Record<string, unknown>>
+      )[key];
+      if (root && 'x-feature' in root) return root;
       const defs = schema.$defs as Record<string, Record<string, unknown>>;
       for (const def of Object.values(defs)) {
         let node: Record<string, unknown> | undefined = def;
@@ -262,7 +266,7 @@ describe("the real schema's marks", () => {
     };
     for (const { key } of features) {
       const node = lookup(key);
-      assert.ok(node, `${key}: not found under $defs`);
+      assert.ok(node, `${key}: marked feature not found in the schema`);
       assert.equal(
         node.default,
         false,

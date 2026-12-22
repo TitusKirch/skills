@@ -47,7 +47,10 @@ function farmed(body: string, files = 1, flags: string[] = []) {
     const done = spawnSync(
       process.execPath,
       ['--test', '--test-reporter=tap', ...flags, ...cases],
-      { encoding: 'utf8', env: { ...env, TMPDIR: dir } }
+      {
+        encoding: 'utf8',
+        env: { ...env, TMPDIR: dir }
+      }
     );
     const verdicts = [
       ...done.stdout.matchAll(/^ {4}(ok|not ok) \d+ - (.*)$/gm),

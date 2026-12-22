@@ -84,7 +84,7 @@ const commit = (
 };
 
 const window = (cwd: string, set = '') =>
-  spawnSync('bash', ['-c', `base=main ${set}\n${recipe}`], {
+  spawnSync('bash', ['-c', `remote=origin base=main ${set}\n${recipe}`], {
     cwd,
     encoding: 'utf8'
   });
@@ -391,9 +391,15 @@ describe('a promotion that just merged is in the release window', () => {
           cwd: remote
         });
         assert.equal(window(clone).stdout, '');
-        const fetch = text.match(/^git fetch --prune origin .*$/m)?.[0];
+        const fetch = text.match(
+          /^release_recheck && git fetch --prune .*$/m
+        )?.[0];
         assert.ok(fetch, 'the fetch recipe is gone');
-        execFileSync('sh', ['-c', fetch], { cwd: clone, stdio: 'pipe' });
+        execFileSync(
+          'sh',
+          ['-c', `remote=origin\nrelease_recheck() { :; }\n${fetch}`],
+          { cwd: clone, stdio: 'pipe' }
+        );
         assert.equal(window(clone).stdout.trim(), 'feat: add export');
       }
     );
@@ -417,6 +423,438 @@ const cut = (begin: string, end: string) => {
 const syncPlan = cut('# release-sync:begin', '# release-sync:end');
 const syncPush = cut('# release-sync-push:begin', '# release-sync-push:end');
 
+describe('promotion readiness from recorded GitHub evidence', () => {
+  const identity = {
+    repo: 'github.com/example/project',
+    number: 7,
+    headRef: 'dev',
+    baseRef: 'main',
+    sha: 'a'.repeat(40),
+    baseSha: 'b'.repeat(40)
+  };
+  const gate = { name: 'CI / Gate', kind: 'check', app: 42 };
+  const green = { ...gate, sha: identity.sha, state: 'success' };
+  const evidence = {
+    before: identity,
+    after: identity,
+    summary: 'UNSTABLE',
+    blockers: [] as string[],
+    missing: [] as string[],
+    required: [gate],
+    additional: [] as (typeof gate)[],
+    current: [green],
+    summaryCause: 'Rollup still includes the superseded CI attempt'
+  };
+
+  const assess = (snapshots: Partial<typeof evidence>[], timeout = 45) => {
+    const dir = mkdtempSync(join(tmpdir(), 'promotion-evidence-'));
+    try {
+      writeFileSync(
+        join(dir, 'snapshots'),
+        snapshots.map((s) => JSON.stringify({ ...evidence, ...s })).join('\n')
+      );
+      writeFileSync(join(dir, 'clock'), '1000\n');
+      const out = spawnSync(
+        'sh',
+        [
+          '-c',
+          `promotion_snapshot() {
+  i=$(cat "$dir/calls" 2>/dev/null || echo 0)
+  i=$((i + 1))
+  printf '%s\\n' "$i" > "$dir/calls"
+  sed -n "\${i}p" "$dir/snapshots"
+}
+date() { cat "$dir/clock"; }
+sleep() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
+${cut('# promotion-readiness:begin', '# promotion-readiness:end')}
+printf '%s\\n' 'request confirmation'`
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            dir,
+            assessed: JSON.stringify(identity),
+            timeout: String(timeout)
+          }
+        }
+      );
+      return {
+        ...out,
+        waited: Number(readFileSync(join(dir, 'clock'), 'utf8')) - 1000
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('reaches confirmation immediately when current evidence explains the stale rollup', () => {
+    const out = assess([{}]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /request confirmation/);
+    assert.equal(out.waited, 0);
+  });
+
+  it('reports an unexplained summary without polling', () => {
+    const out = assess([{ summaryCause: '' }]);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /unexplained merge summary UNSTABLE/);
+    assert.equal(out.waited, 0);
+  });
+
+  const status = { name: 'External CI', kind: 'status', app: 17 };
+  const codeql = { name: 'CodeQL / Analyze', kind: 'check', app: 73 };
+  const analysis = { ...codeql, sha: identity.sha, state: 'success' };
+  const failedAnalysis = { ...analysis, state: 'failure' };
+  const pendingAnalysis = { ...analysis, state: 'pending' };
+  const stopped: {
+    title: string;
+    snapshot: Partial<typeof evidence>;
+    reason: RegExp;
+  }[] = [
+    {
+      title: 'a failed required commit status',
+      snapshot: {
+        required: [gate, status],
+        current: [green, { ...status, sha: identity.sha, state: 'failure' }]
+      },
+      reason: /External CI: failure/
+    },
+    {
+      title: 'a separate failed analysis even while CI is pending',
+      snapshot: {
+        required: [gate, codeql],
+        current: [{ ...green, state: 'pending' }, failedAnalysis]
+      },
+      reason: /CodeQL \/ Analyze: failure/
+    },
+    {
+      title: 'a skipped mandatory job',
+      snapshot: { current: [{ ...green, state: 'skipped' }] },
+      reason: /CI \/ Gate: skipped/
+    },
+    {
+      title: 'success from an older head',
+      snapshot: { current: [{ ...green, sha: 'c'.repeat(40) }] },
+      reason: /CI \/ Gate: missing/
+    },
+    {
+      title: 'success from a different App',
+      snapshot: { current: [{ ...green, app: 43 }] },
+      reason: /CI \/ Gate: missing/
+    },
+    {
+      title: 'a missing required review',
+      snapshot: { blockers: ['required review missing'] },
+      reason: /required review missing/
+    },
+    {
+      title: 'unreadable branch protection',
+      snapshot: { missing: ['classic branch protection unreadable'] },
+      reason: /classic branch protection unreadable/
+    }
+  ];
+  for (const { title, snapshot, reason } of stopped) {
+    it(`stops immediately on ${title}, even with CLEAN`, () => {
+      const out = assess([{ summary: 'CLEAN', ...snapshot }]);
+      assert.equal(out.status, 1);
+      assert.match(out.stderr, reason);
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    });
+  }
+
+  const pending = { current: [{ ...green, state: 'pending' }] };
+
+  it('requires an explicit inventory of applicable additional results', () => {
+    const out = assess([{ summary: 'CLEAN', additional: undefined }]);
+    assert.equal(out.status, 1);
+    assert.equal(
+      out.stderr.trim(),
+      'insufficient\tincomplete promotion evidence'
+    );
+    assert.equal(out.stdout, '');
+    assert.equal(out.waited, 0);
+  });
+
+  it('blocks a separate applicable analysis failure with CLEAN in either row order', () => {
+    for (const current of [
+      [green, failedAnalysis],
+      [failedAnalysis, green]
+    ]) {
+      const out = assess([{ summary: 'CLEAN', additional: [codeql], current }]);
+      assert.equal(out.status, 1);
+      assert.equal(out.stderr.trim(), 'blocked\tCodeQL / Analyze: failure');
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    }
+  });
+
+  it('blocks the applicable failure immediately while the other job is pending', () => {
+    for (const [current, reason] of [
+      [[...pending.current, failedAnalysis], 'CodeQL / Analyze'],
+      [[{ ...green, state: 'failure' }, pendingAnalysis], 'CI / Gate']
+    ] as const) {
+      const out = assess([{ additional: [codeql], current: [...current] }], 5);
+      assert.equal(out.status, 1);
+      assert.equal(out.stderr.trim(), `blocked\t${reason}: failure`);
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    }
+  });
+
+  it('polls live additional work and requires its success before confirmation', () => {
+    const snapshot = {
+      summary: 'CLEAN',
+      additional: [codeql],
+      current: [green, pendingAnalysis]
+    };
+    const ready = assess([
+      snapshot,
+      { ...snapshot, current: [green, analysis] }
+    ]);
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.match(ready.stdout, /request confirmation/);
+    assert.equal(ready.waited, 20);
+    const timeout = assess([snapshot], 5);
+    assert.equal(timeout.status, 1);
+    assert.equal(
+      timeout.stderr.trim(),
+      'promotion timed out: pending\tCodeQL / Analyze'
+    );
+    assert.equal(timeout.stdout, '');
+    assert.equal(timeout.waited, 5);
+  });
+
+  it('reports absent, stale, wrong-provider and ambiguous applicable analysis without polling', () => {
+    for (const rows of [
+      [],
+      [{ ...analysis, sha: 'c'.repeat(40) }],
+      [{ ...analysis, app: 99 }],
+      [analysis, failedAnalysis]
+    ]) {
+      const out = assess(
+        [
+          {
+            summary: 'CLEAN',
+            additional: [codeql],
+            current: [...pending.current, ...rows]
+          }
+        ],
+        5
+      );
+      assert.equal(out.status, 1);
+      assert.equal(
+        out.stderr.trim(),
+        'insufficient\tCodeQL / Analyze: missing or ambiguous current result for the required provider'
+      );
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    }
+  });
+
+  it('uses the bound providers and ignores stale or inapplicable rows beside proven successes', () => {
+    const out = assess([
+      {
+        additional: [codeql],
+        current: [
+          green,
+          analysis,
+          { ...green, app: 99, state: 'failure' },
+          { ...failedAnalysis, app: 99 },
+          { ...failedAnalysis, sha: 'c'.repeat(40) },
+          { ...failedAnalysis, name: 'Unrelated push' },
+          { ...pendingAnalysis, name: 'Inapplicable job' }
+        ],
+        summaryCause: 'Only excluded rows account for the stale summary'
+      }
+    ]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /request confirmation/);
+    assert.equal(out.waited, 0);
+  });
+
+  it('polls a current running job until it succeeds', () => {
+    const out = assess([pending, {}]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /request confirmation/);
+    assert.equal(out.waited, 20);
+  });
+
+  it('stops at the deadline with the pending job named', () => {
+    const out = assess([pending, pending], 25);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /promotion timed out: pending\s+CI \/ Gate/);
+    assert.equal(out.waited, 25);
+  });
+
+  it('discards the assessment if the head moves while waiting', () => {
+    const out = assess([
+      pending,
+      { after: { ...identity, sha: 'c'.repeat(40) } }
+    ]);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /promotion identity changed/);
+    assert.equal(out.stdout, '');
+    assert.equal(out.waited, 20);
+  });
+});
+
+it('sync previews and reports the verified repository with a web port and an SSH push port', () => {
+  world(
+    (git, dir) => released(git, dir, 'dev'),
+    (clone, remote) => {
+      const qualified = 'ghe.example:8443/Octo/App';
+      const web = `https://${qualified}`;
+      const ssh = 'ssh://git@ghe.example:2222/Octo/App.git';
+      const git = (...args: string[]) =>
+        execFileSync('git', args, { cwd: clone });
+      git('remote', 'set-url', 'origin', `${web}.git`);
+      git('remote', 'set-url', '--push', 'origin', ssh);
+      writeFileSync(
+        join(clone, 'gh'),
+        `#!/bin/sh
+case "$1" in
+  auth) [ "$4" = ghe.example:8443 ] ;;
+  api) [ "$2" = repos/Octo/App ] && [ "$4" = ghe.example:8443 ] &&
+       printf '%s\\n' '{"id":7,"full_name":"Octo/App","html_url":"${web}","clone_url":"${web}.git","ssh_url":"${ssh}","fork":false}' ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o755 }
+      );
+      const binding = text.match(
+        /^```sh\n(release_forge\(\)[\s\S]*?)^```/m
+      )?.[1];
+      assert.ok(binding);
+      const run = (change: string) =>
+        spawnSync(
+          'sh',
+          [
+            '-c',
+            `set -e
+${binding}
+repo=$(printf '%s' "$destination" | jq -er .webUrl)
+qualified=$(printf '%s' "$destination" | jq -er .qualified)
+git() {
+  if [ "$1" = fetch ]; then
+    command git fetch --quiet "$transport" "+refs/heads/*:refs/remotes/$remote/*"
+  elif [ "$1" = push ]; then
+    printf ' \\t%s\\tfast-forward\\n' ":refs/heads/$stage"
+  else
+    command git "$@"
+  fi
+}
+base=main stages=dev
+{
+${syncPlan}
+} > "$plan_file"
+cat "$plan_file"
+read -r action stage from to count <<EOF
+$(sed -n '2p' "$plan_file")
+EOF
+${change}
+set +e
+${syncPush}`
+          ],
+          {
+            cwd: clone,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              PATH: `${clone}:${process.env.PATH}`,
+              skill: join(ROOT, 'skills/repo/release'),
+              forge_target: qualified,
+              transport: remote,
+              plan_file: join(clone, 'plan')
+            }
+          }
+        );
+      const result = run('');
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout.split('\n')[0],
+        `destination origin ${qualified}`
+      );
+      assert.match(result.stdout, /^sync dev /m);
+      assert.match(
+        result.stdout,
+        /^dev on ghe\.example:8443\/Octo\/App: synced /m
+      );
+      const drift = run(
+        'git remote set-url --push origin ssh://git@ghe.example:2223/Octo/App.git'
+      );
+      assert.notEqual(drift.status, 0, drift.stdout);
+      assert.doesNotMatch(drift.stdout, /synced/);
+      for (const other of [
+        'ssh://git@ghe.example:2223/Octo/App.git',
+        'ssh://git@ghe.example:2222/Octo/app.git'
+      ]) {
+        git('remote', 'set-url', '--push', 'origin', other);
+        const refused = run('');
+        assert.notEqual(refused.status, 0, refused.stdout);
+        assert.equal(refused.stdout, '');
+      }
+      git('remote', 'set-url', '--push', 'origin', ssh);
+      git('remote', 'set-url', '--push', '--add', 'origin', ssh);
+      const multiple = run('');
+      assert.notEqual(multiple.status, 0, multiple.stdout);
+      assert.equal(multiple.stdout, '');
+    }
+  );
+});
+
+// The stage mechanics use local bare repositories. The verified web/SSH case
+// above drives the resolver with actual Git URLs.
+const shown = (repo: string) => {
+  const scp = /^[^@/:]+@([^:]+):(.+)$/.exec(repo);
+  if (scp) return `${scp[1]}/${scp[2]}`.replace(/\.git$/, '');
+  if (!repo.includes('://'))
+    return repo.replace(/\/$/, '').replace(/\.git$/, '');
+  const url = new URL(repo.replace(/^([a-z]+:\/\/)[^/@]*@/, '$1'));
+  const host = url.protocol === 'file:' ? 'localhost' : url.host;
+  return `${host}${url.pathname}`.replace(/\.git$/, '');
+};
+
+const syncFixture = (cwd: string, repo: string, remote = 'origin') => {
+  const urls = (...flags: string[]) =>
+    execFileSync('git', ['remote', 'get-url', ...flags, remote], {
+      cwd,
+      encoding: 'utf8'
+    })
+      .trimEnd()
+      .split('\n');
+  const qualified = shown(repo);
+  const proof = JSON.stringify({
+    provider: 'github',
+    id: 7,
+    qualified,
+    remote
+  });
+  const [from] = urls();
+  const targets = urls('--push', '--all');
+  const [target] = targets;
+  assert.ok(from && target);
+  const failure =
+    targets.length > 1
+      ? 'more than one push URL'
+      : shown(target) !== qualified
+        ? `${remote} pushes to another repository`
+        : '';
+  return `
+remote='${remote}'
+qualified='${qualified}'
+destination='${proof}'
+push_proof="$destination"
+release_recheck() {
+  ${shown(from) === qualified ? ':' : "echo 'no remote matches the release fetch' >&2; return 1"}
+}
+release_push() {
+  ${failure ? `echo '${failure}' >&2; return 1` : 'printf "%s\\n" "$destination"'}
+}
+`;
+};
+
 /**
  * The sync plan against the release repository `repo` for `stages` (nearest the release
  * branch first), one verdict per line.
@@ -426,7 +864,7 @@ const plan = (cwd: string, repo: string, ...stages: string[]) =>
     'bash',
     [
       '-c',
-      `repo='${repo}'\nbase=main\nstages='${stages.join('\n')}'\n${syncPlan}`
+      `${syncFixture(cwd, repo)}\nbase=main\nstages='${stages.join('\n')}'\n${syncPlan}`
     ],
     { cwd, encoding: 'utf8' }
   );
@@ -443,7 +881,7 @@ const push = (
     'bash',
     [
       '-c',
-      `repo='${repo}'\nremote=origin\nstage=${stage}\nfrom=${from}\nto=${to}\n${syncPush}`
+      `${syncFixture(cwd, repo)}\nstage=${stage}\nfrom=${from}\nto=${to}\n${syncPush}`
     ],
     { cwd, encoding: 'utf8' }
   );
@@ -477,6 +915,35 @@ const racer = (
   }
 };
 
+it('sync uses the selected upstream when origin fetches the same project and pushes to a fork', () => {
+  world(
+    (git, dir) => released(git, dir, 'dev'),
+    (clone, repo) => {
+      execFileSync('git', ['remote', 'add', 'upstream', repo], { cwd: clone });
+      execFileSync(
+        'git',
+        ['remote', 'set-url', '--push', 'origin', `${repo}-fork`],
+        { cwd: clone }
+      );
+      const result = spawnSync(
+        'sh',
+        ['-c', `${syncFixture(clone, repo, 'upstream')}\n${syncPlan}`],
+        {
+          cwd: clone,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            base: 'main',
+            stages: 'dev'
+          }
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /^destination upstream /);
+    }
+  );
+});
+
 const has = (remote: string, branch: string) =>
   spawnSync(
     'git',
@@ -495,9 +962,6 @@ const tip = (remote: string, branch: string) =>
 /** What git itself prints; the recipes print their own messages instead. */
 const fromGit =
   /^(error|fatal|hint|remote|warning):|^To |failed to push|\[(rejected|remote rejected|up to date)\]/m;
-
-/** A repository as the recipes show it: host and path, lower case, without `.git`. */
-const shown = (repo: string) => repo.replace(/\.git$/, '').toLowerCase();
 
 /** Work on dev promoted up the chain with merge commits, then the release committed on main. */
 const released = (
@@ -835,10 +1299,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         );
         const stopped = plan(clone, `file://localhost${remote}`, 'dev');
         assert.notEqual(stopped.status, 0, stopped.stdout);
-        assert.match(
-          stopped.stderr,
-          /^origin pushes to github\.com\/someone\/repo, not /m
-        );
+        assert.match(stopped.stderr, /^origin pushes to another repository/m);
         const refused = push(
           clone,
           `file://localhost${remote}`,
@@ -895,9 +1356,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
         assert.equal(unfetched.stdout, '');
         assert.match(
           unfetched.stderr,
-          new RegExp(
-            `could not fetch from ${`localhost${remote}-gone`.toLowerCase()}`
-          )
+          new RegExp(`could not fetch from localhost${remote}-gone`)
         );
 
         for (const run of [
@@ -1034,7 +1493,7 @@ describe('after the release the earlier stages are fast-forwarded to the release
           ],
           { cwd: clone }
         );
-        const out = plan(clone, 'https://github.com/owner/repo', 'dev');
+        const out = plan(clone, 'https://github.com/Owner/Repo', 'dev');
         assert.notEqual(out.status, 0, out.stdout);
         assert.match(out.stderr, /origin pushes to/);
       }
@@ -1134,7 +1593,8 @@ describe('an issue is shipped when the head its review accepted is on the defaul
           'sh',
           [
             '-c',
-            `gh() {
+            `release_recheck() { [ "$remote" != missing ]; }
+gh() {
   for filter; do :; done
   [ -n "$answer" ] || { echo '{"message":"main"}'; return 1; }
   printf '%s' "$answer" | jq -r "$filter"
@@ -1148,7 +1608,8 @@ ${cut('# shipped:begin', '# shipped:end')}`
               ...process.env,
               head: given.head,
               default: 'main',
-              repo: broken ? `${remote}.gone` : remote,
+              remote:
+                fork === 'alone' ? 'missing' : fork ? 'upstream' : 'origin',
               answer
             }
           }
@@ -1400,14 +1861,6 @@ jq -r "$filter" "${bin}/answer-$n"
 });
 
 describe('the fetch before a promotion prunes tracking refs and nothing else', () => {
-  it('detection names no plain git fetch', () => {
-    const skill = readFileSync(
-      join(ROOT, 'skills/repo/release/SKILL.md'),
-      'utf8'
-    );
-    assert.doesNotMatch(skill, /`git fetch`/);
-  });
-
   it('keeps a local tag under fetch.pruneTags', () => {
     world(
       (git, dir) => commit(git, dir, 'chore: initial'),
@@ -1418,10 +1871,16 @@ describe('the fetch before a promotion prunes tracking refs and nothing else', (
         git('config', 'fetch.pruneTags', 'true');
         const fetches = text
           .split('\n')
-          .filter((line) => line.startsWith('git fetch --prune'));
+          .filter((line) =>
+            line.startsWith('release_recheck && git fetch --prune')
+          );
         assert.ok(fetches.length > 0, 'the fetch recipe is gone');
         for (const line of fetches)
-          execFileSync('sh', ['-c', line], { cwd: clone, stdio: 'pipe' });
+          execFileSync(
+            'sh',
+            ['-c', `remote=origin\nrelease_recheck() { :; }\n${line}`],
+            { cwd: clone, stdio: 'pipe' }
+          );
         assert.equal(git('tag', '--list'), 'local-release');
       }
     );

@@ -7,7 +7,7 @@ date: '2026-07-25'
 
 # ADR-0008 — Keep eval fixtures in the skill folder, out of the package
 
-> **Superseded by** [ADR-0053](/adr/0053-keep-a-cases-world-outside-the-skill-folder)
+> **Superseded by** [ADR-0046](/adr/0046-keep-a-cases-world-outside-the-skill-folder)
 
 ## Context
 

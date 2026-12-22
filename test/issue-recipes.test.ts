@@ -16,6 +16,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -93,7 +94,7 @@ describe('a local issue is filed where a checkout sees it', () => {
     assert.ok(!existsSync(join(root, 'of-bare', '.agents')));
   });
 
-  it('an absolute store needs no main working tree', () => {
+  it('a worktree of a bare repo cannot use an unbound external store', () => {
     const { root } = world();
     const store = join(root, 'store');
     const done = file(
@@ -101,8 +102,8 @@ describe('a local issue is filed where a checkout sees it', () => {
       'of-bare',
       JSON.stringify({ issue: { local: { dir: store } } })
     );
-    assert.equal(done.status, 0, done.stderr);
-    assert.ok(existsSync(join(store, '0001-example.md')));
+    assert.equal(done.status, 1, done.stderr);
+    assert.ok(!existsSync(store));
   });
 
   describe('where the main working tree is on another branch than the issues', () => {
@@ -174,14 +175,48 @@ describe('a local issue is filed where a checkout sees it', () => {
       assert.equal(done.status, 0, done.stderr);
     });
 
-    it('a store outside the repository is the same on every branch', () => {
-      const { root } = behind();
-      for (const dir of [join(root, 'absolute'), '../beside']) {
+    it('refuses unbound stores even with the correct tracker branch checked out', () => {
+      const { root, main } = behind();
+      git(main, 'switch', '-q', 'dev');
+      symlinkSync(root, join(main, 'redirect'));
+      for (const dir of [
+        join(root, 'external'),
+        '../external',
+        'nested/../../external',
+        'redirect/external'
+      ]) {
         const done = file(root, 'main', config(dir));
-        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.status, 1, dir);
+        assert.ok(!existsSync(join(root, 'external')));
       }
-      for (const store of ['absolute', 'beside'])
-        assert.ok(existsSync(join(root, store, '0001-example.md')), store);
+      assert.ok(!existsSync(join(main, 'nested')));
+    });
+
+    it('does not fall back to a checkout store for a private tracker or an orphan worker', () => {
+      const { root, main } = world();
+      const tool = join(root, 'tool.py');
+      writeFileSync(
+        tool,
+        'import sys,json\nassert sys.argv[1:] == ["resolve"] and json.load(sys.stdin)=={}\nprint(json.dumps(dict(mode="external",issues="/private")))\n'
+      );
+      for (const identity of [
+        { TITUSKIRCH_PROJECT_TOOL: tool },
+        { TITUSKIRCH_PROJECT_BINDING: 'missing' }
+      ]) {
+        const done = spawnSync('sh', ['-c', create], {
+          cwd: main,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            draft: join(root, 'draft.md'),
+            slug: 'item',
+            resolved: '{}',
+            ...identity
+          }
+        });
+        assert.equal(done.status, 1, done.stderr);
+        assert.ok(!existsSync(join(main, '.agents')));
+      }
     });
   });
 
@@ -243,4 +278,114 @@ describe('a GitLab description is sent as it was written', () => {
       /glab mr list[^`\n]*--state/
     );
   });
+});
+
+describe('issue split proposals', () => {
+  const reference = read('skills/work/issue/REFERENCE.md');
+  const github = read('skills/work/issue/trackers/github.md');
+
+  for (const interrupted of ['create', 'link'] as const) {
+    it(`reconciles an interrupted ${interrupted} against existing records and links`, () => {
+      assert.match(reference, /Plan-only stops there with zero writes/);
+      assert.match(
+        reference,
+        /search the target tracker for duplicate outcomes/
+      );
+      assert.match(reference, /Create only when absence is confirmed/);
+      assert.match(reference, /Count an identical edge as applied/);
+      assert.match(
+        reference,
+        /After an interrupted link, read it back before retrying/
+      );
+
+      // The mock driver exercises the documented write commands against a tracker
+      // where a successful mutation can lose its response.
+      const create = github.match(/\*\*Create\*\* — `([^\n`]+) \[--label/)?.[1];
+      const link = github.match(/# add a child to a parent\n([^\n]+)/)?.[1];
+      assert.ok(create && link);
+      const command = (recipe: string, extra: Record<string, string>) => {
+        const result = spawnSync(
+          'sh',
+          [
+            '-c',
+            `gh() { printf '%s\\n' "$@"; }; ${recipe.replace('<t>', '"$title"').replace('<f>', '"$draft"')}`
+          ],
+          {
+            encoding: 'utf8',
+            env: {
+              host: 'github.example',
+              repository: 'team/project',
+              qualified: 'github.example/team/project',
+              draft: 'draft.md',
+              ...extra
+            }
+          }
+        );
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.trim().split('\n');
+      };
+      const records = new Map([
+        ['Parent', '100'],
+        ['Existing sibling', '101']
+      ]);
+      const children = new Set(['101']);
+      const writes: string[][] = [];
+      const apply = (confirmed: boolean, fail?: typeof interrupted) => {
+        for (const title of ['Existing sibling', 'New sibling']) {
+          let id = records.get(title);
+          if (!confirmed) continue;
+          if (!id) {
+            const args = command(create, { title });
+            assert.deepEqual(args, [
+              'issue',
+              'create',
+              '--repo',
+              'github.example/team/project',
+              '--title',
+              title,
+              '--body-file',
+              'draft.md'
+            ]);
+            writes.push(args);
+            id = '102';
+            records.set(title, id);
+            if (fail === 'create') return;
+          }
+          if (children.has(id)) continue;
+          const args = command(link, { parent: '42', child_db_id: id });
+          assert.deepEqual(args, [
+            'api',
+            '--hostname',
+            'github.example',
+            '--method',
+            'POST',
+            'repos/team/project/issues/42/sub_issues',
+            '-F',
+            `sub_issue_id=${id}`
+          ]);
+          writes.push(args);
+          children.add(id);
+          if (fail === 'link') return;
+        }
+      };
+
+      apply(false);
+      assert.equal(writes.length, 0);
+      apply(true, interrupted);
+      assert.equal(writes.length, interrupted === 'create' ? 1 : 2);
+      apply(true);
+      assert.equal(writes.length, 2);
+      apply(true);
+      assert.equal(writes.length, 2);
+      assert.deepEqual(
+        [...records],
+        [
+          ['Parent', '100'],
+          ['Existing sibling', '101'],
+          ['New sibling', '102']
+        ]
+      );
+      assert.deepEqual([...children], ['101', '102']);
+    });
+  }
 });

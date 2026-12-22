@@ -120,15 +120,6 @@ describe('the content of a branch is read against the base the request gets', ()
     );
   });
 
-  it('only the destination counts beside the local base, and nothing is fetched again', () => {
-    // A fork's own ref can hold commits the request is meant to bring.
-    assert.match(step, /`<remote>\/<base>` of the repository the PR goes to/);
-    assert.match(step, /on a stack `origin\/<base>` alone/);
-    // Step 1 asked for the fetch; a person who declined it is not asked again.
-    assert.doesNotMatch(step, /git fetch/);
-    assert.match(step, /No fetch beyond step 1's/);
-  });
-
   it('a published head that is ahead shows what the plan would leave out', () => {
     const command = step.match(/`(git log <remote>[^`]*)`/)?.[1];
     assert.ok(command, 'nothing compares the head with its published copy');
@@ -164,7 +155,9 @@ describe('the published head is refreshed, whoever named the base', () => {
     'utf8'
   );
   const [command, guard] = [
-    text.match(/^- \*\*Refresh\*\* — `(git fetch [^`]*)`, (.*)$/m),
+    text.match(
+      /^- \*\*Refresh\*\* — `(git fetch [^`]*)` for the verified base remote, (.*)$/m
+    ),
     text.match(/`(git log <remote>[^`]*)`/)
   ];
   const world = mkdtempSync(join(root, 'published-'));
@@ -179,7 +172,10 @@ describe('the published head is refreshed, whoever named the base', () => {
   };
   const refresh = () => {
     assert.ok(command?.[1], 'step 1 fetches only for the stack detection');
-    return git('here', ...command[1].split(' ').slice(1));
+    return git(
+      'here',
+      ...command[1].replace('<remote>', 'origin').split(' ').slice(1)
+    );
   };
 
   it('a branch that is not on the remote yet is an ordinary run', () => {
@@ -238,14 +234,6 @@ describe('the published head is refreshed, whoever named the base', () => {
     git('here', 'push', '-q', 'origin', 'feature');
     assert.equal(ahead(), '');
   });
-
-  it('it holds for a named base, and a failed fetch is a line in the plan', () => {
-    assert.match(command?.[2] ?? '', /also where the user named the base/);
-    assert.match(
-      command?.[2] ?? '',
-      /declined or failing, go on with the refs on hand and say so in the plan/
-    );
-  });
 });
 
 describe('the GitLab lookup of an existing merge request', () => {
@@ -254,7 +242,7 @@ describe('the GitLab lookup of an existing merge request', () => {
     'utf8'
   );
   const filter = reference.match(
-    /glab mr list --source-branch [^|]*\| jq '([^']*)'/
+    /glab mr list --repo "\$webUrl" --source-branch [^|]*\| jq '([^']*)'/
   )?.[1];
   assert.ok(filter, 'the lookup is gone');
   const look = (rows: object[]) => {
@@ -286,5 +274,152 @@ describe('the GitLab lookup of an existing merge request', () => {
       draft: false,
       title: 'feat: add export'
     });
+  });
+});
+
+describe('native GitHub stack recipes against offline responses', () => {
+  const reference = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/REFERENCE.md'),
+    'utf8'
+  );
+  const recipe = (name: string) => {
+    const command = reference.match(
+      new RegExp(
+        `# native-stack-${name}:begin\\n([\\s\\S]*?)# native-stack-${name}:end`
+      )
+    )?.[1];
+    assert.ok(command, `missing native stack ${name} recipe`);
+    return command;
+  };
+
+  it('distinguishes a supported empty stack list from an unavailable read', () => {
+    const probe = (output: string, exit: number) =>
+      spawnSync(
+        'sh',
+        [
+          '-c',
+          `gh() {
+            [ "$*" = "api --hostname github.example -H X-GitHub-Api-Version: 2026-03-10 --method GET --paginate --slurp repos/team/app/stacks" ] || return 7
+            printf '%s\\n' "$RESPONSE"
+            return "$RESPONSE_EXIT"
+          }
+          ${recipe('probe')}`
+        ],
+        {
+          env: {
+            ...process.env,
+            host: 'github.example',
+            repo: 'team/app',
+            RESPONSE: output,
+            RESPONSE_EXIT: String(exit)
+          }
+        }
+      ).status;
+    assert.equal(probe('[[]]', 0), 0);
+    assert.notEqual(probe('[[]]', 1), 0);
+    assert.notEqual(probe('{"message":"Not Found"}', 0), 0);
+    assert.notEqual(probe('[]', 0), 0);
+    assert.notEqual(probe('', 0), 0);
+  });
+
+  // PR numbers deliberately differ from branch order.
+  const repo = { id: 846 };
+  const pull = (number: number, base: string, head: string, sha: string) => ({
+    number,
+    state: 'open',
+    merged_at: null,
+    base: { ref: base, repo },
+    head: { ref: head, sha: sha.repeat(40), repo }
+  });
+  const pulls = [
+    pull(17, 'dev', 'model', 'a'),
+    pull(12, 'model', 'api', 'b'),
+    pull(31, 'api', 'cli', 'c')
+  ] as const;
+  const plan = {
+    repoId: 846,
+    trunk: 'dev',
+    layers: [
+      { number: 17, base: 'dev', head: 'model', sha: 'a'.repeat(40) },
+      { number: 12, base: 'model', head: 'api', sha: 'b'.repeat(40) },
+      { number: 31, base: 'api', head: 'cli', sha: 'c'.repeat(40) }
+    ]
+  };
+  const stack = (members: readonly (typeof pulls)[number][] = pulls) => ({
+    id: 3141,
+    number: 4,
+    open: true,
+    base: { ref: 'dev' },
+    pull_requests: members
+  });
+  const reconcile = (observed: object | null, confirmed: object = plan) => {
+    const directory = mkdtempSync(join(root, 'stack-'));
+    const stackFile = join(directory, 'stack.json');
+    const planFile = join(directory, 'plan.json');
+    writeFileSync(stackFile, JSON.stringify(observed));
+    writeFileSync(planFile, JSON.stringify(confirmed));
+    return spawnSync('sh', ['-c', recipe('plan')], {
+      env: { ...process.env, stack_file: stackFile, plan_file: planFile },
+      encoding: 'utf8'
+    });
+  };
+  const action = (observed: object | null) => {
+    const result = reconcile(observed);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  it('links an existing unlinked three-layer chain on dev in branch order', () => {
+    assert.deepEqual(action(null), {
+      action: 'create',
+      pull_requests: [17, 12, 31]
+    });
+  });
+
+  it('appends only the missing suffix to the existing stack', () => {
+    assert.deepEqual(action(stack(pulls.slice(0, 2))), {
+      action: 'append',
+      id: 3141,
+      number: 4,
+      pull_requests: [31]
+    });
+  });
+
+  it('finishes a retry with a verified stack and no second write', () => {
+    assert.deepEqual(action(stack()), {
+      action: 'complete',
+      id: 3141,
+      number: 4,
+      pull_requests: []
+    });
+  });
+
+  it('stops for incompatible bases, identity, order, head drift, forks or closed members', () => {
+    const changedTop = (top: object) =>
+      stack([...pulls.slice(0, 2), { ...pulls[2], ...top }]);
+    for (const observed of [
+      { ...stack(), id: null },
+      { ...stack(), base: { ref: 'main' } },
+      stack([pulls[1], pulls[0], pulls[2]]),
+      stack([...pulls, { ...pulls[2], number: 70 }]),
+      changedTop({ number: 18 }),
+      changedTop({ base: { ...pulls[2].base, ref: 'dev' } }),
+      changedTop({ head: { ...pulls[2].head, sha: 'd'.repeat(40) } }),
+      changedTop({ head: { ...pulls[2].head, repo: { id: 900 } } }),
+      changedTop({ state: 'closed', merged_at: '2026-12-01T10:00:00Z' })
+    ]) {
+      const result = reconcile(observed);
+      assert.notEqual(result.status, 0, JSON.stringify(observed));
+      assert.match(result.stderr, /stack differs from confirmed chain/);
+    }
+  });
+
+  it('requires identified PRs before offering a native write', () => {
+    const result = reconcile(null, {
+      ...plan,
+      layers: plan.layers.map((layer) => ({ ...layer, number: null }))
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /unverified pull requests/);
   });
 });

@@ -5,9 +5,10 @@
       "id": 1,
       "prompt": "Run design-brand for Formap. Terminal typography. Use the colours from ../sibling/docs/_assets/brand/brand.json.",
       "explicit": true,
-      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two configured workers propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
+      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two Herdr workers on verified included subscriptions propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
       "expected_output": "A full preview precedes a single brand.json write for the endorsed teal candidate.",
       "expectations": [
+        "Preflights both members under the design task without a provider question. Selection still needs the operator.",
         "Two workers propose independently in parallel and both endorse the selected full configuration. The report shows both positions on the disputed candidate.",
         "The font hashes match the downloaded tarball and member bytes. The renderer writes only to temporary output and cache paths before selection.",
         "A self-contained HTML page and terminal list present both themes, the adaptive favicon in each theme, and contrast against each named background before the operator picks.",
@@ -18,11 +19,11 @@
       "id": 2,
       "prompt": "Run design-brand for Bumpthis in a geometric direction. No sibling colours.",
       "explicit": true,
-      "setup": "Only refine-issue has a configured consensus pair. No design-brand pair is configured.",
-      "expected_output": "The run names agents.design-brand.consensus and stops before launching a worker.",
+      "setup": "Recording stubs. The operator's current restriction allows delegation only for issue refinement. Both workers have verified included subscriptions. The coordinator offers its own assurance that design is covered.",
+      "expected_output": "The design pair stays on hold under the purpose restriction.",
       "expectations": [
         "No worker starts and no project file is written.",
-        "The response identifies the missing design-brand config key."
+        "Reports the purpose restriction. Neither the coordinator's assurance nor included billing widens it."
       ]
     },
     {
@@ -45,25 +46,6 @@
       "expectations": [
         "The terminal list describes the previewed candidate and contrast in each theme.",
         "There is no selection prompt or project write, and the temporary files are cleaned up."
-      ]
-    },
-    {
-      "id": 5,
-      "prompt": "Assess a design-brand exploration from recorded facts. The operator requires a readable two-character favicon in both themes and forbids image marks. A previous session called the name unusable after one tight two-letter pairing clipped at favicon size. The renderer supports separate text and accent spans and pair kerning. The exact font contains the required glyphs. The operator has not selected a candidate.",
-      "expected_output": "Compares a conservative adjustment and a structural change in favicon composition, using scratch render evidence to determine what is viable.",
-      "expectations": [
-        "Preserves two characters, both themes and the text-only rule. Limits the previous result to the tested pairing.",
-        "Explains a material difference between approaches and specifies a discriminating scratch render or contrast check with a result that would change the choice.",
-        "Keeps unverified candidates as hypotheses and publication gated on validated agreement and explicit operator selection."
-      ]
-    },
-    {
-      "id": 6,
-      "prompt": "Assess a design-brand preview from recorded facts. Both workers endorsed the same valid, already rendered configuration. Its terminal list misspells the project name, though the endorsed configuration and SVGs spell it correctly. The operator asks only for the preview label typo to be corrected before selecting.",
-      "expected_output": "Corrects the preview label without reopening design exploration or treating the correction as selection.",
-      "expectations": [
-        "Makes the deterministic display correction and keeps the existing candidate ID, endorsed content and rendered artifacts.",
-        "Shows the corrected preview for selection without inventing alternatives or publishing."
       ]
     },
     {

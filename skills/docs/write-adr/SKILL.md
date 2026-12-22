@@ -24,7 +24,7 @@ The TitusKirch **decision log** — `docs/99.adr/`, one architecture decision pe
 
 **Its main job is to say no.** A log is read to learn why the system is shaped the way it is. Fifty short records answer that; five hundred long ones bury it. "If every decision is architectural, no decision is architectural."
 
-**Opted out?** The log is part of the docs tree. If the repo config sets `docs` to `false`, **stop immediately** (including the proactive offer) and say docs are turned off in `.tituskirch-skills.json`. An _absent_ `docs` block is **not** disabled. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`.
+**Opted out?** The log is part of the docs tree. If the repo config sets `docs` to `false`, **stop immediately** (including the proactive offer) and say docs are turned off in the committed config. An _absent_ `docs` block is **not** disabled. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`.
 
 ## When a decision earns an ADR
 
@@ -52,7 +52,7 @@ The TitusKirch **decision log** — `docs/99.adr/`, one architecture decision pe
 ## Workflow
 
 1. **Resolve the config** (`docs.*`) and read `docs/99.adr/index.md` fresh.
-2. **Ask the threshold.** No → name where the material belongs, hand page writing to `write-docs` (absent → name the page and section), and write nothing here.
+2. **Apply the threshold.** If the material belongs on a page, hand it to **Optional** `write-docs` or name the page and section. End the ADR workflow there.
 3. **Find the record it touches** — `grep` the log. Overturning a landed record is a **supersede**; refining an unlanded draft is an edit to it, never a second record.
 4. **Draft** from [`templates/adr.md`](templates/adr.md): next id by the [allocation rule](REFERENCE.md#allocating-an-id) — never just the live log's highest plus one — imperative title, required H2s, the [content test](REFERENCE.md#what-the-body-may-hold), the word count.
 5. **Plan** — the record, its count, the `index.md` row, and on a supersede the old record's `status`, `date` and pointer — on a partial one, the pointer alone. **Confirm → apply**, in one change.

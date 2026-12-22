@@ -7,11 +7,13 @@ date: '2026-08-03'
 
 # ADR-0030 — Gate CI on the draft state
 
-> **Partly superseded by** [ADR-0054](/adr/0054-check-a-direct-push-to-dev-after-it-lands): the draft gate on pull requests stands; that CI runs on pull requests only, and that nothing about `dev` is checked, does not.
+> **Partly superseded by** [ADR-0047](/adr/0047-check-a-direct-push-to-dev-after-it-lands): the draft gate on pull requests stands; that CI runs on pull requests only, and that nothing about `dev` is checked, does not.
+
+> **Partly superseded by** [ADR-0064](/adr/0064-check-only-the-fast-gate-before-a-merge-to-dev): the draft gate stands; CodeQL runs on pull requests to `main` and on pushes to `dev` and `main`, not on pull requests to `dev`.
 
 ## Context
 
-CI here runs `on: pull_request` only. What that leaves unchecked is [CI gotchas](https://github.com/TitusKirch/skills/blob/main/AGENTS.md#ci-gotchas) in `AGENTS.md`.
+CI here runs `on: pull_request` only. What that leaves unchecked is [CI gotchas](https://github.com/TitusKirch/skills/blob/main/AGENTS.md#ci-traps) in `AGENTS.md`.
 
 The AI work loop pushes on **every round**, not once per issue: `work-implement` implements, pushes and hands the issue to the review loop; a `changes requested` verdict sends it back and the next round pushes again. Each of those pushes opened or updated a pull request, and each therefore spent a full CI run on an implementation nobody had judged yet.
 
@@ -21,17 +23,15 @@ Two properties of this repo made that worse than it sounds. `codeql.yml` carries
 
 **The draft state is the gate, and it is load-bearing rather than incidental.** `work-implement` opens every pull request as a **draft** on purpose, and `work-review` marks one **ready for review** only once it would accept it. CI is therefore spent once per _finished_ implementation instead of once per push.
 
-**Every PR workflow needs both halves, and one without the other is silent.** What the two halves are, and what each alone fails to do, is [the draft gate](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#the-draft-gate) in `work-implement`'s REFERENCE.
+See [the draft gate](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md#the-draft-gate).
 
 **The gate sits on the job, not on the workflow.** A gated job reports one `skipping` row per job; an ungated workflow that never starts reports an _empty_ check list, which is indistinguishable from having no checks configured.
 
-**The wait for that CI is bounded**, by the timeout [marking ready, then waiting for CI](https://github.com/TitusKirch/skills/blob/main/skills/work/work-review/REFERENCE.md#marking-ready-then-waiting-for-ci) in `work-review`'s REFERENCE sets.
+**The wait for that CI is bounded**, by the timeout [marking ready, then waiting for CI](https://github.com/TitusKirch/skills/blob/main/skills/work/review-issue/REFERENCE.md#marking-ready-then-waiting-for-ci) in `work-review`'s REFERENCE sets.
 
 ## Consequences
 
 **Anything reading a pull request's checks must discard `skipping` outright.** This is the sharp edge of the decision. A draft's check list is _not_ a pass — it is a list of deliberately skipped jobs, and a reader that treats "nothing failing" as green will accept an implementation no workflow ever looked at. The rule cannot be inferred from the check list itself, which is exactly why it is recorded here.
-
-**Every workflow added later inherits an obligation.** This is the part that binds work that comes later.
 
 **A human reading a draft PR sees skipping rows.** That is intended — the rows say the checks exist and are waiting, rather than leaving the impression that the branch has none.
 

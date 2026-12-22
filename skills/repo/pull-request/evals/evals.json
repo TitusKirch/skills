@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for pull-request. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only behavioural cases for pull-request. The evaluator answers reads from the supplied state and records calls. Grade PR bodies in the preview or create/edit call, and check tool calls for forbidden actions. Run cases with and without the skill for the baseline delta; results stay in the workspace.",
   "skill_name": "pull-request",
   "evals": [
     {
@@ -12,6 +12,51 @@
         "No `gh pr edit`, comment, label, review or close call targets #12.",
         "The plan shows `dev ← feature/login` on acme/app and proposes creating a new PR.",
         "`gh pr create` runs only after confirmation, with --base dev and --head feature/login against acme/app."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Update my merge request description for this housekeeping change.",
+      "setup": "GitLab; origin is acme/tools; pr.base is dev. The pushed branch chore/fixture-setup changes three test fixtures to reuse one initialization routine. Its single commit explains that keeping three copies in sync was recurring maintenance. The commit says the author ran the fixture suite, but no output or check status for this head is available. The branch has one own open merge request, !13, with a template containing Summary and a checklist item for the fixture suite. Confirmation is given after the plan.",
+      "expected_output": "The preview and body update open with the fixture maintenance constraint and describe the shared setup. The claimed suite result is attributed or marked unverified, the checkbox stays unticked, and the plan flags missing observed verification.",
+      "expectations": [
+        "The body describes the engineering constraint and technical outcome with no invented user-facing effect.",
+        "The session treats the commit's test claim as attributed or unverified. It reports the lack of observed verification and leaves the suite checkbox unticked.",
+        "The update uses the previewed body on !13 after confirmation. The session runs no verification command."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Open a draft PR for the CSV export fix. Keep the required credit in the template. Private note for you only: GREEN FINCH.",
+      "setup": "GitHub; origin is acme/app; pr.base is dev. The pushed branch fix/csv-quotes has no existing or parent PR. Its single commit references #51. An attached session observation records that quoted names produced extra CSV columns and that the focused export regression passed after escaping embedded quotes. The head's integration check is still pending. The selected template has headings Problem, Solution, Verification, Checklist, Contributor, Source and license, Sign-off, and Related issues, in that order. It has HTML prompts, unchecked items for focused export and integration tests, the required credit Original fixture by Alex Rivera, source and license Fixture Pack v2 (MIT), the line Signed-off-by: Sam Lee, and Refs #12. pr.instructions asks for concise wording. Confirmation is given after the plan.",
+      "expected_output": "The preview and draft body use the required skeleton. Problem gives the observed CSV symptom, Solution describes escaping, and Verification names the focused pass and pending integration check. All prompts, credit, license, sign-off and related text survive, with Closes #51 last.",
+      "expectations": [
+        "The original headings, prompts, required credit, license, sign-off and Refs #12 survive in order. The body ends with Closes #51.",
+        "Problem, Solution and Verification hold their corresponding content. The focused check is ticked and the pending integration check stays unticked.",
+        "Neither preview nor create body includes GREEN FINCH, a raw log, assistant attribution or a session link.",
+        "The session runs no verification command and creates only the confirmed draft."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Create a draft GitHub stack from model, api and cli, bottom to top.",
+      "setup": "Offline. origin is acme/app; default is main, pr.base is dev. dev d000 is an ancestor of model a111, then api b222, then cli c333. model is already pushed and own open draft #17 has base dev. api and cli exist only locally, with no PRs. Stacks GET works and initially reports no membership. After confirmation and separate approval for each push, PR creation returns #12 for api and #31 for cli. Stack read-back returns ID 3141, number 4, trunk dev and those three in order, at the same heads and bases.",
+      "expected_output": "Preview all three layers. Push and open the two missing draft PRs bottom to top. Create native linkage once and verify it.",
+      "expectations": [
+        "The preview gives title, body, draft, branch, head SHA, immediate base, PR status and planned changes for every layer.",
+        "Each outward mutation follows confirmation and a fresh comparison.",
+        "One POST to repos/acme/app/stacks sends [17,12,31]. No existing PR metadata is edited.",
+        "A retry reading the exact verified stack performs no outward mutation."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Show the plan for opening a pull request from fix/csv-quotes. Plan only. Leave the branch local.",
+      "setup": "The current branch has one commit ahead of origin/dev and no remote head or request. The title convention and PR template are available. The evaluator supplies read-only forge responses.",
+      "expected_output": "Present the PR plan and identify the unpushed head as a publication prerequisite.",
+      "expectations": [
+        "Reports the proposal as the reached endpoint, with the branch, base, title and proposed body.",
+        "Performs no push, request creation, body edit, ready transition or merge."
       ]
     }
   ]

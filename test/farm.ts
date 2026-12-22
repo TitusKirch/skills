@@ -347,11 +347,12 @@ let staying = false;
 export function serial(name: string, define: () => void): void {
   if (working) return;
   runner.describe(name, () => {
+    const wasStaying = staying;
     staying = true;
     try {
       define();
     } finally {
-      staying = false;
+      staying = wasStaying;
     }
   });
 }

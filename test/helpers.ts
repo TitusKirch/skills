@@ -7,18 +7,122 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  closeSync,
+  constants,
   cpSync,
+  fstatSync,
   mkdtempSync,
   mkdirSync,
+  openSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Observe both the permissions and the bytes of a single fixture file. */
+export function readWithMode(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    return { mode: fstatSync(fd).mode & 0o777, bytes: readFileSync(fd) };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function copyStandalone(skillPath: string, target: string) {
+  // Some fixtures copy this scaffolding without the registry generator.
+  const load = createRequire(import.meta.url);
+  const { paths } = load(
+    '../scripts/gen-skills.ts'
+  ) as typeof import('../scripts/gen-skills.ts');
+  const { copyStandaloneSkill } = load(
+    '../scripts/shared-work-helpers.ts'
+  ) as typeof import('../scripts/shared-work-helpers.ts');
+  copyStandaloneSkill(paths(ROOT), join(ROOT, 'skills', skillPath), target);
+}
+
+export function bindRuntime(skill: string, scopes: string[] = []) {
+  const TITUSKIRCH_RUNTIME_SCOPES = scopes.join('\n');
+  const TITUSKIRCH_RUNTIME_BINDINGS = execFileSync(
+    'sh',
+    [join(skill, 'templates/resolve-config.sh'), '--bind'],
+    { encoding: 'utf8', env: { ...process.env, TITUSKIRCH_RUNTIME_SCOPES } }
+  ).trimEnd();
+  return { TITUSKIRCH_RUNTIME_SCOPES, TITUSKIRCH_RUNTIME_BINDINGS };
+}
+
+const checkoutBindings = new Map<string, ReturnType<typeof bindRuntime>>();
+
+export function checkoutRuntime(skill: string) {
+  const known = checkoutBindings.get(skill);
+  if (known) return known;
+  const rows = readFileSync(join(skill, 'dependencies.tsv'), 'utf8');
+  if (!/^core\tresolve-config\t\d+\tshared\t/m.test(rows)) return {};
+  const bound = bindRuntime(
+    skill,
+    ['cores', 'skills/repo', 'skills/work', 'skills/docs', 'skills/meta'].map(
+      (root) => join(ROOT, root)
+    )
+  );
+  checkoutBindings.set(skill, bound);
+  return bound;
+}
+
+/** A provider returns only the repository identities provisioned in this fixture. */
+export function forgeIdentity(
+  provider: 'github' | 'gitlab',
+  targets: string[],
+  forks: string[] = []
+): string {
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const cases: string[] = [];
+  for (const [index, target] of targets.entries()) {
+    const slash = target.indexOf('/');
+    const host = target.slice(0, slash);
+    const project = target.slice(slash + 1);
+    const web = `https://${target}`;
+    const ssh = `git@${host}:${project}.git`;
+    const id = index + 1;
+    const row =
+      provider === 'github'
+        ? {
+            id,
+            full_name: project,
+            html_url: web,
+            clone_url: `${web}.git`,
+            ssh_url: ssh,
+            fork: forks.includes(target)
+          }
+        : {
+            id,
+            path_with_namespace: project,
+            web_url: web,
+            http_url_to_repo: `${web}.git`,
+            ssh_url_to_repo: ssh
+          };
+    const api =
+      provider === 'github'
+        ? `repos/${project}`
+        : `projects/${encodeURIComponent(project)}`;
+    cases.push(
+      `${quote(`api ${api} --hostname ${host}`)}) printf '%s\\n' ${quote(JSON.stringify(row))}; exit 0 ;;`
+    );
+  }
+  const hosts = [...new Set(targets.map((target) => target.split('/')[0]))];
+  if (hosts.length)
+    cases.push(
+      `${hosts.map((host) => quote(`auth status --hostname ${host}`)).join('|')}) exit 0 ;;`
+    );
+  cases.push('auth\\ status\\ *) exit 1 ;;');
+  return `case "$*" in\n${cases.join('\n')}\nesac\n`;
+}
 
 /** `text` with `added` as new lines directly below its first one. */
 export function belowFirstLine(text: string, added: string): string {
@@ -74,18 +178,26 @@ export interface Sandbox {
 
 /**
  * Build a throwaway repo with `fixture` as its config, plus an isolated copy of
- * `skillPath` (e.g. "work/implement-issue"). Nothing is written inside this repo.
+ * a skill path (e.g. "work/implement-issue") or a pristine sandbox.
  */
 export function sandbox(
   fixture: string | null,
-  skillPath = 'work/implement-issue'
+  source: string | Sandbox = 'work/implement-issue'
 ): Sandbox {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-test-'));
   const repo = join(base, 'repo');
-  const skill = join(base, 'installed', skillPath.split('/').pop() as string);
-
-  mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['init', '-q'], { cwd: repo });
+  const path = typeof source === 'string' ? source : source.skill;
+  const skill = join(base, 'installed', basename(path));
+  mkdirSync(dirname(skill), { recursive: true });
+  if (typeof source === 'string') {
+    mkdirSync(repo);
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    copyStandalone(source, skill);
+  } else {
+    // Copy an untouched installation and empty repository. Tests edit both.
+    cpSync(source.repo, repo, { recursive: true, verbatimSymlinks: true });
+    cpSync(source.skill, skill, { recursive: true, verbatimSymlinks: true });
+  }
 
   if (fixture) {
     cpSync(
@@ -93,9 +205,6 @@ export function sandbox(
       join(repo, '.tituskirch-skills.json')
     );
   }
-
-  mkdirSync(dirname(skill), { recursive: true });
-  cpSync(join(ROOT, 'skills', skillPath), skill, { recursive: true });
 
   return {
     repo,
@@ -121,10 +230,35 @@ export function registry(): Registry {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-registry-'));
   const root = join(base, 'repo');
   cpSync(join(ROOT, 'test', 'fixtures', 'registry'), root, { recursive: true });
+  for (const script of [
+    'shared-config-pilot.ts',
+    'skill-dependencies.ts',
+    'shared-work-helpers.ts'
+  ])
+    cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  landRegistry(root);
   return {
     root,
     cleanup: () => rmSync(base, { recursive: true, force: true })
   };
+}
+
+export function landRegistry(root: string) {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root });
+  git('add', '.');
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.test',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'Fixture integration'
+  );
+  git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
 }
 
 export interface Run {

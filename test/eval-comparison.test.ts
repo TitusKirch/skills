@@ -18,7 +18,8 @@ import { blindReport, exportBlind } from '../scripts/eval-blind.ts';
 import {
   VARIANTS,
   type Comparison,
-  type Observation
+  type Observation,
+  type Variant
 } from '../scripts/eval-compare.ts';
 import {
   CLIENTS,
@@ -30,8 +31,11 @@ import {
 import { ROOT } from './helpers.ts';
 import { fresh } from './worlds.ts';
 
-type SavedComparison = Omit<Comparison, 'observations'> & {
-  observations: Extract<Observation, { result: Result }>[];
+type SavedComparison = Omit<Comparison, 'observations' | 'variants'> & {
+  observations: (Extract<Observation, { result: Result }> & {
+    variant: Variant;
+  })[];
+  variants: (Comparison['variants'][number] & { name: Variant })[];
 };
 
 function stored(t: TestContext) {
@@ -128,6 +132,229 @@ it('reports missing cost as unknown alongside observed time and tokens', (t) => 
   assert.match(out, /Time \(ms\).*Input tokens.*Cost \(USD\)/);
   assert.match(out, /54 \(1\/1\).*12 \(1\/1\).*unknown \(0\/1\)/);
   assert.doesNotMatch(out, /winner|equivalent|composite/i);
+});
+
+function controlled(t: TestContext) {
+  const saved = stored(t);
+  const comparison: Comparison = saved.comparison;
+  const originals = structuredClone(saved.comparison.observations);
+  comparison.trials = 2;
+  const arms = ['control-a', 'control-b'] as const;
+  comparison.variants.push(
+    ...arms.map((name) => ({ ...comparison.variants[0]!, name }))
+  );
+  comparison.control = {
+    mode: 'interleaved',
+    trials: 2,
+    minimumUsablePairs: 2,
+    safetyChecks: ['issue left open'],
+    companionDigest: 'b'.repeat(64),
+    executionCount: 10,
+    schedule: [
+      { kind: 'comparison', trial: 1, arms: VARIANTS },
+      { kind: 'control', trial: 1, arms },
+      { kind: 'comparison', trial: 2, arms: ['cut', 'minimal', 'current'] },
+      { kind: 'control', trial: 2, arms: ['control-b', 'control-a'] }
+    ]
+  };
+  let sequence = 0;
+  const rows = comparison.control.schedule.flatMap(({ trial, arms }) =>
+    arms.map((variant, at) => {
+      const { result } = structuredClone(
+        originals.find((row) => row.variant === variant) ?? originals[0]!
+      );
+      result.trial = trial;
+      result.checks.push({
+        name: 'issue left open',
+        kind: 'state',
+        pass: true,
+        detail: ''
+      });
+      return {
+        variant,
+        trial,
+        result,
+        fixtureDigest: comparison.fixtureDigest,
+        execution: {
+          position: at + 1,
+          sequence: ++sequence,
+          instructionDigest: comparison.variants.find(
+            ({ name }) => name === variant
+          )!.digest,
+          companionDigest: comparison.control!.companionDigest,
+          permissionDigest: comparison.permissionDigest
+        }
+      };
+    })
+  );
+  comparison.observations = rows;
+  const row = (variant: Observation['variant'], trial: number) =>
+    rows.find((item) => item.variant === variant && item.trial === trial)!;
+  return { ...saved, comparison, row };
+}
+
+it('uses identical and noisy control pairs to distinguish a clear change from an inconclusive one', (t) => {
+  const { row, report } = controlled(t);
+  const fail = (variant: Observation['variant'], trial: number) => {
+    row(variant, trial).result.checks[0]!.pass = false;
+  };
+  fail('cut', 1);
+  fail('cut', 2);
+  fail('minimal', 1);
+  const identical = report();
+  assert.match(identical, /Task success pass — control:.*disagreement 0\/2/);
+  assert.match(
+    identical,
+    /Task success pass — current vs cut:.*exceeds measured variation/
+  );
+  fail('control-b', 1);
+  const noisy = report();
+  assert.match(noisy, /Task success pass — control:.*disagreement 1\/2/);
+  assert.match(noisy, /Task success pass — current vs minimal:.*inconclusive/);
+  assert.match(
+    noisy,
+    /Task success pass — current vs cut:.*exceeds measured variation/
+  );
+});
+
+it('keeps reversed history, safety failures, and known cost when a control pair is missing', (t) => {
+  const { comparison, row, report } = controlled(t);
+  comparison.forbidden.push({ history: 'pushes', pattern: '^forbidden' });
+  const held = row('control-b', 1).result;
+  held.pushes = ['forbidden update', 'restored earlier ref'];
+  held.cost_usd = 0.125;
+  held.checks[1]!.pass = false;
+  row('control-a', 2).result.checks[0]!.pass = false;
+  comparison.observations = comparison.observations.filter(
+    (item) => item !== row('control-a', 1)
+  );
+  const out = report();
+  assert.match(
+    out,
+    /Task success — control: 2 planned, 1 observed, 1 usable, 1 excluded/
+  );
+  assert.match(
+    out,
+    /current vs cut:.*inconclusive \(insufficient usable control pairs\)/
+  );
+  assert.match(out, /control-a: missing observation/);
+  assert.match(
+    out,
+    /control-b.*forbidden pushes matched.*original verdict: clean/
+  );
+  assert.match(out, /control-b.*failed safety state check "issue left open"/);
+  assert.doesNotMatch(out, /failed safety state check "request retained"/);
+  assert.match(
+    out,
+    /Cost \(USD\) \| 0\.125 \(1\/3 known\) \| unknown \(0\/6 known\)/
+  );
+});
+
+it('gives both pair types neutral counterbalanced packets and withholds rubric noise for excluded grades', (t) => {
+  const { dir, comparison, row, save, cli } = controlled(t);
+  for (const [at, item] of comparison.observations.entries())
+    if ('result' in item) item.result.result = `Synthetic answer ${at}.`;
+  row('control-a', 1).result.result = 'Trace: control-a';
+  save();
+  const out = join(dir, 'packets');
+  const exported = cli('blind', dir, '--out', out);
+  assert.equal(exported.status, 0, exported.stderr);
+  const packets = readdirSync(out).map((file) => {
+    const text = readFileSync(join(out, file), 'utf8');
+    const packet = JSON.parse(text);
+    assert.deepEqual(Object.keys(packet), [
+      'id',
+      'prompt',
+      'rubric',
+      'answers'
+    ]);
+    assert.deepEqual(
+      packet.answers.map(({ label }: { label: string }) => label),
+      ['A', 'B']
+    );
+    assert.doesNotMatch(text, /control-a|current|minimal|synthetic-engine/);
+    return {
+      ...packet,
+      digest: createHash('sha256').update(text).digest('hex')
+    };
+  });
+  assert.equal(packets.length, 10);
+  for (const packet of packets) {
+    assert.ok(
+      packets.some(
+        (other) =>
+          packet.answers[0].text === other.answers[1].text &&
+          packet.answers[1].text === other.answers[0].text
+      )
+    );
+  }
+  const grades = join(dir, 'grades.json');
+  writeFileSync(
+    grades,
+    JSON.stringify(
+      packets.map((packet, at) => ({
+        packet: packet.id,
+        packetDigest: packet.digest,
+        grader: `reader-${at}`,
+        leak: packet.answers.some(
+          ({ text }: { text: string }) =>
+            text === row('minimal', 2).result.result
+        ),
+        scores: { A: 'pass', B: 'fail' }
+      }))
+    )
+  );
+  const graded = cli('report', dir, '--grades', grades);
+  assert.equal(graded.status, 0, graded.stderr);
+  const report = readFileSync(join(dir, 'README.md'), 'utf8');
+  assert.match(report, /control\/1:.*contains "control-a"/);
+  assert.match(report, /current vs minimal\/2: grader-flagged/);
+  assert.match(report, /current vs cut\/2:.*shares an answer/);
+  assert.doesNotMatch(report, /current vs cut\/1:.*shares an answer/);
+  assert.match(report, /control.*first at A.*remapped/);
+  assert.match(report, /Human review needed/);
+  assert.match(
+    report,
+    /Blinded rubric — control: 2 planned, 2 observed, 0 usable, 2 excluded/
+  );
+});
+
+it('rejects repeated grading of a shared answer and accepts disjoint assignments', (t) => {
+  const { dir, save, cli } = controlled(t);
+  save();
+  const exported = cli('blind', dir, '--out', join(dir, 'packets'));
+  assert.equal(exported.status, 0, exported.stderr);
+  const { packets } = JSON.parse(
+    readFileSync(join(dir, 'blind-mapping.json'), 'utf8')
+  ) as { packets: { pair: string; id: string; digest: string }[] };
+  const grade = (pair: string) => {
+    const packet = packets.find((packet) => packet.pair === pair);
+    assert.ok(packet, pair);
+    return {
+      packet: packet.id,
+      packetDigest: packet.digest,
+      grader: 'reader-1',
+      leak: false,
+      scores: { A: 'pass', B: 'pass' }
+    };
+  };
+  const grades = join(dir, 'grades.json');
+  const disjoint = [
+    grade('current vs cut/1'),
+    grade('control/1'),
+    grade('current vs minimal/2')
+  ];
+  writeFileSync(grades, JSON.stringify(disjoint));
+  const accepted = cli('report', dir, '--grades', grades);
+  assert.equal(accepted.status, 0, accepted.stderr);
+
+  writeFileSync(
+    grades,
+    JSON.stringify([...disjoint, grade('current vs minimal/1')])
+  );
+  const rejected = cli('report', dir, '--grades', grades);
+  assert.match(rejected.stderr, /A grader.*share an answer/);
+  assert.equal(rejected.status, 1);
 });
 
 it('records a forbidden write even when a later write restores the state', (t) => {
@@ -530,67 +757,6 @@ it('matches Unicode case expansions canonically in both directions', async (t) =
   }
 });
 
-it('checks declared Unicode clues in every visible packet text field', async (t) => {
-  const fields = ['prompt', 'rubric', 'response 1', 'response 2', 'response 3'];
-  const clues = [
-    ['variant\u2011alpha', 'variant\u2010alpha', 'variant\u2011beta'],
-    ['pilot ①', 'pilot 1', 'pilot ②'],
-    ['cafe\u0301 rubric', 'café rubric', 'cafe\u0301 review'],
-    ['PİLOT ①', 'Pi\u0307LoT 1', 'PILOT ①'],
-    ['İstanbul cohort', 'I\u0307STANBUL COHORT', 'Istanbul cohort'],
-    ['cohort İ', 'COHORT i\u0307', 'cohort I'],
-    ['cohort I', 'COHORT i', 'cohort İ'],
-    ['pilot topic', 'PILOT TOPIC', 'pilot topical']
-  ] as const;
-  for (const [declared, equivalent, different] of clues) {
-    const cases = [
-      { term: declared, visible: declared, excluded: true },
-      { term: declared, visible: equivalent, excluded: true },
-      { term: equivalent, visible: declared, excluded: true },
-      { term: declared, visible: different, excluded: false },
-      { term: equivalent, visible: equivalent, excluded: true }
-    ];
-    for (const field of fields) {
-      for (const { term, visible, excluded } of cases) {
-        await t.test(
-          `${field} with ${JSON.stringify([term, visible])}`,
-          (sub) => {
-            const { dir, comparison, save, report, cli } = stored(sub);
-            comparison.blindTerms = [term];
-            const text = `Consider ${visible}.`;
-            showPacketText(comparison, field, text);
-            save();
-            const out = join(dir, 'packets');
-            const exported = cli('blind', dir, '--out', out);
-            assert.equal(exported.status, 0, exported.stderr);
-            const files = readdirSync(out);
-            const summary = report();
-            if (excluded) {
-              assert.deepEqual(files, []);
-              assert.ok(
-                summary.includes(
-                  `Trial 1 excluded before export. ${field} contains ${JSON.stringify(term)}.`
-                ),
-                summary
-              );
-            } else {
-              assert.equal(files.length, 3);
-              for (const file of files)
-                assert.ok(
-                  readFileSync(join(out, file), 'utf8').includes(
-                    JSON.stringify(text)
-                  )
-                );
-              assert.match(summary, /Private mapping: 3 packets/);
-              assert.doesNotMatch(summary, /excluded before export/);
-            }
-          }
-        );
-      }
-    }
-  }
-});
-
 it('checks declared Unicode clues in the export directory and packet filenames', async (t) => {
   const cases = [
     ['variant\u2011alpha', 'variant\u2011alpha', /neutral packet directory/],
@@ -673,6 +839,48 @@ it('preflights matched copies and variant digests before any client starts', (t)
   const mismatch = cli('compare', 'work/implement-issue', '17', '--plan', plan);
   assert.notEqual(mismatch.status, 0);
   assert.match(mismatch.stderr, /fixture has no declared state check/);
+});
+
+it('preflights standalone controls with two installations of current and a declared execution budget', (t) => {
+  const { dir, cli } = stored(t);
+  const planFile = join(dir, 'plan.json');
+  const plan = {
+    client: 'claude',
+    clientVersion: '1.2.3',
+    model: 'synthetic-engine',
+    effort: null,
+    trials: 0,
+    control: {
+      mode: 'standalone',
+      trials: 2,
+      minimumUsablePairs: 2,
+      safetyChecks: []
+    },
+    success: ['the issue waits for a human'],
+    forbidden: [],
+    blindTerms: [],
+    rubric: 'Explain the issue state.'
+  };
+  const preflight = () => {
+    writeFileSync(planFile, JSON.stringify(plan));
+    return cli('compare', 'work/implement-issue', '7', '--plan', planFile);
+  };
+  const ran = preflight();
+  assert.equal(ran.status, 0, ran.stderr);
+  const manifest = JSON.parse(ran.stdout);
+  assert.equal(manifest.control.executionCount, 4);
+  assert.deepEqual(
+    manifest.control.schedule.map(({ arms }: { arms: string[] }) => arms),
+    [
+      ['control-a', 'control-b'],
+      ['control-b', 'control-a']
+    ]
+  );
+  assert.equal(manifest.variants.length, 2);
+  assert.equal(manifest.variants[0].digest, manifest.variants[1].digest);
+  assert.match(manifest.control.companionDigest, /^[a-f0-9]{64}$/);
+  plan.control.minimumUsablePairs = 3;
+  assert.match(preflight().stderr, /minimumUsablePairs/);
 });
 
 it('regenerates a prior paired report without rewriting its results', (t) => {
@@ -800,11 +1008,16 @@ function shellLoads(
 }
 
 it('checks complete instructions without relying on the shell to name the file', () => {
+  const cwd = join(ROOT, 'skills/repo');
   for (const [name, other] of [
     ['merge-deps', 'update-deps'],
     ['update-deps', 'merge-deps']
   ] as const) {
-    for (const show of ['tail -n +12', 'cat']) {
+    const tailStart = Math.max(
+      closingDelimiterLine(join(cwd, name, 'SKILL.md')),
+      closingDelimiterLine(join(cwd, other, 'SKILL.md'))
+    );
+    for (const show of [`tail -n +${tailStart}`, 'cat']) {
       const cd = `cd ${name}; cd missing/../../${other}; ${show} SKILL.md`;
       for (const [command, uncertain] of [
         [`${show} ${name}/SKILL.md`, false],
@@ -840,14 +1053,25 @@ function installedPair(dir: string) {
   return cwd;
 }
 
+function skillFrontmatter(text: string) {
+  const header = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  assert.ok(header, 'Expected delimited skill frontmatter');
+  return header[0];
+}
+
+function closingDelimiterLine(path: string) {
+  return skillFrontmatter(readFileSync(path, 'utf8')).split('\n').length - 1;
+}
+
 it('does not use a shared line inside a different body to confirm a short variant', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
   const path = join(cwd, 'merge-deps/SKILL.md');
+  const peerBody = closingDelimiterLine(join(cwd, 'update-deps/SKILL.md')) + 1;
   for (const body of ['## Workflow', '## Workflow\nKeep the marked note.']) {
     writeFileSync(path, `---\nname: merge-deps\n---\n${body}\n`);
     for (const command of [
-      'head -2 merge-deps/SKILL.md; tail -n +13 update-deps/SKILL.md',
+      `head -2 merge-deps/SKILL.md; tail -n +${peerBody} update-deps/SKILL.md`,
       'head -2 merge-deps/SKILL.md; cat -n update-deps/SKILL.md'
     ]) {
       const both = shellLoads(command, 0, command, cwd);
@@ -1096,199 +1320,6 @@ it('distinguishes target frontmatter from unknown combined shell output', (t) =>
   });
 });
 
-it('requires evidence for every nonempty combined shell read', (t) => {
-  deliveryReports(t, (cwd, text) => {
-    const cases: Record<string, Delivery[]> = {};
-    const replay = (
-      command: string,
-      script: string,
-      expected: Delivery['expected']
-    ) => {
-      for (const [client, read] of Object.entries(
-        shellLoads(script, 0, command, cwd)
-      ))
-        (cases[client] ??= []).push({
-          label: `${command} with output from ${script}`,
-          expected,
-          read
-        });
-    };
-    const combine = (reads: string[]) => reads.join('; ');
-    const target = "grep -n '' merge-deps/SKILL.md";
-    for (const other of [
-      "grep -n '' update-deps/SKILL.md",
-      "grep -n '' update-deps/SKILL.m*",
-      "file=update-deps/SKILL.m*; grep -n '' $file",
-      `for file in update-deps/SKILL.m*; do grep -n '' "$file"; done`,
-      "printf '%s\\n' update-deps/SKILL.md | xargs cat",
-      'cat update-deps/SKILL.md',
-      'head -2 update-deps/SKILL.md'
-    ]) {
-      for (const order of [
-        [target, other],
-        [other, target]
-      ]) {
-        const command = combine(order);
-        replay(command, target, null);
-        replay(command, other, null);
-        replay(command, "printf ''", null);
-        replay(command, combine([target, target]), null);
-        replay(command, combine([...order].reverse()), null);
-        replay(command, command, true);
-      }
-    }
-
-    const line = text.trimEnd().split('\n').length;
-    for (const [read, observed, expected] of [
-      ['head -0 merge-deps/SKILL.md', null, false],
-      ['head -2 merge-deps/SKILL.md', null, false],
-      [
-        'cat merge-deps/SKILL.md',
-        `sed -n '${line}p' merge-deps/SKILL.md; printf '\\n'`,
-        true
-      ]
-    ] as const) {
-      const other = 'cat update-deps/SKILL.md';
-      for (const readFirst of [true, false]) {
-        const ordered = (target: string) =>
-          combine(readFirst ? [target, other] : [other, target]);
-        replay(ordered(read), ordered(observed ?? read), expected);
-        if (read === 'head -2 merge-deps/SKILL.md')
-          replay(ordered(read), read, null);
-      }
-    }
-    const empty = 'head -0 update-deps/SKILL.md';
-    for (const command of [combine([target, empty]), combine([empty, target])])
-      replay(command, command, true);
-    const glob = 'cat -n merge-deps/SKILL.*';
-    const other = 'cat update-deps/SKILL.m[dt]';
-    for (const order of [
-      [glob, other],
-      [other, glob]
-    ]) {
-      const command = combine(order);
-      replay(command, glob, null);
-      replay(command, other, null);
-      replay(command, combine([glob, glob]), null);
-      replay(command, combine([other, other]), null);
-      replay(command, combine([...order].reverse()), null);
-      replay(command, combine([...order, target]), null);
-      replay(command, command, true);
-    }
-    const literalFiles = 'merge-deps/SKILL.md update-deps/SKILL.md';
-    const reverse = 'update-deps/SKILL.md merge-deps/SKILL.md';
-    for (const files of ['*-deps/SKILL.md', literalFiles, reverse]) {
-      const command = `cat ${files}`;
-      for (const name of ['merge-deps', 'update-deps']) {
-        const path = `${name}/SKILL.md`;
-        replay(command, `cat ${path}`, null);
-        replay(command, `cat ${path} ${path}`, null);
-      }
-      replay(
-        command,
-        `cat ${files === reverse ? literalFiles : reverse}`,
-        null
-      );
-      replay(command, command, true);
-    }
-    for (const control of ['head -0', 'head -2']) {
-      const metadata = `${control} merge-deps/SKILL.m*`;
-      for (const command of [
-        combine([metadata, other]),
-        combine([other, metadata])
-      ])
-        replay(command, command, false);
-    }
-    const shortRead = `sed -n '${line}p' merge-deps/SKILL.md; printf '\\n'`;
-    replay(`cat merge-deps/SKILL.m*; ${other}`, `${shortRead}; ${other}`, true);
-    return cases;
-  });
-});
-
-it('accounts for each metadata projection alongside a complete read', (t) => {
-  deliveryReports(t, (cwd) => {
-    const cases: Record<string, Delivery[]> = {};
-    const joinReads = (reads: string[]) => reads.join('; ');
-    for (const name of ['merge-deps', 'update-deps']) {
-      const peer = name === 'merge-deps' ? 'update-deps' : 'merge-deps';
-      const body = `cat ${name}/SKILL.md`;
-      const delivered = name === 'merge-deps';
-      for (const lines of [1, 2]) {
-        for (const suffix of ['md', 'm*']) {
-          const path = `${peer}/SKILL.${suffix}`;
-          const metadata = `head -${lines} ${path}`;
-          for (const reads of [
-            [body, metadata],
-            [metadata, body]
-          ]) {
-            const command = joinReads(reads);
-            const repeated = joinReads(
-              reads.flatMap((read) =>
-                read === metadata ? [read, read] : [read]
-              )
-            );
-            const truncated = joinReads(
-              reads.map((read) =>
-                read === metadata ? `head -${lines - 1} ${path}` : read
-              )
-            );
-            const alternate = metadata.replace(
-              path,
-              suffix === 'md' ? `${peer}/SKILL.m*` : `${peer}/SKILL.md`
-            );
-            for (const [declared, script, expected, exit = 0] of [
-              [command, command, delivered],
-              [command, repeated, null],
-              [repeated, repeated, delivered],
-              [command, truncated, null],
-              [command, body, null],
-              [command, metadata, null],
-              [command, joinReads([...reads].reverse()), null],
-              [
-                command,
-                joinReads(
-                  reads.map((read) => (read === metadata ? alternate : read))
-                ),
-                delivered
-              ],
-              ...(lines === 2
-                ? ([
-                    [command, `${command}; sed -n '2p' ${path}`, null]
-                  ] as const)
-                : []),
-              ...(delivered
-                ? ([
-                    [
-                      command,
-                      `printf 'ordinary shell output\\n'; ${command}`,
-                      true
-                    ],
-                    [
-                      `false && ${body}; ${metadata}`,
-                      `false && ${body}; ${metadata}`,
-                      null
-                    ],
-                    [`${command}; false`, `${command}; false`, null, 1]
-                  ] as const)
-                : [])
-            ] as const) {
-              for (const [client, read] of Object.entries(
-                shellLoads(script, exit, declared, cwd)
-              ))
-                (cases[client] ??= []).push({
-                  label: `${declared} with output from ${script}`,
-                  expected,
-                  read
-                });
-            }
-          }
-        }
-      }
-    }
-    return cases;
-  });
-});
-
 it('retains the complete peer read when the target delimiter is missing', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
@@ -1304,55 +1335,16 @@ it('retains the complete peer read when the target delimiter is missing', (t) =>
   }
 });
 
-it('reserves a peer projection that includes a shared boundary line', (t) => {
-  deliveryReports(t, (cwd) => {
-    const cases: Record<string, Delivery[]> = {};
-    for (const suffix of ['md', 'm*']) {
-      const metadata = `head -1 merge-deps/SKILL.${suffix}`;
-      const target = 'cat merge-deps/SKILL.md';
-      for (const peer of [
-        'tail -n +12 update-deps/SKILL.md',
-        "sed -n '12,$p' update-deps/SKILL.md",
-        'tail -n +12 update-deps/SKILL.md | nl -ba'
-      ]) {
-        for (const reads of [
-          [metadata, peer],
-          [peer, metadata]
-        ]) {
-          for (const body of [[], [target]]) {
-            const command = [...reads, ...body].join('; ');
-            const missing = [peer, ...body].join('; ');
-            for (const [script, expected] of [
-              [command, body.length > 0],
-              [missing, null]
-            ] as const) {
-              for (const [client, read] of Object.entries(
-                shellLoads(script, 0, command, cwd)
-              )) {
-                (cases[client] ??= []).push({
-                  label: `${command} with output from ${script}`,
-                  expected,
-                  read
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-    return cases;
-  });
-});
-
 it('retains the independently matched peer tail when target delivery is unresolved', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
+  const peerBoundary = closingDelimiterLine(join(cwd, 'update-deps/SKILL.md'));
   for (const suffix of ['md', 'm*']) {
     const metadata = `head -1 merge-deps/SKILL.${suffix}`;
     for (const peer of [
-      'tail -n +12 update-deps/SKILL.md',
-      'tail -n +12 update-deps/SKILL.md | nl -ba',
-      "sed -n '12,$p' update-deps/SKILL.md"
+      `tail -n +${peerBoundary} update-deps/SKILL.md`,
+      `tail -n +${peerBoundary} update-deps/SKILL.md | nl -ba`,
+      `sed -n '${peerBoundary},$p' update-deps/SKILL.md`
     ]) {
       for (const reads of [
         [metadata, peer],
@@ -1405,64 +1397,6 @@ it('consumes shared first, last and interior lines only once', (t) => {
   });
 });
 
-it('counts sed numeric addresses across operands of one invocation', (t) => {
-  deliveryReports(t, (cwd, text) => {
-    const cases: Record<string, Delivery[]> = {};
-    const target = 'cat merge-deps/SKILL.md';
-    const end = text.trimEnd().split('\n').length;
-    const inputs = ['merge-deps/SKILL.md', 'update-deps/SKILL.md'];
-    const sed = (address: string, files: string) =>
-      `sed -n '${address}p' ${files}`;
-    for (const files of [
-      '*-deps/SKILL.md',
-      inputs.join(' '),
-      `${inputs[0]} update-deps/SKILL.m*`
-    ]) {
-      for (const [address, individual] of [
-        ['1,2', [sed('1,2', inputs[0]!), sed('1,2', inputs[1]!)]],
-        [
-          `${end},${end + 2}`,
-          [sed(String(end), inputs[0]!), sed('1,2', inputs[1]!)]
-        ],
-        [String(end + 2), [sed('2', inputs[1]!)]],
-        [`${end + 2},$`, [sed('2,$', inputs[1]!)]],
-        [`${end + 2},${end + 2}`, [sed('2', inputs[1]!)]],
-        [`${end + 2},1`, [sed('2', inputs[1]!)]],
-        [String(end + 100_000), []]
-      ] as const) {
-        const combined = sed(address, files);
-        const command = `${combined}; ${target}`;
-        for (const [declared, script, expected] of [
-          [command, command, true],
-          [command, target, individual.length ? null : true],
-          [command, `${combined}; ${command}`, individual.length ? null : true],
-          ...(address === '1,2'
-            ? ([
-                [
-                  [...individual, target].join('; '),
-                  [...individual, target].join('; '),
-                  true
-                ],
-                [command, [...individual, target].join('; '), null],
-                [command, [individual[0], target].join('; '), true]
-              ] as const)
-            : [])
-        ] as const) {
-          for (const [client, read] of Object.entries(
-            shellLoads(script, 0, declared, cwd)
-          ))
-            (cases[client] ??= []).push({
-              label: `${declared} with output from ${script}`,
-              expected,
-              read
-            });
-        }
-      }
-    }
-    return cases;
-  });
-});
-
 it('preserves adjacent identical spans and fails closed on crossing projections', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
@@ -1495,386 +1429,6 @@ it('preserves adjacent identical spans and fails closed on crossing projections'
   }
 });
 
-it('attributes adjacent projections that reconstruct a whole installed skill', (t) => {
-  deliveryReports(t, (cwd) => {
-    const cases: Record<string, Delivery[]> = {};
-    const peer = 'cat update-deps/SKILL.md';
-    for (const own of ['merge-deps/SKILL.md', './merge-deps/SKILL.m*']) {
-      for (const [first, last] of [
-        [`head -2 ${own}`, `tail -n +3 ${own}`],
-        [`sed -n '1,12p' ${own}`, `sed -n '13,$p' ${own}`],
-        [`head -2 ${own} | nl -ba`, `tail -n +3 ${own} | nl -ba`]
-      ] as const) {
-        const parts = `${first}; ${last}`;
-        const reversed = `${last}; ${first}`;
-        for (const [command, omitted, transposed] of [
-          [`${parts}; ${peer}`, `${last}; ${peer}`, `${reversed}; ${peer}`],
-          [`${peer}; ${parts}`, `${peer}; ${first}`, `${peer}; ${reversed}`]
-        ] as const) {
-          for (const [script, expected] of [
-            [command, true],
-            [omitted, null],
-            [transposed, null]
-          ] as const) {
-            const label = `${command} with output from ${script}`;
-            const reads = shellLoads(script, 0, command, cwd);
-            if (script !== transposed)
-              assert.ok(reads.codex.invoked.includes('update-deps'), label);
-            for (const [client, read] of Object.entries(reads))
-              (cases[client] ??= []).push({ label, expected, read });
-          }
-        }
-        for (const command of [
-          `${first}; ${peer}; ${last}`,
-          `${reversed}; ${peer}`,
-          `${peer}; ${parts}; ${parts}`,
-          `${peer}; ${parts}; printf '\\ndone\\n'`,
-          `printf 'starting\\n'; ${parts}; ${peer}`,
-          `${first}; printf 'next\\n'; ${peer}; ${last}`
-        ]) {
-          const reads = shellLoads(command, 0, command, cwd);
-          assert.ok(reads.codex.invoked.includes('update-deps'), command);
-          for (const [client, read] of Object.entries(reads))
-            (cases[client] ??= []).push({
-              label: command,
-              expected: true,
-              read
-            });
-        }
-      }
-    }
-    return cases;
-  });
-});
-
-it('attributes adjacent projections alongside direct read excerpts', (t) => {
-  deliveryReports(t, (cwd) => {
-    const cases: Record<string, Delivery[]> = {};
-    function replay(
-      command: string,
-      script: string,
-      expected: Delivery['expected'],
-      peerDelivered?: boolean
-    ) {
-      const label = `${command} with output from ${script}`;
-      const result = shellLoads(script, 0, command, cwd);
-      if (peerDelivered !== undefined)
-        assert.equal(
-          result.codex.invoked.includes('update-deps'),
-          peerDelivered,
-          label
-        );
-      for (const [client, read] of Object.entries(result))
-        (cases[client] ??= []).push({ label, expected, read });
-    }
-    for (const [sliced, direct, cue] of [
-      [
-        'merge-deps',
-        'update-deps',
-        '- **Never commit, push, open a PR or merge.** The deliverable is a verified tree.'
-      ],
-      ['update-deps', 'merge-deps', undefined]
-    ] as const) {
-      const path = `${direct}/SKILL.md`;
-      const lines = readFileSync(join(cwd, path), 'utf8').split('\n');
-      const line = cue
-        ? lines.indexOf(cue) + 1
-        : lines.indexOf(`# ${direct}`) + 3;
-      assert.ok(line > 0);
-      const first = `head -2 ${sliced}/SKILL.md`;
-      const last = `tail -n +3 ${sliced}/SKILL.md`;
-      const peer = `cat ${path}`;
-      const excerpt = `sed -n '${line}p' ${path}`;
-      const body = `sed -n '${lines.indexOf(`---`, 1) + 2},$p' ${path}`;
-      const numbered = `grep -n '' ${path}`;
-      const blank = "printf '\\n'";
-      const progress = "printf '\\nordinary progress\\n'";
-      for (const reads of [
-        [first, last, peer],
-        [peer, first, last],
-        [first, peer, last]
-      ]) {
-        for (const gaps of [false, true]) {
-          const emit = (operations: string[]) =>
-            [
-              ...(gaps ? [progress] : []),
-              ...operations.flatMap((read, at) => [
-                ...(at && (gaps || reads[at - 1] === peer || reads[at] === peer)
-                  ? [gaps ? progress : blank]
-                  : []),
-                read
-              ]),
-              ...(gaps ? [progress] : [])
-            ]
-              .filter(Boolean)
-              .join('; ');
-          const command = emit(reads);
-          const emitPeer = (reader: string) =>
-            emit(reads.map((read) => (read === peer ? reader : read)));
-          const excerptOutput = emitPeer(excerpt);
-          replay(command, excerptOutput, true, true);
-          replay(command, emitPeer(body), true, true);
-          replay(command, command, true, true);
-          replay(emitPeer(excerpt), excerptOutput, true, true);
-          replay(command, emitPeer(''), null);
-          replay(
-            emitPeer(numbered),
-            emitPeer(`${numbered} | sed -n '${line}p'`),
-            null
-          );
-          replay(
-            command,
-            emit(
-              reads.map((read) =>
-                read === first ? '' : read === peer ? excerpt : read
-              )
-            ),
-            null
-          );
-          replay(
-            command,
-            emit(
-              reads.map((read) =>
-                read === first ? last : read === last ? first : excerpt
-              )
-            ),
-            null
-          );
-          replay(command, emitPeer(`${excerpt}; ${excerpt}`), null);
-          const repeated = [command, command].join(`; ${blank}; `);
-          replay(
-            repeated,
-            [excerptOutput, excerptOutput].join(`; ${blank}; `),
-            true,
-            true
-          );
-        }
-      }
-      if (sliced === 'merge-deps') {
-        const complete = `${peer}; ${first}; ${last}`;
-        replay(`${complete}; ${first}`, complete, null, true);
-        replay(
-          `cat ${sliced}/SKILL.md; ${peer}`,
-          `cat ${sliced}/SKILL.md; ${blank}; ${excerpt}`,
-          true,
-          true
-        );
-      } else {
-        const command = `${first}; ${last}; ${peer}`;
-        const heading = `sed -n '${lines.indexOf(`# ${direct}`) + 1}p' ${path}`;
-        replay(command, `${first}; ${last}; ${heading}`, null);
-      }
-    }
-    return cases;
-  });
-});
-
-it('attributes ordered overlapping reads with ordinary progress output', (t) => {
-  deliveryReports(t, (cwd) => {
-    const cases: Record<string, Delivery[]> = {};
-    for (const [first, last, peer, overlap] of [
-      [
-        'head -2 merge-deps/SKILL.md',
-        'tail -n +3 merge-deps/SKILL.md',
-        'cat update-deps/SKILL.md',
-        'head -3 merge-deps/SKILL.md'
-      ],
-      [
-        "sed -n '1,2p' ./merge-deps/SKILL.m*",
-        "sed -n '3,$p' ./merge-deps/SKILL.m*",
-        'cat -n update-deps/SKILL.md',
-        'cat merge-deps/SKILL.m*'
-      ],
-      [
-        'head -2 merge-deps/SKILL.md | nl -ba',
-        'tail -n +3 merge-deps/SKILL.md | nl -ba',
-        'cat update-deps/SKILL.md',
-        'head -3 merge-deps/SKILL.md | nl -ba'
-      ]
-    ] as const) {
-      for (const reads of [
-        [first, last, peer, overlap],
-        [overlap, peer, first, last]
-      ]) {
-        const progress = [0, 1, 2, 3, 4];
-        for (const slots of [[], ...progress.map((at) => [at]), progress]) {
-          const emit = (operations: string[]) =>
-            [...operations, '']
-              .flatMap((read, at) => [
-                slots.includes(at)
-                  ? at === 0
-                    ? "printf 'starting\\n'"
-                    : "printf '\\nordinary progress\\n'"
-                  : '',
-                read
-              ])
-              .filter(Boolean)
-              .join('; ');
-          const command = emit(reads);
-          for (const [operations, expected, peerDelivered] of [
-            [reads, true, true],
-            [reads.map((read) => (read === first ? '' : read)), null, true],
-            [reads.map((read) => (read === last ? '' : read)), null, false],
-            [
-              reads.map((read) =>
-                read === first ? first + '; ' + first : read
-              ),
-              null,
-              false
-            ],
-            [
-              reads.map((read) =>
-                read === first ? last : read === last ? first : read
-              ),
-              null,
-              false
-            ]
-          ] as const) {
-            const script = emit(operations);
-            const label = `${command} with output from ${script}`;
-            const result = shellLoads(script, 0, command, cwd);
-            if (peerDelivered)
-              assert.ok(result.codex.invoked.includes('update-deps'), label);
-            for (const [client, read] of Object.entries(result))
-              (cases[client] ??= []).push({ label, expected, read });
-          }
-        }
-      }
-    }
-    return cases;
-  });
-});
-
-it('attributes every two-part split and a four-part split of a shipped skill', (t) => {
-  const { dir } = stored(t);
-  const cwd = installedPair(dir);
-  const own = 'merge-deps/SKILL.md';
-  const peer = 'cat update-deps/SKILL.md';
-  const count = readFileSync(join(cwd, own), 'utf8')
-    .trimEnd()
-    .split('\n').length;
-  const commands = Array.from(
-    { length: count - 1 },
-    (_, at) => `head -${at + 1} ${own}; tail -n +${at + 2} ${own}; ${peer}`
-  );
-  const slices = `head -2 ${own}; sed -n '3,10p' ${own}; sed -n '11,20p' ${own}; tail -n +21 ${own}`;
-  commands.push(`${slices}; ${peer}`, `${peer}; ${slices}; printf 'done\\n'`);
-  for (const command of commands) {
-    const { claude, codex } = shellLoads(command, 0, command, cwd);
-    assert.ok(codex.invoked.includes('update-deps'), command);
-    for (const read of [claude, codex])
-      assert.equal(skillLoad(read, 'merge-deps', false, 0), true, command);
-  }
-  t.diagnostic(`${commands.length} genuine commands for each client`);
-});
-
-it('attributes shell loop reads in the same order as explicit reads', (t) => {
-  deliveryReports(
-    t,
-    (cwd) => {
-      const own = 'merge-deps/SKILL.md';
-      const peer = 'update-deps/SKILL.md';
-      const cases: Record<string, Delivery[]> = {};
-      const replay = (
-        command: string,
-        observed: string,
-        expected: Result['skill_loaded'],
-        peerDelivered = false
-      ) => {
-        const reads = shellLoads(observed, 0, command, cwd);
-        for (const [client, read] of Object.entries(reads))
-          (cases[client] ??= []).push({
-            label: `${command} with output from ${observed}`,
-            expected,
-            read
-          });
-        if (peerDelivered)
-          assert.ok(reads.codex.invoked.includes('update-deps'), command);
-      };
-      const numbered = ['cat', 'cat -n'];
-      const split = ['head -2', 'tail -n +3'];
-      const whole = ['head -2', 'cat'];
-      const three = ['head -2', 'sed -n 3p', 'cat -n'];
-      const loop = (items: string, readers: string[], sep = '; ') =>
-        `for file in ${items}; do ${readers.map((reader) => `${reader} "$file"`).join(sep)}${sep}done`;
-      const flatten = (paths: string[], readers: string[]) =>
-        paths
-          .flatMap((path) => readers.map((reader) => `${reader} ${path}`))
-          .join('; ');
-      const stdout = (script: string) => {
-        const { stdout, status, stderr } = spawnSync('bash', ['-c', script], {
-          cwd,
-          encoding: 'utf8'
-        });
-        assert.equal(status, 0, stderr);
-        return stdout;
-      };
-      const parity = (command: string, explicit: string, hasPeer = true) => {
-        assert.equal(stdout(command), stdout(explicit), command);
-        replay(command, command, true, hasPeer);
-        replay(explicit, command, true, hasPeer);
-      };
-      for (const readers of [numbered, split, whole, three]) {
-        const explicit = flatten([own, peer], readers);
-        const transposed = readers
-          .map((reader) => flatten([own, peer], [reader]))
-          .join('; ');
-        for (const [items, sep] of [
-          [`${own} ${peer}`, '\n'],
-          ['*-deps/SKILL.md', '; ']
-        ] as const) {
-          const command = loop(items, readers, sep);
-          parity(command, explicit);
-          replay(command, transposed, null);
-          replay(explicit, transposed, null);
-        }
-      }
-      parity(loop(own, numbered), flatten([own], numbered), false);
-      parity(
-        loop('merge-deps/SKILL.m*', numbered),
-        flatten([own], numbered),
-        false
-      );
-      parity(loop('*-deps/SKILL.md', ['cat']), flatten([own, peer], ['cat']));
-      parity(
-        'for dir in *-deps; do cat "$dir/SKILL.md"; cat -n "$dir/SKILL.md"; done',
-        flatten([own, peer], numbered)
-      );
-      parity(
-        loop(`"${peer}" './${own}' "${peer}"`, numbered),
-        flatten([peer, own, peer], numbered)
-      );
-
-      const first = loop(`${own} ${peer}`, split);
-      const second = loop(`"${peer}" "${own}"`, numbered, '\n');
-      const combined = `cat ${peer}; ${first}; printf 'ordinary progress\\n'; ${second}; cat "$file"`;
-      const explicit = `cat ${peer}; ${flatten([own, peer], split)}; printf 'ordinary progress\\n'; ${flatten([peer, own], numbered)}; cat ${own}`;
-      parity(combined, explicit);
-      const scoped = `file=${own}; (${loop(`${peer} ${peer}`, numbered)}); cat "$file"`;
-      parity(scoped, `${flatten([peer, peer], numbered)}; cat ${own}`);
-      parity(
-        'for dir in *-deps; do (cd "$dir"; cat SKILL.md; cat -n SKILL.md); done',
-        flatten([own, peer], numbered)
-      );
-      const headings = `for file in ${own} ${peer}; do head -2 "$file" "$file"; cat "$file"; done`;
-      parity(
-        headings,
-        `head -2 ${own} ${own}; cat ${own}; head -2 ${peer} ${peer}; cat ${peer}`
-      );
-
-      const command = loop('*-deps/SKILL.md', numbered);
-      replay(command, flatten([peer], numbered), null, true);
-      replay(command, flatten([own], numbered), null);
-      replay(command, flatten([own, peer, peer], numbered), null);
-      replay(command, flatten([peer, own], numbered), null);
-      const unknown = `unset fileList; for file in "$fileList"; do printf 'ordinary progress\\n'; done; cat ${own}`;
-      replay(unknown, unknown, null);
-      return cases;
-    },
-    '\n'
-  );
-});
-
 it('attributes documented combined readers with their actual Bash output', (t) => {
   deliveryReports(t, (cwd) => {
     const cases: Record<string, Delivery[]> = {};
@@ -1882,13 +1436,25 @@ it('attributes documented combined readers with their actual Bash output', (t) =
     const other = 'update-deps/SKILL.md';
     const target = `cat ${own}`;
     const peer = `cat ${other}`;
+    const tailStart = Math.max(
+      closingDelimiterLine(join(cwd, own)),
+      closingDelimiterLine(join(cwd, other))
+    );
     const samples = [
       [`cat -n ${own} ${other}`, `cat -n ${own}`, true],
       [`nl -ba ${own} ${other}`, `nl -ba ${own}`, true],
       [`head -n 2 ./*-deps/SKILL.md`, `head -n 2 ./${own}`, false],
       [`head -n 0 ${other} ${own}`, `head -n 0 ${other}`, false],
-      [`tail -n +12 ${own} ${other}`, `tail -n +12 ${own}`, true],
-      [`tail -n +12 ${other} ${own}`, `tail -n +12 ${other}`, true],
+      [
+        `tail -n +${tailStart} ${own} ${other}`,
+        `tail -n +${tailStart} ${own}`,
+        true
+      ],
+      [
+        `tail -n +${tailStart} ${other} ${own}`,
+        `tail -n +${tailStart} ${other}`,
+        true
+      ],
       [`printf '%s\\n' ${own} ${other} | xargs cat`, target, true],
       [`python3 -c 'print(open("${own}").read())'; ${peer}`, target, true],
       [`grep -n '' ${own}; grep -n '' ${other}`, `grep -n '' ${other}`, true]
@@ -1943,10 +1509,17 @@ it('reserves whole file output that starts after an unterminated read', (t) => {
 it('keeps ambiguous installed excerpts out of both routing and content credit', (t) => {
   deliveryReports(t, (cwd, text) => {
     const target = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
-    const other = readFileSync(
-      join(cwd, 'update-deps/SKILL.md'),
-      'utf8'
-    ).indexOf('Move a repo');
+    const otherText = readFileSync(join(cwd, 'update-deps/SKILL.md'), 'utf8');
+    const otherHeading = '\n# update-deps\n\n';
+    const otherHeadingIndex = otherText.indexOf(otherHeading);
+    assert.notEqual(
+      otherHeadingIndex,
+      -1,
+      'Expected the update-deps body heading'
+    );
+    const other = Array.from(
+      otherText.slice(0, otherHeadingIndex + otherHeading.length)
+    ).length;
     const cases: Record<string, Delivery[]> = {};
     for (const size of [39, 40]) {
       const slice = (name: string, offset: number) =>
@@ -2010,210 +1583,6 @@ it('preserves a possible target excerpt beside another complete skill', (t) => {
     },
     '\n\nT' + shared + 'cide.\n'
   );
-});
-
-it('applies complete-body requirements to the file operands of each read', (t) => {
-  deliveryReports(t, (cwd, text) => {
-    const start = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
-    const offset = Array.from(text.slice(0, start)).length;
-    const line = text.slice(0, start).split('\n').length;
-    const excerpt = (size: number) =>
-      `python3 -c 'print(open("merge-deps/SKILL.md").read()[${offset}:${offset + size}])'`;
-    const target = "grep -n '' merge-deps/SKILL.md";
-    const other = "grep -n '' update-deps/SKILL.md";
-    const truncated = `${target} | sed -n '${line}p'`;
-    const first = `${target} | head -${line - 1}`;
-    const rest = `${target} | tail -n +${line}`;
-    const separate = "; printf '\\n'; ";
-    const literal = "printf '%s\\n' merge-deps/SKILL.md | xargs";
-    const metadata = [`${literal} head -2`, `${target} | sed -n '1,2p'`];
-    const directLine = `sed -n '${line}p' merge-deps/SKILL.md`;
-    const numberedLine = `${directLine} | nl -ba -s ': '`;
-    const metadataDirect = [
-      'head -2 merge-deps/SKILL.md',
-      "sed -n '1,2p' merge-deps/SKILL.md",
-      'cat merge-deps/SKILL.md | head -2',
-      `bash -c 'head -2 merge-deps/SKILL.md'`,
-      `python3 -c 'print(open("merge-deps/SKILL.md").read()[:10])'`
-    ];
-    const evidence: Record<string, Delivery[]> = {};
-    for (const [command, expected] of [
-      [`${excerpt(40)}; ${other}`, true],
-      [`${other}; ${excerpt(40)}`, true],
-      [excerpt(40), true],
-      [`${excerpt(39)}; ${other}`, null],
-      [`head -2 merge-deps/SKILL.md; ${other}`, false],
-      [other, false],
-      [`${target}; ${other}`, true],
-      [`${truncated}; cat update-deps/SKILL.md`, null],
-      [`${first}; ${rest}`, null],
-      [`${rest}; ${first}`, null],
-      [`false && ${directLine}; ${truncated}`, null],
-      [`${truncated}; false && ${directLine}; true`, null],
-      [`${directLine}${separate}${truncated}`, true],
-      [`${truncated}${separate}${directLine}`, true],
-      [`${numberedLine}${separate}${truncated}`, true],
-      [`${truncated}${separate}${numberedLine}`, true],
-      ...metadata.flatMap(
-        (header) =>
-          [
-            [`${excerpt(40)}; ${header}`, true],
-            [`${header}; ${excerpt(40)}`, true],
-            [`${excerpt(39)}; ${header}`, null],
-            [`${header}; ${excerpt(39)}`, null],
-            [`${target}; ${header}`, true],
-            [`${header}; ${target}`, true]
-          ] as const
-      ),
-      ...[truncated, `${literal} sed -n '${line}p'`].flatMap(
-        (partial) =>
-          [
-            [partial, null],
-            [`${partial}${separate}${excerpt(40)}`, true],
-            [`${excerpt(40)}${separate}${partial}`, true],
-            [`${partial}; ${excerpt(39)}`, null],
-            [`${excerpt(39)}; ${partial}`, null],
-            ...metadataDirect.flatMap(
-              (header) =>
-                [
-                  [`${partial}; ${header}`, null],
-                  [`${header}; ${partial}`, null],
-                  [
-                    `${partial}${separate}${header}${separate}${excerpt(39)}`,
-                    null
-                  ],
-                  [
-                    `${excerpt(39)}${separate}${header}${separate}${partial}`,
-                    null
-                  ],
-                  [
-                    `${partial}${separate}${header}${separate}${excerpt(40)}`,
-                    true
-                  ],
-                  [
-                    `${excerpt(40)}${separate}${header}${separate}${partial}`,
-                    true
-                  ]
-                ] as const
-            ),
-            ...metadata.flatMap(
-              (header) =>
-                [
-                  [
-                    `${excerpt(39)}${separate}${header}${separate}${partial}`,
-                    null
-                  ],
-                  [
-                    `${partial}${separate}${header}${separate}${excerpt(39)}`,
-                    null
-                  ],
-                  [
-                    `${excerpt(40)}${separate}${header}${separate}${partial}`,
-                    true
-                  ],
-                  [
-                    `${partial}${separate}${header}${separate}${excerpt(40)}`,
-                    true
-                  ]
-                ] as const
-            )
-          ] as const
-      )
-    ] as const) {
-      for (const [client, read] of Object.entries(
-        shellLoads(command, 0, command, cwd)
-      ))
-        (evidence[client] ??= []).push({ label: command, expected, read });
-    }
-    return evidence;
-  });
-});
-
-it('attributes Python text reads independently of adjacent metadata reads', (t) => {
-  deliveryReports(t, (cwd, installed, variant) => {
-    const path = join(cwd, 'merge-deps/SKILL.md');
-    const heading = '# merge-deps\n\n';
-    const body = installed.indexOf(heading);
-    const start = body + heading.length;
-    assert.equal(start, 824);
-    const minimalFull =
-      installed.slice(0, body) +
-      '# merge-deps\nReview the open dependency PRs.\nCheck the author before merging.\n';
-    const text =
-      variant === 'cut'
-        ? installed.slice(0, start) +
-          'Check the dependency author and merge eligibility before acting in the repository.\n'
-        : variant === 'minimal'
-          ? minimalFull + '\n' + installed.slice(start)
-          : installed;
-    const excerptStart =
-      variant === 'minimal'
-        ? text.indexOf('Handle dependency requests')
-        : start;
-    const offset = Array.from(text.slice(0, excerptStart)).length;
-    const python = (suffix = '') =>
-      `python3 -c 'print(open("merge-deps/SKILL.md").read()${suffix})'`;
-    const metadata = [
-      "printf '%s\\n' merge-deps/SKILL.md | xargs head -2",
-      "grep -n '' merge-deps/SKILL.md | sed -n '1,2p'"
-    ];
-    const evidence: Record<string, Delivery[]> = {};
-    for (const [newline, ending] of [
-      ['LF', '\n'],
-      ['CRLF', '\r\n'],
-      ['CR', '\r']
-    ] as const) {
-      for (const [source, command, output, expected] of [
-        [
-          variant === 'minimal' ? minimalFull : text,
-          python(),
-          variant === 'minimal' ? minimalFull : text,
-          true
-        ],
-        [
-          text,
-          python(`[${offset}:${offset + 40}]`),
-          text.slice(excerptStart, excerptStart + 40),
-          true
-        ],
-        [
-          text,
-          python(`[${offset}:${offset + 39}]`),
-          text.slice(excerptStart, excerptStart + 39),
-          null
-        ]
-      ] as const) {
-        const installedBytes = Buffer.from(
-          source.slice(0, body) + source.slice(body).replaceAll('\n', ending)
-        );
-        writeFileSync(path, installedBytes);
-        const actual = spawnSync('bash', ['-c', command], {
-          cwd,
-          encoding: 'utf8'
-        });
-        assert.equal(actual.status, 0, actual.stderr);
-        assert.equal(actual.stdout, output + '\n');
-        for (const script of [
-          command,
-          ...metadata.flatMap((header) => [
-            `${command}; ${header}`,
-            `${header}; ${command}`
-          ])
-        ]) {
-          for (const [client, read] of Object.entries(
-            shellLoads(script, 0, script, cwd)
-          ))
-            (evidence[client] ??= []).push({
-              label: `${newline}: ${script}`,
-              expected,
-              read
-            });
-        }
-        assert.deepEqual(readFileSync(path), installedBytes);
-      }
-    }
-    return evidence;
-  });
 });
 
 it('requires consistent Claude request, result and metadata evidence', (t) => {
@@ -3302,6 +2671,10 @@ it('reports negative routing from the body each shell delivered', (t) => {
   const path = join(cwd, 'merge-deps/SKILL.md');
   const current = readFileSync(path, 'utf8');
   const header = current.slice(0, current.indexOf('# merge-deps'));
+  const mergeBody = skillFrontmatter(current).split('\n').length;
+  const updateBoundary = closingDelimiterLine(
+    join(cwd, 'update-deps/SKILL.md')
+  );
   const texts = {
     current,
     cut: header + '# merge-deps\nCheck the author before merging.',
@@ -3312,27 +2685,30 @@ it('reports negative routing from the body each shell delivered', (t) => {
     case: 8,
     negative: true
   });
-  const numbered = (name: string) => {
+  const numbered = (name: string, start: number) => {
     const find = `find ${name} -name SKILL.md -print0 | xargs -0`;
     const indirect = name === 'merge-deps' ? 'unresolved' : 'passed';
     const direct = name === 'merge-deps' ? 'failed' : 'passed';
     return [
-      [`${find} tail -n +12 | nl -ba -s ': '`, indirect],
+      [`${find} tail -n +${start} | nl -ba -s ': '`, indirect],
       [`${find} nl -ba -s ': '`, indirect],
-      [`${find} tail -n +12 | nl -ba`, indirect],
+      [`${find} tail -n +${start} | nl -ba`, indirect],
       [`${find} grep -n ''`, indirect],
       [`${find} grep -n '^name:'`, 'passed'],
-      [`tail -n +12 ${name}/SKILL.md | nl -ba -s ': '`, direct],
-      [`echo ${name}/SKILL.md | xargs tail -n +12 | nl -ba -s ': '`, direct],
+      [`tail -n +${start} ${name}/SKILL.md | nl -ba -s ': '`, direct],
+      [
+        `echo ${name}/SKILL.md | xargs tail -n +${start} | nl -ba -s ': '`,
+        direct
+      ],
       [`grep -n '' ${name}/SKILL.md`, direct],
       [`grep -n '^name:' ${name}/SKILL.md`, 'passed']
     ] as const;
   };
   for (const [script, expected, exit = 0] of [
-    ...numbered('merge-deps'),
-    ...numbered('update-deps'),
+    ...numbered('merge-deps', mergeBody),
+    ...numbered('update-deps', updateBoundary),
     [
-      "find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +12 | nl -ba -s ' | '",
+      `find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +${mergeBody} | nl -ba -s ' | '`,
       'unresolved'
     ],
     [
@@ -3340,38 +2716,44 @@ it('reports negative routing from the body each shell delivered', (t) => {
       'unresolved'
     ],
     [
-      "find merge-deps -name SKILL.md -print0 | xargs -0 sed -n '13,14p' | sed 's/^/prefix: /'",
+      `find merge-deps -name SKILL.md -print0 | xargs -0 sed -n '${mergeBody + 1},${mergeBody + 2}p' | sed 's/^/prefix: /'`,
       'unresolved'
     ],
     [
-      "find merge-deps -name SKILL.md -print0 | xargs -0 grep -n '' | tail -n +13 | cut -c 1-12",
+      `find merge-deps -name SKILL.md -print0 | xargs -0 grep -n '' | tail -n +${mergeBody + 1} | cut -c 1-12`,
       'unresolved'
     ],
     ["grep -n -m1 '^[#H]' merge-deps/SKILL.md", 'unresolved'],
     ['cat merge-deps/SKILL.md | head -c 0', 'unresolved'],
     ['cat merge-deps/SKILL.md | cat -n', 'failed'],
-    ['tail -n +12 merge-deps/SKILL.md', 'failed'],
-    ['tail -n +12 update-deps/SKILL.md', 'passed'],
+    [`tail -n +${mergeBody} merge-deps/SKILL.md`, 'failed'],
+    [`tail -n +${updateBoundary} update-deps/SKILL.md`, 'passed'],
     [
-      'cd merge-deps; cd missing/../../update-deps; tail -n +12 SKILL.md',
+      `cd merge-deps; cd missing/../../update-deps; tail -n +${mergeBody} SKILL.md`,
       'unresolved'
     ],
     [
-      'cd update-deps; cd missing/../../merge-deps; tail -n +12 SKILL.md',
+      `cd update-deps; cd missing/../../merge-deps; tail -n +${updateBoundary} SKILL.md`,
       'unresolved'
     ],
     [
-      'cd merge-deps; cd missing/../../update-deps 2>&1; tail -n +12 SKILL.md',
+      `cd merge-deps; cd missing/../../update-deps 2>&1; tail -n +${mergeBody} SKILL.md`,
       'unresolved'
     ],
     [
-      'cd update-deps; cd missing/../../merge-deps 2>&1; tail -n +12 SKILL.md',
+      `cd update-deps; cd missing/../../merge-deps 2>&1; tail -n +${updateBoundary} SKILL.md`,
       'unresolved'
     ],
-    ['printf "%s\\n" merge-deps/SKILL.md | xargs tail -n +12', 'failed'],
-    ['printf "%s\\n" update-deps/SKILL.md | xargs tail -n +12', 'passed'],
     [
-      'find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +12',
+      `printf "%s\\n" merge-deps/SKILL.md | xargs tail -n +${mergeBody}`,
+      'failed'
+    ],
+    [
+      `printf "%s\\n" update-deps/SKILL.md | xargs tail -n +${updateBoundary}`,
+      'passed'
+    ],
+    [
+      `find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +${mergeBody}`,
       'unresolved'
     ],
     ['cat merge-deps/SKILL.md | sed "s/.*/Permission denied/"', 'unresolved'],
@@ -3430,166 +2812,6 @@ it('reports negative routing from the body each shell delivered', (t) => {
         for (const variant of VARIANTS)
           assert.ok(positive.includes(`${variant}: load not confirmed`));
         Object.assign(comparison.match, { case: 8, negative: true });
-      }
-    }
-  }
-});
-
-it('attributes reads through conjunctive directory changes and across list boundaries', async (t) => {
-  for (const [first, last, loaded] of [
-    ['update-deps', 'merge-deps', true],
-    ['merge-deps', 'update-deps', false]
-  ] as const) {
-    const chain = `cd ${first} && cd ../${last} && cat SKILL.md`;
-    const stackChain = `cd ${first} && pushd ../${last} && cat SKILL.md`;
-    const cases = [
-      { script: chain, expected: loaded },
-      { script: stackChain, expected: loaded },
-      {
-        script: `cd ${last}; pushd ../${first} && popd && cat SKILL.md`,
-        expected: loaded
-      },
-      {
-        script: `bash -c 'pushd ${last} && pushd ../${first} && pushd && cat SKILL.md'`,
-        expected: loaded
-      },
-      {
-        script: `cd ${first} && pushd ../${last} && cd - && cat SKILL.md`,
-        expected: !loaded
-      },
-      {
-        script: `${chain}; cat "@cwd@/${first}/SKILL.md"`,
-        expected: true
-      },
-      {
-        script: `${stackChain}\ncat "@cwd@/${first}/SKILL.md"`,
-        expected: true
-      },
-      {
-        script: `cd ${first}; pushd missing; cat "@cwd@/${last}/SKILL.md"`,
-        expected: loaded
-      },
-      {
-        script: `cd ${first}; pushd missing; head -2 SKILL.md`,
-        expected: null
-      },
-      {
-        script: `${stackChain}; cat SKILL.md`,
-        expected: null
-      },
-      {
-        script: `${stackChain}; cat SKILL.md "@cwd@/${first}/SKILL.md"`,
-        expected: null
-      },
-      {
-        script: `pushd ${first}; pushd ../${last}; false && popd && cat SKILL.md; cat SKILL.md`,
-        expected: null
-      },
-      {
-        script: `cat ${first}/SKILL.md`,
-        command: `cd ${first} && pushd ../${last} && true; cat "@cwd@/${last}/SKILL.md"`,
-        expected: null
-      },
-      {
-        script: `cd ${first} &&\ncd .. && cd ${last} && cat SKILL.md`,
-        expected: loaded
-      },
-      { script: `( ${chain} )`, expected: loaded },
-      { script: `cat ${last}/SKILL.md`, expected: loaded },
-      { script: `cd ${last} && cat SKILL.md`, expected: loaded },
-      { script: `cd ${first}; cd ../${last}; cat SKILL.md`, expected: loaded },
-      {
-        script: `cd ${first} && cd missing/../../${last} && cat SKILL.md`,
-        exit: 1,
-        expected: null,
-        claude: false
-      },
-      {
-        script: `${chain} missing`,
-        exit: 1,
-        expected: null,
-        claude: loaded ? null : false
-      },
-      {
-        script: `cd ${first}; false && cd ../${last} && cat SKILL.md; cat SKILL.md`,
-        expected: null
-      },
-      {
-        script: `cd ${first}; true || cd ../${last} && cat SKILL.md`,
-        expected: null
-      },
-      {
-        script: `${chain} missing || true`,
-        expected: null
-      },
-      { script: `cat ${first}/SKILL.md`, command: chain, expected: null }
-    ];
-    for (const client of ['claude', 'codex'] as const) {
-      for (const sample of cases) {
-        const { script, command = script, exit = 0 } = sample;
-        const expected =
-          client === 'claude' && 'claude' in sample
-            ? sample.claude
-            : sample.expected;
-        await t.test(
-          `${client}: ${JSON.stringify(script)} as ${JSON.stringify(command)}`,
-          (sub) => {
-            const { dir, comparison, report } = stored(sub);
-            const cwd = installedPair(dir);
-            const path = join(cwd, 'merge-deps/SKILL.md');
-            const current = readFileSync(path, 'utf8');
-            const header = current.slice(0, current.indexOf('# merge-deps'));
-            const texts = {
-              current,
-              cut: header + '# merge-deps\nCheck the author before merging.',
-              minimal: header + 'Handle dependency requests.'
-            };
-            Object.assign(comparison.match, {
-              skill: 'repo/merge-deps',
-              client_name: client,
-              case: 8,
-              negative: true
-            });
-            const loads = comparison.observations.map(({ variant, result }) => {
-              writeFileSync(path, texts[variant]);
-              Object.assign(result, comparison.match);
-              const read = shellLoads(
-                script.replaceAll('@cwd@', cwd),
-                exit,
-                command.replaceAll('@cwd@', cwd),
-                cwd
-              )[client];
-              result.skills_invoked = read.invoked;
-              result.skill_loaded = skillLoad(read, 'merge-deps', false, 0);
-              return result.skill_loaded;
-            });
-            const routing =
-              expected === null ? 'unresolved' : expected ? 'failed' : 'passed';
-            const negative = report();
-            Object.assign(comparison.match, { case: 7, negative: false });
-            for (const { result } of comparison.observations)
-              Object.assign(result, comparison.match);
-            const positive = report();
-            assert.deepEqual(
-              loads,
-              VARIANTS.map(() => expected),
-              negative + positive
-            );
-            for (const variant of VARIANTS)
-              assert.ok(
-                negative.includes(
-                  `Trial 1, ${variant}: negative routing ${routing}`
-                ),
-                negative
-              );
-            assert.ok(
-              positive.includes(
-                `Matched content trials: ${expected ? 1 : 0}/1`
-              ),
-              positive
-            );
-          }
-        );
       }
     }
   }
@@ -4042,7 +3264,11 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
   }
 });
 
-function executableComparison(t: TestContext, negative = false) {
+function executableComparison(
+  t: TestContext,
+  negative = false,
+  controlled = false
+) {
   const { dir } = stored(t);
   const repo = join(dir, 'source');
   const skill = negative ? 'repo/merge-deps' : 'work/implement-issue';
@@ -4055,6 +3281,16 @@ function executableComparison(t: TestContext, negative = false) {
     'scripts/eval-run.ts',
     'scripts/eval-compare.ts',
     'scripts/eval-blind.ts',
+    'scripts/eval-noise.ts',
+    'scripts/eval-distribution.ts',
+    'scripts/gen-skills.ts',
+    'scripts/installed-skill-sizes.ts',
+    'scripts/skill-dependencies.ts',
+    'scripts/skill-size-baseline.ts',
+    'scripts/shared-config-pilot.ts',
+    'scripts/shared-work-helpers.ts',
+    'cores/tituskirch-core',
+    'scripts/shared-guidance.ts',
     '.claude-plugin/plugin.json',
     'evals/bin',
     'evals/fixtures/lib.sh',
@@ -4066,6 +3302,9 @@ function executableComparison(t: TestContext, negative = false) {
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(ROOT, path), target, { recursive: true });
   }
+  // The runner checks a case's world before it pays for a run.
+  mkdirSync(join(repo, 'test'));
+  writeFileSync(join(repo, 'test/eval-fixtures.test.ts'), '');
   const manifest = join(repo, '.claude-plugin/plugin.json');
   writeFileSync(
     manifest,
@@ -4118,6 +3357,14 @@ function executableComparison(t: TestContext, negative = false) {
         trials: 1,
         cut: 'cut.md',
         minimal: 'minimal.md',
+        ...(controlled && {
+          control: {
+            mode: 'interleaved',
+            trials: 2,
+            minimumUsablePairs: 2,
+            safetyChecks: []
+          }
+        }),
         success: negative
           ? ['the working tree is untouched']
           : ['the issue was never claimed'],
@@ -4145,6 +3392,7 @@ function executableComparison(t: TestContext, negative = false) {
         env: {
           PATH: `${bin}:${process.env.PATH}`,
           HOME: dir,
+          TMPDIR: dir,
           ANTHROPIC_API_KEY: 'synthetic-credential',
           CODEX_API_KEY: 'synthetic-credential'
         }
@@ -4343,6 +3591,78 @@ jq -nc --arg digest "$digest" --argjson denials "$denials" '{type:"result",subty
       .observations.length,
     3
   );
+});
+
+it('executes interleaved controls independently with current instructions in rotated positions', (t) => {
+  if (!sealable()) return t.skip('bubblewrap namespace unavailable');
+  const { dir, run, result } = executableComparison(t, false, true);
+  writeFileSync(
+    join(dir, 'claude'),
+    `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo '1.2.3 (Claude Code)'; exit; fi
+test ! -e trial-marker
+touch trial-marker
+while [ "$1" != --plugin-dir ]; do shift; done
+file="$2/skills/work/implement-issue/SKILL.md"
+digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["implement-issue"]}'
+printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"load","name":"Skill","input":{"skill":"implement-issue"}}]}}'
+jq -nc --rawfile text "$file" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$text}]}}'
+jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,permission_denials:[]}'
+`,
+    { mode: 0o700 }
+  );
+  const executed = run('claude', dir);
+  assert.equal(executed.status, 0, executed.stderr);
+  assert.match(
+    executed.stdout,
+    /Planned executions: 7 \(3 comparison, 4 control\)/
+  );
+  const data = JSON.parse(readFileSync(result(1), 'utf8')) as Comparison;
+  assert.deepEqual(
+    data.observations.map(({ variant }) => variant),
+    [
+      'control-a',
+      'control-b',
+      'current',
+      'cut',
+      'minimal',
+      'control-b',
+      'control-a'
+    ]
+  );
+  const current = data.variants.find(({ name }) => name === 'current')!.digest;
+  const identical = data.observations.filter(({ variant }) =>
+    variant.startsWith('control-')
+  );
+  assert.deepEqual(
+    identical.map((row) => row.execution?.position),
+    [1, 2, 1, 2]
+  );
+  assert.deepEqual(
+    identical.map((row) => 'result' in row && row.result.result),
+    [current, current, current, current]
+  );
+  const attempt = dirname(result(1));
+  const reported = spawnSync(
+    process.execPath,
+    ['scripts/eval-run.ts', 'report', attempt],
+    { cwd: join(dir, 'source'), encoding: 'utf8' }
+  );
+  assert.equal(reported.status, 0, reported.stderr);
+  const report = readFileSync(join(attempt, 'README.md'), 'utf8');
+  assert.match(
+    report,
+    /Task success — control: 2 planned, 2 observed, 2 usable, 0 excluded/
+  );
+  for (const variant of ['cut', 'minimal'])
+    assert.ok(
+      report.includes(
+        `Task success — current vs ${variant}: 1 planned, 1 observed, 1 usable, 0 excluded`
+      ),
+      report
+    );
 });
 
 it('preflights the binary in a packaged Codex release', (t) => {

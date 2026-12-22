@@ -2,7 +2,7 @@
 name: write-devcontainer
 metadata:
   summary: Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.
-description: Scaffolds a repo's `.devcontainer/` from its detected stack and toolchain pins, or reconciles an existing one without rewriting it — a least-privilege workspace for unattended workers, with no host home, no SSH agent and no container daemon socket mounted. Supports a documented Node/pnpm baseline, installs the worker CLIs the repo selects (Claude Code, Codex, OpenCode) and the forge CLI the config names, pins the base image by digest and every tool and Feature to an exact version, and probes the repo's gate inside the built container. Reports an unsupported stack or a missing pin instead of approximating. Previews a plan, writes only after confirmation, never commits. Use when the user wants to add, set up, fix, update or check a devcontainer or a dev container for the work loop, or says things like "add a devcontainer", "containerise the workers", "Devcontainer einrichten", "Devcontainer prüfen".
+description: Scaffolds a repo's `.devcontainer/` from its detected stack and toolchain pins, or reconciles an existing one without rewriting it — a least-privilege workspace for unattended workers, with no host home, no SSH agent and no container daemon socket mounted. Supports a documented Node/pnpm baseline, installs the worker CLIs the repo selects (Claude Code, Codex, OpenCode) and the project’s verified forge CLI, pins the base image by digest and every tool and Feature to an exact version, and probes the repo's gate inside the built container. Reports an unsupported stack or a missing pin instead of approximating. Previews a plan, writes only after confirmation, never commits. Use when the user wants to add, set up, fix, update or check a devcontainer or a dev container for the work loop, or says things like "add a devcontainer", "containerise the workers", "Devcontainer einrichten", "Devcontainer prüfen".
 allowed-tools:
   - Read
   - Write
@@ -14,7 +14,7 @@ allowed-tools:
 
 # write-devcontainer
 
-Give a repo a **devcontainer its unattended workers can run in**: the toolchain the repo pins, the worker CLIs it uses, the forge CLI its config names, and nothing of the operator's machine. Scaffold it where `.devcontainer/` is missing; reconcile it where one exists, in the same desired-state style as the other `write-*` skills — every difference shown, every hand-written line kept.
+Scaffold or reconcile `.devcontainer/` for unattended workers. Pin the toolchain and worker and verified forge CLIs. Show every change and preserve hand-written lines.
 
 Its one principle, and the limit of what it promises:
 
@@ -30,9 +30,9 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `forge`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
+Use [the config resolver](REFERENCE.md#reading-the-config) for `language`, `verify`, `verifyRefs` and `preview` ([keys](REFERENCE.md#config)).
 
-**Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
+**Plan only** if `--attended` returns `false` or confirmation is unavailable. Report open selections and write nothing ([plan only](REFERENCE.md#unattended-plan-only)).
 
 ### 2. Detect the stack and its pins — before anything is planned
 
@@ -41,7 +41,7 @@ Read the repo's own files, never a guess ([the baseline](REFERENCE.md#the-baseli
 - **The stack** — `package.json` and `pnpm-lock.yaml` at the root. Any other ecosystem file the gate would need (`composer.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, a `package-lock.json` / `yarn.lock` / `bun.lock`) → **unsupported**: name it, say the baseline is Node/pnpm, stop.
 - **The Node pin** — `.node-version`, `.nvmrc`, `.tool-versions` (`nodejs`), then `engines.node`, the first that answers. It has to be **exact** (`26.11.1`); `26`, `lts/*` or `>=24` is a range, and a range is a **missing pin** — reported, never resolved to whatever is newest.
 - **The pnpm pin** — `packageManager` in `package.json`, `pnpm@<exact>`. Absent or not exact → missing pin, same stop.
-- **The forge** — the root `forge` key, `github` when unset. `github` → `gh`; `gitlab` → `glab`. Any other value → this skill installs no forge CLI for it: report and stop.
+- Verify the code repository with `--forge`. For GitHub, including the CLI release, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Verify the CLI release repository separately with `--forge --provider github --no-remote --target github.com/cli/cli`. For GitLab use `glab`. Report missing evidence before proposing a CLI.
 
 Any stop here writes nothing and names what would let the run go on — the pin to add, the stack the baseline lacks.
 
@@ -60,7 +60,7 @@ Several configurations are several decisions somebody made; never pick one. Unat
 ### 4. Settle the selections
 
 - **Worker CLIs.** Which of **Claude Code**, **Codex** and **OpenCode** the container carries is the repo's choice. In reconcile mode an existing devcontainer that already installs some of them is that choice — carry it forward. Otherwise it is **unknown, so ask** (one multi-select question). Repo signals — an `AGENTS.md`, a `.claude/`, an `opencode.json` — may make one option the recommended one, never the answer. Unattended, nothing is asked: report the selection as the open decision and stop before writing.
-- **The preview route.** Where a client reaches the running app is the resolved `preview` — the origin and its reachability the selected profile declares, never `localhost` assumed. `local` forwards the origin's port and requires that same local port; `private` and `public` forward nothing and name the origin, because the route to it is provisioned elsewhere, under its own authorization; absent declares no route ([the preview route](REFERENCE.md#the-preview-route)). Concurrent workers sharing one origin are named — where the implement queue's effective concurrency is above `1` — since one origin serves one active preview.
+- **The preview route.** Use the committed `preview`. For `local` forward the exact origin port. For `private` or `public` name the origin and forward nothing. Provisioning needs separate authorization. Assume no route when absent. Explain why concurrent previews need distinct origins ([the preview route](REFERENCE.md#the-preview-route)).
 - **Secrets.** Clients **log in inside the container**, and the login lives on a named volume, never on a bind of the host home ([logins and secrets](REFERENCE.md#logins-and-secrets)). Forwarding a token instead is opt-in per variable, by name — `GH_TOKEN`, `ANTHROPIC_API_KEY` — and the plan lists each one forwarded. **Nothing is copied from the host home**, and no environment is forwarded wholesale.
 
 ### 5. Resolve every pin, then present the plan
@@ -101,7 +101,7 @@ The report is written in the repo's output language ([Config](REFERENCE.md#confi
 - **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. Under a `private` or `public` preview also this sentence, in the report's language: "The route to `<origin>` is neither provisioned nor checked here." **Leading the report** below binds the form.
 - **Pins** — every pin written, with where its value came from (the repo's file, or the registry at this run's time).
 - **Kept** — in reconcile mode, what was left as found, including any least-privilege finding the operator chose to keep.
-- **Preview** — the origin, its reachability, the profile it came from and what the configuration does for it.
+- **Preview** — the origin, its reachability, its source and what the configuration does for it.
 - **Not in the container** — host home, SSH agent, daemon socket; egress unrestricted unless the operator restricts it; the editor's own forwarding (a copied `.gitconfig`, a forwarded credential helper or SSH agent) is a setting of that editor, not of this file, and is named so the operator can turn it off.
 - **Gate** — the probe's verdict and the record line `verify-run.sh` printed, quoted. A green without its record is a claim.
 - **Follow-up** — `update-deps` does not yet read `.devcontainer/`, so these pins are bumped by rerunning this skill.

@@ -1,0 +1,3 @@
+skill	explain-why
+core	resolve-config	4	standalone	templates/resolve-config.sh
+file	templates/check-dependencies.sh

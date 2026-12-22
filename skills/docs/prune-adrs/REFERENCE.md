@@ -68,7 +68,7 @@ One **batch map** per batch, tab-separated, one record per line, `#` comments an
 | `move`  | a repo path — a docs page or a component's `DESIGN.md` — or the site path the repo already links with (`/concepts/…`) | the text that replaces a bare `ADR-NNNN` |
 | `drop`  | —                                                                                                                     | —                                        |
 
-**Use the link form the repo already uses.** A rendered site that links records as `/adr/NNNN-slug` links pages the same way, so its `move` targets are site paths; a portable tree links files, so its targets are `docs/` paths. Mixing them leaves a tree that half-renders.
+**Verify each destination.** Use published Duxt routes for site links and literal repo paths for file links. Preserve locale and route prefix even without translated ADRs. Queries and site or forge prefixes carry over. Resolve paths missing a prefix in prose, navigation and config. If one target cannot preserve every link, preview and separately approve per-link fixes with verified routes, redirects and exact fragments. Keep unresolved records. Dry-run again before approval.
 
 **The label reads in a sentence.** It replaces `ADR-0609` wherever it stands — a code comment, a link text, a table cell — so a noun phrase (`the dragon egg page`) works where a path would not.
 
@@ -143,9 +143,9 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 
 **A run that could not finish its reading**: a failed search (anything the search says on stderr counts, whatever its status), a tracked file a sparse checkout omits, a file it could not read, an engine that failed, an interrupted run's leftovers. **Exit `2` is never "clean".** **A run cut short is undone, not resumed**: each file is replaced whole or not at all, but which ones were reached is on record nowhere, and a second pass can make a citation mean another record. While leftovers exist, every mode names them and stops: on confirmation restore the tree with git, remove the new files named, the journal last, and start again. The batch's own edits go with it and are made again from its plan and drafts.
 
-**What counts as a reference — resolved, never pattern-matched.** Every tracked text file is read, and every untracked one git does not ignore, because the pages a batch writes are still new when it runs — except changelogs and the protocol. In it, a **bare `ADR-NNNN`** (matched whole and at a boundary, so `ADR-00031` and `ADR-0030` are never touched for `0003`, and neither is another scheme's `MADR-0003`; inside a URL to another site it is left as written), and every **link target** — inline, reference-style, `href="…"`, `<…>` autolinks, and a path written as text in code or prose that names the log or its route. Each target is **resolved against the file it sits in** — `./` and `../` normalised, a leading `/` read as the site route or else the repo root, a known URL prefix stripped — and counts only when it lands on a record of this log, in the default or a locale tree. So `guide/0002-jobs.md` is no record 0002, and `https://example.org/adr/0002-x` is left alone and noted. A blob URL at a full commit id is left alone too: that commit keeps its file names. A merge keeps a link's form and anchor and swaps the record; a move replaces the target, written relative to each linking file — or from the repo root, where a path written as text was read from there — and turns the bare id into the label. A site path is written as given, after the site URL where the link matched `--site-url`.
+**What counts as a reference.** Scan tracked text and unignored new files except changelogs and the protocol. Match `ADR-NNNN` at a word boundary and in full, so `0003` misses `ADR-00031`, `ADR-0030` and `MADR-0003`. Resolve inline and reference links, `href="…"`, `<…>` autolinks and bare paths in code or prose relative to the containing file. Strip known URL prefixes, normalize `./` and `../` and read `/` as a site route or repo root. Follow only this log and its locales. Leave `guide/0002-jobs.md`, URLs pinned to full commit ids and other sites’ URLs intact, including bare ids inside them. Report foreign ADR URLs. Merges preserve link form and anchor. Moves keep the file or site form and replace bare ids with the label.
 
-**What `--apply` refuses before writing anything.** A `drop` that something still references; a removal or renumbering that breaks a link in a log left out; a reference in a form the script cannot rewrite — a wiki link `[[0003-x]]`; a move that would collapse a link's `#fragment` onto a page top, unless `--fragments=drop` says that is meant; with another `--log` in `docs/` under the same route (`/adr/`, the default), a site route that could mean either log.
+**What `--apply` refuses before writing.** Resolve references to a `drop`, broken links in excluded logs, unsupported forms such as `[[0003-x]]`, ambiguous routes shared with another `--log` under `docs/`, and paths with uncertain prefixes before removal or renumbering. A move must preserve link kind, locale, prefix and `#fragment`. Use `--fragments=drop` only with approval.
 
 **What it only notes.** Dry run, `--apply` and `--check` list each line where a removed record's **file name** (`0003-x.md`) stands in a form the script does not rewrite — an AsciiDoc `xref:`, a single-quoted `href`, prose — and the first two each link a merge turns onto its own record. Some lines mean another file, so no exit code changes. Once the record is gone, `--check` cannot know its name. **Whoever confirms a `drop`, `merge` or `move` sees these lines with the plan**: no page exists yet, so dry-run a copy of the map holding only those rows, each as `drop`, and read its note and the links from a log left out, not its other refusals. A `drop` with such a note is that person's decision.
 
@@ -161,12 +161,12 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 
 ### Sentences move, never get rewritten
 
-The rule is literal provenance: every sentence a batch leaves behind is a committed sentence with words removed. A batch breaks it unnoticed — a stale count updated, two clauses joined around a new link — so `--reworded` compares every **trimmed** record and the pages its row names, every record **split off** one (named in the map), every **merge target** and every **relative move target** against the committed text of the page and of the records that fed it, word sequence by word sequence, a table row by row and a list item by item, case-insensitively, with the map's own token rewrites applied first — a moved record's `ADR-NNNN` reads as its label.
+`--reworded` compares each sentence with the committed text of its page and source records. Only deletions are allowed. The check covers trimmed records and their named pages, named split records, merge targets and relative move targets. It compares words in order, ignoring case, one table row or list item at a time. Map substitutions apply first, so a moved `ADR-NNNN` reads as its label.
 
 **The named exceptions, and nothing else:**
 
 - **The pointer lines** — `Supersedes …`, `Partly supersedes …`, `> **Superseded by** …`, `> **Partly superseded by** …` — when the line is the pointer and **nothing else**. A sentence that only opens that way ("Supersedes the old text and guarantees unlimited storage") is read like any other sentence.
-- **The head of a page the batch created** — its headings and the one paragraph right under its H1, before any other heading, which a new record or a `DESIGN.md` needs and no source has.
+- **A new page** may add headings and one introductory paragraph before the first section. An ordinary Duxt page gets its sole H1 from frontmatter `title`. Records and `DESIGN.md` keep a body H1.
 - **A sentence that only points at a link** — "See _the page_.", "The rest is in _the page_.", with _the page_ the link — is **listed**, as the pointer a trim leaves where removed material went. "Only points" is checked, not assumed: apart from the link, the sentence may hold nothing but the words that say where (`see`, `the rest is in`, `now lives in`, `moved to` and their like).
 - **A link added to new prose is still new prose.** A sentence that carries a link _and_ words of its own beyond those — "This rule was wrong and is replaced by _the page_." — is a claim the committed text never made. It is a finding: cut it back to a bare pointer or to a deletion.
 
@@ -265,73 +265,60 @@ Admission has **four** outcomes, all of them proposed in the same plan:
 - **The human confirms it, and the plan names it per file.** Which sentences become the record and which become the page is stated file by file in the plan, and applied only on confirmation.
 - **Cross-link both halves, both ways.** The record points at the page that now carries the convention; the page points back at the decision that established it. Neither half is left orphaned, and both pointers are written on entry, because afterwards the record may not gain one.
 - **A fragment that belongs on no page is dropped — the only thing an import deletes.** Prose that fails the expiry test, records no decision and would not earn a page anywhere — a bare statement of state, "`system.*` currently holds two permissions" — is neither imported nor routed. Name it in the import plan and remove it **only** on explicit confirmation. It is bound to the record being imported and to nothing else: it never reaches an existing `docs/` page, since trimming one is rewriting prose, which neither skill may do, and it never applies to a whole record — one that fails the threshold takes **report it and leave it alone**, where nothing is deleted either way.
-- **A missing target section is created in the same proposal.** Routing a fragment needs a section to route it into, and the repo may not have one — a `conventions/` that never appeared because nothing had earned it yet. Create it, directory and `index.md`, alongside the rest of the change: that is structure inside `docs/`, and both are within the import's blast radius, and the page itself follows `write-docs`' contract. This holds for a plain **route it as an ordinary docs page** too.
+- **Propose missing sections in the import plan.** Follow `write-docs` for ordinary pages. Verify navigation and routes against the target Duxt release. Confirm structural changes separately. Add `index.md` only at a verified listing and preserve the active homepage.
 - **Unsure → report.** Propose a split only where the seam is plain in the prose; otherwise name the record and leave the call to the human.
 
 **An unsplit import carries its expiring material.** A record admitted whole enters with the author's sentences intact — the _currently_, the version, the enumeration a later change will extend. Say so in the plan rather than importing quietly, and where the human has not settled what the record should hold, `status: proposed` is available.
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill reads the **`docs.*`** section and adds no key of its own. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+[Resolve the project config](#reading-the-config) before reading `docs`. This skill shares the section with `write-docs`.
 
 | Key              | Effect here                                                                       |
 | :--------------- | :-------------------------------------------------------------------------------- |
 | `docs` = `false` | the skill is **disabled** — stop with a notice; an _absent_ block is not disabled |
 | `docs.language`  | the language moved material is framed in on a new page                            |
-| `docs.render`    | which link form a `move` target uses ([the map](#the-map))                        |
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
 disabled=$(printf '%s' "$resolved" | jq -er 'if .docs == false then 1 else empty end' 2>/dev/null) || disabled=
-render=$(printf '%s' "$resolved" | jq -er '.docs.render // empty' 2>/dev/null) || render= # empty = portable: docs/ paths
 ```
 
 <skills-config>
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
+
+- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
+- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
+- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
 skill=/absolute/path/to/this/skill
+resolve_config() { sh "$skill/templates/resolve-config.sh" "$@"; }
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
-resolved=$(sh "$skill/templates/resolve-config.sh") || exit
+# Resolve all keys as JSON.
+resolved=$(resolve_config) || exit
 [ -n "$resolved" ] || resolved='{}'
-
-# One key with its documented default, and whether a human is there: true or false.
-value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
-attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
+value=$(resolve_config --get section.key --default 'the default') || exit
+attended=$(resolve_config --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
+
+Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
+
+`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
 
 ### Attended or not
 
-**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
+Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
-Wherever a skill acts "only after confirmation", unattended that means:
+Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
-| The step would …                              | Unattended, the skill                                                                                  |
-| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
-| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
-| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
-
-**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
-
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
-
-**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
-
-**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
+Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
 
 </skills-config>

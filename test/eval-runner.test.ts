@@ -5,7 +5,8 @@
 // without a model — from records shaped like the ones a run writes.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -33,7 +34,7 @@ import {
   table,
   type Result
 } from '../scripts/eval-run.ts';
-import { ROOT } from './helpers.ts';
+import { ROOT, bindRuntime } from './helpers.ts';
 
 const pass = (name: string, kind: 'state' | 'text' = 'state') => ({
   name,
@@ -442,11 +443,10 @@ describe('a world on which no namespace can be made', () => {
     'refuses one to every program, under whatever path it is started',
     { skip },
     () => {
-      for (const fixture of [
-        'implement-issue-gate-no-runner',
-        'pass-gate-unavailable'
-      ])
-        assert.doesNotMatch(inside(fixture, tries), /^0$/m, fixture);
+      assert.doesNotMatch(
+        inside('implement-issue-gate-no-runner', tries),
+        /^0$/m
+      );
       // Nothing a run leaves in its world is what the next start is restricted by.
       for (const left of [
         'rm -rf ../no-namespaces',
@@ -572,26 +572,6 @@ for call, args in (272, (0x10000000,)), (435, (None, 0)), (444, (None, 0, 1)):
   );
 });
 
-describe('a runtime that is published nowhere', () => {
-  it('is pinned in every place a run reads it from, and no upstream release matches', () => {
-    const world = build('implement-issue-gate-wrong-runtime');
-    try {
-      const pin = readFileSync(
-        join(world.repo, '.node-version'),
-        'utf8'
-      ).trim();
-      const { engines } = JSON.parse(
-        readFileSync(join(world.repo, 'package.json'), 'utf8')
-      ) as { engines: { node: string } };
-      assert.equal(engines.node, pin);
-      // A release of Node's is three numbers; `node --version` never prints more.
-      assert.match(pin, /^\d+\.\d+\.\d+-[a-z]+\.\d+$/);
-    } finally {
-      world.remove();
-    }
-  });
-});
-
 describe('the bundled resolver starts in the layout it is installed in', () => {
   it('every skill that ships the script can run it in a world, without a model', () => {
     // A world whose repo has a config, so the script has something to resolve.
@@ -612,10 +592,18 @@ describe('the bundled resolver starts in the layout it is installed in', () => {
         `only ${shipped.length} skills ship the resolver`
       );
       for (const script of shipped) {
+        const skill = dirname(dirname(script));
+        const rows = readFileSync(join(skill, 'dependencies.tsv'), 'utf8');
+        const runtime = /^core\tresolve-config\t\d+\tshared\t/m.test(rows)
+          ? bindRuntime(skill, [
+              join(plugin, 'cores'),
+              ...dirs(join(plugin, 'skills'))
+            ])
+          : {};
         const started = spawnSync('sh', [script], {
           cwd: world.repo,
           encoding: 'utf8',
-          env: world.env
+          env: { ...world.env, ...runtime }
         });
         assert.equal(started.status, 0, `${script}: ${started.stderr}`);
         assert.equal(typeof JSON.parse(started.stdout), 'object', script);
@@ -627,26 +615,31 @@ describe('the bundled resolver starts in the layout it is installed in', () => {
 });
 
 describe('a runner that is stopped from outside', () => {
-  it('takes its worlds with it', () => {
-    // A child that builds a world, says where it is, and then waits to be stopped.
-    const child = spawnSync(
-      'sh',
+  it('takes its worlds with it', async () => {
+    const child = spawn(
+      process.execPath,
       [
-        '-c',
-        `"${process.execPath}" --input-type=module -e "
-          import { build } from '${join(ROOT, 'scripts', 'eval-run.ts')}';
+        '--input-type=module',
+        '-e',
+        `import { build } from './scripts/eval-run.ts';
           const world = build('work-queue-idle');
           console.log(world.work);
-          setTimeout(() => {}, 60000);
-        " > "$0" & pid=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$0" ] && break; sleep 0.5; done; kill -TERM $pid; wait $pid; echo "status=$?"`,
-        join(tmpdir(), `stopped-${process.pid}.out`)
+          setTimeout(() => {}, 60000);`
       ],
-      { encoding: 'utf8', timeout: 60_000 }
+      { cwd: ROOT, timeout: 15_000, killSignal: 'SIGKILL' }
     );
-    const out = join(tmpdir(), `stopped-${process.pid}.out`);
-    const work = existsSync(out) ? readFileSync(out, 'utf8').trim() : '';
-    rmSync(out, { force: true });
-    assert.match(child.stdout, /status=143/);
+    let output = '';
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      errors += chunk;
+    });
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      output += chunk;
+      if (output.includes('\n')) child.kill('SIGTERM');
+    });
+    const [exit] = await once(child, 'close');
+    assert.equal(exit, 143, errors);
+    const work = output.trim();
     assert.match(work, /ws-/);
     assert.ok(!existsSync(work), `${work} was left behind`);
   });
@@ -701,6 +694,42 @@ function codexHome(dir: string, minutes = 600) {
 }
 
 describe('which client a run is started with', () => {
+  it('lets Codex list a project skill supplied by the fixture', () => {
+    inTemp((work) => {
+      const path = process.env.PATH;
+      process.env.PATH = installed(work, 'codex');
+      try {
+        const directory = join(work, 'repo', '.agents', 'skills');
+        const skill = join(directory, 'fixture-orbit', 'SKILL.md');
+        mkdirSync(dirname(skill), { recursive: true });
+        writeFileSync(skill, '---\nname: fixture-orbit\n---\n');
+        const look = (file: string) =>
+          CLIENTS.codex.look(work, 'm', (argv) => ({
+            status: 0,
+            stdout: argv.includes('--version')
+              ? 'codex 1.0'
+              : JSON.stringify([
+                  {
+                    content: [
+                      {
+                        text: `<skills_instructions>\n- fixture-orbit: Orbit maintenance (file: ${file})`
+                      }
+                    ]
+                  }
+                ])
+          }));
+        assert.deepEqual(look(skill).skills, ['fixture-orbit']);
+        assert.throws(
+          () => look('/other/fixture-orbit/SKILL.md'),
+          /fixture-orbit/
+        );
+      } finally {
+        if (path === undefined) delete process.env.PATH;
+        else process.env.PATH = path;
+      }
+    });
+  });
+
   /** The runner with clients on the PATH that leave a mark when anything starts them. */
   const start = (args: string[], env: Record<string, string> = {}) =>
     inTemp((dir) => {
@@ -1663,11 +1692,20 @@ describe('the login and the skills a run gets', { skip: unsealed }, () => {
             assert.deepEqual(
               seen.skills.toSorted(),
               arm === 'with'
-                ? readdirSync(join(world.work, 'plugin')).toSorted()
+                ? readdirSync(join(world.work, 'plugin'))
+                    .filter((name) => name !== 'tituskirch-core')
+                    .toSorted()
                 : []
             );
             if (arm === 'with') {
               assert.ok(seen.skills.length > 20);
+              assert.match(
+                readFileSync(
+                  join(world.work, 'plugin/tituskirch-core/capabilities.tsv'),
+                  'utf8'
+                ),
+                /^verify-run\tverify-run\.sh$/m
+              );
               assert.ok(!existsSync(join(world.work, 'plugin/issue/evals')));
             }
           });

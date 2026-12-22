@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
 # The documentation site, tituskirch-skills.duxt.page. Pull requests check the
-# changed docs and the release lines. Main builds publish the lines and main.
+# checkout. Main builds publish the release lines and main.
 name: Site
 
 on:
@@ -19,8 +19,12 @@ on:
       - '.github/workflows/site.yml'
   workflow_call:
     secrets:
-      BWS_ACCESS_TOKEN:
-        required: true
+      CLOUDFLARE_API_TOKEN:
+        description: Required by the main-only Publish job. Group builds use no token.
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: Required by the main-only Publish job. Group builds use no token.
+        required: false
   # After a rotated token, or to bring a docs change on `main` online again.
   workflow_dispatch:
 
@@ -36,7 +40,9 @@ permissions:
 jobs:
   build:
     name: Build
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (github.event_name != 'merge_group' || github.event.merge_group.base_ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -46,27 +52,43 @@ jobs:
         id: checkout
         with:
           # Read main when the queued build starts, even for an older event.
-          ref: ${{ github.ref == 'refs/heads/main' && 'main' || '' }}
+          ref: ${{ github.event_name == 'merge_group' && github.sha || github.ref == 'refs/heads/main' && 'main' || '' }}
           # The pages show when they were last changed, read from the history.
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Plan group site checks
+        id: group-paths
+        if: github.event_name == 'merge_group'
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: >-
+          bash scripts/merge-group-paths.sh
+          ':(glob)docs/**'
+          ':(glob)apps/www/**'
+          .github/workflows/site.yml
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         with:
           package_json_file: apps/www/package.json
 
       - uses: actions/setup-node@v7
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         with:
           node-version-file: .nvmrc
 
       - name: Install dependencies
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         working-directory: apps/www
         run: pnpm install --frozen-lockfile
 
       - name: Generate the pages
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         working-directory: apps/www
         env:
-          DOCS_SOURCE: ${{ github.event_name == 'pull_request' && 'checkout' || 'releases' }}
+          DOCS_SOURCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'checkout' || 'releases' }}
         run: pnpm generate
 
       - name: Check the release lines
@@ -74,10 +96,27 @@ jobs:
         working-directory: apps/www
         env:
           DOCS_SOURCE: releases
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Skip only when the diff from the PR's merge base succeeds and is empty for these paths.
+          if [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]] &&
+            git diff --quiet --merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA" -- \
+              ':(top)apps/www/' ':(top).github/workflows/site.yml'; then
+            echo 'Skipping the release-line build because the site app and workflow are unchanged.'
+          else
+            pnpm generate
+          fi
+
+      - name: Check the group release lines
+        if: github.event_name == 'merge_group' && steps.group-paths.outputs.applicable == 'true'
+        working-directory: apps/www
+        env:
+          DOCS_SOURCE: releases
         run: pnpm generate
 
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         with:
           name: site
           path: apps/www/.output/public
@@ -89,7 +128,7 @@ jobs:
   publish:
     name: Publish
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -117,18 +156,10 @@ jobs:
           name: site
           path: apps/www/.output/public
 
-      - name: Read the Cloudflare token
-        id: token
-        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
-        with:
-          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
-          cloud_region: eu
-          set_env: false
-          secrets: |
-            ac15089f-877b-4eb8-abed-b51d00627027 > CLOUDFLARE_API_TOKEN
-
       - name: Upload to Cloudflare
         working-directory: apps/www
         env:
-          CLOUDFLARE_API_TOKEN: ${{ steps.token.outputs.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # The token cannot look the account up.
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm run deploy

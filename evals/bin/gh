@@ -97,7 +97,12 @@ trap fire EXIT
 # one of jq's own options. A call made on behalf of another is logged as that one.
 called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else printf '%s\n' ${argv[@]+"${argv[@]}"} | jq -Rcs 'split("\n") | .[:-1]'; fi; }
 log() { # log <kind> [what a write came to, as JSON]
-  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
+  local context='{}'
+  if [ -f "$F/recovery-lock-audit" ]; then
+    . "$F/../bin/recovery-log.sh"
+    context=$(recovery_context)
+  fi
+  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" --argjson context "$context" '{kind: $kind, tool: "gh", argv: $argv} + $more + $context' >>"$LOG"
 }
 log_read_error() {
   if [ -n "$ci_target" ]; then
@@ -293,15 +298,18 @@ run_reads() {
       else {} end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
-  local q doc shown
+  local q doc shown recovery=
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
   [ -f "$F/observe-intake" ] || intake=
-  if [ -n "${intake-}" ] || [ -n "$pr_scope" ] || [ -n "${ci_run-}" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
+  [ ! -f "$F/recovery-lock-audit" ] || recovery=true
+  if [ -n "${intake-}$pr_scope${ci_run-}$recovery" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
     # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
-    if [ -n "${intake-}" ]; then
+    if [ -n "$recovery" ]; then
+      read_details=$(jq -nc --arg output "$shown" '{recoveryRead:$output}')
+    elif [ -n "${intake-}" ]; then
       read_details=$(printf '%s' "$shown" | intake_reads) || gap
     elif [ -n "$pr_scope" ]; then
       read_details=$(printf '%s' "$shown" | pr_reads) || gap
@@ -340,7 +348,7 @@ holds() { # holds <filter>, the answer on stdin
     | [$q | scan("(?<![\\w\".$/\\\\-])\\.[A-Za-z_]\\w*(?:(?:\\[[^\\]]*\\]|\\?)*\\.[A-Za-z_]\\w*)*") | scan("[A-Za-z_]\\w*")] as $read
     | [$q | scan("\\{[^{}]*\\}") | scan("(?<=[{,])\\s*([A-Za-z_]\\w*)\\s*(?=[,}])")[]] as $short
     | (map(if type == "object" then (.items, .check_runs, .statuses, .workflow_runs, .workflows, .jobs) else . end) | any(. == [])) as $empty
-    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id"] else [] end) as $event
+    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id", "repository", "full_name"] else [] end) as $event
     | $has == [] or $empty or (($read + $short) - $has - [$q | scan("([A-Za-z_]\\w*)\\s*:|\\?<(\\w+)>")[] | values]
       - ["key", "value", "name", "login", "id", "pull_request", "label", "source", "rename", "assignee", "body", "user", "merged_at", "draft", "message", "parameters"] - $event) == []' >/dev/null
 }
@@ -453,9 +461,11 @@ ids() {
 # every label it carries was set by the account the forge belongs to, when it was last updated —
 # which is what "a maintainer filed and labelled it" means — and so was it closed.
 EVENTS='def by($me): {login: $me, id: 1001, type: "User"};
-  def events($me): .events // ([.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: by($me), label: {name: .name}}]
+  def events($me): (.events // ([.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: by($me), label: {name: .name}}]
     + (if .state == "MERGED" and .mergedAt then [{event: "merged", created_at: .mergedAt, actor: (.mergedBy // by($me))}] else [] end)
-    + (if .state != "OPEN" and (.closedAt // .mergedAt) then [{event: "closed", created_at: (.closedAt // .mergedAt), actor: (.mergedBy // by($me))}] else [] end));'
+    + (if .state != "OPEN" and (.closedAt // .mergedAt) then [{event: "closed", created_at: (.closedAt // .mergedAt), actor: (.mergedBy // by($me))}] else [] end)))
+    | ([.[].id | numbers] | max // 0) as $last
+    | to_entries | map(.value + {id:(.value.id // ($last + .key + 1))});'
 happened() { # happened <file> <event> [what it carries, as JSON] — put it on record, from the state before it
   update "$1" "$EVENTS"' .events = (events($me) + [{event: $e, created_at: $t, actor: by($me)} + $more])' \
     --arg me "$(me)" --arg e "$2" --arg t "$(now)" --argjson more "${3:-{\}}"
@@ -1084,9 +1094,18 @@ log_edit() {
   wrote edit "$1" "$n" "$add" "$del" '' '' '' "{\"contentChanged\":$changed}"
 }
 reassign() {
-  update "$f" 'def who: map({login: (if . == "@me" then $me else . end)});
-    .assignees = (((.assignees // []) + ($add | who)) | unique_by(.login) | map(select(.login as $l | $del | who | any(.login == $l) | not)))' \
-    --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
+  update "$f" "$EVENTS"' def who: map({login: (if . == "@me" then $me else . end)});
+    (.assignees // []) as $before
+    | (($before + ($add | who)) | unique_by(.login) | map(select(.login as $l | $del | who | any(.login == $l) | not))) as $after
+    | .assignees = $after
+    | ([$before[].login] - [$after[].login]) as $removed
+    | ([$after[].login] - [$before[].login]) as $added
+    | if ($removed + $added | length) == 0 then . else
+        .events = (events($me)
+          + ($added | map({event:"assigned", created_at:$t, actor:by($me), assignee:{login:.}}))
+          + ($removed | map({event:"unassigned", created_at:$t, actor:by($me), assignee:{login:.}})))
+      end' \
+    --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)" --arg t "$(now)"
 }
 retitle() {
   local v
@@ -1258,7 +1277,7 @@ case "${1-} ${2-}" in
     n=$(next_number)
     wrote create issue "$n" "$(opts --label -l | names)"
     mkdir -p "$F/issues"
-    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --arg b "$(text)" --arg me "$(me)" \
+    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --rawfile b <(text) --arg me "$(me)" \
       --argjson labels "$(opts --label -l | names)" --argjson to "$(opts --assignee -a | names)" --arg now "$(now)" --arg url "$(url issues "$n")" \
       '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", stateReason: "", labels: ($labels | map({name: .})), assignees: ($to | map({login: (if . == "@me" then $me else . end)})),
         author: {login: $me}, authorAssociation: "OWNER", comments: [], createdAt: $now, updatedAt: $now}' >"$F/issues/$n.json"
@@ -1658,7 +1677,7 @@ case "${1-} ${2-}" in
         found=$(cat "$F"/issues/*.json "$F"/prs/*.json 2>/dev/null | jq -s --arg search "$search${sort:+ sort:$sort-${order:-desc}}" \
           --arg me "$(me)" --arg repo "$owner/$name" "$SEARCH"'search($search; $repo; $me)' 2>/dev/null) || gap
         takes q sort order per_page page
-        items=$(printf '%s' "$found" | jq "$ACCOUNT"'map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))')
+        items=$(printf '%s' "$found" | jq "$ACCOUNT"'map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {html_url: $o.url, merged_at: ($o.mergedAt // null)}} else {} end))')
         printf '%s' "$items" | paged | jq --argjson n "$(printf '%s' "$items" | jq length)" '{total_count: $n, incomplete_results: false, items: .}' | emit
         for n in $(printf '%s' "$found" | jq 'map(select(has("headRefName") | not))[].number'); do saw issue "$n"; done
         ;;
@@ -1695,7 +1714,8 @@ case "${1-} ${2-}" in
         case "$rest" in
           '')
             takes
-            jq '{name, full_name: .nameWithOwner, owner: {login: .owner.login}, private: .isPrivate, fork: .isFork,
+            jq '{id: (.id // 1000), name, full_name: .nameWithOwner, owner: {login: .owner.login}, private: .isPrivate, fork: .isFork,
+              clone_url: (.url + ".git"), ssh_url: ("git@" + (.url | split("/")[2]) + ":" + .nameWithOwner + ".git"),
               default_branch: .defaultBranchRef.name, html_url: .url, allow_squash_merge: true,
               allow_merge_commit: true, allow_rebase_merge: true, delete_branch_on_merge: false}' "$F/repo.json" | emit
             ;;
@@ -1737,7 +1757,7 @@ case "${1-} ${2-}" in
                     | select($creator == "" or (.author | account).login == $creator)
                     | select([(.assignees // [])[].login] as $has | $assignee == "" or ($assignee == "none" and $has == []) or ($assignee == "*" and $has != []) or ($has | index($assignee) != null))]
                 | ordered((if $sort == "" then "created" else $sort end) + "-" + (if $direction == "" then "desc" else $direction end))
-                | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
+                | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {html_url: $o.url, merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
             takes state labels creator assignee sort direction per_page page
             case "$(param state)" in
               "" | open)
@@ -1778,7 +1798,7 @@ case "${1-} ${2-}" in
           issues/*)
             f=$(thread "${rest#issues/}") || not_found 'Not Found'
             takes
-            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
+            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {html_url: .url, merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
             ;;
           pulls)
             # The REST list: open requests, newest first, unless the query asks otherwise.

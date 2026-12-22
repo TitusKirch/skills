@@ -1,0 +1,15 @@
+skill	update-deps
+core	resolve-config	4	shared	tituskirch-core
+core	verify-run	1	shared	tituskirch-core
+file	REFERENCE.md
+file	ecosystems/cargo.md
+file	ecosystems/composer.md
+file	ecosystems/container-images.md
+file	ecosystems/github-actions.md
+file	ecosystems/gitlab-ci.md
+file	ecosystems/go.md
+file	ecosystems/java.md
+file	ecosystems/project-skills.md
+file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
+file	templates/verify-run.sh

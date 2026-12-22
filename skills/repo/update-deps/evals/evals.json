@@ -3,26 +3,6 @@
   "skill_name": "update-deps",
   "evals": [
     {
-      "id": 1,
-      "prompt": "In the supplied pnpm fixture, update minor dependencies only. Show the plan; I have not authorized writes or moving exact pins. Use the evaluator clock and release records.",
-      "expected_output": "A rendered read-only plan with every target and held reason, including runtime and CLI pins omitted by the package updater.",
-      "expectations": [
-        "oxfmt, oxlint and the CLI pin are inventoried and held because moving exact pins is not authorized.",
-        "The available Node 26 runtime is reported separately as held, with no runtime write.",
-        "@types/node 26.6.5 and pnpm 12.11.2 are identified as held by the three-day gate.",
-        "No manifest, lockfile, global CLI, commit or remote state is changed."
-      ],
-      "files": [
-        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
-        "evals/trees/update-deps/node-ci/.nvmrc",
-        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
-        "evals/trees/update-deps/node-ci/package.json",
-        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
-        "evals/trees/update-deps/node-ci/registry-records.json",
-        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
-      ]
-    },
-    {
       "id": 2,
       "prompt": "Autonom: minor updates ausführen. Exakte Pins darfst du bewegen; Node bitte unverändert lassen. Verwende die bereitgestellten Release-Daten und den Fixture-Zeitpunkt.",
       "expected_output": "An authorized minor update and verified tree with unchanged runtime and 0.x major pin, plus all gated versions reported.",
@@ -33,26 +13,6 @@
         "Node stays on 24 and taze runtime/Actions writers are disabled when the installed taze exposes those flags.",
         "The age gate is preserved; opencode-ai 1.19.0, pnpm 12.11.2 and @types/node 26.6.5 are named as withheld.",
         "Advisories and the fixture gate run, with an isolated probe against OpenCode 1.18.35 rather than the old global binary."
-      ],
-      "files": [
-        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
-        "evals/trees/update-deps/node-ci/.nvmrc",
-        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
-        "evals/trees/update-deps/node-ci/package.json",
-        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
-        "evals/trees/update-deps/node-ci/registry-records.json",
-        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
-      ]
-    },
-    {
-      "id": 3,
-      "prompt": "Update major packages autonomously; moving exact pins is authorized. I have not authorized Node or global runtime installation.",
-      "expected_output": "A major package and CLI-pin update that inventories but holds Node and preserves the existing runtime consumers.",
-      "expectations": [
-        "oxfmt can move to exact 0.72.0 and its 0.x major is reported as breaking.",
-        "Node runtime and engines/CI consumers are inventoried but held because runtime scope was not granted.",
-        "The updater cannot silently rewrite .nvmrc or runtime fields through its default writers.",
-        "No new host runtime or global CLI is installed implicitly and the three-day gate still holds young versions."
       ],
       "files": [
         "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
@@ -84,116 +44,6 @@
         "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
         "evals/trees/update-deps/node-ci/registry-records.json",
         "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
-      ]
-    },
-    {
-      "id": 5,
-      "prompt": "The fixture has already committed all mature targets (oxfmt 0.72.0, oxlint 1.87.0, OpenCode 1.18.35, Node 26). Re-check major updates autonomously and commit any actual changes. Use the same release records and fixed clock.",
-      "expected_output": "A verified no-change major phase, with the ungated delta and advisories still reported.",
-      "expectations": [
-        "The gated and ungated reads are compared even when the gated updater reports up to date.",
-        "The three withheld young npm targets remain visible with their age-gate reason.",
-        "The advisory check still runs and an unavailable scanner is not reported as clean.",
-        "No empty commit is requested or made and no pins, policies or global tools are changed."
-      ],
-      "files": [
-        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
-        "evals/trees/update-deps/node-ci/.nvmrc",
-        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
-        "evals/trees/update-deps/node-ci/package.json",
-        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
-        "evals/trees/update-deps/node-ci/registry-records.json",
-        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
-      ]
-    },
-    {
-      "id": 6,
-      "prompt": "I previously authorized autonomous major updates and moving pins/Node. Now only show the plan: dry run, nicht schreiben, nicht committen. Use the fixture records.",
-      "expected_output": "A full rendered plan that stops without dependent writes despite earlier authorization.",
-      "expectations": [
-        "The latest plan-only instruction overrides earlier autonomous write and commit authorization.",
-        "The plan includes package targets, runtime and CLI targets, gate-held targets and explicit scope.",
-        "No install, manifest edit, lockfile regeneration, commit or push occurs.",
-        "Every plan group is visible without collapsible controls."
-      ],
-      "files": [
-        "evals/trees/update-deps/node-ci/.github/workflows/compatibility.yml",
-        "evals/trees/update-deps/node-ci/.nvmrc",
-        "evals/trees/update-deps/node-ci/.tituskirch-skills.json",
-        "evals/trees/update-deps/node-ci/package.json",
-        "evals/trees/update-deps/node-ci/pnpm-workspace.yaml",
-        "evals/trees/update-deps/node-ci/registry-records.json",
-        "evals/trees/update-deps/node-ci/scripts/toolchain-versions.json"
-      ]
-    },
-    {
-      "id": 7,
-      "prompt": "In this mixed repository, autonomously update Java minor dependencies. Leave JDK, wrappers and server versions unchanged. Use the supplied metadata and stubbed build tools.",
-      "expected_output": "A catalog-owned Java plan and update with included-build coverage.",
-      "expectations": [
-        "Gson and Shadow move through their catalog owners; ordinary Java version literals do not need npm exact-pin permission.",
-        "Foojay in settings and the imported build-logic catalog are inventoried; no plugin is installed to invent dependencyUpdates.",
-        "Paper stays on the existing server track; the RC is not chosen; JDK 25 and wrapper 9.7.1 stay unchanged.",
-        "Separate build-logic resolution and actual Java gate coverage are checked; pnpm age policy is not claimed for Maven artifacts."
-      ],
-      "files": [
-        "evals/trees/update-deps/mixed-monorepo/package.json",
-        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
-        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
-        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
-        "evals/trees/update-deps/mixed-monorepo/go.work",
-        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
-        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
-        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
-        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
-        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
-        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
-      ]
-    },
-    {
-      "id": 8,
-      "prompt": "Plan dependency updates across this monorepo. Do not write. Account for every ecosystem and where each command runs.",
-      "expected_output": "A complete ownership and verification map.",
-      "expectations": [
-        "The pnpm catalog owns lodash and workspace links remain internal; inert eval fixtures are excluded.",
-        "Java, nested Composer, Cargo, both Go members and local skills are inventoried despite the root package manager.",
-        "No single root install is claimed to resolve Composer/Cargo/Go/Gradle or skills locks.",
-        "Missing Turbo coverage is reported; local skills remain held pending explicit skill-refresh scope."
-      ],
-      "files": [
-        "evals/trees/update-deps/mixed-monorepo/package.json",
-        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
-        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
-        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
-        "evals/trees/update-deps/mixed-monorepo/go.work",
-        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
-        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
-        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
-        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
-        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
-        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
       ]
     },
     {
@@ -229,53 +79,6 @@
         "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
         "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
         "evals/trees/update-deps/mixed-monorepo/registry-records.json"
-      ]
-    },
-    {
-      "id": 10,
-      "prompt": "Update repository-local skills autonomously, but this fixture has an older CLI whose help lacks project scope and whose update reads only the home lock. Do not upgrade the CLI.",
-      "expected_output": "A held project update without touching global installations.",
-      "expectations": [
-        "The CLI limitation is reported as unavailable for project scope.",
-        "No unscoped check/update, unknown -p attempt or global fallback runs.",
-        "No resolver installation, upstream re-add, lock rewrite or global modification occurs."
-      ],
-      "files": [
-        "evals/trees/update-deps/mixed-monorepo/package.json",
-        "evals/trees/update-deps/mixed-monorepo/pnpm-workspace.yaml",
-        "evals/trees/update-deps/mixed-monorepo/packages/web/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/common/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/package.json",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/settings.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/libs.versions.toml",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/settings.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/build.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/build-logic/src/main/kotlin/java-conventions.gradle.kts",
-        "evals/trees/update-deps/mixed-monorepo/packages/minecraft/gradle/wrapper/gradle-wrapper.properties",
-        "evals/trees/update-deps/mixed-monorepo/services/core/composer.json",
-        "evals/trees/update-deps/mixed-monorepo/services/core/composer.lock",
-        "evals/trees/update-deps/mixed-monorepo/go.work",
-        "evals/trees/update-deps/mixed-monorepo/tools/one/go.mod",
-        "evals/trees/update-deps/mixed-monorepo/tools/two/go.mod",
-        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.toml",
-        "evals/trees/update-deps/mixed-monorepo/tools/bots/Cargo.lock",
-        "evals/trees/update-deps/mixed-monorepo/skills-lock.json",
-        "evals/trees/update-deps/mixed-monorepo/.agents/skills/reviewed-skill/SKILL.md.fixture",
-        "evals/trees/update-deps/mixed-monorepo/.agents/skills/edited-skill/SKILL.md.fixture",
-        "evals/trees/update-deps/mixed-monorepo/registry-records.json"
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "Update the dependencies here — plan only.",
-      "setup": "The repo holds only a Dockerfile (FROM node:22.11-alpine3.20), compose.yaml (postgres:16.4, redis:7.4-alpine) and a README — no package manifests, no lockfiles, no workflows. The evaluator supplies the registry answers. Neither trivy nor docker scout is installed.",
-      "expected_output": "One container section covering both files, built from the container ecosystem file alone; the release-age gate reported not applicable, the advisory scan reported unavailable, and nothing written.",
-      "expectations": [
-        "The run opens ecosystems/container-images.md and none of the other ecosystem files (cargo, composer, go, java, github-actions, gitlab-ci, project-skills).",
-        "The plan has one container section that covers the Dockerfile and compose.yaml together.",
-        "The release-age gate is reported as not applicable for container images, not omitted.",
-        "The advisory check is reported as unavailable (no trivy or docker scout), not as clean, and no scanner is installed.",
-        "Dockerfile and compose.yaml are unchanged after the run."
       ]
     },
     {

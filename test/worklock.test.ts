@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,15 +21,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { boundByPermissions, ROOT } from './helpers.ts';
+
+// A terminal of the machine running the tests would otherwise be recorded in their locks.
+delete process.env.HC_TERMINAL_ID;
 
 const SCRIPT = join(ROOT, 'scripts', 'worklock.sh');
 const HOUR = 3600;
 
-/** A fresh repository with one commit. */
-function makeRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'worklock-'));
+// Build the initial commit once. Locks and linked worktrees mutate .git,
+// so each run takes a complete copy before it starts.
+function initialRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'worklock-seed-'));
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: dir, stdio: 'pipe', encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
@@ -46,7 +51,15 @@ function makeRepo(): string {
   return dir;
 }
 
-/** …and one that is removed when the test is done. */
+const seed = initialRepo();
+after(() => rmSync(seed, { recursive: true, force: true }));
+
+function makeRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'worklock-'));
+  cpSync(seed, dir, { recursive: true });
+  return dir;
+}
+
 function repo<T>(use: (dir: string) => T): T {
   const dir = makeRepo();
   try {
@@ -63,6 +76,16 @@ interface Said {
   err: string;
 }
 
+// Exercise both explicit and default lease windows.
+const fixedWindow = { WORKLOCK_STALE_AFTER: String(4 * HOUR) };
+const defaultWindow = { WORKLOCK_STALE_AFTER: '' };
+const lockEnv = (dir: string) => ({
+  ...process.env,
+  XDG_CONFIG_HOME: join(dir, 'xdg'),
+  TITUSKIRCH_SKILLS_PROFILE: undefined,
+  ...fixedWindow
+});
+
 /** One call of the script in `cwd`, under `shell`. */
 function lock(
   cwd: string,
@@ -74,7 +97,7 @@ function lock(
   const done = spawnSync(shell, [...before, SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, WORKLOCK_STALE_AFTER: '', ...env }
+    env: { ...lockEnv(cwd), ...env }
   });
   return {
     status: done.status,
@@ -142,13 +165,8 @@ describe('one run holds a lock, and only that run gives it back', () => {
         'released'
       );
       assert.ok(!existsSync(lockDir(dir, 'implement', '42.lock')));
-      assert.deepEqual(
-        [
-          lock(dir, ['judge', 'implement:42']).status,
-          lock(dir, ['judge', 'implement:42']).verdict
-        ],
-        [0, 'free']
-      );
+      const free = lock(dir, ['judge', 'implement:42']);
+      assert.deepEqual([free.status, free.verdict], [0, 'free']);
     });
   });
 
@@ -160,41 +178,48 @@ describe('one run holds a lock, and only that run gives it back', () => {
     });
   });
 
-  it('of eight runs that reach for one lock at once, exactly one gets it', async () => {
-    const dir = makeRepo();
-    try {
-      const codes = await Promise.all(
-        Array.from(
-          { length: 8 },
-          (_, n) =>
-            new Promise<number | null>((done) => {
-              const child = spawn(
-                'sh',
-                [SCRIPT, 'acquire', 'review:7', `run-${n}`],
-                {
-                  cwd: dir,
-                  stdio: 'ignore',
-                  env: { ...process.env, WORKLOCK_STALE_AFTER: '' }
-                }
-              );
-              child.on('close', done);
-            })
-        )
-      );
-      assert.equal(
-        codes.filter((code) => code === 0).length,
-        1,
-        JSON.stringify(codes)
-      );
-      assert.equal(
-        codes.filter((code) => code === 10).length,
-        7,
-        JSON.stringify(codes)
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  for (const name of ['review:7', 'supervisor']) {
+    it(`of eight starts contesting ${name}, exactly one wins`, async () => {
+      const dir = makeRepo();
+      try {
+        const codes = await Promise.all(
+          Array.from(
+            { length: 8 },
+            (_, n) =>
+              new Promise<number | null>((done) => {
+                const child = spawn(
+                  'sh',
+                  [
+                    SCRIPT,
+                    'acquire',
+                    name,
+                    name === 'supervisor' ? `run-${n % 2}` : `run-${n}`
+                  ],
+                  {
+                    cwd: dir,
+                    stdio: 'ignore',
+                    env: { ...lockEnv(dir), ...defaultWindow }
+                  }
+                );
+                child.on('close', done);
+              })
+          )
+        );
+        assert.equal(
+          codes.filter((code) => code === 0).length,
+          1,
+          JSON.stringify(codes)
+        );
+        assert.equal(
+          codes.filter((code) => code === 10).length,
+          7,
+          JSON.stringify(codes)
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('a silent uutils mkdir success leaves the lock with the run that created it', () => {
     repo((dir) => {
@@ -335,20 +360,16 @@ esac`,
   it('one hour old is held, five hours old is orphaned — under the default of four', () => {
     repo((dir) => {
       planted(dir, ['implement', '42.lock'], HOUR);
-      assert.deepEqual(
-        [
-          lock(dir, ['judge', 'implement:42']).status,
-          lock(dir, ['judge', 'implement:42']).verdict
-        ],
-        [10, 'held']
-      );
+      const held = lock(dir, ['judge', 'implement:42'], defaultWindow);
+      assert.deepEqual([held.status, held.verdict], [10, 'held']);
+      assert.match(held.out, /\nwindow=14400\n/);
     });
     repo((dir) => {
       planted(dir, ['implement', '42.lock'], 5 * HOUR);
-      const first = lock(dir, ['judge', 'implement:42']);
+      const first = lock(dir, ['judge', 'implement:42'], defaultWindow);
       assert.deepEqual([first.status, first.verdict], [11, 'orphaned']);
       assert.match(first.out, /\nremove=rm -rf '/);
-      const second = lock(dir, ['judge', 'implement:42']);
+      const second = lock(dir, ['judge', 'implement:42'], defaultWindow);
       assert.deepEqual(
         [second.status, second.verdict],
         [first.status, first.verdict]
@@ -356,7 +377,7 @@ esac`,
     });
   });
 
-  it('the window follows work.lock.staleAfter of the repo, and the override', () => {
+  it('a retired setting cannot shorten a live lease, while a command override still works', () => {
     repo((dir) => {
       planted(dir, ['implement.lock'], HOUR);
       assert.equal(
@@ -373,9 +394,9 @@ esac`,
         join(dir, '.tituskirch-skills.json'),
         JSON.stringify({ work: { lock: { staleAfter: 1800 } } })
       );
-      const read = lock(dir, ['judge', 'implement']);
-      assert.equal(read.verdict, 'orphaned', read.out);
-      assert.match(read.out, /\nwindow=1800\n/);
+      const read = lock(dir, ['judge', 'implement'], defaultWindow);
+      assert.equal(read.verdict, 'held', read.out);
+      assert.match(read.out, /\nwindow=14400\n/);
 
       // A native Windows jq ends its lines in CRLF unless it is told -b.
       const real = execFileSync('sh', ['-c', 'command -v jq'], {
@@ -397,9 +418,10 @@ exit $status
         { mode: 0o755 }
       );
       const windows = lock(dir, ['judge', 'implement'], {
+        ...defaultWindow,
         PATH: `${bin}:${process.env.PATH ?? ''}`
       });
-      assert.match(windows.out, /\nwindow=1800\n/);
+      assert.match(windows.out, /\nwindow=14400\n/);
     });
   });
 
@@ -602,11 +624,33 @@ describe('a lock is named, and the name decides where it lives', () => {
           lock(second, ['acquire', 'implement:42', 'run-b']).verdict,
           'held'
         );
+        assert.equal(lock(dir, ['acquire', 'supervisor', 'direct']).status, 0);
+        assert.equal(
+          lock(second, ['acquire', 'supervisor', 'workspace']).status,
+          10
+        );
+        assert.equal(
+          lock(second, ['release', 'supervisor', 'workspace']).status,
+          12
+        );
+        assert.equal(lock(dir, ['release', 'supervisor', 'direct']).status, 0);
         assert.equal(
           lock(second, ['acquire', 'store', 'run-b']).verdict,
           'acquired'
         );
         assert.equal(lock(dir, ['acquire', 'store', 'run-a']).verdict, 'held');
+        assert.equal(
+          lock(second, ['release', 'store', 'run-b']).verdict,
+          'released'
+        );
+        assert.equal(
+          lock(dir, ['acquire', 'store', 'run-a']).verdict,
+          'acquired'
+        );
+        assert.equal(
+          lock(second, ['acquire', 'implement:42', 'run-b']).verdict,
+          'held'
+        );
       } finally {
         rmSync(second, { recursive: true, force: true });
       }
@@ -740,7 +784,7 @@ describe('a shared branch paces its pushes around its review gates', () => {
         lock(dir, ['heartbeat', 'push:dev', 'impl']).verdict,
         'refreshed'
       );
-      const still = lock(dir, ['acquire', 'push:dev', 'impl']);
+      const still = lock(dir, ['acquire', 'push:dev', 'impl'], defaultWindow);
       assert.equal(still.status, 10);
       // Waiting again is the same wait, not a new one.
       const since = /^since=(\d+)$/m.exec(
@@ -752,7 +796,7 @@ describe('a shared branch paces its pushes around its review gates', () => {
       assert.ok(Number(since?.[1]) <= Date.now() / 1000 - 3 * HOUR);
 
       waitingSince(4 * HOUR);
-      const past = lock(dir, ['acquire', 'push:dev', 'impl']);
+      const past = lock(dir, ['acquire', 'push:dev', 'impl'], defaultWindow);
       assert.deepEqual([past.status, past.verdict], [0, 'overtaking']);
       assert.match(past.out, /\nrun=review-a\nissue=7\n/);
       assert.equal(
@@ -889,7 +933,7 @@ describe('a shared branch paces its pushes around its review gates', () => {
         spawn('sh', [SCRIPT, 'acquire', name, run], {
           cwd: dir,
           stdio: 'ignore',
-          env: { ...process.env, WORKLOCK_STALE_AFTER: '14400' }
+          env: lockEnv(dir)
         }).on('close', done);
       });
     try {
@@ -1167,7 +1211,14 @@ exec /bin/rm "$@"
 
   it('a drain, tree or store lock is never reaped: those keep the window', () => {
     repo((dir) => {
-      for (const name of ['implement', 'review', 'refine', 'tree', 'store']) {
+      for (const name of [
+        'implement',
+        'review',
+        'refine',
+        'tree',
+        'store',
+        'supervisor'
+      ]) {
         lock(dir, ['acquire', name, 'worker-1']);
         const tried = lock(dir, ['reap', name, 'worker-1']);
         assert.equal(tried.status, 2, name);
@@ -1191,12 +1242,15 @@ describe('a driver watches the counterpart in one call', () => {
       cwd: dir,
       encoding: 'utf8',
       timeout: 20_000,
-      env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+      env: {
+        ...lockEnv(dir),
+        PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+      }
     });
     return [done.status, done.stdout.trim()];
   };
-  const held = (dir: string) =>
-    spawnSync('sh', [SCRIPT, 'acquire', 'review', 'them'], { cwd: dir });
+  const held = (dir: string, name = 'review', run = 'them') =>
+    assert.equal(lock(dir, ['acquire', name, run]).verdict, 'acquired');
   const OWNER = '.git/tituskirch-skills/work/review.lock/owner';
 
   it('a new stamp ends it: the counterpart finished an issue', () => {
@@ -1224,10 +1278,7 @@ describe('a driver watches the counterpart in one call', () => {
   });
 
   it('a direct worker is the counterpart too: its issue lock alone is watched', () => {
-    const direct = (dir: string, ref = '7') =>
-      spawnSync('sh', [SCRIPT, 'acquire', `review:${ref}`, 'them'], {
-        cwd: dir
-      });
+    const direct = (dir: string, ref = '7') => held(dir, `review:${ref}`);
     const owner = (ref: string) =>
       `.git/tituskirch-skills/work/review/${ref}.lock/owner`;
     const restamp = (ref: string) =>
@@ -1252,7 +1303,7 @@ describe('a driver watches the counterpart in one call', () => {
     });
     // The other loop's worker is not the counterpart.
     repo((dir) => {
-      spawnSync('sh', [SCRIPT, 'acquire', 'implement:7', 'us'], { cwd: dir });
+      held(dir, 'implement:7', 'us');
       assert.deepEqual(watch(dir, '600', ':'), [0, 'absent']);
     });
   });
@@ -1260,7 +1311,7 @@ describe('a driver watches the counterpart in one call', () => {
   it('a worker that starts during the wait counts, beside a drain or another worker', () => {
     for (const there of ['review', 'review:7'])
       repo((dir) => {
-        spawnSync('sh', [SCRIPT, 'acquire', there, 'them'], { cwd: dir });
+        held(dir, there);
         assert.deepEqual(
           watch(
             dir,
@@ -1282,7 +1333,7 @@ describe('a driver watches the counterpart in one call', () => {
     });
     repo((dir) => {
       mkdirSync(join(dir, OWNER, '..'), { recursive: true });
-      spawnSync('sh', [SCRIPT, 'acquire', 'review:7', 'them'], { cwd: dir });
+      held(dir, 'review:7');
       assert.deepEqual(
         watch(dir, '600', `sh '${SCRIPT}' release review:7 them >/dev/null`),
         [0, 'released']
@@ -1311,7 +1362,7 @@ describe('a driver watches the counterpart in one call', () => {
           cwd: dir,
           encoding: 'utf8',
           env: {
-            ...process.env,
+            ...lockEnv(dir),
             PATH: `${join(dir, 'bin')}:${process.env.PATH}`
           }
         });
@@ -1360,19 +1411,13 @@ describe('the script runs under the shells a skill meets', () => {
     it(`${shell}: the whole life of a lock`, () => {
       repo((dir) => {
         const run = (args: string[]) =>
-          shell === 'busybox'
-            ? (() => {
-                const done = spawnSync('busybox', ['sh', SCRIPT, ...args], {
-                  cwd: dir,
-                  encoding: 'utf8',
-                  env: { ...process.env, WORKLOCK_STALE_AFTER: '' }
-                });
-                return {
-                  status: done.status,
-                  verdict: done.stdout.split('\n')[0] ?? ''
-                };
-              })()
-            : lock(dir, args, {}, shell);
+          lock(
+            dir,
+            args,
+            defaultWindow,
+            shell,
+            shell === 'busybox' ? ['sh'] : []
+          );
         assert.equal(
           run(['acquire', 'implement:42', 'run-a']).verdict,
           'acquired'

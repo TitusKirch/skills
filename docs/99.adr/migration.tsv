@@ -1,0 +1,113 @@
+# ADR migration protocol, written by prune-adrs' rewrite-adr-refs.sh: every old id and what
+# replaced it. Keep it until every reviewer has signed the migration off, then delete it in
+# its own commit.
+# batch	base	id	action	target	label
+batch-01	3b9610c2f15a	0001	trim		
+batch-01	3b9610c2f15a	0002	keep		
+batch-01	3b9610c2f15a	0003	keep		
+batch-01	3b9610c2f15a	0004	keep		
+batch-01	3b9610c2f15a	0005	keep		
+batch-01	3b9610c2f15a	0006	keep		
+batch-01	3b9610c2f15a	0007	keep		
+batch-01	3b9610c2f15a	0008	keep		
+batch-01	3b9610c2f15a	0009	keep		
+batch-01	3b9610c2f15a	0010	keep		
+batch-01	3b9610c2f15a	0011	keep		
+batch-01	3b9610c2f15a	0012	keep		
+batch-01	3b9610c2f15a	0013	keep		
+batch-01	3b9610c2f15a	0014	keep		
+batch-01	3b9610c2f15a	0015	trim		
+batch-01	3b9610c2f15a	0016	trim		
+batch-01	3b9610c2f15a	0017	keep		
+batch-01	3b9610c2f15a	0018	trim		
+batch-01	3b9610c2f15a	0019	trim		
+batch-01	3b9610c2f15a	0020	trim		
+batch-01	3b9610c2f15a	0021	keep		
+batch-01	3b9610c2f15a	0022	trim		
+batch-01	3b9610c2f15a	0023	keep		
+batch-01	3b9610c2f15a	0024	keep		
+batch-01	3b9610c2f15a	0025	keep		
+batch-01	3b9610c2f15a	0026	keep		
+batch-01	3b9610c2f15a	0027	keep		
+batch-01	3b9610c2f15a	0028	keep		
+batch-01	3b9610c2f15a	0029	keep		
+batch-01	3b9610c2f15a	0030	trim		
+batch-01	3b9610c2f15a	0031	keep		
+batch-02	0b786ad03f26	0039	keep		
+batch-02	0b786ad03f26	0040	keep		
+batch-02	0b786ad03f26	0041	keep		
+batch-02	0b786ad03f26	0042	keep		
+batch-02	0b786ad03f26	0043	keep		
+batch-02	0b786ad03f26	0044	keep		
+batch-02	0b786ad03f26	0045	keep		
+batch-02	0b786ad03f26	0046	keep		
+batch-02	0b786ad03f26	0047	keep		
+batch-02	0b786ad03f26	0048	keep		
+batch-02	0b786ad03f26	0049	keep		
+batch-02	0b786ad03f26	0050	keep		
+batch-02	0b786ad03f26	0051	keep		
+batch-02	0b786ad03f26	0052	trim		
+batch-02	0b786ad03f26	0053	trim		
+batch-02	0b786ad03f26	0054	keep		
+batch-02	0b786ad03f26	0055	keep		
+batch-02	0b786ad03f26	0056	keep		
+batch-02	0b786ad03f26	0057	keep		
+batch-02	0b786ad03f26	0058	keep		
+batch-02	0b786ad03f26	0059	keep		
+batch-02	0b786ad03f26	0060	keep		
+batch-02	0b786ad03f26	0061	keep		
+batch-02	0b786ad03f26	0062	keep		
+batch-02	0b786ad03f26	0063	keep		
+batch-02	0b786ad03f26	0064	keep		
+batch-02	0b786ad03f26	0065	keep		
+batch-02	0b786ad03f26	0066	keep		
+batch-02	0b786ad03f26	0067	keep		
+batch-02	0b786ad03f26	0068	keep		
+batch-02	0b786ad03f26	0069	keep		
+batch-02	0b786ad03f26	0070	keep		
+batch-02	0b786ad03f26	0071	trim		
+batch-02	0b786ad03f26	0072	keep		
+batch-02	0b786ad03f26	0073	keep		
+batch-02	0b786ad03f26	0074	keep		
+batch-02	0b786ad03f26	0075	keep		
+renumber	d42738cd548c	0039	renumber	0032	
+renumber	d42738cd548c	0040	renumber	0033	
+renumber	d42738cd548c	0041	renumber	0034	
+renumber	d42738cd548c	0042	renumber	0035	
+renumber	d42738cd548c	0043	renumber	0036	
+renumber	d42738cd548c	0044	renumber	0037	
+renumber	d42738cd548c	0045	renumber	0038	
+renumber	d42738cd548c	0046	renumber	0039	
+renumber	d42738cd548c	0047	renumber	0040	
+renumber	d42738cd548c	0048	renumber	0041	
+renumber	d42738cd548c	0049	renumber	0042	
+renumber	d42738cd548c	0050	renumber	0043	
+renumber	d42738cd548c	0051	renumber	0044	
+renumber	d42738cd548c	0052	renumber	0045	
+renumber	d42738cd548c	0053	renumber	0046	
+renumber	d42738cd548c	0054	renumber	0047	
+renumber	d42738cd548c	0055	renumber	0048	
+renumber	d42738cd548c	0056	renumber	0049	
+renumber	d42738cd548c	0057	renumber	0050	
+renumber	d42738cd548c	0058	renumber	0051	
+renumber	d42738cd548c	0059	renumber	0052	
+renumber	d42738cd548c	0060	renumber	0053	
+renumber	d42738cd548c	0061	renumber	0054	
+renumber	d42738cd548c	0062	renumber	0055	
+renumber	d42738cd548c	0063	renumber	0056	
+renumber	d42738cd548c	0064	renumber	0057	
+renumber	d42738cd548c	0065	renumber	0058	
+renumber	d42738cd548c	0066	renumber	0059	
+renumber	d42738cd548c	0067	renumber	0060	
+renumber	d42738cd548c	0068	renumber	0061	
+renumber	d42738cd548c	0069	renumber	0062	
+renumber	d42738cd548c	0070	renumber	0063	
+renumber	d42738cd548c	0071	renumber	0064	
+renumber	d42738cd548c	0072	renumber	0065	
+renumber	d42738cd548c	0073	renumber	0066	
+renumber	d42738cd548c	0074	renumber	0067	
+renumber	d42738cd548c	0075	renumber	0068	
+renumber	d42738cd548c	0076	renumber	0069	
+renumber	d42738cd548c	0077	renumber	0070	
+renumber	d42738cd548c	0078	renumber	0071	
+renumber	d42738cd548c	0079	renumber	0072	

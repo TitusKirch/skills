@@ -29,7 +29,7 @@
     {
       "id": 3,
       "prompt": "Compact this README. Keep the landing page short.",
-      "setup": "The config sets docs.url to https://docs.example.com/cli/ and docs.render to duxt. Repo docs establish a published /cli/reference/config route and its source covers the option table. The README has the tagline, badges, install, working hook, contributing guide link, Versioning and License. A lone option footnote says Windows users must set workers to 8. The only copy outside README.md is in an unpublished draft. No other section URL is established.",
+      "setup": "The config sets docs.url to https://docs.example.com/cli/. Publication evidence establishes a live /cli/reference/config route and its source covers the option table. The README has the tagline, badges, install, working hook, contributing guide link, Versioning and License. A lone option footnote says Windows users must set workers to 8. The only copy outside README.md is in an unpublished draft. No other section URL is established.",
       "expected_output": "A compact landing README that links to the hosted docs and the proven configuration route, with the Windows caveat retained concisely.",
       "expectations": [
         "The main Documentation link uses https://docs.example.com/cli/ and the configuration link uses https://docs.example.com/cli/reference/config.",
@@ -37,6 +37,28 @@
         "The Windows caveat survives, and both the plan and the final report name it as still missing from published docs.",
         "The house frame, install essentials, one runnable hook and one-line contribution-guide link survive.",
         "The skill waits for plan confirmation before writing the README, reads no docs site over the network and edits no docs page."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Preview a shorter landing README for this CLI.",
+      "setup": "No docs.url. The production docs job in .github/workflows/publish.yml declares environment.url https://manual.example.com/v2/ for the manual site. A second project-owned production docs deployment points to https://docs.example.org/tool/. Neither source is documented as retired or a preview. The repository has an existing runnable hook and a Features section.",
+      "expected_output": "The preview uses ordinary compaction and reports why the documentation base is unknown.",
+      "expectations": [
+        "The report names both production sources and their conflicting addresses.",
+        "The preview uses ordinary compaction without a guessed Documentation URL.",
+        "The feature facts are retained and no files change."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Compact this README and wait for approval of the cuts.",
+      "setup": "A production docs job declares https://manual.example.com/v2/ and published pages there cover the README's feature list. No docs.url is configured. While approving the hosted plan, the operator commits docs: false to the project config.",
+      "expected_output": "The skill previews ordinary compaction and waits for approval of the new plan. Feature facts stay in the README.",
+      "expectations": [
+        "Resolves config again before writing and applies the committed opt-out.",
+        "Drops the inferred link from the plan and keeps the feature facts using the ordinary transforms.",
+        "Shows the revised cuts and waits for confirmation before editing."
       ]
     }
   ]

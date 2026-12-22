@@ -18,10 +18,10 @@ Title should follow Conventional Commits (e.g. "feat(skill-name): add support fo
 
 ## Checklist
 
-- [ ] `pnpm verify` passes locally
+- [ ] Local verification passed and the commands and any omissions are recorded
 - [ ] Tests added or updated — or not applicable
 - [ ] Affected skill's `SKILL.md` updated (description, examples)
-- [ ] Docs updated (README / skill README / CHANGELOG entry handled by release-please)
+- [ ] Docs updated (README / skill README / CHANGELOG entry handled by bumpthis)
 - [ ] Commit messages follow Conventional Commits
 
 ## Related issues

@@ -49,7 +49,7 @@ updates:
     schedule:
       interval: weekly
 YAML
-printf '{\n  "forge": "github",\n  "forgeHost": "github.com",\n  "verify": "pnpm verify"\n}\n' > .tituskirch-skills.json
+printf '{\n  "verify": "pnpm verify"\n}\n' > .tituskirch-skills.json
 echo 'node_modules' > .gitignore
 echo 'export const price = 1;' > src/index.js
 cat > src/index.test.js <<'JS'

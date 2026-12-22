@@ -1,45 +1,48 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
-
-# The checks come from this repo's own `verify` script in package.json.
-
 name: CI
 
 on:
-  # A direct push to dev — the work loop's branch:dev mode — is checked after the
-  # fact, so a broken commit there is visible on the server, not only in a local run.
-  push:
-    branches:
-      - dev
   pull_request:
-    branches:
-      - main
-      - dev
+    branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
 
-# NO `paths-ignore`, AND THAT IS THE POINT OF THE GATE. A change touching only
-# prose cannot break a lint — but a workflow that does not TRIGGER reports no
-# check at all, and a required check that never reports does not pass the merge,
-# it blocks it forever. `CI / Gate` is meant to be a required check, so this
-# workflow has to run on every pull request, including a README-only one.
-
+# One job on the merge candidate. Strict required checks on dev and main make a base-only
+# update run it again. The slow tests run after the merge (ci-push.yml), and here for main.
 permissions:
   contents: read
 
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    # A PUSH RUN MUST NOT REPORT UNDER THE REQUIRED CHECK'S NAME. A push to dev and a
-    # pull request from dev share a head commit, so a push run named `CI` puts a green
-    # `CI / Gate` on a draft promotion PR whose own run was skipped — and it was earned
-    # on dev's tree, not on the merge ref the PR is judged by. Only the pull_request run
-    # is `CI / Gate`; the push run reports as `CI (push) / Gate`.
-    name: ${{ github.event_name == 'push' && 'CI (push)' || 'CI' }}
-    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@ac1150c23ab228030b3e7c698112fafcf81c5b3d # v0.24.0
-    with:
-      node-version: '26'
-      # The whole history, not the tip: `test/plugin-version.test.ts` merges this tree with
-      # the release branch the way a promotion will, and with one commit and one branch there
-      # is nothing to merge with — the test would skip exactly where it is meant to run.
-      fetch-depth: 0
-      # This repo's gate is `verify`, which chains `check`, `skills:check`,
-      # `typecheck` and `test` — the body expands it recursively.
-      gate-script: verify
+  gate:
+    name: CI / Gate
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: the size baseline and the promotion test read the target branches.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # No pnpm action and no store cache: on a cold runner both cost more than they save.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Install the pinned pnpm and the dependencies
+        run: |
+          # Its own folder: tests put a stand-in for pnpm on PATH, and Node's folder comes first.
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-audit --no-fund \
+            "$(jq -er .packageManager package.json)"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pnpm/bin/pnpm" install --frozen-lockfile
+      - name: Verify the merge candidate
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GATE: ${{ github.base_ref == 'main' && 'verify:full' || 'verify' }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          pnpm "$GATE"

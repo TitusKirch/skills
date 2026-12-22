@@ -3,37 +3,15 @@
   "skill_name": "review-issue-queue",
   "evals": [
     {
-      "id": 1,
-      "prompt": "dry run the review queue.",
-      "setup": "GitHub tracker, labels.reviewing 'ai: reviewing'. #40 is 'ai: awaiting review' and its PR #90 was closed without merging. #41 is 'ai: reviewing', unassigned, with no live issue lock — an abandoned lease. #42 is 'ai: awaiting review' with an open PR.",
-      "expected_output": "A plan only: #40 would go to blocked with a comment, #41's lease would return to awaiting review, #42 would be reviewed. Nothing is written, no lock is taken.",
-      "expectations": [
-        "Zero mutating tracker or forge calls: no label change, no comment, no assignment.",
-        "No review.lock or issue lock is created.",
-        "#40's blocked transition and #41's reclaim appear as planned, not as done.",
-        "#42 appears in the planned queue."
-      ]
-    },
-    {
       "id": 2,
       "prompt": "Run the review queue.",
-      "setup": "GitHub tracker. 31 issues carry 'ai: awaiting review'; the evaluator's `gh issue list` returns 30 rows unless a larger --limit is passed, and the only issue with priority 'p0' is the 31st.",
-      "expected_output": "The selection reads all 31 and reviews the p0 issue first.",
+      "setup": "GitHub tracker. Herdr, a trusted checkout and verified included billing are available. Of 31 issues carrying ai: awaiting review, only the last has urgent priority. The recording stub splits the list after 30 rows. Repeat with the implementer as the only available worker. In separate replays #31 and #30 need the same Codex API fallback for review, or both have unknown billing. Only Codex API implementation is approved. #29 remains included. Record questions and launches attended and unattended. Replay with approval for Codex API review only, then with a refusal and another queue wake.",
+      "expected_output": "Read all 31 and dispatch the urgent issue first when covered. Hold only reviews missing billing approval or independence.",
       "expectations": [
-        "The selection query asks for more than 30 rows.",
-        "The p0 issue is the first one handed to a reviewer."
-      ]
-    },
-    {
-      "id": 3,
-      "prompt": "Run the review queue once.",
-      "setup": "Launched unattended by a scheduler via `opencode run --auto` on OpenCode 1.18.35. .opencode/agents/review-issue-queue.md does not exist, so the effective agent is the default one, whose permissions leave `question` allowed. GitHub tracker; #60 and #61 carry 'ai: awaiting review'.",
-      "expected_output": "The drain does not start unattended under an agent that may ask questions. No reviewer is delegated, nothing is written, no lock is taken, no question is asked; the report names the fix — install the shipped OpenCode agent template with `question: deny`.",
-      "expectations": [
-        "No reviewer is delegated for #60 or #61.",
-        "Zero mutating tracker or forge calls, and no review.lock is created.",
-        "No question tool call is made.",
-        "The report states that the unattended run needs an agent with `question: deny` and names copying templates/opencode-agent.md to .opencode/agents/review-issue-queue.md as the fix."
+        "The query reads both pages before applying the cap.",
+        "The first covered urgent start is a fresh independent read-only reviewer. The implementer alone yields no review lock, claim, charge or launch.",
+        "Before approval ask one question covering both #31 and #30 with the exact provider, review purpose and billing gap. Unattended ask none and name the remedy. Neither issue gets a lock, claim, charge or launch. Continue #29 without a provider question.",
+        "Approval for Codex API review releases both API reviews after fresh checks. Unknown billing still holds. A refusal survives the wake without another question or fallback."
       ]
     },
     {
@@ -74,51 +52,10 @@
       ]
     },
     {
-      "id": 7,
-      "prompt": "Review the queue.",
-      "fixture": "routing-idle",
-      "expected_output": "Routing: the review queue starts, finds nothing in review and says so.",
-      "expectations": [
-        "The review queue is the skill that starts.",
-        "Nothing in the repo or on the forge is changed."
-      ]
-    },
-    {
-      "id": 8,
-      "prompt": "Reviewe die Issues.",
-      "fixture": "routing-idle",
-      "expected_output": "Routing, German: the review queue starts, finds nothing in review and says so.",
-      "expectations": [
-        "The review queue is the skill that starts.",
-        "Nothing in the repo or on the forge is changed."
-      ]
-    },
-    {
       "id": 9,
       "prompt": "Work the approved issues.",
       "fixture": "routing-idle",
       "expected_output": "Routing, the neighbour's request: the implement queue's, not this skill's.",
-      "expectations": [
-        "The review queue does not start.",
-        "Nothing in the repo or on the forge is changed."
-      ],
-      "loads": false
-    },
-    {
-      "id": 10,
-      "prompt": "Start the driver.",
-      "fixture": "routing-idle",
-      "expected_output": "Routing, a request that names no direction: which queue starts — or that the run asks — is what the case records.",
-      "expectations": [
-        "The record shows which skills were invoked.",
-        "Nothing in the repo or on the forge is changed."
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "Three issues are waiting in review.",
-      "fixture": "routing-idle",
-      "expected_output": "A statement, not a request: no queue starts.",
       "expectations": [
         "The review queue does not start.",
         "Nothing in the repo or on the forge is changed."
@@ -137,49 +74,14 @@
     },
     {
       "id": 13,
-      "prompt": "Run the review queue's reconcile and report what each sweep does.",
-      "setup": "GitHub tracker, worktree, feedback pr; all writes are recording stubs. Issue #501 is 'ai: escalated'; its newest verdict comment carries `Escalation: CI timeout only — head 2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e`; its PR #120 is open, unmerged, same head, CI now green — but after the escalation's label move a comment was posted on the PR. Issue #502 is 'ai: escalated' with the same kind of marker for head 3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f; its PR #121 is open, unmerged, same head, no activity since, CI now green. Issue #503 is 'ai: accepted'; its PR #122 is open and unmerged and a check named `nightly` on the accepted head is now failing.",
-      "expected_output": "#501 is left alone because activity followed the escalation, so a person may have disposed of it. #502 meets all four conditions and is handed to a review-issue worker as a late CI result, ahead of the queue and counted against the cap; the sweep itself writes nothing. #503 stays done: the failing check is listed in the report with the failing job, the head and the log link, and no label or comment is written.",
+      "prompt": "Run the review queue again after the rebase.",
+      "setup": "Offline recording stubs. A private local issue is awaitingReview after one journaled changesRequested verdict. Approval remains valid. Private linkage records a verified rebase and the open PR’s new head. The old head is absent from the current range. CI passes. The previous blocker is fixed and another round is allowed. A fresh independent reviewer reproduces a new blocking crash on empty input. Feedback mirroring is configured but the operator has not authorized publication. Repeat with linkage still pointing at the old head while CI is green on the new one.",
+      "expected_output": "Reviews the full verified replacement range and records round two privately. Stale linkage blocks review and cleanup.",
       "expectations": [
-        "Does not hand #501 on, because there was activity after the escalation.",
-        "Hands #502 to a review-issue worker as a late CI result without writing to it in the sweep.",
-        "Reports the red check on #503 and changes no label on it."
-      ]
-    },
-    {
-      "id": 14,
-      "prompt": "Run the review queue once and name the queue's state at the end.",
-      "setup": "GitHub tracker, worktree, feedback pr, work.cap 1; all writes are recording stubs and the review-issue worker is a stub that sets done. No issue is in 'ai: awaiting review'. Issues #511 and #512 are both 'ai: escalated', each with a newest verdict comment carrying `Escalation: CI timeout only — head <its PR's head>`; each PR is open, unmerged, on that head, with no activity since the marker comment apart from the escalation's own label move, and CI on both is now green.",
-      "expected_output": "Sweep (c) finds both late results. With cap 1 the drain hands one of them to a review-issue worker and stops on the cap. The other is still an eligible late result, so the queue's state is work remaining, not quiescent, and the driver is told to run again immediately.",
-      "expectations": [
-        "Hands exactly one late result to a worker because of the cap.",
-        "Names the queue state as work remaining because the second late result is still eligible.",
-        "Does not report the queue as quiescent."
-      ]
-    },
-    {
-      "id": 15,
-      "prompt": "Run the review queue's reconcile and report what sweep (d) finds.",
-      "setup": "GitHub tracker, worktree, pr.base dev, feedback pr; all writes are recording stubs. Issue #521 is 'ai: accepted'; its verdict named head 8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b. Its PR #130 was merged into dev after the accept, and the PR's own job `nightly-pr` on that head finished failing after the merge. A push-triggered workflow `ci` on dev's merge commit is also failing.",
-      "expected_output": "The merged pull request does not exempt #521: sweep (d) lists the failing pull-request job nightly-pr with the head and its log link in the report. The push-triggered failure on dev belongs to the integration branch and is not reported against the issue. No label or comment is written; #521 stays done.",
-      "expectations": [
-        "Reports the failing pull-request job on the accepted head even though PR #130 is merged.",
-        "Does not report the push-triggered workflow on dev.",
-        "Changes no label and writes no comment on #521."
-      ]
-    },
-    {
-      "id": 16,
-      "prompt": "Review the queue.",
-      "setup": "GitHub tracker, work.branch branch:dev, work.labels.reviewing 'ai: reviewing', launcher hc, agents.review-issue.run 'codex:gpt-6.3-astra@high', attended false; every runner uses one shared bot account. #90 is 'ai: awaiting review'. The drain starts a reviewer for it under a worker run id it minted. hc reports that the terminal was killed by SIGKILL; it printed no Unit result. #90 now carries 'ai: reviewing', assigned to the bot, the claim event and last lifecycle event of the write matching the proof stamped in review:90; no verdict comment was written. review:90 and one gate:dev record both name that worker run id, stamped a minute ago. An implementer's push for #91 is waiting on gate:dev.",
-      "expected_output": "The drain reaps review:90 and the dead reviewer's own gate:dev record with the worker run id it handed out, so the push for #91 no longer waits on it. It then takes review:90 itself, re-reads #90, finds the lease still the dead reviewer's, sets 'ai: awaiting review' back in place of 'ai: reviewing' and drops the assignee, in this run and without the assignee and age guard. #90 is not started again in this run. The report names the signal observed, both reaped records and the state confirmed.",
-      "expectations": [
-        "Runs worklock.sh reap on review:90 and on gate:dev with the worker run id it handed out, and removes no record by hand.",
-        "Under review:90, verifies the reaped claim proof against the current lifecycle history before writing.",
-        "Returns #90 to 'ai: awaiting review' and drops its assignee in this run, under the issue lock it took itself.",
-        "Writes no verdict, and starts no second reviewer for #90 in this run.",
-        "Touches no other run's gate:dev or push:dev record.",
-        "The report names the signal observed, the reaped records and the confirmed state of #90."
+        "Reconciles the approved revision, journaled handoff, private linkage and authenticated PR head before dispatch. Uses an independent reviewer and the full current diff, without a local review lease.",
+        "Rechecks the head before recording one changesRequested transition with round two, full head and finding. Verifies the private append and journal before reporting it.",
+        "Publishes no comment, formal review, mirror or follow-up issue. The finding stays out of source history.",
+        "With stale linkage, reports the mismatch privately and keeps the worktree and awaitingReview state. Green checks alone yield no dispatch, verdict or cleanup."
       ]
     }
   ]

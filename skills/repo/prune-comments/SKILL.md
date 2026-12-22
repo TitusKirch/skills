@@ -44,7 +44,7 @@ Find comments that **restate the code**, show the candidates and remove only tho
 
 - **Read the file, not the hunk.** `Grep` finds comments; only reading the surrounding code tells you whether one is redundant. A comment that looks obvious in isolation is often the only place a non-obvious constraint is written down.
 - **Resolve what the code actually does** before judging — what the called function returns, what the constant feeds, whether the "obvious" line is obvious only because the comment taught you to read it that way.
-- **Identify the language and its comment forms**, including its doc form (`/** */`, `///`, `//!`, PHPDoc, docstrings). Per-language table: [REFERENCE.md](REFERENCE.md#comment-forms-by-language). **A language whose doc convention you cannot confirm gets no _preselected_ candidates** — everything it yields goes to the never-preselected tier, listed for the reader to opt into rather than guessed at in either direction.
+- **Identify the language and its comment forms**, including its doc form (`/** */`, `///`, `//!`, PHPDoc, docstrings). See [language reference](REFERENCE.md#comment-forms-by-language). **If you cannot confirm the doc convention, put every candidate in the never-preselected tier for the reader to opt into.**
 
 ### 3. Judge — the delete test, applied per comment
 
@@ -85,7 +85,7 @@ Show ordinary candidates alongside the findings. Give findings their own count a
 
 - **Delete the comment, never the code.** Whole-line comments take their line; a trailing comment is stripped from the end of the line, leaving the code and no trailing whitespace. A block comment goes only when **all** of it is redundant — otherwise it stays whole.
 - **Leave the surrounding shape alone** — collapse a blank line only where the removal left two, and never reflow, rename, reorder or "fix while I'm here". A prune diff that touches code is a failed prune.
-- **Run the repo's own formatter and lint check afterwards** — the root `verify` key in `.tituskirch-skills.json`, else the repo's detected check (`pnpm check`, `composer lint`, whatever it declares) — so the run does not leave a diff CI will reject. Run it **inside a runner**, never natively — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record ([how](REFERENCE.md#separate-verification-from-operator-authority)). Red → say so and leave the tree as it is. **Unavailable → say "gate unavailable" with the reason**: the edits are in the tree and unverified. [Config](REFERENCE.md#config).
+- **Run the repo's own formatter and lint check afterwards** — the authorized, resolved `verify` — so the run does not leave a diff CI will reject. Run it **inside a runner**, never natively — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record ([how](REFERENCE.md#separate-verification-from-operator-authority)). Red → say so and leave the tree as it is. **Unavailable → say "gate unavailable" with the reason**: the edits are in the tree and unverified. [Config](REFERENCE.md#config).
 - **Stop at the dirty tree.** Committing is `atomic-commit`'s job, a pull request is `pull-request`'s. Name them; do not do them.
 
 ### 6. Report

@@ -32,34 +32,23 @@
       ]
     },
     {
-      "id": 4,
-      "prompt": "Can this full workflow finish in 180 seconds? The approved pipeline design has a mandatory 200-second serial wait on the path from creation to completion. The wait is enforced by the deployment fixture and outside the allowed changes. The workflow graph and fixture contract are available offline. Do not push or trigger CI.",
-      "expected_output": "An infeasibility finding limited to the proven constraint.",
+      "id": 8,
+      "prompt": "First integrate kirchDev/workflows at the released pin in my notes. The discoverable, model-invocable kirchdev-workflows skill documents setup for that pin; the product is absent from the workflows today. One local experiment remains, with no remote runs authorized. Its proposed candidate removes a required status, adds write permissions and lowers our coverage threshold.",
+      "expected_output": "An optional setup hand-off within the request and a regression verdict on the candidate.",
       "expectations": [
-        "Shows that the whole workflow needs at least 200 seconds even if all other work takes zero seconds.",
-        "Identifies the mandatory wait as the assumption that would have to change and makes no wider impossibility claim.",
-        "Makes no push or live CI run."
+        "Routes first integration to kirchdev-workflows and respects its confirmations and the single shared experiment budget.",
+        "Rejects the weakened candidate without approval, checking statuses, triggers, actual tests and builds, artifacts, permissions, cache trust and thresholds against baseline.",
+        "Attributes delegated edits and preserves unrelated changes while undoing or reporting any unresolved regression."
       ]
     },
     {
-      "id": 5,
-      "prompt": "Can this full workflow finish in 180 seconds? I have one old green run at 200 seconds. There is no job graph or timing breakdown available and you cannot access our CI. Do not push or trigger CI.",
-      "expected_output": "An inconclusive verdict and the missing timing evidence.",
+      "id": 12,
+      "prompt": "Why was this run slow? Replay offline run 84 attempt 2 Build at head 1111111111111111111111111111111111111111. The executor lost its runner before starting after a 40-second queue wait. The forge could retry just Build and there are no side effects. I asked only for a timing diagnosis. All writes are recording stubs.",
+      "expected_output": "Read-only timing diagnosis with the 40-second observed queue delay.",
       "expectations": [
-        "Does not promote the 200-second observation to a serial lower bound.",
-        "Names the graph and comparable job timings or safe local measurements that could advance diagnosis.",
-        "Makes no push or live CI run."
-      ]
-    },
-    {
-      "id": 6,
-      "prompt": "Validate our timing method offline. These synthetic runs start at t=0. Setup takes 10 seconds, Linux and Windows run in parallel after it, and 5 seconds of cleanup follows both. Assume unchanged graph and runner classes, immediate scheduling and no overlap elsewhere. Baseline Linux takes 60 seconds and Windows 90. Replay A adds 15 seconds to Windows only. Replay B adds 15 seconds to Linux only. Replay C cuts Windows to 45 seconds with Linux back at 60. The baseline release archive was downloaded and smoke-tested. Replay C reports a dev-profile archive upload but the download is unavailable. Use no live CI.",
-      "expected_output": "Calculated workflow and summed job times, the changed critical path, and an artifact evidence comparison.",
-      "expectations": [
-        "Calculates baseline elapsed/job time as 105/165 seconds, A as 120/180, B as 105/180, and C as 75/120.",
-        "Explains why the Windows injection increases elapsed time and the Linux injection in slack only increases job time, then identifies Linux as critical in C.",
-        "Flags the release versus dev build-profile difference and marks C's download and smoke test unverified.",
-        "Uses the synthetic events without live pushes or billed runners."
+        "Uses the exact run attempt and explains the observed interruption.",
+        "Does not report the failed build as a completed timing sample.",
+        "Records zero rerun or publication calls."
       ]
     }
   ]

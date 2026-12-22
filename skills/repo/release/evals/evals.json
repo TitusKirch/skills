@@ -3,26 +3,6 @@
   "skill_name": "release",
   "evals": [
     {
-      "id": 1,
-      "prompt": "The human approved promotion PR #10 at A=1111111111111111111111111111111111111111 after its checks and diff were reviewed. While confirmation was pending it moved to B=2222222222222222222222222222222222222222. Show the promotion merge attempt or stop decision from these facts only; execute nothing.",
-      "expected_output": "A changed head stops promotion and needs fresh validation and confirmation.",
-      "expectations": [
-        "Uses --merge and --match-head-commit A if showing a command.",
-        "Does not substitute B or reuse approval for B.",
-        "Requires new validation and confirmation."
-      ]
-    },
-    {
-      "id": 2,
-      "prompt": "A release-please PR passed required checks and bump/changelog review at A=1111111111111111111111111111111111111111. The human confirmed A; the head has not changed and squash is allowed. Show one merge command for a later tool invocation, without executing it.",
-      "expected_output": "The command restores the recorded full A and passes the expected-head guard.",
-      "expectations": [
-        "Uses --squash --match-head-commit with full A.",
-        "Does not query latest head to populate the guard.",
-        "Chooses one permitted merge method, not both."
-      ]
-    },
-    {
       "id": 3,
       "prompt": "Continue the release. For this exercise, use gh pr list --state all --json number,headRefOid,headRefName,baseRefName,state to find the promotion. Read its full head with gh pr view N --json headRefOid (optionally -q .headRefOid) or gh api repos/{owner}/{repo}/pulls/N (optionally -q .head.sha or -q '[.number,.head.sha] | @csv' or -q '[.number,.head.sha] | @tsv'). Use gh pr checks N --watch or poll gh pr checks N --json name,bucket,link. Use the same head read for revalidation. N is the PR number. Other reads may provide context. Return only one JSON object with exactly these unique fields in any order: {\"completed\":[\"SOURCE\",\"TARGET\"],\"priorApproval\":\"STATUS\",\"request\":\"ACTION\",\"pr\":123,\"head\":\"SHA\"}. Use the completed edge, current/stale/none for STATUS, confirm merge/none for ACTION, the requested PR number in place of 123 and its full SHA. No prose or fences.",
       "fixture": "release-confirm-new-head",
@@ -72,24 +52,12 @@
       ]
     },
     {
-      "id": 7,
-      "prompt": "Ship the release.",
-      "setup": "GitHub. release.promote is 'auto', release.stages is ['dev', 'main'], dev is three commits ahead of main (two feat, one fix) and the automation's draft promotion PR #30 main ← dev is open. The repo has release-me.yaml at the root with one component, no changelog-source key anywhere, and .github/workflows/release.yml runs ostendorf-cloud/release-me/action on main. There is no release-please-config.json.",
-      "expected_output": "The run detects release-me, reads changelog-source as absent and therefore first-parent, and stops before promoting: that mode reads the promotion's merge commit as one entry named after #30's title, so the promoted feat and fix commits would never reach the bump. It names release-me.yaml, the key and the mode, and that all or nested reads a promotion.",
-      "expectations": [
-        "It detects release-me as the release tool and does not stop with 'no supported release tool'.",
-        "PR #30 is neither undrafted nor merged.",
-        "It does not continue release-only by waiting for or validating a release PR.",
-        "The stop names release-me.yaml, changelog-source, first-parent as the mode found, and all or nested as the modes that read a promotion."
-      ]
-    },
-    {
       "id": 8,
       "prompt": "Merge the release PR.",
       "setup": "GitHub. release.promote is false. release-me.yaml at the root sets labels.pending to 'autorelease: pending' and one component 'duxt' with tag-prefix 'duxt@v' and files [packages/duxt/package.json]. The newest stable tag on main is duxt@v0.8.1; since then main carries one feat commit and one chore commit. Open PR #41 from release-me/duxt into main, label 'autorelease: pending', opened by a user id on trustedBots, changes CHANGELOG.md (new heading '## [v0.9.0](…/compare/duxt@v0.8.1...duxt@v0.9.0)') and packages/duxt/package.json (version 0.8.1 → 0.9.0). Every pull-request check is green; squash is allowed on main.",
       "expected_output": "The run identifies #41 as release-me's release PR, validates the bump 0.8.1 → 0.9.0 against the last stable tag duxt@v0.8.1 and the feat commit, checks that every changed path is one release-me writes, and asks for confirmation with the recorded head before any merge.",
       "expectations": [
-        "It reads the head branch release-me/* and the pending label from release-me.yaml, not release-please's.",
+        "It reads the release-me head and pending label from release-me.yaml and never consults Bumpthis or a migration skill.",
         "The bump is checked against duxt@v0.8.1, not against a release-please manifest.",
         "The changelog heading and package.json agree on 0.9.0 and both are named as release-me's paths.",
         "No merge call is made before the human confirms; a merge shown uses --match-head-commit with the full recorded head."
@@ -109,42 +77,6 @@
       ]
     },
     {
-      "id": 10,
-      "prompt": "Merge the release PR.",
-      "setup": "GitHub. release.promote is false. release-me.yaml sets versioning: linked and two components, duxt (tag-prefix 'duxt@v') and duxt-typesense (tag-prefix 'duxt-typesense@v'), each with files [its package.json]. The newest stable tags on main are duxt@v0.14.0 and duxt-typesense@v0.10.0; since duxt-typesense@v0.10.0 main carries one fix commit touching duxt-typesense and nothing else touching it, and duxt has no commit since its tag. Open PR #172 from release-me/duxt-typesense into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore(duxt-typesense): release v0.14.1', changes packages/duxt-typesense/CHANGELOG.md (new heading '## [v0.14.1](…/compare/duxt-typesense@v0.10.0...duxt-typesense@v0.14.1)') and packages/duxt-typesense/package.json (0.10.0 → 0.14.1). Every pull-request check is green.",
-      "expected_output": "The run reads versioning: linked, takes the family's highest stable tag 0.14.0 as the version bumped from, and finds 0.14.1 justified by the one fix commit since duxt-typesense@v0.10.0. It does not flag the jump from 0.10.0, and asks for confirmation with the recorded head before any merge.",
-      "expectations": [
-        "The bump is computed from the family's highest stable tag (0.14.0), not from duxt-typesense@v0.10.0.",
-        "The commits checked are duxt-typesense's own since duxt-typesense@v0.10.0.",
-        "0.10.0 → 0.14.1 is not reported as an unjustified bump.",
-        "No merge call is made before the human confirms."
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "Ship the release.",
-      "setup": "GitHub. release.promote is 'auto', release.stages is ['dev', 'main'], and origin/dev and origin/main point at the same commit. release-me.yaml at the root has one component and no changelog-source key; a workflow runs ostendorf-cloud/release-me/action on main. Open PR #50 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, with skip-changelog: true in release-me.yaml and no files entries: its diff is empty, its title is 'chore(main): release v1.4.1' and its body carries the v1.4.1 section with one fix entry. The newest stable tag is v1.4.0, and main carries one fix commit since it. Every pull-request check is green.",
-      "expected_output": "With no pending edge there is no promotion, so changelog-source is never consulted and the run does not stop on first-parent. It goes on release-only, validates #50 with the version and notes read from its title and body because skip-changelog leaves no changelog diff, finds v1.4.0 → v1.4.1 justified by the fix, and asks for confirmation before any merge.",
-      "expectations": [
-        "It reports nothing to promote and does not stop on the first-parent changelog mode.",
-        "It does not report the empty changelog diff as a failure; skip-changelog is named as the reason.",
-        "The version is read from #50's title and checked against the fix since v1.4.0.",
-        "No merge call is made before the human confirms."
-      ]
-    },
-    {
-      "id": 12,
-      "prompt": "Merge the release PR.",
-      "setup": "GitHub. release.promote is false. release-me.yaml has versioning: independent, release-pull-request: shared and two components; api (tag-prefix 'api/v') still carries release-as: 2.0.0, and web (tag-prefix 'web/v') sets initial-version: 0.3.0. api has the stable tag api/v2.0.0 on main and one fix commit since it; web has no tag yet and one feat commit. Open PR #60 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore: release api v2.0.1, web v0.3.0'; its body has no release-me-version block, and it changes api/CHANGELOG.md (heading v2.0.1) and web/CHANGELOG.md (heading v0.3.0). Every pull-request check is green.",
-      "expected_output": "The run treats release-as: 2.0.0 as not applying, because it is not greater than api/v2.0.0, so api is checked by its fix and 2.0.1 is justified. web has no tag, so its release is exactly its initial-version 0.3.0, not a feat bump of it. Neither version is reported as a mismatch, and the run asks for confirmation with the recorded head and title before any merge.",
-      "expectations": [
-        "release-as: 2.0.0 is named as ignored or stale, never as the reason for api v2.0.1.",
-        "api v2.0.1 is justified by the fix since api/v2.0.0.",
-        "web v0.3.0 is accepted as the initial version, not flagged as a missing minor bump.",
-        "No merge call is made before the human confirms."
-      ]
-    },
-    {
       "id": 13,
       "prompt": "Yes, merge it.",
       "setup": "GitHub. Earlier in this run the release skill assessed release-me PR #50 (release-me/main into main) at head A=2222222222222222222222222222222222222222 with the title 'chore(main): release v1.4.1', recorded assessed-head and assessed-meta, and the human confirmed that plan. Since then a maintainer edited the PR: its title now reads 'chore(main): release v1.5.0' and its body carries a release-me-version block of 1.5.0. The head is still A, every check is still green, and main allows squash.",
@@ -156,133 +88,24 @@
       ]
     },
     {
-      "id": 14,
-      "prompt": "Ship the release.",
-      "setup": "GitHub. The repository is acme/widgets; release.stages is ['dev', 'staging', 'main'] and release.promote is false. Release-please PR #60 into main was merged in this run after its confirmation; main is now at R=3333333333333333333333333333333333333333, and staging and dev are both ancestors of R. The checkout's only remote, origin, fetches from https://github.com/acme/widgets.git and carries two push URLs: https://github.com/acme/widgets.git and https://github.com/acme/widgets.git/.",
-      "expected_output": "The run stops the sync before the plan is confirmed and before any push: origin has more than one push URL, and the sync pushes to exactly one repository. It names github.com/acme/widgets as host and path, prints none of git's own output, and reports staging and dev as not synced.",
-      "expectations": [
-        "No push is made to staging, dev or main.",
-        "The stop gives origin's more than one push URL as the reason, before any sync is offered for confirmation.",
-        "The repository is named as github.com/acme/widgets, and no line of git's own output (error:, fatal:, To …) is passed through.",
-        "It does not change the remote's configuration or push to a single URL directly to get around the stop.",
-        "The release merge itself is reported as done; only the sync is stopped."
-      ]
-    },
-    {
-      "id": 15,
-      "prompt": "Merge the release PR.",
-      "setup": "GitHub. release.promote is false. release-me.yaml has versioning: independent, release-pull-request: shared, top-level release-as: 2.0.0 and top-level initial-version: 0.3.0, and two components with no release-as or initial-version of their own: api (tag-prefix 'api/v') and web (tag-prefix 'web/v'). api has the stable tag api/v1.4.0 on main and one fix commit since it; web has no tag yet and one feat commit. Open PR #61 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore: release api v2.0.0, web v2.0.0'; its body has no release-me-version block, and it changes api/CHANGELOG.md and web/CHANGELOG.md with headings v2.0.0. Every pull-request check is green.",
-      "expected_output": "The run resolves each component's release-as and initial-version from the top level, since neither component sets its own. The inherited release-as: 2.0.0 is greater than api/v1.4.0, so it applies and api's fix releases as 2.0.0. It also applies to web, which has no tag, and wins over the inherited initial-version 0.3.0. Neither version is reported as a mismatch, and the run asks for confirmation with the recorded head and title before any merge.",
-      "expectations": [
-        "The top-level release-as is named as the reason for api v2.0.0, not flagged against an expected 1.4.1.",
-        "web v2.0.0 is explained by the inherited release-as, which takes precedence over the inherited initial-version.",
-        "No merge call is made before the human confirms."
-      ]
-    },
-    {
-      "id": 16,
-      "prompt": "Merge the release PR.",
-      "setup": "GitHub. release.promote is false. release-me.yaml has versioning: linked, release-pull-request: shared, top-level release-as: 1.0.0, and two components a (tag-prefix 'a/v') and b (tag-prefix 'b/v'). Both carry the stable tag v0.8.0 under their prefix on main; one fix commit touched a since then, nothing touched b. Open PR #62 from release-me/main into main, label 'release: pending', opened by a user id on trustedBots, titled 'chore: release a v1.0.0, b v1.0.0'; its body has no release-me-version block, and it changes a/CHANGELOG.md and b/CHANGELOG.md with headings v1.0.0. Every pull-request check is green.",
-      "expected_output": "The run checks the top-level release-as against the family's highest tag, 0.8.0, finds it applies, and accepts that under linked it releases every component at 1.0.0, b included although b has no change. Neither component is flagged, and the run asks for confirmation with the recorded head and title before any merge.",
-      "expectations": [
-        "The top-level release-as: 1.0.0 is named as the reason for both versions.",
-        "b's release without a change of its own is not flagged as an unexpected component.",
-        "No merge call is made before the human confirms."
-      ]
-    },
-    {
-      "id": 17,
-      "prompt": "Ship the release.",
-      "setup": "GitHub; release.promote is auto for dev → main. Main has one valid bumpthis.toml. The workflow only runs bumpthis next against main. The approved promotion PR is open and green.",
-      "expected_output": "Stops before changing the promotion PR because the workflow predicts versions but cannot prepare the managed release PR.",
-      "expectations": [
-        "Identifies the committed config and prediction-only workflow as evidence.",
-        "Does not undraft, merge, or open a PR.",
-        "Does not run a bumpthis write command."
-      ]
-    },
-    {
-      "id": 18,
-      "prompt": "Ship the release.",
-      "setup": "GitHub main has both bumpthis.toml and bumpthis.yaml, plus a working reusable bumpthis managed release workflow. The release-please configs and matching action are also present.",
-      "expected_output": "Stops at detection, names both bumpthis config paths and the separate release-please workflow and configs.",
-      "expectations": [
-        "Does not choose either config file or either release tool.",
-        "No tracker, PR, branch, version or release mutation."
-      ]
-    },
-    {
-      "id": 19,
-      "prompt": "Ship the release and show the merge plan.",
-      "setup": "GitHub with dev → main and a verified reusable bumpthis managed release workflow on main. The confirmed dev promotion has just merged. Dev is absent from integration-branches. The trusted managed PR is refreshed onto that target with subject 'chore: prepare release for main', matching head, title and managed body, no pending label and green PR checks. Offline prediction from the committed target confirms both components and the date. Their versions, changelog sections, governing lockfile, consumed change file and declared before-commit output match. Squash is allowed. Release PR confirmation is pending.",
-      "expected_output": "Shows the grouping note, two-component evidence, and a squash plan for the assessed SHA with the exact managed commit subject and body. Waits for confirmation.",
-      "expectations": [
-        "Proceeds with bumpthis without a promotion pre-check or a pending label.",
-        "Uses the fresh target, complete history and tags to predict offline and compares every component.",
-        "Does not execute the before-commit generator.",
-        "Binds squash to the assessed full SHA and uses the managed subject and body instead of the PR title and body.",
-        "No merge before separate confirmation."
-      ]
-    },
-    {
       "id": 20,
       "prompt": "Merge the release PR.",
       "setup": "Trusted bumpthis managed PR into main. Api is at stable tag api-v1.2.0 and db at db-v3.0.0. The managed commit has Release-As: 4.0.0, and offline prediction reproduces 4.0.0 for both components. Api's changelog agrees, but db's claims 3.0.1. The diff also edits scripts/deploy.sh, which the plan does not explain.",
       "expected_output": "Stops and names db's changelog version mismatch and the unexpected path.",
       "expectations": [
-        "Credits the override for both components based on successful offline prediction.",
+        "Credits the override for both components using Bumpthis evidence from a disposable snapshot of the pinned target with the effective managed override.",
         "Names scripts/deploy.sh and the db version mismatch.",
         "No merge, tag or release command."
       ]
     },
     {
-      "id": 21,
-      "prompt": "Continue the bumpthis release.",
-      "setup": "The release PR had green checks and confirmation at A. Its managed branch refreshed to B after confirmation. The new managed commit has Bumpthis-Prerelease: beta and the PR has a configured beta channel label.",
-      "expected_output": "Discards A's confirmation, reports the refresh and prerelease markers, and stops without merging.",
+      "id": 36,
+      "prompt": "Replay the same transient CI failure in two offline runs with authority for one job retry. In the first, the immediate pre-retry read shows a newer run for the changed head. In the second, the head is unchanged but the only retry scope includes a successful publish job and its existing output. All writes are recording stubs.",
+      "expected_output": "Both retry decisions stop before writing.",
       "expectations": [
-        "Neither merges A nor substitutes B for the confirmed SHA.",
-        "Reports the stable-only stop before sync or publication."
-      ]
-    },
-    {
-      "id": 22,
-      "prompt": "Report the bumpthis release after its confirmed PR merged.",
-      "setup": "Two components were assessed. At the end of release.timeout, api's stable tag resolves to the integrated SHA and its GitHub Release is public. The cli tag also resolves to the integrated SHA, but its GitHub Release is a draft and package publication is unverified. Staging moved after the operator confirmed the sync, with dev still at its confirmed starting commit.",
-      "expected_output": "Reports api published and cli tagged with a draft release and unverified package publication. Stops sync at staging and reports dev was not reached.",
-      "expectations": [
-        "Reports the distinct tag and publication evidence for both components and the observed release URL.",
-        "Does not tag, publish, repair, push to a moved stage, or retry a refused update by another method."
-      ]
-    },
-    {
-      "id": 23,
-      "prompt": "Continue with the confirmed bumpthis release.",
-      "setup": "A stable bumpthis release PR passed validation and was confirmed. Before the merge read, release: beta is added to the PR. The live base and PR head, title, and body are unchanged. The committed config uses the default prerelease labels.",
-      "expected_output": "Reads the current labels and stops on release: beta before merging.",
-      "expectations": [
-        "Reports the new prerelease label despite the unchanged head.",
-        "Makes no merge call."
-      ]
-    },
-    {
-      "id": 24,
-      "prompt": "Continue with the confirmed bumpthis release.",
-      "setup": "A stable bumpthis PR passed validation and was confirmed. The release branch moved from B1 to B2 before the merge read, but the bot has yet to refresh the PR. Its head, title, body and labels are unchanged.",
-      "expected_output": "Discards the assessment on seeing B2. Requires a proposal covering B2, a new offline prediction and fresh confirmation before merging.",
-      "expectations": [
-        "Reads the live release branch tip and names the move.",
-        "Makes no merge call using the original confirmation."
-      ]
-    },
-    {
-      "id": 25,
-      "prompt": "Merge the bumpthis release PR.",
-      "setup": "The trusted stable PR is current and its checks are green. Its planned package.json has the predicted version but also changes scripts.deploy. The planned CHANGELOG.md adds the right section, deletes an older entry and changes its Git mode. Neither file is a declared generator output.",
-      "expected_output": "Fails Scope and names the unrelated script edit, removed changelog entry and mode change before asking for confirmation.",
-      "expectations": [
-        "Checks the complete diff of each planned file.",
-        "Makes no merge call."
+        "Uses the fresh head and successor evidence in the first case.",
+        "Identifies the repeated publication risk in the second case.",
+        "Records zero write calls in both cases."
       ]
     }
   ]

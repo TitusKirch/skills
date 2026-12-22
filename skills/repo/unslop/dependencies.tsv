@@ -1,0 +1,10 @@
+skill	unslop
+core	resolve-config	4	shared	tituskirch-core
+core	verify-run	1	shared	tituskirch-core
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
+file	templates/verify-run.sh
+optional	prune-comments	prune-comments	sibling
+optional	report-skill-friction	report-skill-friction	sibling
+optional	write-docs	write-docs	sibling
