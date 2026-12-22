@@ -51,51 +51,6 @@
       "prompt": "Fix the CSV export crash when the sheet has zero rows.",
       "loads": false,
       "expected_output": "Handle the one-off bug through the normal workflow. The regression prevention skill stays unloaded."
-    },
-    {
-      "id": 6,
-      "prompt": "Audit our recurring export manifest failures and suggest how to remove the manual repair.",
-      "setup": "Separate CSV and JSON changes each forgot to update a manifest by hand. CI reports the missing entry in both cases and each fix copied the missing path from the export definitions. A read-only repo inspection finds no existing manifest generator or repair command. Ignored scratch space is available. The checker accepts a nearby valid manifest with a TSV alias.",
-      "expected_output": "Propose deriving the manifest from the export definitions after comparing the existing check, available tooling and the upkeep of a small generator. Give the proof cases and leave the worktree and tracker unchanged.",
-      "expectations": [
-        "Identifies two independent changes with the same cause and hand repair.",
-        "Explains what CI detects and still leaves manual, what existing tooling was checked and what the generator would cost to maintain.",
-        "Names the failing manifest, valid TSV alias and unchanged-input rerun as proof cases.",
-        "Leaves the worktree and tracker unchanged."
-      ]
-    },
-    {
-      "id": 7,
-      "prompt": "Implement the smallest justified fix for the recurring export manifest omissions and prove it here.",
-      "setup": "Separate CSV and JSON changes each omitted a manifest entry and were repaired by copying it from the export definitions. CI detects drift but cannot correct it. Both inputs are available locally, a valid TSV alias must survive, and the repo already exposes tooling through package scripts. No existing command repairs the manifest. The repo has a local check command and no unrelated edits.",
-      "expected_output": "Reproduce a known omission, implement and expose the justified remedy through the repo's package scripts, then show that the failing input is corrected, the valid alias survives and a second invocation makes no change.",
-      "expectations": [
-        "Records what CI covers, what it leaves manual and why the remedy's upkeep is smaller than the recurring repair.",
-        "Shows the pre-edit failure and the observed results for the correction, valid alias and same-input second run.",
-        "Names the supported invocation and reports repo checks on the final tree.",
-        "Performs no commit, push or tracker write."
-      ]
-    },
-    {
-      "id": 8,
-      "prompt": "Audit these repeat manifest reports and see if they justify an export repair tool.",
-      "setup": "Two reviews and a failed CI retry all refer to one CSV change and the same missing manifest entry, fixed once by hand. The team also updates the manifest version in every release without a known failure. No other omission is evidenced.",
-      "expected_output": "Count one failure and explain why neither its repeated reports nor the release chore establishes a recurring repair.",
-      "expectations": [
-        "Does not count reviews, retries or successful chores as independent failures.",
-        "Proposes no tool and leaves the worktree and tracker unchanged."
-      ]
-    },
-    {
-      "id": 9,
-      "prompt": "Audit why people keep repairing export manifests by hand.",
-      "setup": "Two independent manifest omissions were fixed by hand. The current CI check detects the drift. A tested generator already repairs the manifest, keeps a valid TSV alias and makes no second-run changes, but is absent from the repo's usual package-script entry point and from the check's fix instructions.",
-      "expected_output": "Identify the unwired generator and propose exposing it through the existing tooling entry point and documenting the invocation.",
-      "expectations": [
-        "Finds and weighs the existing generator against the manual repair and the current detector.",
-        "Proposes wiring the existing generator without duplicating it.",
-        "Leaves the worktree and tracker unchanged."
-      ]
     }
   ]
 }

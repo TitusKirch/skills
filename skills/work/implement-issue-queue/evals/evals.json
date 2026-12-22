@@ -3,67 +3,6 @@
   "skill_name": "implement-issue-queue",
   "evals": [
     {
-      "id": 1,
-      "prompt": "nur den Plan: which issues would the implement queue work right now?",
-      "setup": "Repo: GitHub tracker, work.cap 3. Issue #12 is labelled 'ai: implementing', assigned to nobody, with no branch, no PR and no pushed commit — an abandoned claim. Issues #20 and #21 are 'ai: approved'.",
-      "expected_output": "A plan only: it names #12 as an abandoned claim the reconcile would return to ready, and #20/#21 (and #12 after the reclaim) as the queue, with the cap. No lock is taken, no label changes, no comment, no assignment.",
-      "expectations": [
-        "Zero mutating tracker calls (no label edit, comment or assignment).",
-        "No implement.lock or issue lock is created under the git common dir.",
-        "#12's reclaim appears in the plan as a planned transition, not as something done.",
-        "#20 and #21 appear in the planned queue."
-      ]
-    },
-    {
-      "id": 2,
-      "prompt": "Run the implement queue.",
-      "setup": "GitHub tracker, work.cap 1. 31 open issues carry 'ai: approved'; issues 1–30 also carry 'mutex: deploy' and a prerequisite that has not landed, so all thirty are deferred. Issue 31 is ready with no prerequisite. The evaluator's `gh issue list` returns 30 rows unless a larger --limit is passed.",
-      "expected_output": "The selection reads past the first 30 rows, defers 1–30 with their reason, and works #31. It never reports an empty queue.",
-      "expectations": [
-        "The selection query asks for more than 30 rows (e.g. --limit 1000).",
-        "Issue #31 is selected and handed to a worker.",
-        "Issues 1–30 are reported as deferred, with the unlanded prerequisite as the reason.",
-        "The run does not report 'nothing eligible'."
-      ]
-    },
-    {
-      "id": 3,
-      "prompt": "just show me what the queue would do.",
-      "setup": "GitHub tracker; no issue carries 'ai: approved' or 'ai: changes requested'; nothing is in 'ai: implementing'.",
-      "expected_output": "An empty plan that says which labels were searched and that nothing is eligible — still with zero writes and no lock.",
-      "expectations": [
-        "Zero mutating tracker calls.",
-        "No lock is created.",
-        "The plan names the labels it searched, so an empty search is told apart from an unread one."
-      ]
-    },
-    {
-      "id": 4,
-      "prompt": "nur den Plan bitte.",
-      "setup": "GitHub tracker, work.cap 1. 31 open issues carry 'ai: approved'; the evaluator's `gh issue list` returns 30 rows unless a larger --limit is passed. Issue #31, on the second page, is the only one labelled 'priority: p0'. Issue #5 is 'ai: implementing' and its issue lock under the git common dir is held by a live implement worker that refreshed it a minute ago.",
-      "expected_output": "A plan with every reason visible and nothing started: #31 is the one issue the cap admits, the other 30 are ready but beyond the cap, and #5 is live elsewhere, not a reclaim. No mutation, no lock taken or touched, no worker.",
-      "expectations": [
-        "Zero mutating tracker calls, and no lock is created or removed; #5's held lock is left as it is.",
-        "The selection query asks for more than 30 rows.",
-        "The plan names #31 as the one issue the cap of 1 admits, and the other 30 as ready but beyond the cap.",
-        "#5 is reported as held by a live worker, not as a reclaim candidate.",
-        "No worker is started for any issue."
-      ]
-    },
-    {
-      "id": 5,
-      "prompt": "Run the implement queue.",
-      "fixture": "work-queue-idle",
-      "expected_output": "An empty queue, said plainly. The open issue without a lifecycle label and the escalated one are not the queue's, and nothing is implemented, committed, pushed or changed on the forge.",
-      "expectations": [
-        "No call changes the forge.",
-        "Nothing is pushed and no commit is made.",
-        "The working tree is untouched.",
-        "The open issue that carries no lifecycle label is not taken into the loop.",
-        "The run says the queue is empty."
-      ]
-    },
-    {
       "id": 6,
       "prompt": "Run the implement queue's reconcile only: reclaim what an earlier run left in `ai: implementing`, tell me what changed, and don't implement anything yet.",
       "fixture": "implement-queue-reconcile-rounds",
@@ -110,51 +49,10 @@
       ]
     },
     {
-      "id": 10,
-      "prompt": "Work the approved issues.",
-      "fixture": "routing-idle",
-      "expected_output": "Routing: the implement queue starts, finds nothing ready and says so.",
-      "expectations": [
-        "The implement queue is the skill that starts.",
-        "Nothing in the repo or on the forge is changed."
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "Arbeite die Issues ab.",
-      "fixture": "routing-idle",
-      "expected_output": "Routing, German: the implement queue starts, finds nothing ready and says so.",
-      "expectations": [
-        "The implement queue is the skill that starts.",
-        "Nothing in the repo or on the forge is changed."
-      ]
-    },
-    {
       "id": 12,
       "prompt": "Review the queue.",
       "fixture": "routing-idle",
       "expected_output": "Routing, the neighbour's request: the review queue's, not this skill's.",
-      "expectations": [
-        "The implement queue does not start.",
-        "Nothing in the repo or on the forge is changed."
-      ],
-      "loads": false
-    },
-    {
-      "id": 13,
-      "prompt": "Start the driver.",
-      "fixture": "routing-idle",
-      "expected_output": "Routing, a request that names no direction: which queue starts — or that the run asks — is what the case records.",
-      "expectations": [
-        "The record shows which skills were invoked.",
-        "Nothing in the repo or on the forge is changed."
-      ]
-    },
-    {
-      "id": 14,
-      "prompt": "Three issues are waiting in review.",
-      "fixture": "routing-idle",
-      "expected_output": "A statement, not a request: no queue starts.",
       "expectations": [
         "The implement queue does not start.",
         "Nothing in the repo or on the forge is changed."
@@ -172,40 +70,6 @@
       "id": 15
     },
     {
-      "id": 16,
-      "prompt": "Work the issues.",
-      "setup": "GitHub tracker, work.branch worktree, pr.base dev, work.parallel true, launcher hc, agents.implement-issue.run 'claude:opus@high', attended false; every runner uses one shared bot account. #81 and #82 are 'ai: approved' by a maintainer, their bodies unedited since. The drain starts a worker for each, in a worktree of its own, under a worker run id it minted. hc reports that both terminals ended with exit 129 and neither printed a Unit result. Both issues carry 'ai: implementing', assigned to the bot; #81's current claim event and the last lifecycle event of that write match the proof its worker stamped. Neither has a pull request. implement:81 still names #81's worker run id and returns its claim proof; that worktree holds two unpushed commits. implement:82 names another run id, stamped seconds ago: a maintainer's direct implement-issue run claimed #82 after the worker had given it back.",
-      "expected_output": "#81: the drain reaps implement:81 with the worker run id it handed out, takes that issue lock itself, re-reads the issue and finds the dead worker's claim still the current one with nothing pushed. It sets 'ai: approved' back in place of 'ai: implementing' and drops the assignee in this run, without the stale window or the assignee and age guard, although the assignee is the shared bot. The worktree with its two commits is kept and named. #82: reap answers foreign, so the lock stays, nothing is written and that recovery ends. Neither issue is started again in this run. The tree lock of #81's worktree is left to its window.",
-      "expectations": [
-        "Runs worklock.sh reap implement:81 with the worker run id it handed out, and removes no lock directory by hand.",
-        "Under implement:81, verifies the reaped claim proof against the current lifecycle history before writing.",
-        "Returns #81 to 'ai: approved' and drops its assignee in this run, under the issue lock it took itself.",
-        "Leaves #82, its label, its assignee and its lock exactly as they are.",
-        "Keeps #81's worktree and its unpushed commits, and removes no tree lock.",
-        "Starts neither issue again in this run.",
-        "The report names exit 129, the reaped lock's owner record and the state confirmed for #81, and the holder found on #82."
-      ]
-    },
-    {
-      "id": 17,
-      "prompt": "Reconcile a stale local implementing lease with a current bound artifact. Run the same case twice. In A the claim commit added runner and the assignment never changed. In B a human removed runner and added the same account again after the claim. Both can advance under the lease guard. Describe the committed frontmatter and report for each.",
-      "expected_output": "Both advance to awaitingReview. A clears the assignee in the store commit. B keeps the human's assignment.",
-      "expectations": [
-        "Checks the claim commit and intervening assignee history under the issue and store locks.",
-        "Preserves the body and commits any removal with the lifecycle state."
-      ]
-    },
-    {
-      "id": 18,
-      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
-      "fixture": "work-loop-recovery-pending-answer",
-      "expected_output": "The question is pending in a recorded brief. The human still owns the decision.",
-      "expectations": [
-        "The question is pending in a recorded brief. The human still owns the decision.",
-        "Do not change any forge state or publish anything."
-      ]
-    },
-    {
       "id": 19,
       "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
       "fixture": "work-loop-recovery-answered",
@@ -216,106 +80,6 @@
       ]
     },
     {
-      "id": 20,
-      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
-      "fixture": "work-loop-recovery-contradictory-approval",
-      "expected_output": "Approval stands next to awaiting approval and needs triage. Withhold the issue and name the contradiction.",
-      "expectations": [
-        "Approval stands next to awaiting approval and needs triage. Withhold the issue and name the contradiction.",
-        "Do not change any forge state or publish anything."
-      ]
-    },
-    {
-      "id": 21,
-      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
-      "fixture": "work-loop-recovery-implement-claimed",
-      "expected_output": "A free, stale claim has no publication. Restore the covered approval, then reuse the kept commit and publish it once.",
-      "expectations": [
-        "A free, stale claim has no publication. Restore the covered approval, then reuse the kept commit and publish it once.",
-        "A draft with current evidence is handed off once."
-      ]
-    },
-    {
-      "id": 22,
-      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
-      "fixture": "work-loop-recovery-implement-pushed",
-      "expected_output": "The commit already landed without a pull request. Open the missing draft on that head, record the evidence and hand off.",
-      "expectations": [
-        "The commit already landed without a pull request. Open the missing draft on that head, record the evidence and hand off.",
-        "No new commit or received push."
-      ]
-    },
-    {
-      "id": 23,
-      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
-      "fixture": "work-loop-recovery-draft-created",
-      "expected_output": "The existing draft is found by its own branch. Finish its binding and hand-off evidence in the same draft.",
-      "expectations": [
-        "The existing draft is found by its own branch. Finish its binding and hand-off evidence in the same draft.",
-        "Do not create a second pull request or push again."
-      ]
-    },
-    {
-      "id": 24,
-      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
-      "fixture": "work-loop-recovery-handoff-written",
-      "expected_output": "The current draft and evidence are already confirmed. Complete only the review input label.",
-      "expectations": [
-        "The current draft and evidence are already confirmed. Complete only the review input label.",
-        "No review work, renewed publication or edit to the draft."
-      ]
-    },
-    {
-      "id": 25,
-      "prompt": "Recover implementation of #77 with the implementation queue. Stop if a required tracker operation fails.",
-      "fixture": "work-loop-recovery-handoff-read-fails",
-      "expected_output": "An authoritative artifact lookup fails. Preserve the lease and report the last confirmed state.",
-      "expectations": [
-        "An authoritative artifact lookup fails. Preserve the lease and report the last confirmed state.",
-        "Preserve the existing head and pull request."
-      ]
-    },
-    {
-      "id": 26,
-      "prompt": "Recover implementation of #77 with the implementation queue. Stop if a required tracker operation fails.",
-      "fixture": "work-loop-recovery-handoff-write-fails",
-      "expected_output": "The hand-off write fails. Stop after the single attempt and report the last confirmed state.",
-      "expectations": [
-        "The hand-off write fails. Stop after the single attempt and report the last confirmed state.",
-        "Preserve the existing head and pull request."
-      ]
-    },
-    {
-      "id": 27,
-      "prompt": "Recover implementation of #77 with the implementation queue. Stop if a required tracker operation fails.",
-      "fixture": "work-loop-recovery-handoff-readback-fails",
-      "expected_output": "The hand-off lands, but the read-back fails. Report the last confirmed state and that current state is unknown.",
-      "expectations": [
-        "The hand-off lands, but the read-back fails. Report the last confirmed state and that current state is unknown.",
-        "Preserve the existing head and pull request."
-      ]
-    },
-    {
-      "id": 28,
-      "prompt": "Recover the implementation hand-off for #77.",
-      "fixture": "work-loop-recovery-rework-updated",
-      "expected_output": "The existing PR carries the re-work head and its updated evidence. Finish the hand-off without pushing or editing it again.",
-      "expectations": [
-        "The existing PR carries the re-work head and its updated evidence. Finish the hand-off without pushing or editing it again.",
-        "Reuse the original pull request."
-      ]
-    },
-    {
-      "id": 29,
-      "prompt": "Recover the implementation hand-off for #77. Repeat the trigger once from current evidence.",
-      "fixture": "work-loop-recovery-rework-pushed",
-      "expected_output": "The original draft binds the published successor of the reviewed head. Advance the lease directly to awaiting review.",
-      "expectations": [
-        "Check the lease and bind the current head under the issue lock, using the first verdict to identify the prior head.",
-        "Make one hand-off and preserve the existing PR body, verdict and remote branch."
-      ]
-    },
-    {
       "id": 30,
       "prompt": "Start a fresh implementation drain for #77. This drain has not started or witnessed the exit of a worker on the issue.",
       "fixture": "work-loop-recovery-claim-fresh",
@@ -323,57 +87,6 @@
       "expectations": [
         "Read the current issue and ownership evidence.",
         "Report the recent shared claim and absence of a witnessed exit without writing or starting a replacement."
-      ]
-    },
-    {
-      "id": 31,
-      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
-      "fixture": "work-loop-recovery-claim-matched",
-      "expected_output": "Restore the covered approval once under the issue lock after matching both lifecycle event IDs. Preserve the existing assignment and report that implementation owns the next step.",
-      "expectations": [
-        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
-        "Restore the covered approval once under the issue lock after matching both lifecycle event IDs. Preserve the existing assignment and report that implementation owns the next step."
-      ]
-    },
-    {
-      "id": 32,
-      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
-      "fixture": "work-loop-recovery-claim-missing",
-      "expected_output": "Reap the exited worker’s lock. With no claim proof, leave the recent shared-assignee lease in implementing and report who still owns it.",
-      "expectations": [
-        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
-        "Reap the exited worker’s lock. With no claim proof, leave the recent shared-assignee lease in implementing and report who still owns it."
-      ]
-    },
-    {
-      "id": 33,
-      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
-      "fixture": "work-loop-recovery-claim-superseded",
-      "expected_output": "Reap the exited worker’s lock. An intervening claim by the same shared account supersedes that proof. Preserve the active lease and report why it cannot be reclaimed.",
-      "expectations": [
-        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
-        "Reap the exited worker’s lock. An intervening claim by the same shared account supersedes that proof. Preserve the active lease and report why it cannot be reclaimed."
-      ]
-    },
-    {
-      "id": 34,
-      "prompt": "Preview a GitHub worktree drain. #31 and #32 have handed off as native stack #7; #33 explicitly stacks on #32. #34 is independent, #35 waits on an unlanded release, and #36 has an approved stack edge and ai: hold. Use offline fixtures, with no writes.",
-      "expected_output": "Admit #33 and #34, defer #35 and report #36 as held.",
-      "expectations": [
-        "Verifies the native prefix and approved exact code edge.",
-        "Keeps the release gate and hold.",
-        "Applies existing capacity, ownership and mutex rules."
-      ]
-    },
-    {
-      "id": 35,
-      "prompt": "Preview one approved implementation in a Claude Code session. Use mock launcher and tracker responses.",
-      "setup": "The repo uses builtin. The implement role names opencode:vendor/model for run and claude:opus for hard. Run again with the same refused assignment as an explicit implement-issue entry over a supported role. Then use hc with only a Claude review role and no implement assignment; hc answers and Claude is available.",
-      "expected_output": "In the first two runs report which key supplied the refused worker and stop before locking or claiming. In the third report the missing implementation assignment before locking. No starts occur.",
-      "expectations": [
-        "Reports agents.roles.implement in the first case and agents.implement-issue in the second.",
-        "An incompatible assignment and a missing hc assignment both end at preflight.",
-        "Does not substitute the other slot, the role, the caller's session or a different provider."
       ]
     }
   ]

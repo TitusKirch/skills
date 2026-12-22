@@ -28,38 +28,6 @@
       "$ref": "#/$defs/verifyTiers",
       "description": "Ordered narrower gates for worktree requests. Review runs the first tier covering the whole diff, then the full local gate before acceptance unless verifyCi applies. With verifyCi, implement also runs the tier for an eligible bound request. Shared branches keep the full local gate. Absent or null means no tiers."
     },
-    "fullGate": {
-      "description": "Machine-local shared verification budget. Set only in the global base config. Wait is the admission deadline in seconds.",
-      "oneOf": [
-        { "const": false },
-        {
-          "type": "object",
-          "required": ["capacity", "wait"],
-          "additionalProperties": false,
-          "properties": {
-            "capacity": {
-              "const": "measured",
-              "description": "Learn demand from full checks and adjust concurrency under host pressure. Omit slots for automatic sizing."
-            },
-            "slots": { "type": "integer", "minimum": 1 },
-            "wait": { "type": "integer", "minimum": 1 }
-          }
-        },
-        {
-          "type": "object",
-          "required": ["slots", "wait"],
-          "additionalProperties": false,
-          "properties": {
-            "slots": { "type": "integer", "minimum": 1 },
-            "wait": { "type": "integer", "minimum": 1 },
-            "pressure": {
-              "type": "boolean",
-              "description": "Use host CPU and memory pressure to lower the admission ceiling. Off by default."
-            }
-          }
-        }
-      ]
-    },
     "verifyCi": {
       "$ref": "#/$defs/verifyCi",
       "default": false,
@@ -845,7 +813,9 @@
     "verifyCi": {
       "description": "Committed opt-in for worktree pull requests on GitHub Actions. Declare the equivalent full-suite workflow and its complete list of job names. Each job must assert the checked-out pull request head and run its share of verify in a step named Verify exact head. False or absent keeps existing local verification.",
       "oneOf": [
-        { "const": false },
+        {
+          "const": false
+        },
         {
           "type": "object",
           "additionalProperties": false,
@@ -860,7 +830,10 @@
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,
-              "items": { "type": "string", "minLength": 1 },
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
               "description": "All displayed job names, including expanded matrix jobs."
             }
           }
@@ -1553,14 +1526,22 @@
               "description": "GitHub only. The repository may designate one account for exact PR label mirrors of a proven issue escalation during late CI reconciliation. Absent or false disables the exception. The account does not gain authority to give instructions or review verdicts.",
               "default": false,
               "oneOf": [
-                { "const": false },
+                {
+                  "const": false
+                },
                 {
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["id", "login"],
                   "properties": {
-                    "id": { "type": "integer", "minimum": 1 },
-                    "login": { "type": "string", "pattern": "^\\S+$" }
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "login": {
+                      "type": "string",
+                      "pattern": "^\\S+$"
+                    }
                   }
                 }
               ]
@@ -1683,11 +1664,17 @@
                     "additionalProperties": false,
                     "required": ["tracker", "host"],
                     "oneOf": [
-                      { "required": ["project"] },
-                      { "required": ["namespace"] }
+                      {
+                        "required": ["project"]
+                      },
+                      {
+                        "required": ["namespace"]
+                      }
                     ],
                     "properties": {
-                      "tracker": { "enum": ["github", "gitlab"] },
+                      "tracker": {
+                        "enum": ["github", "gitlab"]
+                      },
                       "host": {
                         "type": "string",
                         "pattern": "^[a-zA-Z0-9.-]+$"
@@ -1707,10 +1694,20 @@
                     "additionalProperties": false,
                     "required": ["tracker", "workspace", "team"],
                     "properties": {
-                      "tracker": { "const": "linear" },
-                      "workspace": { "type": "string", "minLength": 1 },
-                      "team": { "type": "string", "minLength": 1 },
-                      "repo": { "type": ["string", "boolean"] }
+                      "tracker": {
+                        "const": "linear"
+                      },
+                      "workspace": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "team": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "repo": {
+                        "type": ["string", "boolean"]
+                      }
                     }
                   },
                   {
@@ -1718,7 +1715,9 @@
                     "additionalProperties": false,
                     "required": ["tracker", "store"],
                     "properties": {
-                      "tracker": { "const": "local" },
+                      "tracker": {
+                        "const": "local"
+                      },
                       "store": {
                         "type": "string",
                         "pattern": "^(/|[A-Za-z]:/).+"

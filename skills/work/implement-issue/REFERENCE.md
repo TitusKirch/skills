@@ -429,7 +429,7 @@ For a shared-rule fix, show before and after, a valid control and materially dif
 
 Run isolated probes directly or via **Optional** `verify-behavior` and name substitutes. Repeat affected probes after changes or retries. Apply step 7's diagnosis and stops.
 
-Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `capacity-wait`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
+Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
 
 ## Selecting the implementation gate
 
@@ -443,18 +443,6 @@ Default to full `verify` (else detected) without an eligible request, tier and p
 ### CI opt-in notice
 
 Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once for GitHub worktree repos with tiers and a plausible exact-head workflow. Skip decided settings (including `false`) and delegated workers. Continue on defaults.
-
-### Full local gate capacity
-
-For optional Linux host sizing, set global base `"fullGate": {"capacity": "measured", "wait": 300}`. Add positive `slots` for a hard ceiling. Omit `capacity` for fixed slots. Share config, helper version and `XDG_RUNTIME_DIR` across repos. Unset or `false` keeps the usual runner. Wrap full gates, fallbacks and retries (Unix, Python 3):
-
-```sh
-sh "$skill/templates/work-loop.sh" full-gate implement <run> <ref> -- "$runner" "$@"
-```
-
-FIFO admission heartbeats the locks and holds capacity through runner exit. `full-gate status` reports occupancy, ceiling and admission reasons. Only fixed slots accept `fullGate.pressure: true`. Measured mode already accounts for pressure. Pass `--tree-run <drain run>` before `--` for drain-owned trees only. Review waits for pending pushes before FIFO admission, then takes the branch gate. Setup, focused checks, pushes and equivalent CI bypass capacity.
-
-On `full-gate: deferred`, save edits with `keep-pending <ref> <run>` and keep commits as for a changed brief. For local, check the store is clean before saving and hold its lock through claim return. Return the claim with lease cleanup and the approval check, then unlock. Report `skipped`, phases and saved location. Exclude the issue for this drain. If preservation fails, report why and stop that tree's drain. Other exits follow normal gate rules.
 
 ## Diagnosis discipline
 

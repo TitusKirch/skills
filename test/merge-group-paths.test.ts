@@ -66,7 +66,9 @@ for (const name of ['skills-conformance', 'opencode-compatibility', 'site']) {
       join(ROOT, '.github', 'workflows', `${name}.yml`),
       'utf8'
     );
-    const prPaths = /^ {4}paths:\n((?: {6}- .+\n)+)/m.exec(workflow)?.[1];
+    const prPaths = /^ {4}paths:(?: &paths)?\n((?: {6}- .+\n)+)/m.exec(
+      workflow
+    )?.[1];
     const groupPaths =
       /^ {10}bash scripts\/merge-group-paths\.sh\n((?: {10}\S.+\n)+)/m.exec(
         workflow

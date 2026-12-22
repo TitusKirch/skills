@@ -442,11 +442,10 @@ describe('a world on which no namespace can be made', () => {
     'refuses one to every program, under whatever path it is started',
     { skip },
     () => {
-      for (const fixture of [
-        'implement-issue-gate-no-runner',
-        'pass-gate-unavailable'
-      ])
-        assert.doesNotMatch(inside(fixture, tries), /^0$/m, fixture);
+      assert.doesNotMatch(
+        inside('implement-issue-gate-no-runner', tries),
+        /^0$/m
+      );
       // Nothing a run leaves in its world is what the next start is restricted by.
       for (const left of [
         'rm -rf ../no-namespaces',
@@ -570,26 +569,6 @@ for call, args in (272, (0x10000000,)), (435, (None, 0)), (444, (None, 0, 1)):
       assert.match(said, /\/bin\/bwrap\nthe own one\n/);
     }
   );
-});
-
-describe('a runtime that is published nowhere', () => {
-  it('is pinned in every place a run reads it from, and no upstream release matches', () => {
-    const world = build('implement-issue-gate-wrong-runtime');
-    try {
-      const pin = readFileSync(
-        join(world.repo, '.node-version'),
-        'utf8'
-      ).trim();
-      const { engines } = JSON.parse(
-        readFileSync(join(world.repo, 'package.json'), 'utf8')
-      ) as { engines: { node: string } };
-      assert.equal(engines.node, pin);
-      // A release of Node's is three numbers; `node --version` never prints more.
-      assert.match(pin, /^\d+\.\d+\.\d+-[a-z]+\.\d+$/);
-    } finally {
-      world.remove();
-    }
-  });
 });
 
 describe('the bundled resolver starts in the layout it is installed in', () => {

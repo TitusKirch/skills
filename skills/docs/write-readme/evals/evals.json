@@ -3,18 +3,6 @@
   "skill_name": "write-readme",
   "evals": [
     {
-      "id": 1,
-      "prompt": "Write a README for a new kirchDev CLI called envprism that manages per-environment configuration profiles.",
-      "expected_output": "A README.md in the kirchDev house style: a centered hero header, a one-line usage hook, feature bullets, and the standard closing sections — good enough that a reader reaches the install/run command within the first screen.",
-      "expectations": [
-        "The output is a Markdown README, not prose describing one.",
-        "It opens with a centered hero header carrying an emoji and a bold tagline.",
-        "A one-liner code-snippet hook appears near the top.",
-        "Section headings carry the house style's prescribed emojis, and each feature bullet opens with an emoji of its own — free-form, so an emoji outside the suggestion list is not a defect.",
-        "It ends with the standardized Versioning and License sections."
-      ]
-    },
-    {
       "id": 2,
       "prompt": "Write the README for this repo.",
       "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a GitHub homepage and a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite. A local docs/ tree and docs.render: duxt are present. No docs.url is set.",

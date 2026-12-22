@@ -7,20 +7,21 @@ name: Skill conformance
 # change to the gate itself is checked by the gate itself.
 on:
   pull_request:
-    branches:
-      - main
-      - dev
+    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
+    paths: &paths
       - 'skills/**'
       - 'scripts/check-conformance.sh'
       - 'scripts/skills-lib.sh'
       - 'scripts/gen-skills.ts'
       - '.github/workflows/skills-conformance.yml'
+  push:
+    branches: [dev]
+    paths: *paths
   workflow_call:
 
 concurrency:
-  group: conformance-${{ github.event_name == 'merge_group' && github.run_id || github.event.pull_request.number }}
+  group: conformance-${{ github.event_name == 'merge_group' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -31,6 +32,7 @@ jobs:
     name: Conformance
     runs-on: ubuntu-latest
     if: >-
+      github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/dev')
     steps:
@@ -59,7 +61,7 @@ jobs:
       # itself runs in a container (docker ships on ubuntu-latest) — this job takes
       # on no Python of its own, which is the whole point of the Docker choice.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         with:
           node-version: 26
 
@@ -70,5 +72,5 @@ jobs:
       # Deliberately not a step in the CI workflow's gate: `pnpm verify` stays
       # pnpm-only so it runs without Docker. See scripts/check-conformance.sh.
       - name: Validate skills against the Agent Skills spec
-        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         run: bash scripts/check-conformance.sh

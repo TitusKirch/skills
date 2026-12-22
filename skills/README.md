@@ -358,7 +358,7 @@ From the repo root, with the [development toolchain](../CONTRIBUTING.md) availab
 node --test --test-name-pattern='review-fresh-ci accepts only after' test/eval-fixtures.test.ts
 ```
 
-The test stages a disposable Git repository and a fake forge. It checks that the poller reports `missing`, `pending`, then `green`, and that the grader accepts the verdict and label change that follow. The command runs offline. `pnpm verify` includes the full offline fixture and synthetic runner tests.
+The test stages a disposable Git repository and a fake forge. It checks that the poller reports `missing`, `pending`, then `green`, and that the grader accepts the verdict and label change that follow. The command runs offline. `pnpm evals:check` runs all offline fixture and runner tests, `pnpm evals:check review-issue 8` only the world of this case.
 
 ### Case files and installation
 
@@ -374,7 +374,7 @@ Pass any local Git commit, tag or branch. The command runs offline and prints th
 
 ### Paired runs: `pnpm skills:eval`
 
-`pnpm skills:eval pair`, `all`, `compare --execute` and `assess --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+`pnpm skills:eval pair`, `all`, `compare --execute` and `assess --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Each one first checks the worlds of its cases and stops if a check fails. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
 
 ### Assessing an instruction removal
 

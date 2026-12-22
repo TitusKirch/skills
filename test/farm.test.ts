@@ -20,7 +20,7 @@ import { ROOT } from './helpers.ts';
  * Run a test file that takes its `describe` and `it` from the farm, as the gate would — or
  * several files with the same tests, under one runner.
  */
-function farmed(body: string, files = 1, flags: string[] = [], shard?: string) {
+function farmed(body: string, files = 1, flags: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'farm-'));
   const mask = process.umask(0o022);
   try {
@@ -49,12 +49,7 @@ function farmed(body: string, files = 1, flags: string[] = [], shard?: string) {
       ['--test', '--test-reporter=tap', ...flags, ...cases],
       {
         encoding: 'utf8',
-        env: {
-          ...env,
-          TMPDIR: dir,
-          CI_TEST_CASE_SHARD: shard,
-          CI_TEST_CASE_FILES: undefined
-        }
+        env: { ...env, TMPDIR: dir }
       }
     );
     const verdicts = [
@@ -74,42 +69,6 @@ function farmed(body: string, files = 1, flags: string[] = [], shard?: string) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
-it('shards the same named cases once, including skips and all parts of a case', () => {
-  const cases = `
-    describe('partition', () => {
-      it('duplicate', () => seen('one'));
-      it('duplicate', () => seen('two'));
-      it('skipped', { skip: true }, () => assert.fail());
-      each('all parts', [1, 2], (part) => seen('part' + part));
-      serial('shared setup', () => it('serial case', () => seen('serial')));
-      serial('another setup', () => {
-        it('first in a serial suite', () => seen('serial-first'));
-        it('second in a serial suite', () => seen('serial-second'));
-      });
-    });
-  `;
-  const baseline = farmed(cases);
-  const first = farmed(cases, 1, [], '1/2');
-  const second = farmed(cases, 1, [], '2/2');
-  assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
-  assert.equal(first.status, 0, first.stdout + first.stderr);
-  assert.equal(second.status, baseline.status, second.stdout + second.stderr);
-  assert.deepEqual(
-    [...Object.keys(first.pids), ...Object.keys(second.pids)].sort(),
-    Object.keys(baseline.pids).sort()
-  );
-  assert.ok(first.pids.serial);
-  assert.ok(!first.pids['serial-first']);
-  assert.ok(second.pids['serial-first']);
-  assert.equal(second.pids['serial-first'], second.pids['serial-second']);
-  assert.equal(
-    first.count('tests') + second.count('tests'),
-    7,
-    first.stdout + second.stdout
-  );
-  assert.equal(first.count('skipped') + second.count('skipped'), 1);
-});
 
 describe('a file whose tests run on several processes', () => {
   it('reports the same tests under the same names, and a failure with its message', () => {

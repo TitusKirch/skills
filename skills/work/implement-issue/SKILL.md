@@ -133,7 +133,7 @@ Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verif
 
 ### 7. Verify
 
-Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner. Install from the lockfile. Apply [capacity](REFERENCE.md#full-local-gate-capacity) to every full run and [record phases](REFERENCE.md#outcome-evidence) on every exit.
+Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner. Install from the lockfile. [Record phases](REFERENCE.md#outcome-evidence) on every exit.
 
 - **Green** → continue with [outcome evidence](REFERENCE.md#outcome-evidence). Fix in-scope contract failures and reverify. An unresolved failure or missing required evidence blocks.
 - **Unavailable** → take the way back without pushing, native fallback, gate comment or block. Report **`gate unavailable`**, the missing capability and the kept branch.

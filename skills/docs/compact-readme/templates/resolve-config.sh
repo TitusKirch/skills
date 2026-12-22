@@ -563,11 +563,10 @@ if [ -n "$localfile" ]; then
   layer=local file=$localfile
   refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$LOCAL_KEYS" '
     def leaves($path):
-      if $path == ["fullGate"] then $path else
       (if $path[0] == "profiles" then $path[2:] else $path end) as $key
       | if any($localKeys[]; . == $key) then $path
         elif (type == "object" or type == "array") and length > 0
-        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end end;
+        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end;
     def worker($p; $v): ($p[0] | type) == "string" and
       (($p | length) == 1 and $v == false or
         (($p[1] | type) == "string" and
@@ -629,24 +628,6 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
-  reserved=$(layer_jq -r --arg layer "$layer" '
-    (($layer != "global" and has("fullGate")) or
-      any(.profiles | objects | .[] | objects; has("fullGate")))')
-  [ "$reserved" != true ] || stop 13 "fullGate belongs in the global base config only."
-  if [ "$layer" = global ]; then
-    valid=$(layer_jq -r '
-      def positive: type == "number" and . > 0 and . == floor;
-      if has("fullGate") | not then true
-      else .fullGate | . == false or
-        (type == "object" and (.wait | positive) and
-          if has("capacity") then .capacity == "measured" and
-            (del(.slots) | keys == ["capacity","wait"]) and
-            ((has("slots") | not) or (.slots | positive))
-          else (del(.pressure) | keys == ["slots","wait"]) and
-            (.slots | positive) and ((has("pressure") | not) or (.pressure | type == "boolean"))
-          end) end')
-    [ "$valid" = true ] || stop 12 "fullGate requires false or positive wait with slots and optional pressure, or capacity measured with optional slots."
-  fi
   renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},
       (objects | .profiles | objects | to_entries[]

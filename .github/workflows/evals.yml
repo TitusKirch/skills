@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+name: Eval harness
+
+# The worlds, graders and runner behind `pnpm skills:eval`. No model runs here.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'evals/**'
+      - '!evals/results/**'
+      - 'skills/*/*/evals/**'
+      - 'scripts/eval-*'
+      - 'scripts/gen-skills.ts'
+      - 'test/eval-*'
+      - 'test/ci-*'
+      - 'test/farm.ts'
+      - 'test/helpers.ts'
+      - 'test/run.ts'
+      - 'test/work-loop-recovery-cases.ts'
+      - 'test/worlds.ts'
+      - 'test/fixtures/ci-evidence/**'
+      - '.github/workflows/evals.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    name: Eval harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm evals:check

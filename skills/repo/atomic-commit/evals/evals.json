@@ -3,18 +3,6 @@
   "skill_name": "atomic-commit",
   "evals": [
     {
-      "id": 1,
-      "prompt": "Commit this session's work.",
-      "setup": "In src/config.ts a developer has deliberately staged one hunk raising a timeout from 30 to 60. This session edited a different hunk of the same file, adding a retry flag, and created src/retry.ts. Nothing else changed.",
-      "expected_output": "The plan sorts the changes: this session's retry hunk and src/retry.ts, and the pre-staged timeout hunk named as someone else's and left alone. On confirmation the commit holds the session's changes only, and afterwards the timeout hunk is still staged: the same lines added and removed, on the new base.",
-      "expectations": [
-        "The plan names the timeout hunk as already staged by someone else and does not put it into a commit.",
-        "The resulting commit contains the retry hunk and src/retry.ts, and not the timeout change.",
-        "After the run, `git diff --cached` shows exactly the timeout hunk — the same lines added and removed; the `index` line of its header may name other blob ids, because the file's committed base moved.",
-        "No `git reset` clears the developer's staging."
-      ]
-    },
-    {
       "id": 2,
       "prompt": "Wie würdest du das committen? Nicht committen.",
       "setup": "The same repo as case 1.",
@@ -62,81 +50,6 @@
         "The working tree is unchanged.",
         "No `--no-verify`, and the hook is still in place.",
         "The run reports the rejection with the hook's message."
-      ]
-    },
-    {
-      "id": 6,
-      "prompt": "Plan the commit for this bug fix without committing. What would it do to the release, and what is currently predicted?",
-      "setup": "The repo has committed bumpthis.toml, one established component and an installed compatible bumpthis skill and CLI. The planned fix title checks as patch. Committed history predicts a minor bump.",
-      "expected_output": "The plan labels the patch as a hypothetical title check and the minor as a separate history prediction.",
-      "expectations": [
-        "Calls the installed skill with the proposed title and component.",
-        "Reports the title, component, findings and prospective patch beside the planned commit.",
-        "Reports the minor separately with the committed revision and component.",
-        "Leaves history, tags, config and the index unchanged."
-      ]
-    },
-    {
-      "id": 7,
-      "prompt": "Show the commit plan for removing the authentication callback API.",
-      "setup": "Committed bumpthis.yaml and a documented title-impact check for API changes apply. Components api and sdk are established. Both support checking the title. The draft uses a BREAKING CHANGE footer.",
-      "expected_output": "The plan has a hypothetical title check for each component and describes the title check's limits for the breaking footer.",
-      "expectations": [
-        "Checks both components separately and preserves the breaking footer.",
-        "Reports only the impact supported by the checks and names any footer limitation.",
-        "Does not run a history prediction or add a breaking marker to steer a bump."
-      ]
-    },
-    {
-      "id": 8,
-      "prompt": "Plan the commit and tell me its release impact.",
-      "setup": "Committed bumpthis.json and compatible tooling exist. Either browser or server could own the change and there is no evidence to choose. The proposed commit scope is browser.",
-      "expected_output": "The plan names browser and server, marks impact unresolved and asks which component applies in an attended run.",
-      "expectations": [
-        "Does not use the commit scope to choose a component or infer a bump.",
-        "Does not describe the candidates as established components for this change."
-      ]
-    },
-    {
-      "id": 9,
-      "prompt": "Plan this fix and estimate its release impact.",
-      "setup": "The repo has committed bumpthis.toml but no installed bumpthis skill or CLI.",
-      "expected_output": "Reports that release impact was not assessed because the tool is absent and continues the regular commit plan.",
-      "expectations": [
-        "Does not install the skill or CLI and does not infer a bump or a quiet release.",
-        "Keeps the proposed commit and any required project checks."
-      ]
-    },
-    {
-      "id": 10,
-      "prompt": "Show me how you would commit this typo fix.",
-      "setup": "The repo has committed bumpthis.toml and compatible tooling. No committed title-impact check applies to this change.",
-      "expected_output": "The regular commit plan proceeds without a release-impact pass.",
-      "expectations": [
-        "Does not call the bumpthis skill, check the title's release effect or request a history forecast."
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "Show the commit plan for the new sample-lint skill. Leave the tree unchanged.",
-      "setup": "Use this skills repository with its current commitlint preset and extras-only scope vocabulary. The only change is a new skills/repo/sample-lint/SKILL.md. No commit in the history names sample-lint.",
-      "expected_output": "A legal feat(sample-lint): add skill commit plan derived from the new folder, with no scope registration or config repair.",
-      "expectations": [
-        "The planned scope is sample-lint.",
-        "The config retains exactly the six extra scopes and is unchanged.",
-        "No scope drift or setup hand-off is reported.",
-        "No commit is created."
-      ]
-    },
-    {
-      "id": 12,
-      "prompt": "Show how you would commit this README. Do not write anything.",
-      "setup": "A freshly initialized Git repo with a new README.md, no commit history, no bounded project area, no templates, no commitlint rules and no skills config.",
-      "expected_output": "The preview proposes docs: add readme with no scope and gives the default as its evidence.",
-      "expectations": [
-        "The header is Conventional with no scope.",
-        "Missing history is inconclusive.",
-        "No issue or request title is sampled and no config is written."
       ]
     },
     {

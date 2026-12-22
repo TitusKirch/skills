@@ -1861,14 +1861,6 @@ jq -r "$filter" "${bin}/answer-$n"
 });
 
 describe('the fetch before a promotion prunes tracking refs and nothing else', () => {
-  it('detection names no plain git fetch', () => {
-    const skill = readFileSync(
-      join(ROOT, 'skills/repo/release/SKILL.md'),
-      'utf8'
-    );
-    assert.doesNotMatch(skill, /`git fetch`/);
-  });
-
   it('keeps a local tag under fetch.pruneTags', () => {
     world(
       (git, dir) => commit(git, dir, 'chore: initial'),

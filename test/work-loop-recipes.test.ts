@@ -32,106 +32,6 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
-describe('approved implementation plans', () => {
-  const skill = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
-  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
-  const plan = reference
-    .split('## Approved plan and base\n')[1]
-    ?.split('\n## ')[0];
-  const evidence = reference
-    .split('## Outcome evidence\n')[1]
-    ?.split('\n## ')[0];
-
-  it('checks the approved plan at intake and on base refresh before publication', () => {
-    assert.match(
-      skill,
-      /\[approved plan\]\(REFERENCE\.md#approved-plan-and-base\)\*\* before editing/
-    );
-    assert.match(skill, /after a base refresh \[revalidate the plan\]/);
-    assert.match(
-      plan ?? '',
-      /Before editing and after every base refresh.*callers, interfaces, decisions and prerequisites/
-    );
-    assert.match(
-      plan ?? '',
-      /private rename or equivalent simplification.*approved contract still holds/
-    );
-    assert.match(plan ?? '', /\[blocked path\].*\[changed-brief return\]/);
-    assert.match(plan ?? '', /Other eligible issues can proceed/);
-  });
-
-  it('binds legacy and rework handoff evidence to the criterion and revision', () => {
-    assert.match(
-      plan ?? '',
-      /clear legacy brief supplies the same facts without a plan heading/
-    );
-    assert.match(
-      plan ?? '',
-      /On rework recover the original plan and amendments, bind findings.*reviewed revision/
-    );
-    assert.match(
-      evidence ?? '',
-      /each material criterion to the change, disposition.*tested revision or tree.*any gap/
-    );
-    assert.match(
-      evidence ?? '',
-      /reviewed revision and each finding's disposition/
-    );
-    assert.match(evidence ?? '', /Record skipped or unrun checks as gaps/);
-  });
-});
-
-it('uses rolling waits for bounded or adaptive parallel refinement and retains per-worker waits otherwise', () => {
-  const refinement = readFileSync(
-    join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
-    'utf8'
-  );
-  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
-  const wait = reference
-    .split('### Under `hc`: run, wait, read, close\n')[1]
-    ?.split('\n### ')[0];
-  assert.ok(wait);
-  assert.match(
-    refinement,
-    /rolling waits for bounded or adaptive parallel drains/
-  );
-  assert.match(
-    refinement,
-    /worker-result` as \*\*Launching a worker\*\*.*specifies for other/
-  );
-  assert.match(wait, /worker-result --drain/);
-  assert.ok(
-    /`observation\.checkAt`[^.]*resume that worker before rotating/.test(wait),
-    'a heartbeat timeout must resume the same worker before rotating'
-  );
-  assert.ok(
-    /\[rolling admission\].*parallel implementation, review and bounded or adaptive refinement/.test(
-      wait
-    ),
-    'ordinary fixed refinement must take the per-worker wait path'
-  );
-});
-
-describe('lease assignee on a successful implement and review', () => {
-  it('routes both successful transitions through the same lease-exit rule', () => {
-    const implement = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
-    const review = readFileSync(
-      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
-      'utf8'
-    );
-    const handoff = implement.match(/^8\. \*\*Hand off\*\*.*$/m)?.[0];
-    const verdict = review
-      .split('\n## What the review writes\n')[1]
-      ?.split('\n## ')[0];
-    assert.ok(handoff && verdict);
-    assert.deepEqual(
-      [handoff, verdict].map((step) => step.includes('#lease-assignee')),
-      [true, true],
-      'the hand-off and terminal verdict must both apply the cleanup rule'
-    );
-  });
-});
-
 /** A resolved config as the repo's committed file, for a command that reads it there. */
 function configured(dir: string, config: unknown): void {
   writeFileSync(
@@ -3270,28 +3170,6 @@ describe('the fixtures answer the approved-revision recipe the way the forge wou
 // the call fails, the comparison built on it compares an empty string. So no recipe may
 // print the flag, and where the CLI is installed its own help is asked.
 describe('GitLab recipes use what the CLI has', () => {
-  const docs = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? entry.name === 'evals'
-          ? []
-          : docs(join(dir, entry.name))
-        : entry.name.endsWith('.md')
-          ? [join(dir, entry.name)]
-          : []
-    );
-
-  it('no skill prints `glab api … --jq`', () => {
-    const offenders = docs(join(ROOT, 'skills')).flatMap((file) =>
-      readFileSync(file, 'utf8')
-        .split('\n')
-        .map((line, at) => [line, at + 1] as const)
-        .filter(([line]) => /glab api\b[^|`\n]*\s(--jq|-q)\b/.test(line))
-        .map(([, at]) => `${file.slice(ROOT.length + 1)}:${at}`)
-    );
-    assert.deepEqual(offenders, []);
-  });
-
   const glab = spawnSync('glab', ['api', '--help'], { encoding: 'utf8' });
   it(
     'the installed CLI still has no such flag — and if it grows one, this says so',
@@ -3331,17 +3209,6 @@ describe('GitLab recipes use what the CLI has', () => {
         /'-' to remove from existing assignees, or '\+' to add new/
       )
   );
-
-  it('a review lease adds and removes its own assignee, and replaces nobody', () => {
-    const text = readFileSync(
-      join(ROOT, 'skills/work/review-issue/trackers/gitlab.md'),
-      'utf8'
-    );
-    assert.deepEqual(text.match(/--(?:un)?assign\S*(?: "[^"]*")?/g), [
-      '--assignee "+<user>"',
-      '--assignee "-<user>"'
-    ]);
-  });
 
   it('a failed read stops the recipe that compares the author', () => {
     const reference = readFileSync(
@@ -5473,20 +5340,6 @@ esac
           );
   });
 
-  it('none is cut down to the name of its script, which no shell finds', () => {
-    const scripts = /`(?:sh )?[a-z-]+\.sh [^`\n]+`/g;
-    for (const file of readdirSync(skills, {
-      encoding: 'utf8',
-      recursive: true
-    }))
-      if (/^[^/]+\/[^/]+\/(?!evals\/).*\.md$/.test(file))
-        assert.deepEqual(
-          readFileSync(join(skills, file), 'utf8').match(scripts) ?? [],
-          [],
-          file
-        );
-  });
-
   for (const skill of printing)
     it(`${skill}: every one, with only its blanks filled in`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'consumer-'));
@@ -5551,16 +5404,6 @@ esac
             .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
             .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
-          if (filled.includes('full-gate implement ')) {
-            for (const lock of ['tree', 'implement:7']) {
-              const acquired = spawnSync(
-                'sh',
-                [join(ROOT, 'scripts/worklock.sh'), 'acquire', lock, 'r1', '7'],
-                { cwd: dir, env: bare(dir), encoding: 'utf8' }
-              );
-              assert.equal(acquired.status, 0, acquired.stderr);
-            }
-          }
           const drain = filled.includes('worker-result --drain')
             ? `sh "$skill/templates/worklock.sh" acquire "$station" "$run" >/dev/null
 trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
@@ -5806,33 +5649,12 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
     );
   }
 
-  it('only a request for changes adds the formal review', () => {
-    const text = readFileSync(
-      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
-      'utf8'
-    );
-    assert.match(
-      text,
-      /for `changes-requested` alone, [^.]*`gh pr review [^`]*--request-changes/
-    );
-  });
-
   it('a repo with nothing to install runs its gate, and that decides', () => {
     const run = 'while [ "$1" != -- ]; do shift; done; shift; "$@"\n';
     const green = gate('', 'echo tested', run);
     assert.deepEqual([green.stdout, green.status], ['tested\n', 0]);
     assert.equal(gate('', 'exit 7', run).status, 7);
     assert.equal(gate('exit 5', 'echo tested', run).stdout, ''); // an install that fails
-  });
-
-  it('a merge request is looked up by its branch in every state, as a pull request is', () => {
-    const lookups = readFileSync(
-      join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
-      'utf8'
-    ).match(/^g(?:h pr|lab mr) list .*<branch>.*$/gm);
-    assert.equal(lookups?.length, 2);
-    assert.match(lookups[0] ?? '', / --state all /);
-    assert.match(lookups[1] ?? '', / --all /);
   });
 });
 

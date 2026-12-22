@@ -36,14 +36,50 @@ function gateCommands(name = 'verify', seen = new Set<string>()): string[] {
 }
 
 describe('the gate resolves to the checks CI runs', () => {
+  const checks = [
+    'pnpm lint',
+    'pnpm format',
+    'pnpm skills:check',
+    'pnpm typecheck'
+  ];
+
   test('verify expands to the five commands, in order', () => {
-    assert.deepEqual(gateCommands(), [
-      'pnpm lint',
-      'pnpm format',
-      'pnpm skills:check',
-      'pnpm typecheck',
-      'pnpm test'
+    assert.deepEqual(gateCommands(), [...checks, 'pnpm test']);
+  });
+
+  test('verify:full differs only in the tests it adds', () => {
+    assert.deepEqual(gateCommands('verify:full'), [
+      ...checks,
+      'pnpm test:full'
     ]);
+  });
+
+  test('the full run holds every test of the ordinary one', () => {
+    assert.equal(scripts['test'], 'node test/run.ts');
+    assert.equal(scripts['test:full'], 'node test/run.ts --full');
+  });
+});
+
+describe('a pull request waits for one short job', () => {
+  const workflow = readFileSync(
+    join(ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+
+  test('the required check runs the gate on the merge candidate', () => {
+    assert.deepEqual(workflow.match(/^ {4}name: .+$/gm), [
+      '    name: CI / Gate'
+    ]);
+    assert.match(workflow, /^ {10}ref: \$\{\{ github\.sha \}\}$/m);
+    assert.match(workflow, /^ {10}pnpm "\$GATE"$/m);
+  });
+
+  test('un-drafting starts it, and only main waits for the slow tests', () => {
+    assert.match(workflow, /types: \[.*ready_for_review.*\]/);
+    assert.match(
+      workflow,
+      /GATE: \$\{\{ github\.base_ref == 'main' && 'verify:full' \|\| 'verify' \}\}/
+    );
   });
 });
 
@@ -80,26 +116,16 @@ const inputs = (text: string): Record<string, string> => {
   );
 };
 
-// The reusable workflow runs `check` unless its caller names another script. This repo's
-// gate is `verify`; a caller that lost the line would still be green, on half the gate.
-describe('CI runs the gate, not the default of the workflow it calls', () => {
+// The reusable workflow runs `check` unless its caller names another script, and would be
+// green on half the gate.
+describe('CI runs the full gate once a change has landed', () => {
   const workflow = readFileSync(
     join(ROOT, '.github', 'workflows', 'ci-push.yml'),
     'utf8'
   );
 
-  test('the caller passes `verify` as the gate script', () => {
-    assert.equal(inputs(workflow)['gate-script'], 'verify');
-    assert.ok(
-      'verify' in scripts,
-      'package.json lost the script CI is told to run'
-    );
-  });
-
-  test('a caller without the line would be caught', () => {
-    const without = workflow.replace(/^ {6}gate-script:.*\n/m, '');
-    assert.notEqual(without, workflow);
-    assert.equal(inputs(without)['gate-script'], undefined);
+  test('the caller passes `verify:full` as the gate script', () => {
+    assert.equal(inputs(workflow)['gate-script'], 'verify:full');
   });
 });
 
@@ -119,7 +145,7 @@ describe('a push run does not answer for the required check', () => {
     assert.doesNotMatch(workflow, /^  pull_request:/m);
   });
 
-  test('dev merge groups request the same required check and all its shards', () => {
+  test('dev merge groups request the same required check', () => {
     const group = readFileSync(
       join(ROOT, '.github', 'workflows', 'ci-merge-group.yml'),
       'utf8'
@@ -130,7 +156,6 @@ describe('a push run does not answer for the required check', () => {
       /github\.event\.merge_group\.base_ref == 'refs\/heads\/dev'/
     );
     assert.match(group, /^    name: CI \/ Gate$/m);
-    assert.equal(inputs(group)['test-shards'], inputs(workflow)['test-shards']);
     assert.equal(inputs(group)['gate-script'], 'verify');
     assert.equal(inputs(group)['fetch-depth'], '0');
   });

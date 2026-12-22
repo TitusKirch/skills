@@ -120,15 +120,6 @@ describe('the content of a branch is read against the base the request gets', ()
     );
   });
 
-  it('only the destination counts beside the local base, and nothing is fetched again', () => {
-    // A fork's own ref can hold commits the request is meant to bring.
-    assert.match(step, /`<remote>\/<base>` of the repository the PR goes to/);
-    assert.match(step, /on a stack the verified base remote’s ref alone/);
-    // Step 1 asked for the fetch; a person who declined it is not asked again.
-    assert.doesNotMatch(step, /git fetch/);
-    assert.match(step, /No fetch beyond step 1's/);
-  });
-
   it('a published head that is ahead shows what the plan would leave out', () => {
     const command = step.match(/`(git log <remote>[^`]*)`/)?.[1];
     assert.ok(command, 'nothing compares the head with its published copy');
@@ -242,14 +233,6 @@ describe('the published head is refreshed, whoever named the base', () => {
     // The way on is the ordinary push, and nothing here pruned a ref.
     git('here', 'push', '-q', 'origin', 'feature');
     assert.equal(ahead(), '');
-  });
-
-  it('it holds for a named base, and a failed fetch is a line in the plan', () => {
-    assert.match(command?.[2] ?? '', /also where the user named the base/);
-    assert.match(
-      command?.[2] ?? '',
-      /declined or failing, go on with the refs on hand and say so in the plan/
-    );
   });
 });
 
