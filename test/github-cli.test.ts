@@ -97,6 +97,7 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
       'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)',
       /rate limited.*reset/
     ],
+    ['HTTP 403\nRetry-After: 30', /rate limited.*reset/],
     ['HTTP 429', /rate limited.*reset/],
     [
       'Get "https://api.github.com/repos/octo/404": dial tcp: i/o timeout',
@@ -189,8 +190,10 @@ esac`
 const post = `gh issue create --repo ${qualified} --title Fix it --body-file draft`;
 const pages = `gh api --hostname ${host} --paginate repos/${repo}/issues?state=all`;
 const body = 'A fix\n';
+const issueUrl = (n: number) => `https://${qualified}/issues/${n}`;
 const issue = {
   number: 31,
+  html_url: issueUrl(31),
   user: { id: 7 },
   title: 'Fix it',
   body,
@@ -220,7 +223,7 @@ case "gh $*" in
     printf '{"id":%s,"full_name":"${repo}","html_url":"https://${qualified}"}\\n' "$id" ;;
   '${post}')
     printf '%s\\n' '${JSON.stringify([issue])}' >>created
-    case "$mode" in lost|multiple|partial|switched) exit 1 ;; esac
+    case "$mode" in lost|multiple|partial|switched|redirect|absent|moved-item|repeated) exit 1 ;; esac
     echo https://${qualified}/issues/31 ;;
   'gh pr edit --repo ${qualified} 9 --body-file draft')
     jq -n --rawfile b draft '{number:9,body:$b}' >edited
@@ -240,14 +243,25 @@ case "gh $*" in
     esac ;;
   '${pages}')
     printf '%s\\n' '${JSON.stringify([
-      { ...issue, user: { id: 8 } },
-      { ...issue, title: 'other' },
-      { ...issue, body: 'A fix' },
-      { ...issue, pull_request: {} }
+      { ...issue, number: 21, html_url: issueUrl(21), user: { id: 8 } },
+      { ...issue, number: 22, html_url: issueUrl(22), title: 'other' },
+      { ...issue, number: 23, html_url: issueUrl(23), body: 'A fix' },
+      {
+        ...issue,
+        number: 24,
+        html_url: `https://${qualified}/pull/24`,
+        pull_request: { html_url: `https://${qualified}/pull/24` }
+      }
     ])}'
-    cat created
     case "$mode" in
-      multiple) printf '%s\\n' '${JSON.stringify([{ ...issue, number: 32 }])}' ;;
+      redirect) jq '.[0].html_url="https://else.test/o/r/issues/31"' created ;;
+      absent) jq 'del(.[0].html_url)' created ;;
+      moved-item) jq '.[0].html_url="${issueUrl(11)}"' created ;;
+      repeated) jq '.+[.[0]|.number=21|.html_url="${issueUrl(21)}"|.body="no"]' created ;;
+      *) cat created ;;
+    esac
+    case "$mode" in
+      multiple) printf '%s\\n' '${JSON.stringify([{ ...issue, number: 32, html_url: issueUrl(32) }])}' ;;
       partial) exit 1 ;;
     esac ;;
   *) exit 99 ;;
@@ -268,7 +282,7 @@ printf '%s\\n' "$bound" >preview
 sh "$resolver" --forge --remote origin --provider github --expect "$destination" >/dev/null
 ${guard}
 case "$mode" in
-  lost|multiple|partial|switched)
+  lost|multiple|partial|switched|redirect|absent|moved-item|repeated)
     ${command}
     ;;
   *)
@@ -360,7 +374,16 @@ test('dry run, same-login account drift, unknown actor and repo replacement stop
 });
 
 test('lost reply finds the closed issue on the next page, ambiguous or incomplete reads stop', (t) => {
-  for (const mode of ['lost', 'multiple', 'partial', 'switched']) {
+  for (const mode of [
+    'lost',
+    'multiple',
+    'partial',
+    'switched',
+    'redirect',
+    'absent',
+    'moved-item',
+    'repeated'
+  ]) {
     const run = write(t, mode);
     assert.equal(run.status === 0, mode === 'lost', run.stderr);
     assert.equal(run.stdout, mode === 'lost' ? '31\n' : '');
@@ -378,7 +401,13 @@ test('an uncertain collection comment is recovered under its original account an
   const { box, file, env, stub, log } = fixture(t);
   const target = `gh api --hostname ${host} --paginate repos/${repo}/issues/53/comments`;
   const entry = '- [ ] hint · from #42 at ' + 'c'.repeat(40);
-  const found = { id: 21, user: { id: 7 }, body: entry };
+  const comment = (id: number) => ({
+    id,
+    html_url: issueUrl(53) + '#issuecomment-' + id,
+    user: { id: 7 },
+    body: entry
+  });
+  const found = comment(21);
   file('entry', entry);
   file(
     'recipe',
@@ -407,7 +436,20 @@ exit 0`
     ['once', [found]],
     ['partial', [found]],
     ['none', []],
-    ['duplicate', [found, { ...found, id: 22 }]],
+    ['duplicate', [found, comment(22)]],
+    [
+      'redirect',
+      [
+        {
+          ...found,
+          html_url: 'https://else.test/o/r/issues/88#issuecomment-21'
+        }
+      ]
+    ],
+    ['moved', [{ ...found, html_url: issueUrl(88) + '#issuecomment-21' }]],
+    ['wrong-id', [{ ...found, html_url: comment(22).html_url }]],
+    ['absent', [{ ...found, html_url: undefined }]],
+    ['repeated', [found, { ...comment(2), body: 'no' }]],
     ['unknown', [found, { id: 23 }]]
   ] as const) {
     file('calls', '');
@@ -415,8 +457,8 @@ exit 0`
       'response',
       [
         JSON.stringify([
-          { ...found, id: 1, user: { id: 8 } },
-          { ...found, id: 2, body: entry + '!' }
+          { ...comment(1), user: { id: 8 } },
+          { ...comment(2), body: entry + '!' }
         ]),
         JSON.stringify(second)
       ].join('\n')

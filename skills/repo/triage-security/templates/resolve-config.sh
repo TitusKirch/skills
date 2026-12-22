@@ -38,7 +38,7 @@ gh_error() {
     if http("404") then "404 absent or hidden, check path and access"
     elif http("410") then "410 absent or hidden, check path and access"
     elif http("401") then "401, authenticate"
-    elif http("429") or test("secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
+    elif http("429") or test("(?:^|\\n)retry-after: *[0-9]+\\b|secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
       ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
     elif http("403") then "403, request permission"
     elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
@@ -164,7 +164,7 @@ conversion_stamp() (
   done
 )
 
-# Setup also needs discovery before the first commit and during conversion.
+# Discover before first commit or conversion.
 discover() {
   stem=$1
   before=$(conversion_stamp "$stem")
@@ -463,7 +463,6 @@ if document_mode; then
   exit
 fi
 
-# Inspect offline as data only.
 detect() (
   files=
   if [ -n "$commit" ]; then

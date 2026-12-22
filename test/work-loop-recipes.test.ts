@@ -5036,6 +5036,8 @@ jq -r "\${q:-.}" "$d/$f.json"
 
 const carrying = (number: number) => ({
   number,
+  state: 'open',
+  html_url: `https://github.com/o/r/issues/${number}`,
   body: `docs/terse-errors — style · low — terse\n\nFrom #42 at abc\n\nHint id: docs/terse-errors`
 });
 const entry = (ticked: boolean, note = 'terse') =>
@@ -5048,6 +5050,22 @@ const comment = (id: number, at: string, body: string) => ({
 });
 
 describe('a hint whose destination holds it more than once is routed, never held back', () => {
+  it('holds a redirected follow-up issue even in the middle of other results', () => {
+    const foreign = {
+      ...carrying(214),
+      html_url: 'https://github.com/o/r/issues/999'
+    };
+    for (const issues of [
+      [foreign],
+      [carrying(210), foreign],
+      [carrying(210), carrying(210)]
+    ]) {
+      const result = routeHint('hint-issue', { issues });
+      assert.equal(result.status, 1);
+      assert.doesNotMatch(result.calls, /issue create/);
+    }
+  });
+
   it('two open follow-up issues on the first look: both named, nothing created or closed, exit 0', () => {
     const r = routeHint('hint-issue', {
       issues: [carrying(214), carrying(210)]
@@ -6706,10 +6724,7 @@ describe('a printed helper command runs from the repository being worked on', ()
         'issue comment',
         'touch "$0.entry"; echo https://github.com/o/r/issues/95#issuecomment-999'
       ],
-      [
-        'issues?state=open',
-        wrote('issue', [{ number: 300, body: 'Hint id: docs/terse-errors' }])
-      ],
+      ['issues?state=open', wrote('issue', [carrying(300)])],
       [
         'issues/95/comments',
         wrote('entry', [

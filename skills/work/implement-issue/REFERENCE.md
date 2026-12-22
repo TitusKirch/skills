@@ -197,9 +197,12 @@ Verify each write by direct reads at the original destination as the bound accou
 ```sh
 same_github || exit 1
 pages=$(gh api --hostname "$host" --paginate "repos/$repository/issues?state=all") || exit 1
-printf '%s\n' "$pages" | jq -es --argjson a "$bound" --arg t "$title" --rawfile b "$file" '
+printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
   select(length>0 and all(type=="array")) | add
-  | select(all(.pull_request or (.user.id and .title and has("body"))))
+  | select(length==(unique_by(.number)|length) and all(
+      (.number|type=="number" and .>0 and floor==.) and .html_url==($d.webUrl+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) and
+      (if .pull_request then .pull_request.html_url==.html_url else
+        (.user.id|type=="number" and .>0) and (.title|type=="string") and has("body") and (.body==null or (.body|type=="string")) end)))
   | map(select(.pull_request==null and .user.id==$a.id and .title==$t and .body==$b))
   | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
 ```

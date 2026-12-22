@@ -3908,20 +3908,21 @@ hint-issue)
   config --check review --check write --check labels
   tracker_context github || exit 1
 # hint-followup-issue:begin
-# Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
-# object per line. The REST list pages through all of them (gh issue list stops at its --limit)
-# and carries pull requests too, which are dropped. The id is matched as a whole line of data,
-# never as search text.
+# Require complete pages on the bound repository. Match the exact id line.
 carrying() {
-  raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
-    --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
-  printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
-    map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
+  raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate) || return 1
+  printf '%s\n' "$raw" | jq -sc --arg url "$web_url" --arg want "Hint id: $id" '
+    if length==0 or any(.[];type!="array") then error("missing pages") else add end |
+    if length!=(unique_by(.number)|length) or any(.[];
+      (.number|type!="number" or .<=0 or floor!=.) or .state!="open" or
+      .html_url!=($url+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) or
+      (if .pull_request then .pull_request.html_url!=.html_url
+       else (has("body")|not) or (.body!=null and (.body|type!="string")) end))
+    then error("verify issue identity") else . end |
+    map(select(.pull_request==null and ((.body // "")|split("\n")|any(rtrimstr("\r")==$want))))
     | sort_by(.number) | .[] | {number}'
 }
-# More than one open issue carrying the id is left exactly as it is: no close, whoever wrote them.
-# The hint is at its destination all the same, so the line names every match for a human to
-# merge and the block exits 0: a duplicate never holds the source issue out of done.
+# Report every duplicate, leave resolution to the owner.
 duplicate() {
   echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
   exit 0
@@ -3938,10 +3939,9 @@ url=$(gh issue create --repo "$pr_repo" --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
-# A concurrent review may have created the same id meanwhile. A second look that failed, or that
-# does not show this run's own issue, settles nothing; one that shows a second match is a duplicate.
+[ "$url" = "$web_url/issues/$mine" ] || exit 1
+# Read back our issue and report concurrent duplicates.
 found=$(carrying) || exit 1
-# jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
 [ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
@@ -3996,7 +3996,7 @@ holding() {
             | {line: (.key + 1), checked: (.value | startswith("- [ ]") | not)});
     if length==0 or any(.[];type!="array") then error("missing pages") else add end |
     if length==(unique_by(.id)|length) and all(.[];
-      (.id|type)=="number" and .id>0 and .html_url==$url+"#issuecomment-"+(.id|tostring) and
+      (.id|type)=="number" and .id>0 and (.id|floor)==.id and .html_url==$url+"#issuecomment-"+(.id|tostring) and
       (.created_at|type)=="string" and (.body|type)=="string")
     then . else error("verify collection comments") end |
     ($desc | entries | map({where: "description", line, checked}))
@@ -4011,9 +4011,7 @@ places() {
                                  then " line \(.line)" else "" end) end)
       + (if .checked then " checked" else " unchecked" end)) | join(", ")'
 }
-# More than one entry carrying the id is left exactly as it is: no comment is deleted and the
-# description is never rewritten, whoever wrote them. The hint is in the collection all the same,
-# so the line names every entry, with its state, for a human to merge, and the block exits 0.
+# Name duplicate entries without altering them.
 duplicate() {
   echo "duplicate #$c: $(places)"
   exit 0
@@ -4028,6 +4026,7 @@ esac
 forge_write "comment on issue #$c" || exit 1
 url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
+[ "$url" = "$web_url/issues/$c#issuecomment-$mine" ] || exit 1
 item=$(collection) || exit 1
 # A concurrent review may have added the same id meanwhile. A second look that failed, or that
 # does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.

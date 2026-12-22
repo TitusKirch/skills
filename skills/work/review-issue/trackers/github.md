@@ -47,9 +47,11 @@ For a lost comment reply without an id use the bound `same_github` check, origin
 same_github || exit 1
 case $c in ''|0*|*[!0-9]*) exit 1 ;; esac
 comments=$(gh api --hostname "$host" --paginate "repos/$repository/issues/$c/comments") || exit 1
-printf '%s\n' "$comments" | jq -es --argjson a "$bound" --rawfile b "$file" '
+printf '%s\n' "$comments" | jq -es --argjson a "$bound" --argjson d "$destination" --arg c "$c" --rawfile b "$file" '
   select(length>0 and all(type=="array")) | add
-  | select(all(.user.id and .id and (.body|type)=="string"))
+  | select(length==(unique_by(.id)|length) and all(
+      (.user.id|type=="number" and .>0) and (.id|type=="number" and .>0 and floor==.) and (.body|type=="string")
+      and .html_url==($d.webUrl+"/issues/"+$c+"#issuecomment-"+(.id|tostring))))
   | map(select(.user.id==$a.id and .body==$b))
   | select(length==1) | .[].id | numbers | select(.>0)' || exit 1
 # hint-comment-recovery:end

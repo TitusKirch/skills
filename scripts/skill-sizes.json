@@ -7,7 +7,7 @@
     "config-block.md": 3535,
     "decision-block.md": 12304,
     "docs-url-block.md": 976,
-    "forge-block.md": 4505,
+    "forge-block.md": 4876,
     "journey-block.md": 1487,
     "outcome-block.md": 2202,
     "plan-block.md": 1329,
@@ -144,7 +144,7 @@
     },
     "work/review-issue": {
       "skillMd": 16495,
-      "markdown": 105880
+      "markdown": 106105
     },
     "work/review-issue-queue": {
       "skillMd": 15402,
