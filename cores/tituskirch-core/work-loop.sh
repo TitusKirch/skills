@@ -3765,6 +3765,7 @@ ci)
   checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,link,startedAt 2>"$log") || check_status=$?
   if [ "$check_status" -eq 1 ] && [ -z "$checks" ] && grep -q '^no checks reported' "$log"; then checks='[]'; fi
   case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
+  [ -n "$checks" ] || sh "$forge_resolver" --gh-error <"$log" >&2
   rm -f "$log"
   # The rows that concern this pull request, each with its run id. A run for another event on the
   # same commit — a push run, a schedule — is another context and says nothing about it. A row
@@ -3959,14 +3960,17 @@ case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue numb
 config --check review --check write
 tracker_context github || exit 1
 log=$(mktemp) || exit 1
-state=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
-  state="unread $(cat "$log")"
+state=$(GH_DEBUG= gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if (.pull_request | type) == "object" then "a pull request" elif .pull_request == null and (.state == "closed" or .state == "open") then .state else "unknown" end' 2>"$log") || {
+  echo "collection #$c unreadable" >&2
+  sh "$forge_resolver" --gh-error <"$log" >&2
+  rm -f "$log"
+  exit 1
+}
 rm -f "$log"
 case $state in
 open) ;;
-unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c absent or hidden, verify access" >&2; exit 1 ;;
-unread*) echo "collection #$c unreadable, check CLI diagnostics privately" >&2; exit 1 ;;
-*) echo "collection #$c unusable: $state" >&2; exit 3 ;;
+closed | 'a pull request') echo "collection #$c unusable: $state" >&2; exit 3 ;;
+*) echo "collection #$c unknown state, verify the reply" >&2; exit 1 ;;
 esac
 # The entry exactly as Where hints go shows it.
 entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")

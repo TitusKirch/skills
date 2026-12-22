@@ -1615,7 +1615,9 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(missing.ci, 'missing');
     assert.deepEqual(missing.missingWorkflows, ['release']);
 
-    const unreadable = poll('exit 1', ['CI']);
+    const unreadable = poll("echo 'PRIVATE (HTTP 403)' >&2; exit 1", ['CI']);
+    assert.match(unreadable.log, /403, request permission/);
+    assert.doesNotMatch(unreadable.log, /PRIVATE/);
     assert.equal(unreadable.ci, 'unreadable');
     assert.equal(unreadable.evidence, 'checks-unreadable');
     assert.equal(poll('echo \'[{"bucket":"unknown"}]\'', []).ci, 'unreadable');
@@ -5016,6 +5018,7 @@ jq -r "$q" "$d/$f.json"
     return {
       status: out.status,
       said: out.stdout.trim(),
+      diagnostic: out.stderr,
       calls,
       // Anything that would take an issue or a comment back.
       tookBack: /issue close|issue edit|-X (DELETE|PATCH)/.test(calls)
@@ -5136,6 +5139,51 @@ describe('a hint whose destination holds it more than once is routed, never held
     ] as const) {
       const r = routeHint('hint-collect', forge);
       assert.equal(r.status, status, JSON.stringify(forge));
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+  });
+
+  it('distinguishes redacted collection failures and never treats a partial reply as replacement authority', () => {
+    for (const [failure, remedy] of [
+      [
+        'Resource not accessible by integration (HTTP 403)',
+        /403, request permission/
+      ],
+      ['Bad credentials (HTTP 401)', /401, authenticate/],
+      [
+        'You have exceeded a secondary rate limit. (HTTP 403)',
+        /rate limited, wait/
+      ],
+      ['HTTP 429\\nX-RateLimit-Reset: 1893456000', /wait for reset 1893456000/],
+      [
+        'HTTP 403\\nX-RateLimit-Remaining: 0\\nX-RateLimit-Reset: 1893456001',
+        /wait for reset 1893456001/
+      ],
+      ['Not Found (HTTP 404)', /404 absent or hidden/],
+      ['Gone (HTTP 410)', /410 absent or hidden/],
+      [
+        'Get "https://example.org/org/unauthenticated": timeout',
+        /unknown state, check network/
+      ]
+    ] as const) {
+      const r = routeHint('hint-collect', {
+        lookup: `printf 'PRIVATE %b\\n' '${failure}' >&2; exit 1`
+      });
+      assert.equal(r.status, 1);
+      assert.match(r.diagnostic, remedy);
+      assert.doesNotMatch(r.diagnostic + r.said, /PRIVATE|example\.org/);
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+    for (const lookup of [
+      'exit 0',
+      'echo null; exit 0',
+      'echo PRIVATE; exit 0',
+      "printf 'open\\nclosed\\n'; exit 0"
+    ]) {
+      const r = routeHint('hint-collect', { lookup });
+      assert.equal(r.status, 1);
+      assert.match(r.diagnostic, /unknown state/);
+      assert.doesNotMatch(r.diagnostic + r.said, /PRIVATE/);
       assert.doesNotMatch(r.calls, /issue comment/);
     }
   });

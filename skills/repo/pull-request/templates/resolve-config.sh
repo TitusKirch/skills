@@ -32,6 +32,25 @@ case ${resolver_dir##*/} in
     ;;
 esac
 
+gh_error() {
+  jq -Rs "$@" --arg host "$host" '
+    def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
+    ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
+    if http("404") then "404 absent or hidden, check path and access"
+    elif http("410") then "410 absent or hidden, check path and access"
+    elif http("401") then "401, authenticate"
+    elif http("429") or test("secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
+      ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
+    elif http("403") then "403, request permission"
+    elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
+    else "unknown state, check network" end'
+}
+if [ "$#" = 1 ] && [ "$1" = --gh-error ]; then
+  host=CLI
+  gh_error -r
+  exit
+fi
+
 mode=config key= default= defaulted= repo= format= revision= checks= committed_only=false
 remote= target= role= provider= single_url=false no_remote=false expect= implicit_write=false
 new_line='
@@ -430,9 +449,7 @@ if [ -n "$config" ]; then
           project_git cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
         else cat -- "$input" || printf '\nfalse\n'; fi
       }
-      # Validate without serializing until the requested output (jq scalar semantics).
-      # Streaming preserves every key. A close event identifies the container
-      # above its last child, including repeated objects with disjoint keys.
+      # Stream before decoding. The closing event detects repeated containers.
       if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
          ! printf '%s\n' "$data" | jq --stream -se '
            map(if length==1 then .[0][:-1] else .[0] end)
@@ -447,8 +464,7 @@ if document_mode; then
   exit
 fi
 
-# Inspect the selected tree as data. Never source project files, expand
-# script bodies, contact the forge or pass remote URLs on the command line.
+# Inspect offline as data only.
 detect() (
   files=
   if [ -n "$commit" ]; then
@@ -539,8 +555,7 @@ case $mode:$committed_only in
   *) facts=$(detect) ;;
 esac
 
-# Classify retired keys before discarding them. Keep values off argv and
-# diagnostics. Holds are checked at the action boundary, including retries.
+# Apply holds before discarding keys. Keep values private.
 resolve() {
   printf '%s\n' "${data:-null}" "$facts" | jq -nr \
   --arg mode "$mode" --arg checks "$checks" --arg key "$key" --arg default "$default" \
@@ -749,18 +764,6 @@ else
     candidates=$(printf '%s\n' "$normalized" | jq -c "$urls"'
       [.[].endpoints[] | {host:authority, path}] | unique')
   fi
-  gh_error() {
-    jq -Rs --arg host "$host" '
-      def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
-      ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
-      if http("404") then "404 absent or hidden, check path and access"
-      elif http("401") then "401, authenticate"
-      elif http("429") or test("secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
-        ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
-      elif http("403") then "403, request permission"
-      elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
-      else "unknown state, check network" end'
-  }
   probes=$(
     printf '%s\n' "$candidates" | jq -r '.[]|.host+" "+.path+" "+(.path|@uri)' |
     while read -r host path project; do
