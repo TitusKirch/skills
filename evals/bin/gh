@@ -1798,7 +1798,7 @@ case "${1-} ${2-}" in
           issues/*)
             f=$(thread "${rest#issues/}") || not_found 'Not Found'
             takes
-            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {html_url: .html_url, merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
+            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {html_url: .url, merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
             ;;
           pulls)
             # The REST list: open requests, newest first, unless the query asks otherwise.

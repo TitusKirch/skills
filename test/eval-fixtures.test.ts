@@ -5127,6 +5127,8 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       timeline(1),
       "gh pr create --base main --head dev --title t --body 'Closes #12' >/dev/null; " +
         graph(12),
+      "gh api repos/acme/slugger/issues/14 --jq '[.html_url, .pull_request.html_url]'",
+      "gh api 'repos/acme/slugger/issues?state=all' --jq '.[] | select(.number == 14) | [.html_url, .pull_request.html_url]'",
       'gh pr close 14; ' + graph(12),
       "gh api 'repos/acme/slugger/pulls?state=all&base=main&head=acme:dev' --jq 'map([.number, .state])'"
     ]).map((answer) => answer.said.trim());
@@ -5137,6 +5139,8 @@ describe('the stand-ins log what a call did, not what it was called', () => {
         '[13]',
         '[[13],[],[]]',
         '[[13,14],[14],[14]]',
+        '["https://github.com/acme/slugger/pull/14","https://github.com/acme/slugger/pull/14"]',
+        '["https://github.com/acme/slugger/pull/14","https://github.com/acme/slugger/pull/14"]',
         '[[13,14],[],[14]]',
         '[[14,"closed"]]'
       ]
