@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
-  readFileSync,
   readdirSync,
   statSync,
   writeFileSync,
@@ -11,6 +10,7 @@ import {
   renameSync
 } from 'node:fs';
 import { join } from 'node:path';
+import { readWithMode } from './helpers.ts';
 import { world } from './fixtures/workspace.ts';
 
 test('confirmation binds a complete ordered snapshot, delivery and billing without granting approval', () => {
@@ -96,8 +96,8 @@ test('one user lock protects overlapping workspace folders and unreadable privat
   const state = join(w.home, 'state/tituskirch-skills/workspaces');
   const lock = join(state, 'active.json');
   assert.equal(statSync(state).mode & 0o777, 0o700);
-  const bytes = readFileSync(lock);
-  assert.equal(statSync(lock).mode & 0o777, 0o600);
+  const initial = readWithMode(lock);
+  assert.equal(initial.mode, 0o600);
   const other = w.call('preview', w.preview, true, w.home);
   const hold = w.call(
     'confirm',
@@ -106,7 +106,7 @@ test('one user lock protects overlapping workspace folders and unreadable privat
     w.home
   );
   assert.match(hold, /owner.*age.*unlock/);
-  assert.deepEqual(readFileSync(lock), bytes);
+  assert.deepEqual(readWithMode(lock), initial);
   const run = join(state, auth.run + '.json');
   chmodSync(run, 0o644);
   w.call('status', auth, false);
@@ -114,7 +114,7 @@ test('one user lock protects overlapping workspace folders and unreadable privat
   writeFileSync(run, '{');
   w.call('status', auth, false);
   w.call('begin', w.dispatch(auth), false);
-  assert.deepEqual(readFileSync(lock), bytes);
+  assert.deepEqual(readWithMode(lock), initial);
 });
 
 test('the operator chooses one of two main clones and remembered choices expose moves', () => {

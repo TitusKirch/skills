@@ -16,7 +16,8 @@ import {
   rmSync,
   statSync,
   unlinkSync,
-  writeFileSync
+  writeFileSync,
+  writeSync
 } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, sandbox, resolve, type Sandbox } from './helpers.ts';
@@ -1238,10 +1239,16 @@ test('mixed setup and resolver versions stop after preview, before conversion or
 test('a checkout without preferences previews like an empty document and rejects ambiguous JSON', (t) => {
   const box = migration(t);
   const clean = box.preview();
-  assert.equal(existsSync(box.source), false);
-  writeFileSync(box.source, '{}');
-  assert.equal(box.preview(), clean);
-  writeFileSync(box.source, '{"taskAllowance":1,"taskAllowance":2}');
+  // Exclusive creation also verifies that preview left the checkout empty.
+  const file = openSync(box.source, 'wx');
+  try {
+    writeFileSync(file, '{}');
+    assert.equal(box.preview(), clean);
+    const duplicate = '{"taskAllowance":1,"taskAllowance":2}';
+    assert.equal(writeSync(file, duplicate, 0), duplicate.length);
+  } finally {
+    closeSync(file);
+  }
   assert.match(box.run('plan', 'repo', 'yaml').stderr, /duplicate/);
   const invalid = box.inspect('preview');
   assert.notEqual(invalid.status, 0);

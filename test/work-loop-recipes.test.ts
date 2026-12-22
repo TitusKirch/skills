@@ -7277,7 +7277,7 @@ esac
             calls.every(([, , script]) => RUN.includes(script ?? ''))
         );
         assert.ok(commands.length > 0, 'no printed command found');
-        for (const { file, command } of commands) {
+        for (const [index, { file, command }] of commands.entries()) {
           // Each starts from the claimed store, not from what the one before it wrote there.
           git('reset', '-q', '--hard', 'origin/dev');
           const target =
@@ -7312,11 +7312,10 @@ sh "$skill/templates/work-loop.sh" task drain "$task" implement impl '["local:00
 sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief impl '[]' '{"workers":["w"],"reconciled":true,"deadline":4102444800}' >/dev/null
 `
             : '';
-          const done = spawnSync(
-            'sh',
-            [
-              '-c',
-              `skill="$1" ${VARS}
+          const script = join('.git', `printed-${index}.sh`);
+          writeFileSync(
+            join(dir, script),
+            `skill="$1" ${VARS}
 main="$2" f="$3" snapshot="$3" block=Decided runner="$4"
 provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.git
 host=github.com repository=o/r qualified=github.com/o/r n=7 assessed_head=${sha}
@@ -7326,7 +7325,13 @@ read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a tracker=local fingerprint=$read append=hint.txt
 after=$read
 set -e -- ready\n${drain}${handoff}${triage}${supervisor}${filled}`,
-              'sh',
+            { flag: 'wx', mode: 0o600 }
+          );
+          const done = spawnSync(
+            'sh',
+            [
+              '--',
+              script,
               join(skills, skill),
               dir,
               issue,
