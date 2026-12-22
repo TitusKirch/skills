@@ -145,19 +145,19 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ## The single-flight lock
 
-Separate locks serialize drains of one loop, workers on one issue and edits in one tree.
+Locks serialize drains per loop, claims per issue and edits per tree.
 
 | Script name                                       | Resource protected                             | Owner and interval                                                                                                     |
 | :------------------------------------------------ | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
 | `implement`, `review`, `refine`                   | One drain of the loop                          | Queue from reconciliation through the batch report                                                                     |
 | `implement:<ref>`, `review:<ref>`, `refine:<ref>` | One claim per issue in that loop               | Direct or queued worker before its lease through hand-off, verdict or record                                           |
-| `tree`                                            | Writes to one checkout                         | Implementer before edits through hand-off, sequential drain for its batch, or supervisor during upkeep                 |
+| `tree`                                            | Writes to one checkout                         | Worker while editing through return, drain for a serial batch, supervisor during upkeep                                |
 | `store`                                           | Local tracker index and branch tip             | Transition writer from the state re-read through the issue-file commit                                                 |
 | `gate:<name>`, `push:<name>`                      | Review results and pushes on the shared branch | Review worker during its gate, or implementer or supervisor during integration ([below](#the-shared-branch-gate-lock)) |
 
-`<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
+`<ref>` is the tracker number, Linear key or local file ID. All trees share `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` for `<loop>.lock` and `<loop>/<ref>.lock`. Each tree's `tree` lock lives in its own Git directory.
 
-**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)**, made inside the repo, never spelled out by hand. `$skill` is this skill's own directory:
+**Use one [`templates/worklock.sh`](templates/worklock.sh) call per step** inside the repo. Never edit locks directly. `$skill` is this skill's directory.
 
 ```sh
 run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command — a drain's worker takes the id its prompt names
@@ -172,10 +172,10 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 
 **Which locks a run takes:**
 
-- **Implement**: the tree lock, then the issue lock. Direct workers run independently of the drain lock.
+- **Implement** takes `tree` then the issue lock. Direct runs skip the drain lock. Each contributor under that owner takes only its own `tree`.
 - **Review**: the issue lock, which also covers the isolated gate's tree.
 - **Refine**: the issue lock, including where `refining` is off. The work loops skip refinement states.
-- **Queues**: the drain lock. A sequential implement queue holds the tree lock for its batch. Parallel implement workers lock their own trees.
+- **Queues** take the drain lock. A serial implement queue also locks its tree for the batch. Parallel workers lock separate trees.
 - **Reconcile writes** (labels, assignees or local state): take the issue lock, re-read the state and artifact, write, release. Held → leave the issue alone.
 - **`branch:<name>`**: take the gate or push lock around each review gate or implement push.
 - **`tracker: local`**: take the store lock for each transition. Assert the branch, re-read the state, write and commit only the issue file, then release.
