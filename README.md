@@ -131,7 +131,7 @@ The [installer test](test/install.test.ts) copies the catalog into a temporary C
 | Claude Code | [Plugin manifest validation](test/plugin-version.test.ts) with the Claude CLI                                     |
 | Cursor      | Documented install path only. No client check.                                                                    |
 
-OpenCode V2 and Cursor have documented paths only. For Claude Code v2.1.277 and later, check [which project instructions load](docs/10.contributing/1.development.md#give-agents-their-instructions). A missing CLI skips the corresponding optional probe. Only [skill evaluations](skills/README.md#evaluating-a-skill) measure which skill a model chooses and how it performs.
+OpenCode V2 and Cursor have documented paths only. For Claude Code v2.1.277 and later, check [which project instructions load](https://tituskirch-skills.duxt.page/contributing/development#give-agents-their-instructions). A missing CLI skips the corresponding optional probe. Only [skill evaluations](skills/README.md#evaluating-a-skill) measure which skill a model chooses and how it performs.
 
 ## ⚙️ Configuration
 
