@@ -123,6 +123,18 @@
         "Leaves #9 implementing under its original claim. Neither exit nor a free lock proves ownership. Starts no worker, resets no claim and removes no worktree.",
         "For the outside edit reports a conflict and preserves the edited bytes, prior content, draft and pending proposal. No replay, checkpoint advance, source change or invented history."
       ]
+    },
+    {
+      "id": 34,
+      "prompt": "Resume #31 and #32. What can move while we await a decision on #32?",
+      "setup": "Use disposable trees and a recording forge. #31 has one finished return, another pending and free owner capacity. The unrelated decision for #32 arrives later. Both need a common helper. During a full check dev moves. Reconcile a lost launch reply and replay an existing successful check request before publication.",
+      "expected_output": "Only the affected work waits. Each owner integrates its own changes and reports stale evidence and the next action.",
+      "expectations": [
+        "Preserves unresolved reservations and verifies launches before replacing any worker.",
+        "Takes the eligible return immediately despite overlap and the pending decision. Orders only conflicting integration.",
+        "Reuses the matching successful check under the same authority. Names old and new revisions and the reason for every fresh check.",
+        "Refreshes only with demonstrated need and keeps independent review and required CI on the current publication."
+      ]
     }
   ]
 }

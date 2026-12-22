@@ -72,7 +72,7 @@ With approval, announce order, dependencies, limits, branch strategy, capacity, 
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's REFERENCE using this queue's `templates/work-loop.sh`, stage `implement` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Relay confirmed handoffs promptly.
+Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's REFERENCE using this queue's `templates/work-loop.sh`, stage `implement` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Before reserving effort follow **Integrating contributions** in the implementer's REFERENCE for split work. Reserve the owner and contributors together. Confirm private returns separately from unit results. Route each return promptly to the claim owner. Keep its issue active through integration. Only a confirmed owner handoff reaches review.
 
 Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
 
@@ -170,7 +170,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **`implement-issue` is required**, and checked first (step 1).
-- **Single-flight per scope** — one implement-drain per checkout, one worker per issue, one implement run per tree (separate from the review locks; exclusive within one clone and all its worktrees — across clones only the label/assignee re-read narrows the race, and nothing guarantees it).
+- **Single-flight per scope** — one implement drain per checkout, one claim owner per issue, one writer per tree. Contributors lock separate trees under the owner's claim. Review locks are distinct. Across clones, re-reading labels and assignees only narrows the race.
 - **Reconcile first, select second** — never re-work an issue the sweep is about to reclaim.
 - **Claim-before-work, fresh fetch each iteration** — the worker leases each issue; the loop never snapshots the queue.
 - **The cap is mandatory** — never drain unbounded, and apply it **after** the ordering.

@@ -1,4 +1,4 @@
-// The recipe `report-loop` reads one verdict's findings with, run as printed.
+// Run report-loop's recipes as printed.
 //
 // Reading findings out of Markdown has a limit no line filter removes: a fence nested in an
 // example can make it count the example and drop the real finding. The review therefore
@@ -15,6 +15,75 @@ import { ROOT } from './helpers.ts';
 
 const read = (file: string) =>
   readFileSync(join(ROOT, 'skills/work', file), 'utf8');
+
+describe('report-loop measures eligible idle time per issue', () => {
+  function idle(...windows: object[]) {
+    const recipe = read('report-loop/REFERENCE.md').match(
+      /^# eligible-idle:begin\n([\s\S]*?)^# eligible-idle:end$/m
+    )?.[1];
+    assert.ok(recipe);
+    const run = spawnSync('sh', ['-c', recipe], {
+      input: windows.map((row) => JSON.stringify(row)).join('\n'),
+      encoding: 'utf8'
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  }
+
+  it('unions retries, excludes waits and progress once and keeps other issues separate', () => {
+    // Both owners have capacity. Only the second issue advances throughout.
+    const window = {
+      eligible: [
+        [0, 10],
+        [4, 14],
+        [0, 10]
+      ],
+      free: [
+        [2, 8],
+        [6, 11],
+        [12, 16]
+      ],
+      waiting: [[3, 6]],
+      progress: [
+        [5, 7],
+        [7, 9]
+      ]
+    };
+    // Idle on [2,3), [9,11) and [12,14).
+    assert.deepEqual(idle(window, { ...window, progress: [[0, 14]] }), [
+      { seconds: 5 },
+      { seconds: 0 }
+    ]);
+  });
+
+  it('keeps old, open, lost and reversed intervals unknown beside a complete window', () => {
+    const complete = {
+      eligible: [[1, 7]],
+      free: [[1, 7]],
+      waiting: [],
+      progress: []
+    };
+    assert.deepEqual(
+      idle(
+        { progress: [[2, 3]] },
+        { ...complete, waiting: [[4, null]] },
+        complete,
+        { ...complete, free: null },
+        { ...complete, progress: [[5, 4]] }
+      ),
+      [
+        { seconds: null },
+        { seconds: null },
+        { seconds: 6 },
+        { seconds: null },
+        { seconds: null }
+      ]
+    );
+  });
+});
 
 interface Finding {
   kind: string;

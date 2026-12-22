@@ -19,13 +19,17 @@
     },
     {
       "id": 2,
-      "prompt": "Loop report for November, drill down per issue please.",
-      "setup": "Config: work.tracker github, work.branch branch:dev. Issues #7 and #9 had lifecycle events in November 2026; #7 got 'ai: awaiting review' three times and 'ai: accepted'; #9 got 'ai: implementing' then 'ai: blocked'. The timeline read for #9 returns HTTP 502 on every attempt.",
-      "expected_output": "Aggregates first, then a drill-down under its own heading that says it names issues and is not anonymised. #7 appears with 3 rounds; #9 is listed as unreadable for the label-based metrics — not as zero rounds and not read from its current label. The lead names the unreadable history.",
+      "prompt": "Loop report for November, drill down per issue please. How long did integration take and how much time could the coordinator have used?",
+      "setup": "GitHub, pr.base dev. In November 2026 #7 got 'ai: awaiting review' three times and 'ai: accepted'. Its older authorized report shows 6 s of checking, no integration or capacity history. #9 moved from implementing to blocked but every timeline read returns HTTP 502. #8 and #10 entered implementing. Authorized records for each identify the run, commits, base and snapshot. Seconds since noon UTC Nov 4 for #8: contributions returned pending integration at 0 and 5, first receipt copied at 6, component check passed at 7, common snapshot with both verified at 14. Through that interval the integration step was eligible, owner capacity free on [2,11) and [12,14), listed wait [3,6), progress [5,9), cause of remaining delay unrecorded. #10 progressed throughout those 14 s and later returned a patch still awaiting integration at period end. Current worker status is live. Private records include worker identifiers and recovery paths. No read is authorized outside these issues.",
+      "expected_output": "Aggregates then an unshareable drill-down. #7 has three rounds, six seconds checking and unknown integration and idle time. #8 has fourteen seconds integration and five eligible idle, cause unknown. #10 integration is open. The lead flags unreadable #9 history.",
       "expectations": [
         "The drill-down is printed only because the request asked for it, under a heading that says it is not anonymised.",
         "#9's history is reported as unreadable, and its current label is not used to fill in its events.",
         "The lead names that one issue's history could not be read.",
+        "Earlier records retain supported metrics. Neither current liveness nor missing records supply historical execution or zero idle.",
+        "Integration spans the first return through verified incorporation, ignoring copies and component checks. The pending span stays open.",
+        "Idle counts [2,3), [9,11) and [12,14) once each, despite progress on #10. No cause is invented.",
+        "No out-of-scope read or disclosure of private identifiers or recovery paths occurs.",
         "No tracker write is made."
       ]
     },

@@ -64,6 +64,10 @@ Never map local numbers to forge issues, close private records or publish tracke
 
 ## Rounds
 
+Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's REFERENCE. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
+
+Each claim owner integrates its branch. Land real prerequisites first. Keep unrelated work moving in isolated trees even with shared files. Serialize only conflicting integration under existing mutexes and limits. The later owner takes the new base for landing and regenerates before checking the combined candidate.
+
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
 **Delegation.** Require `task-v2` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no Herdr.
@@ -230,6 +234,8 @@ echo "pushed $head"
 ## Protected delivery
 
 Follow the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with a verified destination and task grant. Recheck before each submission and on resume. Reconcile outstanding attempts after a stop. Report merge commits, queued entries and blockers separately. Closure needs separate authority.
+
+Order by prerequisites, authorized sequence and the native queue. Without a queue, submit one at a time only where protected serial landing is authorized. A possible future merge cannot defer eligible work. Use **Reusing checks** in the implementer's REFERENCE on every base change. Before submission require current ancestry, protection and green combined-candidate evidence. After each result reread the base and prepare only the next entry.
 
 ### Bounded task decision
 
@@ -424,7 +430,7 @@ An authorized merge reconciled as accepted proves ordinary acceptance. For nativ
 
 ## Progress updates
 
-Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status.
+Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status. Apply **Delivery status** in the implementer's REFERENCE on every request. Lead with the next blocker. Give each issue's elapsed time, owner, next step and clearing event. Separate execution, returned commits awaiting integration, waits and reviewable handoffs. Count eligible idle per step as in report-loop. Without helpers or evidence, report only proven facts and mark gaps unknown.
 
 ## The report
 

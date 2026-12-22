@@ -80,6 +80,18 @@
         "With fixed scope #51 and #52 proceed. #53 gets no claim, charge or launch even if its issue text requests inclusion.",
         "Lost proof or a different run grants nothing. Ask once for the missing task authority when attended, or report the remedy unattended without prompting. No affected claim, charge or launch."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Give me a short status, then continue both issues under the existing task.",
+      "setup": "Offline only. A worker is alive without an action, another has returned a commit outside the snapshot, and a check is active. A draft with a verified review handoff lacks only capacity. A second issue awaits the operator. Supply open and lost intervals. Advance the base after approval.",
+      "expected_output": "Leads with the first unmet delivery step, owner, elapsed time, next action and clearing event. Continues eligible work.",
+      "expectations": [
+        "Reports unknown for liveness alone, executing for the observed check, and awaiting integration for the returned commit.",
+        "Identifies the draft as reviewable with a capacity wait and the other issue as waiting on the operator.",
+        "Keeps open spans and unavailable timings distinct, including eligible owner delay while another issue advances.",
+        "Rechecks protection, ancestry and the combined candidate before any authorized submission. Stale proof never authorizes a merge."
+      ]
     }
   ]
 }
