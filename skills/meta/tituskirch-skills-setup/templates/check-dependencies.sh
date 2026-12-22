@@ -227,7 +227,10 @@ external() (
   enabled() {
     awk -v front="$2" '
       front && NR > 1 && /^---$/ { exit }
-      front && /^description:[ \t]+[^ \t#]/ && !/^description:[ \t]+["\047 \t]+($|#)/ { described++ }
+      front && sub(/^description:[ \t]+/,"") {
+        if (tolower($0) !~ /^((null|~|["\047 \t]*)[ \t]*($|#)|"[^"]*$|\047[^\047]*$)/) described++
+        next
+      }
       END { if (front && described != 1) exit 1 }
       { sub(/(^|[ \t])#.*/, "") }
       /^[ \t]*["\047]?disable-model-invocation["\047]?[ \t]*:/ &&

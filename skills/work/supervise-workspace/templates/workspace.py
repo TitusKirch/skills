@@ -240,14 +240,15 @@ def current(r):
 def entry(r, q):
     current(r)
     e, c = r["intent"], r["queue"][0]
-    deadline = min(c["deadline"], r["until"])
-    need(not e.get("observeOnly") and not e.get("stop") and q["supervisor"] == e["supervisor"] and now < deadline and c["actions"] and c["clients"])
+    limits = c["pre"]["limits"]
+    deadline = min(c["deadline"], r["until"], e["started"] + limits["seconds"] - e["used"]["seconds"])
+    need(not e.get("observeOnly") and not e.get("stop") and q["supervisor"] == e["supervisor"]
+         and now < deadline and c["clients"] and e["turn"] in c["actions"])
+    need(e["turn"] == "upkeep" or e["used"]["starts"] < limits["starts"])
     if e["kind"] == "probe":
-        need("probe" in c["actions"])
-        return dict(e, deadline=deadline)
+        return dict(e, deadline=deadline, limits=limits)
     actions = [a for a in c["actions"] if a in e["actions"]]
-    need(actions)
-    return dict(e, limits=c["pre"]["limits"], deadline=deadline, clients=list(filter(covered, c["clients"])),
+    return dict(e, limits=limits, deadline=deadline, clients=list(filter(covered, c["clients"])),
                 actions=actions, merges=c["merges"] if "merge-dev" in actions else [])
 
 
@@ -280,12 +281,28 @@ def begin(r, q):
         return park("verify binding and destination again")
     probe = p["outcome"] == "probe"
     seen = c.get("probeResult", {}).get("status")
-    if p["tracker"] == "linear" and (seen == "denied" or p.get("trackerDenied")
-            or before.get("trackerDenied") or c.get("probe", {}).get("access") != "verified"):
+    route = c.get("probe", {})
+    if probe:
+        need(p["tracker"] == "linear" and not seen)
+        reason = None
+        if c.get("denied") or route.get("access") != "verified" or before.get("trackerDenied"):
+            reason = "verify Linear access"
+        elif "probe" not in c["actions"] or not covered(route["client"]):
+            reason = "verify Linear scope and billing"
+        if reason:
+            if (not c.get("denied") and "upkeep" in c["actions"] and p["sources"].get("upkeep") == 1
+                    and any(map(covered, c["clients"]))):
+                c["denied"] = True
+                hold = dict(repo=c["repo"], task=c["task"], outcome="blocked", reason=reason,
+                            recheck="upkeep", decisions=[reason])
+                r["history"].append(dict(result=hold))
+                return hold
+            return park(reason)
+    tracking = any(k != "upkeep" for k in p.get("sources", {}))
+    if p["tracker"] == "linear" and (seen == "denied" or p.get("trackerDenied") or before.get("trackerDenied")
+            or (tracking and route.get("access") != "verified")):
         c["denied"] = True
     denied = c.get("denied") or (before["outcome"] == "probe" and not seen and not probe)
-    if denied and probe:
-        return park("verify Linear access")
     if denied or seen == "incomplete":
         need(not probe and p["outcome"] != "quiet")
         if p["outcome"] == "start":
@@ -298,7 +315,7 @@ def begin(r, q):
     if not c["clients"] or ("probe" if probe else p["next"]) not in c["actions"]:
         return park("action or client outside the remaining scope")
     if probe:
-        need(not seen and p["tracker"] == "linear" and q["client"] == c["probe"]["client"])
+        need(q["client"] == route["client"])
     else:
         need(q["client"] in c["clients"], "client outside confirmation")
     if not covered(q["client"]):
@@ -324,7 +341,7 @@ def begin(r, q):
     if denied:
         ticket.update(actions=[a for a in c["actions"] if a in ("upkeep","upkeep-push")], merges=[], delivery=None)
     if probe:
-        ticket.update(kind="probe", clients=[q["client"]], actions=["probe"], merges=[], delivery=None)
+        ticket.update(kind="probe", turn="probe", clients=[q["client"]], actions=["probe"], merges=[], delivery=None)
     r.pop("priorOrders", None)
     r["intent"] = ticket
     return ticket
@@ -406,8 +423,16 @@ def settle(r, q):
     prior = q.get("prior")
     if prior is not None:
         ids = prior["issues"]
-        need(ids and names(ids) and word(prior["evidence"]) and
-             ids == delivered[:len(ids)] and any(ids == order[:len(ids)] for order in orders))
+        need(ids and names(ids) and word(prior["evidence"]) and ids == delivered[:len(ids)])
+        # Each narrower list can remove predecessors but never restore one.
+        i = 0
+        for order in orders:
+            for issue in order:
+                if i < len(ids) and issue == ids[i]:
+                    i += 1
+                elif issue not in ids[:i]:
+                    break
+        need(i == len(ids))
         allowed = ids + [m for m in allowed if m not in ids]
     need(delivered == allowed[:len(delivered)])
     c["merges"] = [m for m in c["merges"] if m not in delivered]

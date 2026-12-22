@@ -188,6 +188,10 @@ test('a visit at the start ceiling admits due upkeep once, never a new issue', (
     pre: { ...d.pre, next: 'upkeep', sources: { upkeep: 1 } }
   });
   assert.equal(entry.repo, 'github:team/due');
+  assert.equal(
+    w.call('entry', { ...auth, supervisor: entry.supervisor }).turn,
+    'upkeep'
+  );
   w.call('receipt', { ...auth, ...terminal(entry) });
   const result = completion(entry, {
     used: { ...entry.used, seconds: 1, upkeep: 1 }

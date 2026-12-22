@@ -252,6 +252,76 @@ test('an existing tracker denial limits every turn to independent upkeep', () =>
   assert.equal(next.task, first.task);
   assert.deepEqual(next.actions, ['upkeep']);
 });
+for (const reason of ['unknown access', 'uncovered route', 'withdrawn read']) {
+  test(
+    'independent upkeep survives a parked Linear check for ' + reason,
+    () => {
+      using m = linear();
+      const { w, pre, call } = m;
+      const client =
+        reason === 'uncovered route'
+          ? { ...m.probe.client, billing: 'api' }
+          : m.probe.client;
+      const due = { ...pre, sources: { upkeep: 1 }, due: ['write-docs'] };
+      const auth = m.confirm({
+        pre: due,
+        probe: {
+          client,
+          access: reason === 'unknown access' ? 'unknown' : 'verified'
+        }
+      });
+      if (reason === 'withdrawn read')
+        call('narrow', {
+          ...auth,
+          repo: due.repo,
+          operator: true,
+          actions: ['implement', 'reconcile', 'upkeep']
+        });
+      const held = call('begin', { ...m.dispatch(auth), client, pre: due });
+      assert.equal(held.outcome, 'blocked');
+      assert.equal(held.recheck, 'upkeep');
+      const pending = call('status', auth);
+      assert.equal(pending.intent, null);
+      assert.equal(pending.queue[0].denied, true);
+      const followup = {
+        ...due,
+        trackerDenied: true,
+        outcome: 'start',
+        next: 'upkeep'
+      };
+      call(
+        'begin',
+        { ...w.dispatch(auth), pre: { ...followup, next: 'implement' } },
+        false
+      );
+      const maintenance = call('begin', { ...w.dispatch(auth), pre: followup });
+      assert.deepEqual(maintenance.actions, ['upkeep']);
+      assert.equal(maintenance.task, pending.queue[0].task);
+      assert.equal(maintenance.trackerDenied, true);
+      assert.equal(maintenance.used.starts, 0);
+      assert.ok(
+        call('report', auth).decisions.some(
+          (d: { remedy: string }) => d.remedy === held.reason
+        )
+      );
+    }
+  );
+}
+test('Linear settings alone cannot block a repository that only checks upkeep', () => {
+  using m = linear();
+  const pre = {
+    ...m.pre,
+    sources: { upkeep: 0 },
+    outcome: 'quiet',
+    next: null,
+    reason: 'nothing due'
+  };
+  const auth = m.confirm({ actions: ['upkeep'], pre, probe: undefined });
+  const result = m.call('begin', { ...m.w.dispatch(auth), pre });
+  assert.equal(result.outcome, 'quiet');
+  assert.equal(m.call('status', auth).queue.length, 0);
+});
+
 test('no probe for an unavailable route, uncovered billing, or missing access', () => {
   for (const access of ['denied', 'unknown', 'unfunded']) {
     using m = linear();

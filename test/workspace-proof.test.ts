@@ -206,7 +206,32 @@ test('revoking an action during a visit prevents a new launch under its prior pe
   assert.equal(e.intent.supervisor, ticket.supervisor);
 });
 
-function delivery() {
+for (const rule of [{ actions: ['review'] }, { limits: { starts: 0 } }]) {
+  test(
+    'a restricted implementation cannot acquire an entry before launch: ' +
+      JSON.stringify(rule),
+    () => {
+      using w = world();
+      w.choices[0]!.actions.push('review');
+      const auth = w.confirm();
+      const ticket: Visit = w.call('begin', w.dispatch(auth));
+      const key = { ...auth, supervisor: ticket.supervisor };
+      assert.equal(w.call('entry', key).turn, 'implement');
+      w.call('narrow', { ...auth, ...rule, operator: true, repo: ticket.repo });
+      w.call('entry', key, false);
+      assert.equal(w.call('status', auth).intent.supervisor, ticket.supervisor);
+      w.call('begin', w.dispatch(auth), false);
+      w.call('absent', {
+        ...key,
+        ...clean,
+        notStarted: true,
+        absence: 'checked no terminal or charge'
+      });
+      assert.equal(w.call('finish', { ...auth, ...clean }).totals.skipped, 1);
+    }
+  );
+}
+function delivery(merges = ['12', '15']) {
   const w = world(),
     target = w.pre[0]!.destination;
   const plan = {
@@ -215,7 +240,7 @@ function delivery() {
       {
         ...w.choices[0],
         actions: ['implement', 'merge-dev'],
-        merges: ['12', '15'],
+        merges,
         delivery: {
           provider: 'github',
           target: 'github.com/team/work',
@@ -282,6 +307,30 @@ test('a queued submission keeps the order that applied between two restrictions'
   });
   const row = w.call('finish', { ...auth, ...clean }).repositories[0];
   assert.deepEqual(row.merged, ['15']);
+});
+
+test('multiple confirmed submissions follow the applicable orders through successive restrictions', () => {
+  using m = delivery(['12', '15', '20']);
+  const { w, a, auth } = m;
+  for (const merges of [['20'], []])
+    w.call('narrow', { ...auth, operator: true, repo: a.repo, merges });
+  const proof = (issues: string[]) => ({
+    ...auth,
+    ...completion(a, { merged: issues }),
+    prior: { issues, evidence: 'two verified submissions in sequence' }
+  });
+  for (const wrong of [
+    ['15', '20'],
+    ['20', '12'],
+    ['12', '20', '15'],
+    ['12', '22']
+  ])
+    w.call('settle', proof(wrong), false);
+  w.call('settle', proof(['12', '20']));
+  assert.deepEqual(
+    w.call('finish', { ...auth, ...clean }).repositories[0].merged,
+    ['12', '20']
+  );
 });
 
 test('a queued delivery can land between turns after the next issue is withdrawn', () => {

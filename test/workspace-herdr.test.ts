@@ -181,6 +181,11 @@ exec "${jq}" "$@"`
     assert.notEqual(launch(update).status, 0);
   }
   assert.notEqual(launch({}, { launcher: 't8' }).status, 0);
+  assert.notEqual(launch({}, { actions: ['review'] }).status, 0);
+  assert.notEqual(
+    launch({}, { limits: { ...e.limits, starts: e.used.starts } }).status,
+    0
+  );
   const operator = (...args: string[]) =>
     spawnSync('python3', ['-I', guard, ...args], {
       cwd,
