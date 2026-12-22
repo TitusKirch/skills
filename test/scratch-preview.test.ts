@@ -256,21 +256,19 @@ exec "$PREVIEW_GIT" "$@"
     rmSync(join(source, 'extra'));
     writeFileSync(
       join(dir, '.tituskirch-skills.json'),
-      JSON.stringify({
-        work: {
-          labels: { reviewing: 'under review', accepted: 'review passed' }
-        }
-      })
+      JSON.stringify({ work: { labels: { accepted: false } } })
     );
-    record('outcome-final.json', {
-      ...outcome,
-      labels: [{ name: 'review passed' }]
-    });
-    const configured = JSON.parse(preview().stdout);
-    assert.equal(
-      configured.estimatedReclaimableBytes,
-      result.estimatedReclaimableBytes
+    git('add', '.tituskirch-skills.json');
+    git(
+      '-c',
+      'user.name=Tester',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-qm',
+      'disable acceptance'
     );
+    assert.equal(JSON.parse(preview().stdout).estimatedReclaimableBytes, 0);
   } finally {
     close();
   }

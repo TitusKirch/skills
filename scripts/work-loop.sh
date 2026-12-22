@@ -66,7 +66,7 @@ config() {
   [ -n "$resolved" ] || resolved='{}'
 }
 
-# Canonical states, independent markers, and compatibility inputs shared by the adapters.
+# Shared lifecycle and independent markers.
 work_rules='
   def states: {
     refining: "ai: refining", awaitingApproval: "ai: awaiting approval",
@@ -76,9 +76,11 @@ work_rules='
   def markers: {needsTriage: "needs triage", hold: "ai: hold", repo: null};
   def optional: ["needsTriage", "refining", "awaitingApproval", "reviewing", "hold"];
   def settings: if (.work | type) == "object" then .work else {} end;
-  def override($k): settings | .labels[$k];
-  def mapping($k): override($k) as $v | if $v == null then (states + markers)[$k] else $v end;
-  def ladder: (settings | .priorityLabels) // ["urgent", "high", "medium", "low"];
+  def mapping($k): settings.labels[$k] as $v
+    | if $v == false or $k == "repo" then $v
+      elif $v == null then (states + markers)[$k]
+      else error("reconcile work.labels." + $k + " before use") end;
+  def ladder: ["urgent", "high", "medium", "low"];
   def same($value; $tracker):
     if $tracker == "github" then test("\\A\\Q\($value | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")
     else . == $value end;
@@ -87,14 +89,14 @@ work_rules='
     any(.labels[] | if type == "object" then .name else . end;
         any(same($values[] | select(enabled); $tracker); .));
   def priority($ladder; $tracker):
-    . as $row | $ladder | map(. as $p | $row | has([$p]; $tracker)) | index(true) // length;
+    . as $row | $ladder | map(. as $p | $row | has([$p, "priority: " + $p]; $tracker)) | index(true) // length;
 '
 
 label() {
   printf '%s' "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
 }
 
-local_hold_label() ( config --repo "$1"; optional_label local hold; )
+local_hold_label() ( config --check labels --repo "$1"; optional_label local hold; )
 
 # Report the byte span of the opening labels field, its hold count, and the other labels in order.
 local_labels() {
@@ -242,20 +244,16 @@ local_revision() (
   printf '%s\n' "$current"
 )
 
-# The label of a key a tracker may not have set up yet, $1 the tracker and $2 the key. A configured
-# one is taken as it is. The default counts only where the tracker has that label: `gh` refuses a
-# whole call over an unknown one, and a query for it finds nothing. A list that cannot be read
-# fails, it is not a missing label. Off prints nothing.
+# Local files have no catalog. GitLab has no hold mechanic.
 optional_label() {
   case $1:$2 in gitlab:hold) return 0 ;; esac
   default=$(label "$2") || return 1
-  absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" "$work_rules"'override($k) == null') || return 1
-  if [ "$absent" = false ]; then printf '%s' "$default"; return; fi
+  [ -n "$default" ] || return 0
   case $1 in github|gitlab)
     [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
   esac
   case $1 in
-  local) return ;;
+  local) printf '%s' "$default"; return ;;
   github) names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}') ;;
   gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
   *) return 2 ;;
@@ -373,11 +371,11 @@ github_issue_pages() {
 # already matched the input labels. GitHub labels are objects with case-insensitive names.
 # GitLab labels are strings and case-sensitive.
 partition() {
-  jq -sc --argjson c "$resolved" --arg tracker "$1" \
+  jq -sc --arg tracker "$1" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
     --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
     --arg hold "$hold" "$work_rules"'
-    ($c | ladder) as $ladder
+    ladder as $ladder
     | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
     | unique_by(.number // .iid)
     | if $tracker == "gitlab" then
@@ -396,7 +394,6 @@ partition() {
 
 # The implement loop's labels, $1 the tracker whose catalog decides an unset hold.
 inputs() {
-  config
   ready=$(label approved) && chreq=$(label changesRequested) &&
     working=$(label implementing) && blocked=$(label blocked) &&
     triage=$(label needsTriage) && refining=$(label refining) &&
@@ -1331,7 +1328,9 @@ def load_config():
     for key, default in DEFAULT_LABELS.items():
         value = configured.get(key)
         if value is not False:
-            labels[key] = (value if value is not None else "ai: " + default).lower()
+            if value is not None:
+                raise ValueError("unreconciled lifecycle mapping")
+            labels[key] = "ai: " + default
     window = os.environ.get("WORKLOCK_STALE_AFTER") or (work.get("lock") or {}).get("staleAfter", "")
     return labels, int(window) if re.fullmatch(r"[0-9]+", str(window)) else 14400
 
@@ -2193,7 +2192,7 @@ approved)
   [ -n "${BASH_VERSION-}" ] || exec bash "$0" ${requested_target:+--forge-target "$requested_target"} approved "$@"
   tracker=${1-} n=${2-} iid=${2-} label=
   [ -n "$n" ] || usage
-  config
+  config --check labels
   set -eo pipefail
   ready=$(label approved)
   changes=$(label changesRequested)
@@ -2314,7 +2313,7 @@ at=$(printf '%s' "$approval" | jq -r '.at // empty')
 select)
   if [ "${1-}" = review ]; then
     case ${2-} in github | gitlab) ;; *) usage ;; esac
-    config
+    config --check labels
     tracker_context "$2" || exit 1
     review_label
     # partition reads these: in flight, parked, held, and nothing to withhold.
@@ -2337,7 +2336,7 @@ select)
     exit
   fi
   [ $# -eq 0 ] || usage
-  config
+  config --check labels
   tracker_context github || exit 1
   inputs github
   issues=$(github_issue_pages "$ready") || exit 1
@@ -2351,6 +2350,7 @@ $changes"
   ;;
 
 partition)
+  config --check labels
   inputs gitlab
   partition gitlab
   ;;
@@ -3334,7 +3334,7 @@ echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
 rounds)
   [ -n "${2-}" ] || usage
   case $1 in github | gitlab) ;; *) usage ;; esac
-  config
+  config --check labels
   tracker_context "$1" || exit 1
   review_label
   # Captured first: a failed request prints its error body on stdout, which must not count as 0.
@@ -3788,10 +3788,10 @@ same_target() {
   printf '%s\n%s\n' "$held" "$resolved" | jq -es '
     def destination: (.work.tracker? // .issue.tracker?) as $tracker
       | [$tracker] + (if $tracker == "linear" then [
-        .work.linear.workspace? // .issue.linear.workspace?,
-        .work.linear.team? // .issue.linear.team?, .work.labels.repo?]
+        .work.linear.workspace? // (.issue // {}).linear.workspace,
+        .work.linear.team? // (.issue // {}).linear.team, .work.labels.repo?]
         elif $tracker == "local" then [
-          .work.local.dir? // .issue.local.dir? // ".agents/issues", .pr.base?]
+          .work.local.dir? // (.issue // {}).local.dir // ".agents/issues", .pr.base?]
         else [] end);
     (.[0] | destination) == (.[1] | destination)' >/dev/null || return 1
   forgewriter=$(printf '%s\n' "$resolved" | jq -r '
@@ -3944,7 +3944,7 @@ echo "added #$c"
 label)
   case ${1-} in github | gitlab | local) ;; *) usage ;; esac
   case ${2-} in needsTriage | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
-  config
+  config --check labels
   name=$(optional_label "$1" "$2") || exit 1
   printf '%s\n' "${name:-false}"
   ;;
@@ -3953,10 +3953,14 @@ mappings)
   case $#:$* in
     0:) jq -nc "$work_rules"'{states: states, markers: markers, optional: optional, priority: ladder}' ;;
     1:resolved)
-      config
+      config --check labels
       printf '%s' "$resolved" | jq -c "$work_rules"'
-        . as $c | {labels: ((states + markers) | with_entries(.key as $k
-          | .value = ($c | mapping($k)))), priority: ladder}'
+        . as $c | (settings.tracker // .issue.tracker? // null) as $tracker
+        | {tracker: $tracker, labels: ((states + markers) | with_entries(.key as $k
+          | .value = ($c | mapping($k)))), priority: ladder}
+        + ($c | if $tracker == "linear" then {linear: ((.issue.linear? // {}) * (settings.linear // {}))}
+          elif $tracker == "local" then {local: {dir: (settings.local.dir // (.issue // {}).local.dir // ".agents/issues")}}
+          else {} end)'
       ;;
     *) usage ;;
   esac
@@ -3964,7 +3968,7 @@ mappings)
 
 candidates)
   case ${1-} in github | gitlab) ;; *) usage ;; esac
-  config
+  config --check labels
   tracker_context "$1" || exit 1
   lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
     [states | keys[]] as $keys | [$keys[] as $k | mapping($k) | select(enabled)]') || exit 1
@@ -4006,10 +4010,10 @@ grant)
   }
   resolver=$(dirname "$0")/resolve-config.sh
   # Include only the settings that select the active tracker's destination.
-  dest='(.work.tracker // .issue.tracker) as $t | {tracker: $t}
-    + if $t == "local" then {dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}
-      elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
-        team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo}
+  dest='(.work.tracker? // .issue.tracker?) as $t | {tracker: $t}
+    + if $t == "local" then {dir: (.work.local.dir // (.issue // {}).local.dir // ".agents/issues")}
+      elif $t == "linear" then {workspace: (.work.linear.workspace // (.issue // {}).linear.workspace),
+        team: (.work.linear.team // (.issue // {}).linear.team), repo: .work.labels.repo}
       else {} end'
   current=$(sh "$resolver" --grant-evidence) || exit $?
   [ -n "$current" ] || refuse "the working tree has no config"
@@ -4017,7 +4021,7 @@ grant)
   if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
     refuse "the work skills are off"
   fi
-  tracker=$(printf '%s' "$working" | jq -r '.work.tracker // .issue.tracker // empty') || unread "the tracker"
+  tracker=$(printf '%s' "$working" | jq -r '.work.tracker? // .issue.tracker? // empty') || unread "the tracker"
   case $tracker in github | gitlab)
     if printf '%s' "$working" | jq -e '.work | objects | .refine | objects | .append == true' >/dev/null; then
       append_ineffective=1

@@ -43,13 +43,15 @@ confirmed state and read back any uncertain write before recovery.
   [merge conflicts](#rebase-conflicts) and [diagnosis](#diagnosis-discipline) default to enabled.
   `work.lock.staleAfter` defaults to 14400 seconds. The root `language` covers shared output.
 - See **Config** in `review-issue`'s REFERENCE for review limits, blocking findings and hints.
-- `work.priorityLabels` defaults to `["urgent", "high", "medium", "low"]` in descending priority.
-  GitHub and GitLab match labels, local matches the frontmatter priority and Linear uses native priority.
+- Rank urgent, high, medium and low in that order. GitHub and GitLab labels and the local
+  priority field accept each bare name or its `priority: ` spelling. Keep existing labels.
+  Linear uses native priority. Unranked items follow ranked items.
   See the [local](trackers/local.md) and [Linear](trackers/linear.md) recipes for tracker settings.
 
-An absent mapping uses its default. For `reviewing`, `needsTriage`, `refining` and
-`awaitingApproval`, an unset default missing from the catalog is off. On local these opt-in
-mechanics need an explicit value. Run `sh "$skill/templates/work-loop.sh" label <tracker> <label key>`
+Use the canonical names. Set `work.labels.<key>: false` to opt out. Only `repo` accepts a
+custom string. Local mechanics default on except for the review lease, which stays off. On a server an absent optional default
+(`reviewing`, `needsTriage`, `refining`, `awaitingApproval` or `hold`) is off.
+GitLab always ignores holds. Run `sh "$skill/templates/work-loop.sh" label <tracker> <label key>`
 for GitHub, GitLab or local. Look up the team's labels on Linear.
 
 `false` disables that mechanic. With `approved` off, matching queue candidates still need the
@@ -702,26 +704,27 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 ### Tracker mapping preview
 
-Capture the resolved config and `--explain` result for each side as `{config, explain}` under
-`current` and `proposed`. If both reads succeed with empty output, use
-`{"config":{},"explain":{"profile":null,"keys":[]}}`. Stop on failed or incomplete reads.
-Use the same `provider` and profile. Save the output of
-`sh "$skill/templates/work-loop.sh" mappings` as `defaults`. The preview reports the mapping and
-its config-layer source. Explicit `false` preserves disabled-mechanic fallbacks.
+Use setup to decode legacy mappings privately. Supply `current` and `proposed` as
+`{config, explain}` with the respective resolved values and `--explain` keys. Set `provider`
+and use `sh "$skill/templates/work-loop.sh" mappings` for `defaults`. Preserve opt-outs.
+Run `jq -sc -f templates/lifecycle-preview.jq preview.json` with the
+[preview recipe](templates/lifecycle-preview.jq) before retiring any mapping.
 
-Run `jq -sc -f templates/lifecycle-preview.jq preview.json` using the
-[preview recipe](templates/lifecycle-preview.jq). Supply `evidence.complete: true`, the catalog as
-`evidence.labels`, and normalized open `evidence.issues` with `id`, `labels` and `prerequisitesLanded`.
-Supply `createdAt` on server issues, `state` and optional `priority` on parsed local frontmatter, and `priority` and `status`
-on Linear. For Linear include workflow state names as `evidence.states` and verified identifying
-values for `scope.workspace` and `scope.team` as arrays. Both snapshots must resolve to the
-same verified workspace and team. Include all pages and configured forge priority labels.
-Parse local frontmatter before marking the evidence complete.
+Read all pages. Set `evidence.complete: true` only after checking every issue, lock and
+lease. Drain first and supply `evidence.leases: []`. Include the label catalog in `evidence.labels`
+and open `evidence.issues` with `id`, `labels` and `prerequisitesLanded`. Add `createdAt`
+for server issues, `state` and optional `priority` for parsed local files, `priority` and
+`status` for Linear. For Linear include `evidence.states` and arrays of verified values
+for `evidence.scope.workspace` and `evidence.scope.team`. Keep the same scope on both sides.
 
-The preview exits nonzero on unresolved evidence or a newly eligible issue. Compare candidate order and
-planned transition targets. The preview has no tracker client and grants no claim or write
-authority. Use the existing guarded tracker recipes for actual transitions. To roll back, restore
-the previous resolver and compatibility mappings. Tracker data needs no reversal.
+Stop on diagnostics. Review the order, opt-outs, planned writes and newly eligible issues.
+A nonzero exit holds the migration. Resolve ambiguous names and missing targets first.
+Require explicit approval for any expanded eligibility and each `transitions` row
+(`id`, `key`, `from`, `to`). The preview grants nothing. Use guarded tracker writes only
+for confirmed changes, preserving priority, other labels and comments. Never alter PR labels.
+Before each write and after any interruption reread, regenerate and reconfirm the remaining
+plan. Verify readback and no pending transitions before retiring keys. On rollback restore
+equivalent settings and reverse live changes only with separate authorization.
 
 <a id="terminal-done"></a>
 
@@ -904,7 +907,7 @@ An entry the body carries and the record does not list is one the implementer ne
 
 Only a human sets or removes `labels.hold`. It parks an issue beside any lifecycle state or none on GitHub, Linear and [local](trackers/local.md#the-file). GitLab ignores it.
 
-Use the configured name or `false`. Unset on local means off. On GitHub and Linear, use `ai: hold` when the catalog contains it: `sh "$skill/templates/work-loop.sh" label github hold` or the team's label catalog. Report a missing default. A failed lookup is a read error.
+Unless disabled, use `ai: hold` locally and wherever available on GitHub and Linear. Check `sh "$skill/templates/work-loop.sh" label github hold` or the team's label catalog. Report a missing default. A failed lookup is a read error.
 
 - **It stops a claim, never a lease.** Every unit re-reads it right before its claim, named or not: on → `skipped`, nothing written. A running lease still hands off.
 - **A queue names it, never counts it**: listed apart before the cap, it takes no slot and keeps no loop alive; a running lease still counts.
@@ -990,7 +993,7 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 - **hold** — any other that carries `labels.hold` is **held**: named, never worked ([the hold](#the-hold)).
 - **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), the [resolved team](trackers/linear.md), and a state in `work.linear.statuses`.
 - **prerequisites** — defer unmet edges under either strategy using [dependency ordering](#dependency-ordering).
-- **order** — by priority: Linear's native field, else `work.priorityLabels`, then oldest first. Under `branch:<name>` prerequisites then move ahead.
+- **order** — by priority: Linear's native field, else the [standard ranks](#config), then oldest first. Under `branch:<name>` prerequisites then move ahead.
 
 **A read that fails, on any page, leaves the queue unread, never empty.**
 

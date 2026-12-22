@@ -422,7 +422,7 @@ Eligible = the issues this loop reviews. Self-select (one) and drain (all, order
 - **label** — has `work.labels.awaitingReview`, and none of `reviewing` (where that label is on), `escalated` and `blocked`.
 - **hold** — report and skip held issues (**The hold** in `implement-issue`'s REFERENCE).
 - **repo scope / team** — Linear only, as in the implement loop's own **Selection query**.
-- **order** — by priority (Linear's native field, else `work.priorityLabels`), then oldest first. **No dependency re-sort.**
+- **order** — by priority (Linear's native field, else the standard ranks in `implement-issue`'s **Config**), then oldest first. **No dependency re-sort.**
 
 **GitHub, GitLab** — one call:
 
@@ -446,7 +446,7 @@ sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":�
 
 Where it is a **string**, claim before reading the diff. The queue returns an orphan to `awaitingReview` under the assignee/age guard.
 
-Server leases narrow the race between clones by making the claim visible. Leave leases off on `local`. Each clone has its own store, and the assignee and age guard cannot protect against a different clone's verdict. Local reclaim still works within a checkout.
+Server leases make claims visible across clones. On `local`, keep the review lease off and rely on the single-flight lock. A local assignee or timestamp cannot guard a different clone.
 
 ## Round count
 
