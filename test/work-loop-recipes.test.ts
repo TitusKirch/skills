@@ -6594,6 +6594,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     `if [ -e "$0.${what}" ]; then echo '${JSON.stringify(rows)}'; else echo '[]'; fi | page`;
   const empty: Record<string, string> = {
     ...forge('gh', [
+      ['api --hostname github.com user', [{ id: 7, login: 'octo' }]],
       [
         'issue create',
         'touch "$0.issue"; echo https://github.com/o/r/issues/300'
