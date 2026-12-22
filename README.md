@@ -5,7 +5,7 @@
 **Agent skills by Titus Kirch — installable via [skills.sh](https://skills.sh) in [Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://github.com/openai/codex), [Cursor](https://cursor.com/docs), [OpenCode](https://opencode.ai) and friends**
 
 [![skills.sh](https://skills.sh/b/TitusKirch/skills)](https://skills.sh/TitusKirch/skills)
-[![Tests](https://github.com/TitusKirch/skills/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/TitusKirch/skills/actions/workflows/ci.yml)
+[![Tests](https://github.com/TitusKirch/skills/actions/workflows/ci-push.yml/badge.svg?branch=dev)](https://github.com/TitusKirch/skills/actions/workflows/ci-push.yml)
 [![License: MIT](https://img.shields.io/github/license/TitusKirch/skills?style=flat-square&color=10b981)](LICENSE)
 
 **[📚 Documentation](https://tituskirch-skills.duxt.page)**
@@ -15,83 +15,20 @@
 ---
 
 ```bash
-npx skills add TitusKirch/skills        # npm
-pnpm dlx skills add TitusKirch/skills   # pnpm
-yarn dlx skills add TitusKirch/skills   # yarn
-bunx skills add TitusKirch/skills       # bun
+npx skills add TitusKirch/skills --skill tldr
 ```
 
-That's it. Every skill in this bundle is now discoverable inside your agent — no manifest editing, no symlink dance.
+Choose your agent, then ask it to summarize an answer with `tldr`. That’s it. The summary appears in the same conversation.
 
 ## 📦 Install & run
 
-The `skills.sh` CLI is the path for users — the four package-manager forms are the hook above. Set `DISABLE_TELEMETRY=1` to opt out of its anonymous install-count telemetry.
+Run `npx skills add TitusKirch/skills` in your project to choose more skills. See [installation and updates](https://tituskirch-skills.duxt.page/getting-started/use-a-coding-agent) for pnpm, Yarn, Bun and manual copies. Set `DISABLE_TELEMETRY=1` to opt out of skills.sh install telemetry.
 
-Workflows with shared helpers require `tituskirch-core`. Use the dependency-aware setup installer for a selected workflow or the suite, or link the checkout for development. [Shared work helpers and standalone rollback](skills/README.md#shared-work-helpers)
+**For a workflow from this branch**, ask [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) for an [install plan](docs/8.configure-and-check/1.tituskirch-skills-setup.md#plan-an-install-or-update). A shared workflow needs its required siblings and `tituskirch-core` from the same release. Update them together. Use [the recovery guide](docs/8.configure-and-check/1.tituskirch-skills-setup.md#recover-from-a-partial-upgrade) to check an incomplete install or [return to standalone](skills/README.md#shared-work-helpers).
 
-Then describe the job in prose, optionally naming the skill:
+**For local development**, run `pnpm skills:link` in a [contributor checkout](CONTRIBUTING.md#setup). It links the core and skills into `~/.claude/skills/` and `~/.agents/skills/`. Use `pnpm skills:links:check` to [check discovery](skills/local-link-trials.md) and `pnpm skills:unlink` to remove this checkout’s links.
 
-```text
-Use write-readme to draft a README for my new Laravel package.
-```
-
-Your agent picks the right one from the `description:` field in each `SKILL.md` — write that field tight and it routes correctly.
-
-<details>
-<summary><b>Two other install paths</b> — symlink locally, or copy a single skill by hand</summary>
-
-### Symlink locally (recommended when developing on this repo)
-
-```bash
-git clone https://github.com/TitusKirch/skills.git
-cd skills
-pnpm install
-pnpm skills:link        # symlinks every skill into ~/.claude/skills/ and ~/.agents/skills/
-pnpm skills:links:check # reports drift in both local link destinations
-pnpm skills:list        # lists every SKILL.md in the repo
-pnpm skills:unlink      # removes only the symlinks pointing back into this repo
-```
-
-Both destinations, every run: `~/.claude/skills/` is the only user-scope path Claude Code reads, and `~/.agents/skills/` is the vendor-neutral one Codex, Cursor, OpenCode and Gemini CLI read — Codex reads nothing else this repo links to. `skills:unlink` clears both.
-
-See [Check local skill discovery and selection](skills/local-link-trials.md) for the read-only comparison, refresh procedure, and optional fresh-session trials.
-
-OpenCode reads both compatibility paths but requires a name to be unique across its discovery locations. Start OpenCode after linking with `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` so it reads this bundle only from `~/.agents/skills/`:
-
-```bash
-OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1 opencode
-```
-
-Restart your agent after linking (Claude Code: `/reload-plugins`; OpenCode: quit and relaunch). Because the skills live as symlinks, edits in the working copy are picked up live.
-
-### Install a single skill by hand
-
-Copy one skill folder into:
-
-- **User scope** — `~/.claude/skills/<skill-name>/` (Claude Code) or `~/.agents/skills/<skill-name>/` (Codex, Cursor, OpenCode, Gemini CLI) — available in every project.
-- **Project scope** — `.claude/skills/<skill-name>/` or `.agents/skills/<skill-name>/` — committed alongside the consuming project.
-
-For a dependency-aware install plan or a read-only dependency check, use [the installation operations bundled with setup](https://tituskirch-skills.duxt.page/configure-and-check/tituskirch-skills-setup#recover-from-a-partial-upgrade).
-
-</details>
-
-<details>
-<summary><b>OpenCode notes</b> — skill discovery and unattended queues</summary>
-
-OpenCode loads skills through its native `skill` tool. Use a prose request or define a shortcut under `.opencode/commands/`. Installing a skill adds no slash command.
-
-For an unattended queue, copy the [refinement](skills/work/refine-issue-queue/templates/opencode-agent.md), [implementation](skills/work/implement-issue-queue/templates/opencode-agent.md) or [review](skills/work/review-issue-queue/templates/opencode-agent.md) template to `.opencode/agents/<queue-name>.md`, then restart OpenCode. These agents deny questions. Check [worker permissions](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments) first. Run one drain with `TITUSKIRCH_SKILLS_UNATTENDED=1 opencode run --auto --agent review-issue-queue "Run the review queue once."`. Schedule later drains externally. OpenCode has no native `/loop` command.
-
-</details>
-
-## ✨ Features
-
-- **🧩 Installable skills** — each folder under `skills/` ships a `SKILL.md` plus any templates, references and scripts it needs. Shared workflows also use `tituskirch-core`.
-- **⚙️ Project settings** — start without a file. Commit only project decisions. The resolver uses [`jq`](https://jqlang.org/download/).
-- **🔁 Independent review** — one agent implements and pushes, then a fresh reviewer checks the pushed revision. [Herdr Core](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments) runs delegated workers.
-- **🛡️ Lint-clean by construction** — `oxlint` + `oxfmt` (markdown-first) gated by husky + commitlint + lint-staged. CI runs the same checks, plus a conformance check against the [Agent Skills spec](https://agentskills.io/specification).
-- **📋 House-style enforced** — the [`write-readme`](skills/docs/write-readme/SKILL.md) skill prescribes the README layout, section emojis and badge palette so every kirchDev repo looks the same.
-- **🚀 Release-ready** — Conventional Commits drive automated versioning + CHANGELOG via bumpthis on `main`.
+**For OpenCode**, restart with `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1 opencode` after linking to avoid duplicate discovery. Ask in plain language. For unattended work, choose a [queue template and check its permissions](docs/1.getting-started/1.use-a-coding-agent.md#run-a-queue-unattended-in-opencode).
 
 ## 🧩 Available skills
 
@@ -185,25 +122,20 @@ For a repo's `.gitignore`, use the `gitignore-sync` skill once installed. It shi
 
 ## 🧪 What is verified, per client
 
-Four questions, answered separately, because a yes to one says nothing about the next: what was **shipped**, what the client **loaded**, which skill the model **chose**, and what it then **did**.
+The [installer test](test/install.test.ts) copies the catalog into a temporary Codex project with the skills CLI. The following checks cover separate parts of each integration.
 
-<details>
-<summary><b>Per-client table</b> — which probe covers what, and what a skipped probe means</summary>
+| Client      | Evidence                                                                                                          |
+| :---------- | :---------------------------------------------------------------------------------------------------------------- |
+| OpenCode    | [Skill discovery](test/opencode-compatibility.test.ts) with the [pinned version](scripts/toolchain-versions.json) |
+| Codex       | [Policy checks](test/policy-parity.test.ts) with the Codex CLI                                                    |
+| Claude Code | [Plugin manifest validation](test/plugin-version.test.ts) with the Claude CLI                                     |
+| Cursor      | Documented install path only. No client check.                                                                    |
 
-| Client      | Shipped                                                | Loaded                                                                                                | Chosen / did                |
-| :---------- | :----------------------------------------------------- | :---------------------------------------------------------------------------------------------------- | :-------------------------- |
-| OpenCode    | `test/install.test.ts` (with the `skills` CLI on PATH) | `test/opencode-compatibility.test.ts`, at the pinned version, CI and local                            | not measured — see `evals/` |
-| Codex       | as above                                               | policy rules via `test/policy-parity.test.ts` (with `codex` on PATH)                                  | not measured — see `evals/` |
-| Claude Code | as above; `.claude-plugin/plugin.json` validates       | plugin manifest via `claude plugin validate` in `test/plugin-version.test.ts` (with `claude` on PATH) | not measured — see `evals/` |
-| Cursor      | as above                                               | documented support only, not checked                                                                  | not measured                |
-
-A probe that needs a CLI the machine does not have is **skipped and says so** — never counted as a pass. Model choice and behaviour are measured per skill by the `evals/` cases ([Evaluating a skill](skills/README.md#evaluating-a-skill)), not by any test here.
-
-</details>
+OpenCode V2 and Cursor have documented paths only. For Claude Code v2.1.277 and later, check [which project instructions load](https://tituskirch-skills.duxt.page/contributing/development#give-agents-their-instructions). A missing CLI skips the corresponding optional probe. Only [skill evaluations](skills/README.md#evaluating-a-skill) measure which skill a model chooses and how it performs.
 
 ## ⚙️ Configuration
 
-A fresh checkout defaults to English and a worktree per issue. No file and `{}` behave identically. To share project decisions, commit one root file named `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`. For German issues with English commits and pull requests into `dev`, commit these two settings.
+Without a config, skills default to English. To write issues in German while keeping commits and pull requests in English, save this as `.tituskirch-skills.json` at the project root.
 
 ```json
 {
@@ -212,57 +144,27 @@ A fresh checkout defaults to English and a worktree per issue. No file and `{}` 
 }
 ```
 
-For German output across skills, set the shared language instead. This example also pins the check command and enables editor completion.
-
-```json
-{
-  "$schema": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
-  "language": "de",
-  "verify": "pnpm verify",
-  "pr": { "base": "dev" }
-}
-```
-
-Use `issue.tracker` for issue creation and work, with `work.tracker` reserved for a separate queue. The resolver reads committed choices first, then unambiguous project evidence and defaults. Detection grants no permission to run checks or publish.
-
-Use [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) for onboarding and [migration or rollback](docs/8.configure-and-check/1.tituskirch-skills-setup.md#migrate-to-one-project-file). Upgrade consumers and core together. [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) defines the supported settings. [Shared config](skills/README.md#shared-config) lists which skills read each setting.
+Choose one [JSON or YAML config](docs/8.configure-and-check/1.tituskirch-skills-setup.md#choose-json-or-yaml). `issue.tracker` supplies intake and queue work unless you set a separate `work.tracker`. You can also [keep project settings and local issues outside the checkout](docs/8.configure-and-check/1.tituskirch-skills-setup.md#keep-a-customer-checkout-clean). See the [schema](tituskirch-skills.schema.json) and [migration guide](docs/8.configure-and-check/1.tituskirch-skills-setup.md#migrate-to-one-project-file) for supported settings and upgrades.
 
 ## 🔁 The AI work loop
 
-[`implement-issue`](skills/work/implement-issue/SKILL.md) and its queue claim, build, verify and push. [`review-issue`](skills/work/review-issue/SKILL.md) and its queue judge the pushed result independently. The source issue tracks the handoff.
+Ask [`supervise-repo`](docs/2.ai-work-loop/6.supervise-repo.md) to take an approved issue through implementation and independent review. An approved scope covers its implementation push and handoff. [Merging into `dev`](docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) needs separate authority.
 
-```text
-ai: approved → ai: implementing → ai: awaiting review → ai: accepted
-                  ↑                  ↓
-          ai: changes requested ←────┘
-```
+Delegation uses [Herdr Core](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments). An authorized task covers verified included use. Paid or uncertain billing needs explicit approval. In-session work runs without Herdr. Setting `TITUSKIRCH_SKILLS_UNATTENDED=1` for one invocation skips prompts and grants no permissions.
 
-An authorized approval covers the issue's implementation push and handoff for that scope, revision and destination. Use `TITUSKIRCH_SKILLS_UNATTENDED=1` per invocation to skip prompts. CI and unattended mode grant no permissions. Delegation within an authorized task covers verified included use through `hc`. Paid or unknown billing needs explicit approval. In-session work needs no Herdr. See [Run the AI work loop](docs/2.ai-work-loop/1.run-the-ai-work-loop.md) for lifecycle states and recovery.
-
-For several repositories, open their parent folder and ask [`supervise-workspace`](docs/2.ai-work-loop/8.supervise-workspace.md) to show the full plan. Confirm once to give each selected repository a turn and get one private report. This workflow requires `supervise-repo`, the local Forgemap skill and CLI, and Herdr Core.
-
-## ➕ Adding a new skill
-
-Drop a `skills/<category>/<name>/SKILL.md`, run `pnpm skills:sync` — it regenerates **every** derived artifact from your frontmatter, from the table above and the category `README.md` to [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), [`skills.sh.json`](skills.sh.json)'s groupings and the shared blocks mirrored into each skill. Hand-editing any of them is pointless: `pnpm skills:check` fails the gate on drift.
-
-Then commit as `feat(<name>): add skill`. The frontmatter contract is in [`skills/README.md`](skills/README.md); what spans more than one skill lives in [`docs/`](docs/index.md).
+For several repositories, ask [`supervise-workspace`](docs/2.ai-work-loop/8.supervise-workspace.md) to preview the order and scope from their parent directory. It needs `supervise-repo`, the local Forgemap skill and CLI, and Herdr Core.
 
 ## 💡 Inspiration
 
-The local `pnpm skills:link` / `:list` / `:unlink` scripts are modelled on [mattpocock/skills](https://github.com/mattpocock/skills).
+The local `pnpm skills:link`, `pnpm skills:list` and `pnpm skills:unlink` scripts follow [mattpocock/skills](https://github.com/mattpocock/skills).
 
 ## 🤝 Contributing
 
-PRs welcome — branch off `dev` and target `dev`. Conventional Commits required (enforced via commitlint). Husky runs `oxlint` + `oxfmt` on `git commit` — primarily on markdown, since that's what skills are made of.
-
-> [!TIP]
-> Run `pnpm verify` before pushing. It is the gate — lint, format, artifact drift, types and tests — and takes seconds. The slow tests run on `dev` after the merge (`pnpm verify:full`).
-
-The full workflow is in [`CONTRIBUTING.md`](CONTRIBUTING.md), the disclosure process in [`SECURITY.md`](SECURITY.md), and why things are shaped the way they are in [`docs/99.adr/`](docs/99.adr/index.md).
+Branch from `dev`, run `pnpm verify` before pushing and open your PR against `dev`. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and commit conventions, [SECURITY.md](SECURITY.md) for private reports and the [decision log](docs/99.adr/index.md) for design choices.
 
 ## 🎨 Assets & Branding
 
-The [wordmark](docs/_assets/brand/wordmark.svg) pairs an [AI-generated image mark](docs/_assets/brand/mark.svg) (placeholder artwork) with lettering set in Geist. See the [Branding page](https://tituskirch-skills.duxt.page/main/contributing/branding) for details.
+The [wordmark](docs/_assets/brand/wordmark.svg) pairs an [AI-generated image mark](docs/_assets/brand/mark.svg) (placeholder artwork) with lettering set in Geist. See the [Branding page](https://tituskirch-skills.duxt.page/contributing/branding) for details.
 
 ## 🛣️ Versioning
 

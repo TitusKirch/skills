@@ -7,6 +7,8 @@ date: '2026-07-31'
 
 # ADR-0023 — Back the local tracker with committed issue files
 
+> **Partly superseded by** [ADR-0066](/adr/0066-keep-an-external-tracker-separate-from-source-history). An external tracker uses a locked journal for changes. Lock ownership stays the same.
+
 ## Context
 
 The AI work loop could only run against GitHub Issues or Linear. Both are remote services, both need authentication, and both put every scratch issue on someone else's server — so a repo that wants to run the loop offline, or simply without publishing its backlog, could not run it at all.
@@ -38,11 +40,11 @@ A third `tracker` value, `local`, on both `issue.tracker` and `work.tracker`, ba
 
 **The file does not record the solution.** It carries the request and its lifecycle, and nothing else is written back. An issue that also holds the answer becomes a second, unversioned copy of the documentation, drifting from the code the moment the code changes — and this repo already has `docs/` and ADRs for that, written by `write-docs` once the work has cleared review.
 
-**Identity is the number, and the forge axis is untouched.** `NNNN` is the ref the loop already derives branch names from (`ai/0042-slug`). The file's fields, how a transition is written, and the untouched `forge` key are stated in [`work-implement`'s local tracker recipe](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/trackers/local.md).
+**Identity is the number, and the forge axis is untouched.** `NNNN` is the ref the loop already derives branch names from (`ai/0042-slug`). The file's fields, how a transition is written, and the untouched `forge` key are stated in [`work-implement`'s local tracker recipe](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/trackers/local.md).
 
 ## Consequences
 
-Which copy of the files is the store, and what keeps two drains apart on it, is [ADR-0045](/adr/0045-keep-the-local-tracker-in-one-tree-without-a-review-lease).
+Which copy of the files is the store, and what keeps two drains apart on it, is [ADR-0038](/adr/0038-keep-the-local-tracker-in-one-tree-without-a-review-lease).
 
 The file is versioned: `git log` on the issue is a real transition history, which neither existing driver gives without an API call.
 
@@ -50,4 +52,4 @@ The file is versioned: `git log` on the issue is a real transition history, whic
 
 **Offline is not free.** The implement half's contract is that the **push** is what makes work reviewable, and a repo with no reachable remote cannot push. A repo that has a remote keeps pushing; `local` changes where the issues live, not what makes work reviewable.
 
-**And one reconcile job goes inert with it.** With no forge the review drain's PR sweep has no input — a capability the offline case does not have, stated beside the sweep in [`work-implement`'s REFERENCE](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#reconcile) for the same reason the lease note is.
+**And one reconcile job goes inert with it.** With no forge the review drain's PR sweep has no input — a capability the offline case does not have, stated beside the sweep in [`work-implement`'s REFERENCE](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md#reconcile) for the same reason the lease note is.

@@ -142,7 +142,7 @@ export default defineAppConfig({
           icon: 'lucide:file-cog',
           title: 'Share one config across the repo',
           description:
-            'Commit .tituskirch-skills.json to share conventions across skills. This example uses settings from the skills repository.',
+            'Share project choices in .tituskirch-skills.json. These settings come from the skills repository.',
           bullets: [
             {
               icon: 'lucide:git-branch',
@@ -168,11 +168,9 @@ export default defineAppConfig({
                 name: '.tituskirch-skills.json',
                 language: 'json',
                 code: `{
-  "language": "en",
   "verify": "pnpm verify",
   "pr": { "base": "dev" },
-  "issue": { "tracker": "github" },
-  "work": { "parallel": true }
+  "issue": { "tracker": "github" }
 }`
               }
             ]

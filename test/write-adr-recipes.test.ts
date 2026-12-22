@@ -201,16 +201,19 @@ describe("the check before landing finds the record's one row", () => {
       assert.deepEqual(rest, []);
     });
 
-  it("finds exactly one row for a record of this repo's index", () => {
-    const index = readFileSync(join(ROOT, 'docs/99.adr/index.md'), 'utf8');
-    const rows = index
-      .split('\n')
-      .filter((line) => /\]\(([^)]*\/)?0044-[^)]*\)/.test(line));
-    // Its own row — and nothing else that merely links to it from prose.
-    assert.equal(
-      rows.filter((line) => line.startsWith('| [ADR-0044]')).length,
-      1
+  it('pairs each index ID with its own record exactly once, in order', () => {
+    const dir = join(ROOT, 'docs/99.adr');
+    const records = readdirSync(dir)
+      .filter((file) => /^\d{4}-.*\.md$/.test(file))
+      .toSorted()
+      .map((file) => [file.slice(0, 4), file.slice(0, -3)]);
+    const index = readFileSync(join(dir, 'index.md'), 'utf8');
+    const rows = [...index.matchAll(/^\| \[ADR-(\d{4})\]\(\/adr\/([^)]+)\)/gm)];
+    assert.deepEqual(
+      rows.map(([, id, slug]) => [id, slug]),
+      records
     );
+    assert.equal(new Set(records.map(([id]) => id)).size, records.length);
   });
 });
 
@@ -264,7 +267,7 @@ describe('a record keeps the sections of the contract, in its order', () => {
       .filter((name) => /^\d{4}-.*\.md$/.test(name))
       .filter((name) => order(readFileSync(join(dir, name), 'utf8')) !== '')
       .map((name) => `ADR-${name.slice(0, 4)}`);
-    assert.deepEqual(off, ['ADR-0048', 'ADR-0049']);
+    assert.deepEqual(off, ['ADR-0041', 'ADR-0042']);
     for (const id of off)
       assert.ok(
         index.slice(index.indexOf('## Known deviations')).includes(id),
@@ -273,29 +276,19 @@ describe('a record keeps the sections of the contract, in its order', () => {
   });
 });
 
-describe('the index accounts for every id the log ever used', () => {
-  it('as a record, or as a number without one', () => {
-    const dir = join(ROOT, 'docs/99.adr');
-    const index = readFileSync(join(dir, 'index.md'), 'utf8');
-    const records = readdirSync(dir)
-      .map((name) => /^(\d{4})-/.exec(name)?.[1])
-      .filter(Boolean) as string[];
-    const gone = [...index.matchAll(/^\| ADR-(\d{4}) +\|/gm)].map((m) => m[1]);
-    assert.deepEqual(gone, [
-      '0032',
-      '0033',
-      '0034',
-      '0035',
-      '0036',
-      '0037',
-      '0038'
-    ]);
-    for (const id of records)
-      assert.ok(index.includes(`| [ADR-${id}](`), `ADR-${id} has no row`);
-    // Where each of the seven went is a file that exists.
-    for (const [, path] of index.matchAll(
-      /\| `(skills\/[^`]+\/DESIGN\.md)` *\|/g
-    ))
+describe('the index distinguishes old numbers from current IDs', () => {
+  it('preserves the seven decisions moved to design files', () => {
+    const index = readFileSync(join(ROOT, 'docs/99.adr/index.md'), 'utf8');
+    const moved = [
+      ...index.matchAll(
+        /^\| `(\d{4})` +\|[^|]*\| `(skills\/[^\n`]+\/DESIGN\.md)` *\|/gm
+      )
+    ];
+    assert.deepEqual(
+      moved.map(([, id]) => id),
+      ['0032', '0033', '0034', '0035', '0036', '0037', '0038']
+    );
+    for (const [, , path] of moved)
       assert.ok(
         readFileSync(join(ROOT, path as string), 'utf8').length > 0,
         `${path} is empty`

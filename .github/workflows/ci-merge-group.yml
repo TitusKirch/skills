@@ -16,7 +16,7 @@ jobs:
   checks:
     if: github.event.merge_group.base_ref == 'refs/heads/dev'
     name: Group checks
-    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0
+    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@794ad086b9cf6f31d468d3c8db3439153a351bda # v0.27.0
     with:
       node-version: '26'
       fetch-depth: 0
@@ -32,12 +32,12 @@ jobs:
       # Required by the reusable workflow's ordinary analysis job. Its group
       # jobs declare read-only permissions and compare local SARIF artifacts.
       security-events: write
-    uses: kirchDev/workflows/.github/workflows/_codeql.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0
+    uses: kirchDev/workflows/.github/workflows/_codeql.yml@794ad086b9cf6f31d468d3c8db3439153a351bda # v0.27.0
 
   release-owned:
     if: github.event.merge_group.base_ref == 'refs/heads/dev'
     name: Release-owned files
-    uses: kirchDev/workflows/.github/workflows/_release-owned-files.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0
+    uses: kirchDev/workflows/.github/workflows/_release-owned-files.yml@794ad086b9cf6f31d468d3c8db3439153a351bda # v0.27.0
 
   conformance:
     if: github.event.merge_group.base_ref == 'refs/heads/dev'

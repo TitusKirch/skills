@@ -25,10 +25,8 @@ This is Linear-only in effect. A GitHub issue has labels and no workflow state, 
 
 - **`states.accepted`** — written by the review loop on its accept verdict. Deliberately **not** a terminal column.
 - **`states.done`** — the terminal **shipped** state: the change is on the repo's **default branch**. Written by **neither loop**.
-- **The label is untouched.**
-- **Unmapped is a real answer.**
 
-Who writes which key and when, and the migration of an existing map: [AI-accepted is not shipped](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#ai-accepted-is-not-shipped) in `work-implement`'s REFERENCE.
+See [the Linear state mapping](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md#ai-accepted-is-not-shipped).
 
 **Why not re-point `states.done` at the accepted state and add `states.shipped`.** This was the alternative that "breaks fewer existing configs", and that framing is the trap: what it actually does is leave every existing config **wrong**. Their `done: "Done"` would keep being written at accept time, silently and unchanged, which is the entire defect. The chosen split fails the other way — a config that maps only `done` hits the existing "a step omitted from `states` leaves the workflow state untouched" rule, so the accept verdict writes no state at all. A board that lags is a smaller wrong than a board that lies, and it is visible to the person reading it.
 

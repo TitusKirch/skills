@@ -13,9 +13,6 @@ allowBuilds:
   workerd: true
 
 overrides:
-  # GHSA-px8p-9vwx-vf98: satori pins fflate 0.7.3, the fix is 0.7.5. Remove this
-  # once `pnpm why fflate` resolves 0.7.5 or later without it.
-  fflate: ^0.7.5
   # GHSA-7c32-79xj-j3jp: @mapbox/node-pre-gyp still asks for tar 7. Remove
   # this once `pnpm why tar` resolves 8.0.2 or later without it.
   '@mapbox/node-pre-gyp>tar': 8.1.2

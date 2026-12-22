@@ -109,7 +109,7 @@ const BLANKET_BASH: Record<string, { why: string; detail: string }> = {
  * A permission rule is a command-prefix match, so `Bash(sh:*)` matches `sh -c '<anything>'`
  * and `Bash(find:*)` matches `find . -exec <anything> \;`. A scoped rule headed by one of
  * these is a blanket `Bash` spelled differently — it reads as a narrowing in review and
- * grants arbitrary execution in fact, which is the one outcome ADR-0043 refuses.
+ * grants arbitrary execution in fact, which is the one outcome ADR-0036 refuses.
  * Each entry names the mechanism, so the list can be argued with rather than trusted.
  *
  * This is a floor, not a proof of confinement. It catches the primitives whose *purpose*
@@ -1185,7 +1185,7 @@ describe('the frontmatter contract teaches rules its own gate accepts', () => {
   //
   // Only this file is read. An ADR records what was decided on its date and is refined by
   // a later record rather than edited, so ADR-0005's `Bash(git:*) Bash(gh:*)` stays as
-  // written and ADR-0043 carries the correction — a template to copy is a different thing
+  // written and ADR-0036 carries the correction — a template to copy is a different thing
   // from a record of a decision, and only the template has to hold today.
   test('the contract shows rules at all, so an unreadable file cannot pass', () => {
     assert.ok(
