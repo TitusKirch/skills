@@ -484,6 +484,45 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 - On a [rebase conflict](#rebase-conflicts) without the resolver, block with work unpushed.
 - Without the [diagnosis integration](#diagnosis-discipline), implement or block without a loop.
 
+## Integrating contributions
+
+Only the implementation claim owner integrates, publishes and hands off the issue. Before delegation, record the task, issue, claim, base and source revisions, parts, owners, interfaces, dependencies, shared sources, generated outputs and consumers. Agree when to test the first small end-to-end example together. Use one worker if isolation is unsafe.
+
+Follow **Rolling admission** and **Launching a worker**, including authorization, limits, effort, mutexes and parent proof. Keep the issue charge. Reserve auxiliary contributors as a group with stable `item` such as the qualified issue plus `:parts`. Give each a separate tree and a bounded source assignment. They return commits, never claim, push or hand off. Keep unpublished work recoverable.
+
+In existing private records bind each return to its owner, task, issue, part, commit, base, location and checks. Record UTC receipt, disposition and resulting snapshot. A finished patch absent from the verified snapshot is **awaiting integration**. Reconcile on every return, finding, decision, handoff, restart and bounded wake. Consume eligible results before optional starts or another wait. For each deferral name owner and clearing event.
+
+### Incorporate once
+
+Reconcile admissions, charges, claims, survivors, remote effects and local history first. Match each commit and base to the assignment. Rebuild `incorporated` from proven commit-to-snapshot pairs. Check content and ancestry or verified equivalence, including interrupted integrations. Preserve uncertain work and reservations. Replace only after settlement.
+
+Pass JSON on stdin. Compare `owner` (this run) with `claim` (live owner). Set `ready` after checking authority and prerequisites. Use `snapshot:null` before incorporation. Supply a snapshot SHA only after proving this part is present. Require `driftFree` from regeneration and drift checks on it. Unknown or conflicting evidence stops that part.
+
+```sh
+# contribution-next:begin
+jq -ce '
+  def sha: type=="string" and test("\\A[0-9a-f]{40}([0-9a-f]{24})?\\z");
+  {action:(
+    if (has("snapshot")|not) or (.snapshot!=null and (.snapshot|sha|not)) or
+       (.ready|type)!="boolean" or (.driftFree|type)!="boolean" or (.owner|type)!="string" or .owner=="" or .owner!=.claim or
+       ([.commit,.base]|all(sha)|not) or (.incorporated|type)!="array" or
+       any(.incorporated[]; ([.commit,.snapshot]|all(sha)|not))
+    then "hold"
+    else .commit as $c | [.incorporated[] | select(.commit==$c)] as $hits |
+      if ($hits|length)>1 then "hold"
+      elif ($hits|length)==1 then "already"
+      elif .ready==false then "wait"
+      elif .snapshot==null then "consume"
+      elif .driftFree then "integrated"
+      else "hold" end
+    end)}'
+# contribution-next:end
+```
+
+On `consume` apply sources under normal conflict and repair rules. Regenerate together and check drift before tests. Run again with the resulting snapshot. Record `integrated` once. On `already` verify continued inclusion without replay. On `wait` defer. On `hold` reconcile. A failed integration retains the last good snapshot and every return. A failed part stops only dependent work, subject to whole-run stops.
+
+For example, one worker adds a parser field, another its consumer. Take each finished commit promptly. Generate the bundled parser and exercise one input through both in the first common snapshot. Component checks count only for their own inputs unless run on the agreed drift-free snapshot. Verify the complete issue before one publication and review handoff.
+
 ## Worker effort
 
 Explain the available client, model and reasoning effort chosen for this assignment. Weigh complexity, impact and confidence. Favor high effort for risky implementations and reviews. Old effort markers are context. They confer no access.

@@ -59,6 +59,10 @@ Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry.
 
 ## Rounds
 
+Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's REFERENCE. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
+
+Each claim owner integrates its branch. Land real prerequisites first. Keep unrelated work moving in isolated trees even with shared files. Serialize only conflicting integration under existing mutexes and limits. The later owner takes the new base for landing and regenerates before checking the combined candidate.
+
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
 **Delegation.** Use **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE for every delegated start including nested work, reviews, pairs, upkeep, retries and resumes. In-session work needs no Herdr.
