@@ -103,6 +103,26 @@ label() {
 }
 
 # Committed local tracker. Resolve literal paths without Git's display quoting.
+ordinary_store() {
+  main=$(git worktree list --porcelain -z | jq -Rrse 'split("\u0000")|select(.[1]!="bare")|.[0][9:]') || exit 1
+  for tree in . "$main"; do
+    config --repo "$tree" --project
+    project=$resolved
+    config --repo "$tree" --check write "$@"
+    dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
+      (.work.local.dir? // .issue.local.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
+    case $dir in "$main"/*) dir=${dir#"$main"/} ;; /*) exit 1 ;; esac
+    store=$main
+    while :; do
+      part=${dir%%/*}
+      case $part in ..|.git) exit 1 ;; esac
+      store=$store/$part
+      [ ! -L "$store" ] || exit 1
+      case $dir in */*) dir=${dir#*/} ;; *) break ;; esac
+    done
+    [ "$tree" -ef "$main" ] && break
+  done
+}
 store_git() { git -C "$main" "$@"; }
 raw_hash() { store_git hash-object --no-filters "$@"; }
 issue_path() { store_git ls-files -z --full-name -- ":(literal)$f"; }
@@ -3389,6 +3409,7 @@ keep-pending | restore-pending)
 
 keep-work)
   [ $# -ge 4 ] || usage
+  [ "$3" != local ] || ordinary_store
   name=$1 ref=$2 tracker=$3 n=$4 dir=${5-}
 # keep-work:begin
 # For local issues hold the store lock. All preflight stops precede the reset.
@@ -4376,24 +4397,7 @@ append)
     { [ -z "$last" ] || echo >> "$tmp/block"; } && text=$(cat "$tmp/block") ||
     stop 1 "cannot read block"
   [ -n "$text" ] || usage
-  config --project
-  project=$resolved
-  main=$(git worktree list --porcelain -z | jq -Rrse 'split("\u0000")|select(.[1]!="bare")|.[0][9:]') || exit 1
-  for tree in . "$main"; do
-    config --repo "$tree" --check refine --check write --check labels
-    dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
-      (.work.local.dir? // .issue.local.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
-    case $dir in "$main"/*) dir=${dir#"$main"/} ;; /*) exit 1 ;; esac
-    store=$main
-    while :; do
-      part=${dir%%/*}
-      case $part in ..|.git) exit 1 ;; esac
-      store=$store/$part
-      [ ! -L "$store" ] || exit 1
-      case $dir in */*) dir=${dir#*/} ;; *) break ;; esac
-    done
-    [ . -ef "$main" ] && break
-  done
+  ordinary_store --check refine --check labels
   case $f in /*) ;; *) f=$PWD/$f ;; esac
   [ -n "$(find "$f" -prune -type f -links 1 -print)" ] &&
     cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
@@ -4415,9 +4419,11 @@ append)
   ;;
 
 unedited)
-  main=${1-} f=${2-} after=${3-} before=${4-}
-  [ $# -ge 2 ] && [ $# -le 4 ] && [ -n "$main" ] && [ -n "$f" ] || usage
-  # Under the store lock. Only stale-brief already checked the prefix against HEAD.
+  f=${2-} after=${3-} before=${4-}
+  [ $# -ge 2 ] && [ $# -le 4 ] && [ -n "$1" ] && [ -n "$f" ] || usage
+  ordinary_store
+  [ "$main" -ef "$1" ] || exit 1
+  # Only stale-brief checked the prefix against HEAD.
   edited() {
     echo "work-loop: $1, so nothing may be written to it: $f" >&2
     exit 1
@@ -4436,16 +4442,16 @@ unedited)
   ;;
 
 unclaim)
-  main=${1-} f=${2-} after=${3-} msg=${4-}
-  [ $# -eq 4 ] && [ -n "$main" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
-  config --repo "$main" --check refine --check labels --check write
-  # Under the store lock on pr.base, drop refining separately from HEAD
-  # and the verified working copy. A scratch index excludes staged edits
-  # from the commit. The working copy keeps the append.
+  f=${2-} after=${3-} msg=${4-}
+  [ $# -eq 4 ] && [ -n "$1" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
+  ordinary_store --check refine --check labels
+  [ "$main" -ef "$1" ] || exit 1
+  # Drop refining separately from HEAD and the working copy. A scratch
+  # index keeps the append and staged edits out of the commit.
   unclaimed=
   new=
-  rel=$(issue_path | tr -d '\0')
-  tmp=$(mktemp -d) || { echo "no scratch directory, so the claim was not taken back — the issue still carries refining; report it" >&2; exit 1; }
+  failed='the claim was not taken back — the issue still carries refining; report it'
+  tmp=$(mktemp -d) || { echo "no scratch directory, so $failed" >&2; exit 1; }
   drop='NR == 1 && /^---\r?$/ { fm = 1; print; next }
     fm && /^---\r?$/ { fm = 0; print; next }
     fm && $0 ~ ("^state:[ \t]*[\"" q "]?refining[\"" q "]?[ \t]*\r?$") { n++; next }
@@ -4456,14 +4462,14 @@ unclaim)
     awk -v q="'" "$drop" "$1" > "$2" && last=$(tail -c 1 "$1") &&
       { [ -z "$last" ] || { size=$(wc -c < "$2") && head -c "$((size - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
   }
-  # Require the ordinary stage-zero HEAD entry, flags included, before and after hooks.
+  # Check stage zero and its flags before and after hooks.
   index_matches() (
     staged=$(store_git ls-files -z -v -s --full-name -- ":(top,literal)$rel" | tr -d '\0') &&
       [ "$staged" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ]
   )
   scratch_git() { GIT_INDEX_FILE="$tmp/index" git -C "$main" "$@"; }
   perm() { bits=$(ls -ld "$1") && printf '%.10s' "$bits"; }
-  if [ -n "$rel" ] && cp "$f" "$tmp/seen" &&
+  if read_path && [ -n "$rel" ] && cp "$f" "$tmp/seen" &&
     [ "$(raw_hash "$tmp/seen")" = "$after" ] &&
     head=$(store_git rev-parse "HEAD:$rel") &&
     mode=$(store_git ls-tree HEAD -- ":(top,literal)$rel" | cut -d' ' -f1) &&
@@ -4489,7 +4495,7 @@ unclaim)
       echo "the claim was taken back in a commit, but the issue's staged or working copy changed meanwhile, or could not be updated, and was left as it is; report it" >&2
     fi
   else
-    echo "the claim was not taken back — the issue still carries refining; report it" >&2
+    echo "$failed" >&2
   fi
   [ -z "$new" ] || rm -f "$new"
   rm -rf "$tmp"

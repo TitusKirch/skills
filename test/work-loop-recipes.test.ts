@@ -266,7 +266,7 @@ describe('external local pending proposals', () => {
       'skills/meta/tituskirch-skills-setup/templates/project-store.py'
     );
     for (const dir of [cwd, issues]) mkdirSync(dir, { mode: 0o700 });
-    initRepo(cwd);
+    initRepo(cwd, 'dev');
     const select = (cmd: string, request: object) => {
       const result = spawnSync('python3', ['-I', tool, cmd], {
         cwd,
@@ -332,6 +332,7 @@ describe('external local pending proposals', () => {
       });
     return {
       base,
+      env,
       state,
       project,
       common,
@@ -342,6 +343,75 @@ describe('external local pending proposals', () => {
       reject,
       append
     };
+  }
+
+  for (const refuse of [false, true]) {
+    const why = refuse ? 'an unbound local.dir' : 'a selected private tracker';
+    it(`legacy writes leave a committed refining claim untouched with ${why}`, () => {
+      const { base, env } = fixture(refuse);
+      try {
+        const main = join(base, 'source');
+        const linked = join(base, 'linked');
+        const store = '.agents/issues';
+        const rel = `${store}/0042-a.md`;
+        const file = join(main, rel);
+        const git = (...args: string[]) => {
+          const done = spawnSync('git', args, { cwd: main, encoding: 'utf8' });
+          assert.equal(done.status, 0, done.stderr);
+          return done.stdout.trim();
+        };
+        configured(main, { issue: { tracker: 'local' } });
+        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+        mkdirSync(dirname(file), { recursive: true });
+        const claim = '---\nnumber: 42\nstate: refining\n---\n\nOld brief.\n';
+        writeFileSync(file, claim);
+        git('add', rel);
+        git('commit', '-qm', 'claim');
+        git('worktree', 'add', '-q', '--detach', linked);
+        const hash = git('hash-object', '--no-filters', file);
+        const unclaim = ['unclaim', main, file, hash, 'release'];
+        const run = (cwd: string, args: string[]) =>
+          spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
+            cwd,
+            env,
+            encoding: 'utf8'
+          });
+        const held = (cwd: string, args: string[]) => {
+          const refs = git('show-ref');
+          const index = join(main, '.git/index');
+          const before = readFileSync(index);
+          const result = run(cwd, args);
+          assert.equal(result.status, 1, result.stdout + result.stderr);
+          assert.equal(result.stdout, '');
+          assert.equal(git('show-ref'), refs);
+          assert.deepEqual(readFileSync(index), before);
+          assert.equal(readFileSync(file, 'utf8'), claim);
+        };
+        if (refuse) {
+          const outside = { tracker: 'local', local: { dir: '../issues' } };
+          configured(linked, { work: outside });
+          held(linked, unclaim);
+          configured(linked, {});
+          configured(main, { issue: outside });
+        } else {
+          held(main, unclaim);
+          held(main, ['keep-work', 'dev', '42', 'local', rel, store]);
+        }
+        held(linked, unclaim);
+        held(linked, ['unedited', main, file]);
+        if (refuse) {
+          configured(main, {});
+          const released = run(linked, unclaim);
+          assert.equal(released.status, 0, released.stderr);
+          assert.equal(
+            readFileSync(file, 'utf8'),
+            claim.replace('state: refining\n', '')
+          );
+        }
+      } finally {
+        rmSync(base, { recursive: true, force: true });
+      }
+    });
   }
 
   it('legacy append cannot bypass a bound tracker with a raw blob hash', () => {

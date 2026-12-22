@@ -319,7 +319,17 @@ class Project:
                  draft["plan"]["clone"] == self.identity and
                  receipt.name == "transfer-" + seal(draft["plan"]) + ".json",
                  "missing binding, reconcile private state")
-            self.first_transfer = receipt
+            self.first_transfer = draft["plan"]
+
+    def first_receipt(self, cmd, token, scope):
+        # Before the first intent allow a fresh config preview for the same
+        # locations and issue inventory. Older receipts pin only the full token.
+        key = seal(scope)
+        if hasattr(self, "initial"):
+            action, prior, *keys = self.initial
+            need(action == cmd and (keys == [key] if keys else prior == token),
+                 "resume the original selection")
+        return [cmd, token, key]
 
     def committed(self):
         anchor = str(self.main or self.common)
@@ -368,19 +378,22 @@ class Project:
             selection["files"] = [{"name": f.name, "hash": digest(read(f))}
                                   for f in self.files(folder).values()]
             info["issues"] = selection
-        info["token"] = digest(encode(info))
+        info["token"] = seal([self.head, info] if self.data else info)
         return info
 
-    def bind(self, req):
+    def bind(self, req, preview=False):
         info = self.preview(req)
+        cfg, issue = info["config"], info["issues"]
+        first = self.first_receipt("bind", info["token"], [cfg and cfg["path"], issue])
+        if preview:
+            return info
         need(req.get("operator") is True and req.get("token") == info["token"],
              "confirm the displayed selection")
         if not hasattr(self, "lock_fd"):
-            self.lock(["bind", req["token"]])
+            self.lock(first)
             return self.bind(req)
         current = self.data
         obj = dict(current) if current else {"v": 1, "id": secrets.token_hex(16), "clone": self.identity}
-        issue = info["issues"]
         old = obj.get("issues")
         if old:
             need(issue and issue["inode"] == old["inode"] and issue["path"] == old["path"],
@@ -389,7 +402,6 @@ class Project:
         elif issue:
             old = {"path": issue["path"], "inode": issue["inode"], "store": secrets.token_hex(16)}
 
-        cfg = info["config"]
         obj.update(config=None if not cfg else {"path": cfg["path"], "inode": cfg["inode"],
                    "hash": digest(cfg["text"].encode())},
                    committed=digest(encode(info["committed"])), issues=old)
@@ -401,7 +413,7 @@ class Project:
         self.persist()
         return self.resolve({})
 
-    def finish_binding(self):
+    def finish_binding(self, recovering=False):
         # The operator already confirmed this exact intent. Never claim a
         # different directory or overwrite a marker if a competing clone won.
         intent = decode(read(self.pending, True))
@@ -413,14 +425,15 @@ class Project:
         generation = seal(intent)
         if intent["head"] != self.head:
             need(self.data and self.data["generation"] == generation, "stale confirmation")
-            result = self.resolve({})
+            result = self.resolve({}, recovering=recovering)
             self.pending.unlink()
             return result
-        marker = path / OWNER
+        marker, journal = path / OWNER, path / JOURNAL
         if not present(marker):
-            need(not self.data or not self.data["issues"], "missing marker")
+            need((not self.data or not self.data["issues"]) and not present(journal), "missing marker")
             save(marker, {"store": dest["store"], "binding": obj["id"]}, True)
-        journal = path / JOURNAL
+        self.data = obj
+        self.marker(path, dest)
         if "checkpoint" not in dest:
             log = {"store": dest["store"], "entries": []}
             if present(journal):
@@ -428,13 +441,12 @@ class Project:
             else:
                 save(journal, log, True)
             dest.update(checkpoint=seal(log), count=0)
-        self.data = obj
-        result = self.resolve({})
+        result = self.resolve({}, recovering=recovering)
         self.persist(generation)
         self.pending.unlink()
         return result
 
-    def resolve(self, req):
+    def binding(self, req):
         if hasattr(self, "lock_fd"):
             self.pinned()
         data = self.data
@@ -442,23 +454,31 @@ class Project:
         if expected or req.get("worker") or os.getenv("TITUSKIRCH_PROJECT_STATE"):
             need(data and os.getenv("TITUSKIRCH_PROJECT_STATE") and data["id"] == expected,
                  "pass the confirmed project state and binding to each worker")
+        if data and data["issues"]:
+            store = data["issues"]
+            need(self.target(store["path"], True)["inode"] == store["inode"], "replaced store")
+            self.marker(Path(store["path"]), store)
+            return self.history()
+
+    def resolve(self, req, *, recovering=False):
+        self.binding(req)
+        data = self.data
         if not data:
             if self.candidate and present(self.candidate):
                 need(req.get("inspect"), "confirm or refuse the sibling before using it")
                 return {"mode": "unconfirmed", "candidate": str(self.candidate)}
             return {"mode": "ordinary"}
         cfg, issue = data["config"], data["issues"]
-        for item, is_dir in [(cfg, False), (issue, True)]:
-            if item:
-                found = self.target(item["path"], is_dir)
-                need(found["inode"] == item["inode"], "replaced selection, rebind explicitly")
-        if issue:
-            self.marker(Path(issue["path"]), issue)
-            self.history()
         if cfg:
-            need(digest(read(Path(cfg["path"]))) == cfg["hash"] and
-                 digest(encode(self.committed())) == data["committed"],
-                 "config changed, preview the alternatives again")
+            try:
+                need(self.target(cfg["path"], False)["inode"] == cfg["inode"] and
+                     digest(read(Path(cfg["path"]))) == cfg["hash"] and
+                     seal(self.committed()) == data["committed"],
+                     "config changed, preview the alternatives again")
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                if not recovering:
+                    raise
+                return {"mode": "unconfirmed", "reconfirm": True}
         result = {"mode": "external" if cfg or issue else "ordinary", "id": data["id"],
                   "state": str(self.root), "config": cfg and cfg["path"],
                   "issues": issue and issue["path"]}
@@ -553,27 +573,39 @@ class Project:
                 return False
         return True
 
-    def governed(self, dest, mode=None, claim=False):
+    @staticmethod
+    def disabled(policies, *required):
+        off = set()
+        for policy in policies:
+            work = policy.get("work", {})
+            need(work is not False, "work disabled")
+            off.update(k for k, v in work.get("labels", {}).items() if v is False)
+        need(off.isdisjoint(required), "required work mechanism disabled")
+        return off
+
+    def governed(self, dest, *steps, mode=None, claim=False):
         ref = "refs/remotes/" + dest["fetch"]["remote"] + "/" + dest["base"]
         sha = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
         if mode:
             need(self.allowed(sha, mode, claim), "refinement needs a store grant and no refusal")
         else:
-            need(self.resolver("--committed-only", "--revision", sha).get("work") is not False,
-                 "pushed tracker refusal")
-        return sha
+            return sha, self.disabled(self.policies(sha), "approved", *steps)
 
     def identity_of(self, number):
         s = self.files()[number].stat()
         return [s.st_dev, s.st_ino, s.st_mtime_ns, s.st_ctime_ns]
 
-    def authority(self, doc):
+    def proof(self, doc):
         number = doc["number"]
         a = self.data.get("authority", {}).get(str(number))
         if a and a["store"] == self.data["issues"]["store"] and a["project"] == self.data["id"] and \
            a["hash"] == doc["hash"] and a["file"] == self.identity_of(number):
             return a
         return {}
+
+    def authority(self, doc):
+        proof = self.proof(doc)
+        return proof if "revision" in proof else {}
 
     def visible(self, doc):
         return {**doc, "adopted": bool(self.authority(doc))}
@@ -602,22 +634,21 @@ class Project:
             raw = read(path)
             doc = issue(raw, num)
             need(doc["hash"] == req["expected"])
-            auth = self.authority(doc)
+            auth = self.proof(doc)
             plan.update(issue=self.visible(doc), file=self.identity_of(num))
             if action != "revoke":
                 need(not doc["held"], "held issue")
+                need("lease" not in auth, "return the claim first")
                 need(str(num) not in self.data.get("links", {}), "reconcile linked work first")
             if action == "approve":
                 need(auth, "adopt this revision first")
             if action.endswith("approve"):
                 need(doc["state"] in (None, "approved", "awaitingApproval", "changesRequested"))
                 plan["destination"] = self.destination(req)
-                rev = plan["governing"] = self.governed(plan["destination"])
+                plan["governing"], off = self.governed(plan["destination"], doc["state"])
                 plan["state"] = "approved"
-                if "needs triage" in doc["labels"]:
-                    cfg = self.resolver("--committed-only", "--revision", rev)
-                    if cfg.get("work", {}).get("labels", {}).get("needsTriage") is not False:
-                        plan["remove"] = "needs triage"
+                if "needs triage" in doc["labels"] and "needsTriage" not in off:
+                    plan["remove"] = "needs triage"
         plan["token"] = seal([self.head, plan])
         if not submit:
             return plan
@@ -634,6 +665,9 @@ class Project:
             return {"action": action}
         need(read(path) == raw and self.identity_of(num) == plan["file"])
         next_auth = {} if action == "revoke" else {"revision": doc["revision"]}
+        # Revocation leaves only the owner's proof for returning a live claim.
+        if "lease" in auth:
+            next_auth = {"lease": auth["lease"]}
         if action.endswith("approve"):
             next_auth["approval"] = plan["destination"]
             updated = raw if doc["state"] == "approved" else field(raw, "state", "approved")
@@ -645,18 +679,20 @@ class Project:
         self.persist()
         return self.visible(doc)
 
-    def check(self, doc, req):
+    def check(self, doc, req, to=None):
         need(doc["hash"] == req["expected"] and not doc["held"], "changed or held issue")
         auth = self.authority(doc)
         need(auth.get("approval") and auth["approval"] == self.destination(req),
              "approval missing or destination changed")
-        self.governed(auth["approval"])
+        self.governed(auth["approval"], doc["state"], to)
         return {"approved": True, "revision": auth["revision"]}
 
     def writable(self, req):
-        info = self.resolve(req)
+        self.preferences(self.resolve(req))
+        self.locked(req)
+
+    def locked(self, req):
         need(self.data and self.data["id"] == req["binding"] and self.data["issues"])
-        self.preferences(info)
         run = req["run"]
         need(isinstance(run, str) and re.fullmatch(r"[a-zA-Z0-9._-]+", run))
         self.owner(req, self.common, "store")
@@ -683,7 +719,7 @@ class Project:
         if len(entries) > count:
             last = entries[-1]
             need(last["outcome"] in ("intent", "complete", "not-applied") and
-                 {**last, "outcome": "intent"} == self.data.get("writing"),
+                 encode({**last, "outcome": "intent"}) == encode(self.data.get("writing")),
                  "unrecognized journal changes")
         return log
 
@@ -714,10 +750,15 @@ class Project:
             files[num] = file
         return files
 
+    def recovery_log(self, req):
+        # Only settle pinned evidence. Config drift must not block reconfirmation.
+        log = self.binding(req)
+        self.locked(req)
+        return log
+
     def recover(self, req):
-        self.writable(req)
+        log = self.recovery_log(req)
         pending = self.data.get("writing")
-        log = self.history()
         if not pending:
             return {"outcome": "idle"}
         store = self.data["issues"]
@@ -740,7 +781,7 @@ class Project:
             need(entries[-1]["outcome"] in ("intent", outcome), "history and issue disagree")
             entries[-1] = result
         save(folder / JOURNAL, log)
-        self.writable(req)
+        need(self.recovery_log(req) == log, "journal changed during recovery")
         need((digest(read(path)) if present(path) else None) == current,
              "outside edit after replacement")
         store.update(checkpoint=seal(log), count=len(entries))
@@ -776,6 +817,7 @@ class Project:
         need((read(path) if present(path) else None) == before, "issue changed before replacement")
         atomic(path, after, before is None)
         need(self.recover(req)["outcome"] == "complete")
+        self.writable(req)
         result = issue(read(path), number)
         need(result["hash"] == intent["after"], "outside edit at final read")
         return self.visible(result)
@@ -794,8 +836,10 @@ class Project:
         current, to = doc["state"], req["to"]
         need(req["from"] == current and not doc["held"], "held or stale lifecycle")
         n, run = doc["number"], req["run"]
-        auth = dict(self.authority(doc))
-        need(auth, "adopt a displayed revision before claiming it")
+        auth = dict(self.proof(doc))
+        claim = auth.get("lease")
+        release = current in ("implementing", "refining") and claim and to == claim["from"]
+        need("revision" in auth or release, "adopt a displayed revision before claiming it")
         def submit(head):
             auth["submitted"] = head
             self.contributor(auth, run)
@@ -825,13 +869,16 @@ class Project:
         refine = to == "refining" or current == "refining"
         self.station(req, n, "review" if review else "refine" if refine else "implement")
         if not review:
-            if not refine:
-                self.check(doc, req)
+            if release:
+                need(claim["destination"] == self.destination(req), "claim destination changed")
+            elif not refine:
+                self.check(doc, req, to)
             if to in ("implementing", "refining"):
                 need(current in ((None, "awaitingApproval") if refine else ("approved", "changesRequested")))
+                dest = self.destination(req) if refine else auth["approval"]
                 if refine:
-                    self.governed(self.destination(req), "append", True)
-                claim = {"run": run, "from": current}
+                    self.governed(dest, mode="append", claim=True)
+                claim = {"run": run, "from": current, "destination": dest}
                 name = req.get("assignee")
                 if name and not doc["assignee"]:
                     need(isinstance(name, str) and name.isprintable())
@@ -845,7 +892,7 @@ class Project:
                 need(current in ("implementing", "refining") and claim["run"] == run)
                 need(to == claim["from"] or (not refine and to in ("blocked", "escalated", "awaitingReview")))
                 if to == "awaitingReview":
-                    result = self.link_work("reconcile", req)
+                    result = self.link_work("reconcile", req, to)
                     need(result["shared"] or result.get("pr") == "open")
                     head = result["commits"][-1]
                     need(auth.get("reviewed") != head, "no new work to review")
@@ -858,7 +905,7 @@ class Project:
         else:
             need(to in ("accepted", "changesRequested", "escalated") and
                  run != auth["author"] and run not in auth.get("resubmitters", []))
-            result = self.link_work("reconcile", req)
+            result = self.link_work("reconcile", req, to)
             need(result["commits"][-1] == auth["submitted"] and
                  (result["shared"] or result.get("pr") == "open"), "unreviewed or landed replacement")
             body = req["feedback"].strip()
@@ -869,13 +916,14 @@ class Project:
             raw_out = raw + f"\n\n## AI review — round {count}\n\n{body}\n".encode()
         changed = field(raw_out, "state", to)
         need(issue(changed, n)["state"] == to)
-        return self.write({**req, "claim": run}, to or "release", path, n, raw, changed, auth)
+        return self.write({**req, "claim": run}, to or "release", path, n, raw, changed,
+                          auth if "revision" in auth else {})
 
     def store(self, cmd, req):
-        active = self.resolve(req)
-        need(active.get("issues"), "confirm the issue store first")
         if cmd == "recover":
             return self.recover(req)
+        active = self.resolve(req)
+        need(active.get("issues"), "confirm the issue store first")
         need("writing" not in self.data, "reconcile interrupted write")
         if cmd == "can-append":
             return {"binding": self.data["id"], "allowed": self.allowed(self.tip(req), "append")}
@@ -888,12 +936,15 @@ class Project:
             return {"issues": [self.visible(issue(read(path), num)) for num, path in files.items()]}
         if cmd == "create":
             self.writable(req)
-            need(all(doc.get("issue") is not False for doc in self.policies(self.tip(req))),
+            policies = list(self.policies(self.tip(req)))
+            need(all(doc.get("issue") is not False for doc in policies),
                  "issue intake disabled")
             number = self.highest(files) + 1
             raw = create(req, number)
             parsed = issue(raw, number)
-            need(not parsed["held"] or req.get("confirmHold") is True)
+            if parsed["held"]:
+                need(req.get("confirmHold") is True)
+                self.disabled(policies, "hold")
             path = Path(active["issues"]) / f'{number:04}-{req["slug"]}.md'
             return self.write(req, cmd, path, number, None, raw, {"revision": parsed["revision"]})
         number = positive(req["number"])
@@ -917,14 +968,14 @@ class Project:
             need(mode in ("append", "replaceBody") and req["body"].strip())
             dest = self.destination(req)
             need(auth.get("approval", dest) == dest, "destination changed")
-            self.governed(dest, mode)
+            self.governed(dest, mode=mode, claim=doc["state"] == "refining")
             body = (doc["body"] + "\n\n" if mode == "append" else "") + req["body"]
             front = raw.decode().removesuffix(doc["body"])
             next_raw = field((front + body).encode(), "state", "awaitingApproval")
             self.owner(req, self.common, f"refine/{number}")
             if doc["state"] == "refining":
                 lease = auth["lease"]
-                need(lease["run"] == req["run"])
+                need(lease["run"] == req["run"] and lease["destination"] == dest)
                 if "assigned" in lease:
                     need(lease["assigned"] == doc["assignee"])
                     next_raw = field(next_raw, "assignee", None)
@@ -934,10 +985,11 @@ class Project:
         if cmd == "hold":
             need(req.get("operator") is True and type(req["held"]) is bool and
                  req["held"] != doc["held"], "operator confirmation required")
+            self.disabled(self.policies(self.tip(req)), "hold")
             new = [t for t in doc["labels"] if t.casefold() != "ai: hold"]
             if req["held"]:
                 new.append("ai: hold")
-            return self.write(req, cmd, path, number, raw, field(raw, "labels", new), self.authority(doc))
+            return self.write(req, cmd, path, number, raw, field(raw, "labels", new), self.proof(doc))
         need(False, "unknown store operation")
 
     def link_source(self, *args):
@@ -981,7 +1033,7 @@ class Project:
         self.private_check(path, doc, "\n".join([message, names, added]))
         return digest(encode([message.strip(), digest(patch)]))
 
-    def link_work(self, cmd, req):
+    def link_work(self, cmd, req, to=None):
         active = self.resolve(req)
         need(active.get("issues") and "writing" not in self.data)
         number = positive(req["number"])
@@ -992,7 +1044,7 @@ class Project:
         dest = self.destination(req)
         need(auth.get("approval") and encode(auth["approval"]) == encode(dest),
              "missing approval or changed code destination")
-        self.governed(dest)
+        self.governed(dest, doc["state"], to)
         doc["approvedRevision"] = auth["revision"]
         identity = dict(store=self.data["issues"]["store"], number=number,
                         revision=auth["revision"], destination=dest)
@@ -1462,11 +1514,15 @@ class Project:
         origin = dict(revision=head if not active else seal(active), history="unknown",
                       checkpoint=store["checkpoint"] if tracker and store else None,
                       hashes={k: digest(v) for k, v in payload.items()})
+        if hasattr(self, "first_transfer"):
+            # Retain the verified origin. The fresh preview still pins current HEAD.
+            origin["revision"] = self.first_transfer["origin"]["revision"]
         plan = dict(domain=domain, source=str(source), target=str(target), origin=origin,
                     clone=self.identity, prior=seal(old), folder=stamp(folder), inode=stamp(source))
+        need(getattr(self, "first_transfer", plan) == plan, "resume the original transfer")
         receipt = self.root / ("transfer-" + seal(plan) + ".json")
-        need(getattr(self, "first_transfer", receipt) == receipt, "resume the original transfer")
         intent = decode(read(receipt, True)) if present(receipt) else None
+        need(intent or not hasattr(self, "first_transfer"), "lost transfer receipt")
         if intent:
             need(intent["plan"] == plan and intent["action"] == ("migrate" if moving else "stage"))
         if returning:
@@ -1496,15 +1552,18 @@ class Project:
     def transfer(self, req, preview):
         info, receipt, intent, folder, payload, plan = self.transfer_plan(req)
         token = seal(info)
+        tracker = info["domain"] == "issues"
+        issues = [info["inode"], info["origin"]["hashes"]] if tracker else None
+        first = self.first_receipt("transfer", token, [info["source"], info["target"],
+                                   info["folder"], info.get("records"), issues])
         if preview:
             return dict(info, token=token)
         need(req.get("operator") is True and req.get("token") == token and not info["collisions"],
              "confirm a fresh transfer preview with no collisions")
         if not hasattr(self, "lock_fd"):
-            self.lock(["transfer", token])
+            self.lock(first)
             return self.transfer(req, False)
         old = self.data or {}
-        tracker = info["domain"] == "issues"
         action = info["action"]
         if not intent:
             save(receipt, dict(plan=plan, prior=old, preview=info, action=action,
@@ -1555,24 +1614,19 @@ class Project:
             need(not os.getenv("TITUSKIRCH_PROJECT_STATE") and not os.getenv("TITUSKIRCH_PROJECT_BINDING"),
                  "bind only from the coordinating account outside a worker selection")
         self.lock()
-        if hasattr(self, "initial"):
-            if cmd == "status" and self.initial[0] == "transfer":
-                return {"mode": "unconfirmed", "transfer": "pending"}
-            need(self.initial == [cmd, req.get("token")] and req.get("operator") is True,
-                 "missing binding, reconcile private state")
-        if hasattr(self, "first_transfer"):
+        if hasattr(self, "initial") and self.initial[0] == "bind":
+            need(cmd in ("preview", "bind"), "resume the original selection")
+        elif hasattr(self, "initial") or hasattr(self, "first_transfer"):
             if cmd == "status":
                 return {"mode": "unconfirmed", "transfer": "pending"}
             need(cmd in ("transfer-preview", "transfer"), "reconcile the interrupted transfer")
         if cmd == "recover-binding":
             need(req.get("operator") is True)
-            return self.finish_binding()
+            return self.finish_binding(recovering=True)
         need(not present(self.pending), "incomplete confirmation, inspect and recover binding")
         need(not (self.data or {}).get("writing") or cmd == "recover", "recover interrupted write")
-        if cmd == "preview":
-            return self.preview(req)
-        if cmd == "bind":
-            return self.bind(req)
+        if cmd in ("preview", "bind"):
+            return self.bind(req, cmd == "preview")
         if cmd == "pending":
             return self.proposal(*sys.argv[2:])
         if cmd == "settings":

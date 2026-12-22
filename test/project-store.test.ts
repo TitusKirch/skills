@@ -148,6 +148,22 @@ describe('external project location', () => {
     assert.equal(existsSync(join(p.issues, '.tkstack-owner')), false);
     assert.equal(p.git(p.source, 'status', '--porcelain'), '');
   });
+  it('requires a new preview before restoring a declined project config', () => {
+    using p = fixture();
+    p.files();
+    p.choose({ refuse: true });
+    const selection = { config: p.config };
+    const accepted = {
+      ...selection,
+      operator: true,
+      token: p.run('preview', selection).token
+    };
+    p.run('bind', accepted);
+    p.choose({ refuse: true });
+    p.hold('bind', accepted);
+    assert.equal(p.run('resolve').mode, 'ordinary');
+    assert.equal(p.choose(selection).config, p.config);
+  });
   it('selects independently and shares one binding across linked worktrees and workers', () => {
     for (const choice of ['config', 'issues', 'both']) {
       using p = fixture();
@@ -303,6 +319,63 @@ else: raise AssertionError("accepted foreign ancestor")
     p.choose({ config: null });
     assert.equal(p.run('resolve').mode, 'ordinary');
     assert.equal(readFileSync(p.config, 'utf8'), '{"language":"fr"}');
+  });
+  it('re-previews only the original selection if config drifts before the first intent', () => {
+    using p = fixture();
+    p.files();
+    const selection = { config: p.config, issues: p.issues };
+    const token = p.run('preview', selection).token;
+    const go = { ...selection, operator: true, token };
+    interrupt(p, 1, 'bind', go);
+    writeFileSync(p.config + '.new', '{}');
+    renameSync(p.config + '.new', p.config);
+    p.hold('bind', go);
+    p.hold('resolve');
+    p.hold('preview', { refuse: true });
+    p.hold('preview', { issues: p.issues });
+    renameSync(p.issues, p.issues + '.old');
+    mkdirSync(p.issues);
+    p.hold('preview', selection);
+    renameSync(p.issues + '.old', p.issues);
+    p.hold('bind', {
+      ...selection,
+      token: p.run('preview', selection).token
+    });
+    assert.equal(p.choose(selection).issues, p.issues);
+  });
+  it('holds a changed config after settling either side of the confirmation switch', () => {
+    for (const step of [2, 5]) {
+      using p = fixture();
+      p.files();
+      const selection = { config: p.config, issues: p.issues };
+      const token = p.run('preview', selection).token;
+      interrupt(p, step, 'bind', { ...selection, operator: true, token });
+      const marker = join(p.issues, '.tkstack-owner');
+      if (step === 2) {
+        writeFileSync(p.config + '.new', '{}');
+        renameSync(p.config + '.new', p.config);
+        writeFileSync(marker, '{"store":"other","binding":"other"}');
+        p.hold('recover-binding', { operator: true });
+        assert.equal(existsSync(join(p.issues, '.tkstack-journal')), false);
+        unlinkSync(marker);
+      } else {
+        writeFileSync(join(p.source, '.tituskirch-skills.json'), '{}');
+        p.git(p.source, 'add', '.');
+        p.git(p.source, 'commit', '-qm', 'main preferences');
+      }
+      p.hold('preview', selection);
+      p.hold('recover-binding');
+      assert.deepEqual(p.run('recover-binding', { operator: true }), {
+        mode: 'unconfirmed',
+        reconfirm: true
+      });
+      p.hold('resolve');
+      p.hold('bind', { ...selection, operator: true, token });
+      const original = readFileSync(marker, 'utf8');
+      assert.equal(p.choose(selection).id, JSON.parse(original).binding);
+      assert.equal(readFileSync(marker, 'utf8'), original);
+      assert.deepEqual(p.run('history').entries, []);
+    }
   });
   it('recovers the exact confirmed store after interruption, even from a linked checkout', () => {
     using p = fixture();
@@ -590,6 +663,69 @@ assert not path.exists()
       );
     }
   });
+  it('settles only the pinned issue intent across config replacement or a new committed alternative', () => {
+    for (const applied of [false, true]) {
+      using p = fixture();
+      p.files();
+      const selection = { config: p.config, issues: p.issues };
+      const { id, state } = p.choose(selection);
+      const meta = { binding: id, run: 'store-run' };
+      const create = { ...meta, ...example };
+      using _ = acquire(p);
+      if (applied) {
+        interrupt(p, 5, 'create', create);
+        writeFileSync(p.config + '.new', '{}');
+        renameSync(p.config + '.new', p.config);
+      } else {
+        const { hash } = p.run('create', create);
+        interrupt(p, 1, 'hold', {
+          ...meta,
+          number: 1,
+          operator: true,
+          expected: hash,
+          held: true
+        });
+        writeFileSync(join(p.source, '.tituskirch-skills.json'), '{}');
+        p.git(p.source, 'add', '.');
+        p.git(p.source, 'commit', '-qm', 'new committed alternative');
+      }
+      const file = join(p.issues, '0001-example.md');
+      const original = readFileSync(file);
+      p.hold('preview', selection);
+      p.hold('recover', { ...meta, run: 'wrong' });
+      p.hold('recover', { ...meta, binding: 'wrong' });
+      p.hold('recover', meta, p.source, {
+        TITUSKIRCH_PROJECT_STATE: state,
+        TITUSKIRCH_PROJECT_BINDING: 'wrong'
+      });
+      for (const name of ['.tkstack-owner', '.tkstack-journal']) {
+        const path = join(p.issues, name);
+        const saved = readFileSync(path, 'utf8');
+        const other = JSON.parse(saved);
+        if (other.entries) other.entries.at(-1).claim = 'other';
+        else other.binding = 'other';
+        writeFileSync(path, JSON.stringify(other));
+        p.hold('recover', meta);
+        writeFileSync(path, saved);
+      }
+      const outcome = applied ? 'complete' : 'not-applied';
+      const seq = applied ? 1 : 2;
+      assert.deepEqual(p.run('recover', meta), { outcome, seq });
+      assert.deepEqual(readFileSync(file), original);
+      p.hold('resolve');
+      p.hold('create', create);
+      p.hold('plan', { action: 'grant-append' });
+      assert.equal(p.choose(selection).id, id);
+      assert.equal(p.run('recover', meta).outcome, 'idle');
+      const log = p.run('history').entries;
+      assert.equal(log.length, seq);
+      assert.equal(log.at(-1).outcome, outcome);
+      const doc = p.run('read', { number: 1 });
+      assert.equal(doc.held, false);
+      assert.equal(doc.adopted, true);
+      assert.equal(doc.state, null);
+    }
+  });
   it('keeps outside edits while reconciling and rejects restored or missing history', () => {
     using p = fixture();
     const meta = bound(p);
@@ -733,10 +869,74 @@ describe('external authority', () => {
     assert.equal(p.run('create', { ...create, governing: enabled }).number, 1);
   });
 
+  it('respects disabled work and markers in private, main, caller and pushed policy', () => {
+    using p = fixture();
+    const { destination } = host(p);
+    const ref = 'refs/remotes/origin/dev';
+    const linked = join(p.home, 'linked');
+    p.git(p.source, 'worktree', 'add', '-q', '--detach', linked);
+    p.files();
+    const select = (work: object | false) => {
+      writeFileSync(p.config, JSON.stringify({ work }));
+      return p.choose({ config: p.config, issues: p.issues });
+    };
+    const policy = (cwd: string, work: object | false) => {
+      writeFileSync(
+        join(cwd, '.tituskirch-skills.json'),
+        JSON.stringify({ work, issue: false })
+      );
+      p.git(cwd, 'add', '.');
+      p.git(cwd, 'commit', '-qm', 'change work policy');
+      return p.git(cwd, 'rev-parse', 'HEAD');
+    };
+    const meta = { binding: select(false).id, run: 'store-run' };
+    using _ = acquire(p);
+    const labels = ['keep', 'needs triage'];
+    const { hash: expected } = p.run('create', { ...meta, ...example, labels });
+    const target = { ...meta, number: 1, expected, destination };
+    const request = { ...target, action: 'adopt-approve' };
+    const hold = { ...target, operator: true, held: true };
+    p.hold('plan', request);
+    p.hold('hold', hold);
+    select({ labels: { hold: false, needsTriage: false } });
+    p.hold('hold', hold);
+    p.hold('create', {
+      ...meta,
+      ...example,
+      labels: ['ai: hold'],
+      confirmHold: true
+    });
+    const { token, remove } = p.run('plan', request, linked);
+    assert.equal(remove, undefined);
+    policy(linked, false);
+    p.hold('plan', request, linked);
+    p.hold('authorize', { ...request, operator: true, token }, linked);
+    const refused = policy(linked, { labels: { approved: false } });
+    const enabled = policy(linked, {});
+    policy(p.source, false);
+    select({});
+    p.hold('plan', request, linked);
+    policy(p.source, { labels: { needsTriage: false } });
+    select({});
+    p.git(p.source, 'update-ref', ref, refused);
+    p.hold('plan', request, linked);
+    p.git(p.source, 'update-ref', ref, enabled);
+    const approved = act(p, { ...request, action: 'approve' });
+    assert.deepEqual(approved.labels, labels);
+    const check = { ...target, expected: approved.hash };
+    assert.equal(p.run('check', check, linked).approved, true);
+    p.git(p.source, 'update-ref', ref, refused);
+    p.hold('check', check, linked);
+    p.git(p.source, 'update-ref', ref, enabled);
+    select(false);
+    p.hold('check', check, linked);
+    assert.equal(p.run('history').entries.length, 2);
+  });
+
   it('checks private refinement authority before launching, claiming and publishing', () => {
     using p = fixture();
     p.files();
-    const { destination } = host(p);
+    const { destination, set } = host(p);
     const governing = p.git(p.source, 'rev-parse', 'HEAD');
     writeFileSync(p.config, '{"issue":{"tracker":"local"}}');
     const select = () => p.choose({ config: p.config, issues: p.issues });
@@ -779,13 +979,20 @@ describe('external authority', () => {
     act(p, { ...meta, action: 'grant-append' });
     assert.equal(p.run('history').entries.length, 1);
     const held = p.run('transition', claim);
-    act(p, { ...meta, action: 'revoke-append' });
-    p.hold('refine', {
+    const publish = {
       ...target,
       expected: held.hash,
       mode: 'append',
       body: 'No'
-    });
+    };
+    set(94);
+    p.hold('refine', publish);
+    set(53);
+    policy({ labels: { refining: false } });
+    p.hold('refine', publish);
+    policy({});
+    act(p, { ...meta, action: 'revoke-append' });
+    p.hold('refine', publish);
     const released = p.run('transition', {
       ...target,
       expected: held.hash,
@@ -1181,6 +1388,143 @@ describe('external linkage', () => {
       role
     };
   }
+
+  for (const versioned of [false, true])
+    it(`rechecks disabled lifecycle states, private Git = ${versioned}`, () => {
+      using p = fixture();
+      const meta = bound(p);
+      if (versioned) p.git(p.issues, 'init', '-q');
+      const upstream = join(p.home, 'upstream');
+      p.git(p.source, 'worktree', 'add', '-q', '--detach', upstream);
+      const ref = 'refs/remotes/origin/dev';
+      const original = p.git(p.source, 'rev-parse', 'HEAD');
+      const disable = (...names: string[]) => {
+        let sha = original;
+        if (names.length) {
+          const labels = Object.fromEntries(names.map((name) => [name, false]));
+          writeFileSync(
+            join(upstream, '.tituskirch-skills.json'),
+            JSON.stringify({ work: { labels } })
+          );
+          p.git(upstream, 'add', '.');
+          p.git(upstream, 'commit', '-qm', 'change lifecycle policy');
+          sha = p.git(upstream, 'rev-parse', 'HEAD');
+        }
+        p.git(p.source, 'update-ref', ref, sha);
+      };
+      const submit = () => {
+        using _tree = acquire(p, meta.run, 'tree');
+        using _job = acquire(p, meta.run, 'implement:1');
+        using _store = acquire(p);
+        const w = work(p, meta);
+        const claim = { from: 'approved', to: 'implementing' };
+        disable('implementing');
+        w.call('transition', claim, true);
+        disable();
+        w.claim();
+        disable('blocked', 'escalated');
+        for (const to of ['blocked', 'escalated'])
+          w.call('transition', { from: 'implementing', to }, true);
+        disable();
+        w.commit();
+        w.call('link-plan', { prText });
+        const receipt = { push: w.push(), pr: w.pr() };
+        w.call('link', receipt);
+        const handoff = {
+          ...receipt,
+          from: 'implementing',
+          to: 'awaitingReview'
+        };
+        disable('awaitingReview');
+        w.call('transition', handoff, true);
+        disable();
+        w.call('transition', handoff);
+        return { w, receipt };
+      };
+      const { w, receipt } = submit();
+      const run = 'critic';
+      using _review = acquire(p, run, 'review:1');
+      using _store = acquire(p, run);
+      const verdict = {
+        ...receipt,
+        run,
+        from: 'awaitingReview',
+        round: 1,
+        feedback: 'Verified empty rows'
+      };
+      const history = p.run('history');
+      disable('approved');
+      w.call('linkage', {}, true);
+      w.call('transition', { ...verdict, to: 'accepted' }, true);
+      disable('awaitingReview');
+      w.call('check', {}, true);
+      w.call('transition', { ...verdict, to: 'accepted' }, true);
+      const states = ['accepted', 'changesRequested', 'escalated'];
+      disable(...states);
+      for (const to of states) w.call('transition', { ...verdict, to }, true);
+      assert.deepEqual(p.run('history'), history);
+      disable();
+      const result = w.call('transition', { ...verdict, to: 'accepted' });
+      assert.equal(result.state, 'accepted');
+    });
+
+  it('lets only the lease owner return to the captured state after revocation', () => {
+    using p = fixture();
+    const meta = bound(p);
+    const claim = {
+      from: 'approved',
+      to: 'implementing',
+      assignee: 'developer'
+    };
+    const release = { from: 'implementing', to: 'approved' };
+    let w;
+    {
+      using _tree = acquire(p, meta.run, 'tree');
+      using _job = acquire(p, meta.run, 'implement:1');
+      using _store = acquire(p);
+      w = work(p, meta);
+      w.call('transition', claim);
+      writeFileSync(p.config, '{"work":false}');
+      p.choose({ config: p.config, issues: p.issues });
+      w.call('check', {}, true);
+      w.call('transition', { ...release, to: 'blocked' }, true);
+      w.set(94);
+      w.call('transition', release, true);
+      w.set(53);
+      assert.equal(w.call('transition', release).assignee, null);
+      w.call('check', {}, true);
+      p.choose({ issues: p.issues });
+      assert.equal(w.call('check').approved, true);
+      w.call('transition', claim);
+      const { token } = w.call('plan', { action: 'revoke' });
+      const revoked = w.call('authorize', {
+        action: 'revoke',
+        operator: true,
+        token
+      });
+      assert.equal(revoked.adopted, false);
+      w.call('check', {}, true);
+      w.call('plan', { action: 'adopt' }, true);
+      w.call('transition', { ...release, to: 'blocked' }, true);
+      w.call('transition', { ...release, to: 'changesRequested' }, true);
+    }
+    {
+      const run = 'other';
+      using _tree = acquire(p, run, 'tree');
+      using _job = acquire(p, run, 'implement:1');
+      using _store = acquire(p, run);
+      w.call('transition', { ...release, run }, true);
+    }
+    using _tree = acquire(p, meta.run, 'tree');
+    using _job = acquire(p, meta.run, 'implement:1');
+    using _store = acquire(p);
+    const returned = w.call('transition', release);
+    assert.equal(returned.state, 'approved');
+    assert.equal(returned.assignee, null);
+    assert.equal(returned.adopted, false);
+    w.call('check', {}, true);
+    w.call('transition', claim, true);
+  });
 
   it('retains the implementing run when linked work returns to approved', () => {
     using p = fixture();
@@ -2609,6 +2953,38 @@ describe('external transfer', () => {
     evidence
   });
 
+  it('requires fresh confirmation of an interrupted first migration across main config drift', () => {
+    for (const step of [1, 4]) {
+      using p = fixture();
+      const req = migration(p);
+      mkdirSync(req.source, { recursive: true });
+      mkdirSync(req.target, { recursive: true });
+      writeFileSync(join(req.source, filename), raw);
+      commit(p);
+      const initial = p.git(p.source, 'rev-parse', 'HEAD');
+      const go = confirm(p, req);
+      interrupt(p, step, 'transfer', go);
+      writeFileSync(join(p.source, ordinary), '{}');
+      commit(p);
+      const head = p.git(p.source, 'rev-parse', 'HEAD');
+      p.hold('resolve');
+      p.hold('preview', { refuse: true });
+      p.hold('transfer', go);
+      const other = join(p.home, 'other');
+      mkdirSync(other);
+      p.hold('transfer-preview', { ...req, target: other });
+      const renewed = p.run('transfer-preview', req);
+      assert.equal(renewed.head, head);
+      assert.notEqual(renewed.token, go.token);
+      assert.equal(renewed.origin.revision, step === 1 ? head : initial);
+      assert.equal(
+        p.run('transfer', { ...go, token: renewed.token }).issues,
+        req.target
+      );
+      assert.deepEqual(p.run('history').origin, renewed.origin);
+      assert.equal(readFileSync(join(req.target, filename), 'utf8'), raw);
+    }
+  });
   it('resumes fresh migration at durable boundaries and switches only after readback', () => {
     using p = fixture();
     const req = migration(p);
