@@ -631,6 +631,13 @@ describe('the grant is read from the config that governs the destination', () =>
     git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/yaml');
     assert.equal(r.granted(r.main), 'granted=true');
 
+    // YAML needs a byte-preserving snapshot. Failure cannot supply a grant.
+    const unavailable = run(r.main, ['grant'], '', {
+      TMPDIR: join(r.base, 'none')
+    });
+    assert.notEqual(unavailable.status, 0);
+    assert.equal(unavailable.stdout, '');
+
     r.write(r.main, local);
     r.commit(r.main, 'chore: add a conflicting config');
     git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/yaml');
@@ -944,9 +951,10 @@ describe('the grant is read from the config that governs the destination', () =>
       assert.notEqual(done.status, 0, call);
       assert.equal(done.stdout, '', call);
     }
+    // A committed JSON grant can be read without scratch, even from a linked tree.
     const done = run(linked, ['grant'], '', { TMPDIR: join(r.base, 'none') });
-    assert.notEqual(done.status, 0);
-    assert.equal(done.stdout, '');
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(done.stdout.trim(), 'true');
   });
 
   it('a refusal names its cause, as the report has to', () => {
