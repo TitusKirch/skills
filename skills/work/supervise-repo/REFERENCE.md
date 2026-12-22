@@ -61,7 +61,7 @@ Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry.
 
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
-**Delegation.** Apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no Herdr.
+**Delegation.** Require `task-v1` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no Herdr.
 
 Privately show the run, whole backlog including additions or fixed list, purposes, billing and limits at startup. Re-read the operator's decision through the proven parent across queues. Children cannot grant or widen it. Recheck billing, restrictions, revocation and expiry each time. Verified included use within scope needs no prompt, even on a provider switch. Require exact approval for API or unknown billing. Bring equivalent gaps across queues to the operator once when attended. Hold only affected work and report the remedy.
 

@@ -50,6 +50,63 @@ function preflight(skill: string, ...args: string[]) {
 }
 
 for (const variant of ['standalone', 'shared'] as const) {
+  for (const [category, caller, requiredWorker] of [
+    ['work', 'implement-issue-queue', 'implement-issue'],
+    ['work', 'review-issue-queue', 'implement-issue'],
+    ['work', 'refine-issue-queue', 'refine-issue'],
+    ['work', 'refine-issue'],
+    ['work', 'supervise-repo'],
+    ['docs', 'design-brand'],
+    ['repo', 'maintain-repo']
+  ] as const) {
+    test(`${caller} requires task preflight at first binding (${variant})`, (t) => {
+      const install = installation(t);
+      function add(group: string, name: string) {
+        if (variant === 'standalone') return copy(install, group, name);
+        const path = join(install, name);
+        cpSync(join(ROOT, 'skills', group, name), path, { recursive: true });
+        return path;
+      }
+      if (variant === 'shared') {
+        const core = 'tituskirch-core';
+        cpSync(join(ROOT, 'cores', core), join(install, core), {
+          recursive: true
+        });
+      }
+      if (caller === 'review-issue-queue') add('work', 'review-issue');
+      const consumer = add(category, caller);
+      const worker = requiredWorker ?? 'implement-issue';
+      const provider = add('work', worker);
+      const args = requiredWorker ? [] : ['--optional', worker];
+      const guard = join(provider, 'templates/worker-guard.py');
+      const current = readFileSync(guard, 'utf8');
+
+      // An intact old pair has no missing files or previous checksums to trip.
+      const legacy = current.replace(/^# worker-preflight: task-v1\n/m, '');
+      writeFileSync(guard, legacy);
+      const old = preflight(consumer, ...args);
+      assert.equal(old.status, 1, old.stderr);
+      assert.match(old.stderr, /incompatible worker guard/);
+      assert.equal(old.stdout, '');
+
+      writeFileSync(guard, current);
+      const ready = preflight(consumer, ...args);
+      assert.equal(ready.status, 0, ready.stderr);
+      for (const file of [join(provider, 'REFERENCE.md'), guard]) {
+        assert.ok(ready.stdout.includes(`\t${realpathSync(file)}\t`));
+      }
+      const recheck = [...args, '--recheck', ready.stdout.trimEnd()];
+      assert.equal(preflight(consumer, ...recheck).status, 0);
+
+      // Even a compatible replacement must invalidate the saved binding.
+      writeFileSync(guard, current + '\n# replacement\n');
+      const changed = preflight(consumer, ...recheck);
+      assert.equal(changed.status, 1, changed.stderr);
+      assert.match(changed.stderr, /validated provider changed/);
+      assert.equal(changed.stdout, '');
+    });
+  }
+
   test(`bounded refinement reserves single and paired workers with only required providers (${variant})`, (t) => {
     const install = installation(t);
     for (const name of ['refine-issue-queue', 'refine-issue']) {

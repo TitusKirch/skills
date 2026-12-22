@@ -99,7 +99,7 @@ const root = {
 const authorization = {
   run: 'task-a',
   issues: 'backlog',
-  uses: ['implement', 'review'],
+  uses: ['implement', 'review', 'refine', 'design', 'maintenance'],
   current: true,
   until: null
 };
@@ -720,7 +720,7 @@ describe('the Herdr launch in implement-issue', () => {
       const survivors = new Map<string, string>();
       for (const [i, step] of phases.entries()) {
         const [phase, issue, use] =
-          typeof step === 'string' ? ([step, '825', 'review'] as const) : step;
+          typeof step === 'string' ? ([step, '825', group] as const) : step;
         const client = clientArgs(i % 2 === 0 ? codex : claude);
         const id = phase + '-' + i;
         // A fresh shell reconstructs the decision and rechecks the parent.

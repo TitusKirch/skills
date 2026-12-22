@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# worker-preflight: task-v1
 """Deny new worker starts for this clone. Nothing here authorizes a launch."""
 import datetime as dt
 import fcntl

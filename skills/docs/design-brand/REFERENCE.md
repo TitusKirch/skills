@@ -50,7 +50,7 @@ For outward actions require a verified grant for this action, target and scope. 
 
 ### Launching
 
-Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. If unavailable, require a trusted coordinator to verify the whole pair's reservation and run the same current preflight with the [guard](templates/worker-guard.py). Hold the pair on missing support or proof.
+Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. Require its `task-v1` guard to match this copy. If unavailable, require a trusted coordinator to verify the whole pair's reservation and run the same current preflight with the [guard](templates/worker-guard.py). Hold the pair on missing support or proof.
 
 - Before admission and each start recheck the original delegation for this run and design through the proven parent. Check restrictions, expiry, revocation and actual billing for both. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap or hold unattended and report the remedy.
 - Require `--check launch`, exact checkout trust, supported absolute executables and private restriction checks in the coordinating clone for run and attempt. Explain client, model and effort. Recheck `hc run --help` and both clients. Require the checked launch table and explicit attendance. No substitutes, permission overrides or profile flags.
