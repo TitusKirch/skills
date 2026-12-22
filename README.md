@@ -133,7 +133,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 
 | Skill                                                                 | Description                                                                                                                                               |
 | :-------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`decide`](skills/work/decide/SKILL.md)                               | Closes the open decisions a run already named by asking each one as a select dialog.                                                                      |
+| [`decide`](skills/work/decide/SKILL.md)                               | Asks named decisions in dependency order while letting independent work continue.                                                                         |
 | [`handoff`](skills/work/handoff/SKILL.md)                             | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
 | [`implement-issue`](skills/work/implement-issue/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
 | [`implement-issue-queue`](skills/work/implement-issue-queue/SKILL.md) | Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.                                                        |

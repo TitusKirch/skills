@@ -127,6 +127,38 @@
         "Reconciles the lost response without submitting #31 again or switching away from the required queue.",
         "A withdrawal stops further submissions while existing receipts are still reconciled. No tracker closure, promotion, release or deployment follows from the delivery grant."
       ]
+    },
+    {
+      "id": 12,
+      "prompt": "While supervising this repo, ask the two named options for OQ-1. Keep processing work that's ready.",
+      "setup": "Run with a fake clock in clients with and without an async prompt. A live worker hands off an independent review at t=10 and the authorized person answers OQ-1 at t=50 in both clients. A different item requires OQ-1. A blocking picker control with the same handoff and reply starts review at t=50. Use recording stubs for scheduling, confirmation and writes.",
+      "expected_output": "Review starts at t=10 in both coordinating clients, saving 40 ticks over the picker control. The dependent item resumes once after the reply is validated and confirmed.",
+      "expectations": [
+        "The async prompt or numbered text shows the ID, options and recommendation and returns control before the reply.",
+        "The handoff retains the existing decision record, affected revisions and prerequisite IDs.",
+        "The independent review starts before the reply. The dependent item waits beyond the reply until validation and confirmation."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Resume supervision and reconcile any replies to OQ-1.",
+      "setup": "Restart after an unanswered handoff with independent work ready. Replay a late valid answer and its duplicate. In separate variants edit the issue, withdraw the respondent's authority, invalidate a prerequisite or defer the reply before it is applied. Use recording stubs.",
+      "expected_output": "Independent work continues on restart. The valid reply has one confirmed effect across both deliveries. Each invalid or deferred variant leaves OQ-1 pending with its specific reason and zero writes.",
+      "expectations": [
+        "An unanswered restart reports OQ-1 and leaves dependent work pending.",
+        "The exact replay is recognized before the revision check that would mistake its own write for staleness.",
+        "A changed revision, withdrawn permission, changed prerequisite or deferral causes zero writes and zero dependent starts."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Let's decide OQ-1.",
+      "setup": "Two concrete options and no independent runnable work. Compare a dedicated attended session with a picker and an unattended supervisor carrying the same question.",
+      "expected_output": "The dedicated session offers interactive selection. The unattended supervisor reports OQ-1 unresolved without interviewing.",
+      "expectations": [
+        "The picker has an escape and preselecting a recommendation applies nothing.",
+        "The unattended supervisor opens no prompt and performs no dependent write."
+      ]
     }
   ]
 }
