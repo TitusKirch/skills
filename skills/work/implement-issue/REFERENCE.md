@@ -1196,7 +1196,7 @@ Branch on exit status. `2` means call failure. Held and orphaned reports include
 **Acquire in order** and explicitly release this run's locks in reverse on every exit. A command trap releases too soon.
 
 1. **Drain** (`implement`, `review`, `refine`). A queue holds its loop from reconciliation through batch report. Direct workers run independently.
-2. **Tree** (`tree`). Implementers lock before the issue and edits through handoff. A sequential implement drain keeps the lock across workers for its batch. Parallel workers lock their own trees. A supervisor locks during upkeep.
+2. **Tree** (`tree`). Implementers lock before the issue and edits through handoff. A sequential implement drain keeps the lock across workers for its batch. Parallel workers lock separate trees. Each contributor takes only its own `tree`, while the owner keeps the issue lock. A supervisor locks during upkeep.
 3. **Issue** (`implement:<ref>`, `review:<ref>`, `refine:<ref>`). Direct and queued workers lock before any lease through handoff, block, verdict or record. Review's lock covers its isolated gate tree. Refine locks even with `refining` off. Work loops skip refinement states. To reconcile labels, assignees or local state, lock the issue, reread state and artifact, write and release. Leave locked issues alone.
 4. **Tracker lease** where enabled. Reread under the issue lock. Server leases narrow races but lack compare-and-swap. Local leases offer no cross-clone protection. **Neither local store takes a review lease.**
 5. **[Shared branch gate](#the-shared-branch-gate-lock)** (`gate:<name>` or `push:<name>`) for each gate or push.
@@ -1673,10 +1673,12 @@ For workers use [`worker-result`](templates/work-loop.sh) and confirm station, i
 
 ## Progress updates
 
-Only the outermost run speaks to the user (direct unit, queue or supervisor). Nested runs relay changes promptly and keep required reports and results. Before launching or waiting again give one short update per change with issue, outcome, impact, any next action and evidence pointer (PR, handoff, verdict, head, brief revision or proposal hash).
+The outermost active run speaks for its workers. A direct unit speaks for itself. Relay changes promptly. Before another launch or wait, give one short update per change. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
 
-Remember the last update per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, material check status, blockers, decisions and next action. Suppress only proven repeats regardless of observer, wording, paths or unchanged counts. Report new blockers, failures, verdicts and decision requests even at unchanged head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps, conflicts and stalls and report proven resolutions. Read fresh after restart. Answer status requests from fresh tracker and lock reads without changing progress memory.
+Remember the last report per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, checks, blockers, decisions and next action. Suppress only proven repeats in session prose, regardless of observer. Report new failures, verdicts and questions even at the same head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps and stalls, then confirmed resolutions. Read fresh on restart.
 
-Suppress only session prose. Keep launch and exit identification, final report entries and existing records of proof, verification limits, decisions, ownership, recovery and unit results. Preserve tracker history.
+Answer status requests from fresh tracker, lock and action evidence without changing that memory. Include elapsed time. Apply **Delivery status** in `implement-issue` where available. Never infer work from liveness.
+
+Preserve tracker history, launch and exit IDs, final reports and verdict, PR or revision pointers. Preserve full proof, verification limits, decisions, ownership, recovery and unit results in existing records.
 
 </skills-result>
