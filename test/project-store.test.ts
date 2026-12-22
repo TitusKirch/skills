@@ -487,3 +487,180 @@ describe('external store journal', () => {
     assert.equal(p.run('read', { number: 1 }).held, false);
   });
 });
+
+function host(p: Box) {
+  const bin = join(p.home, 'bin');
+  mkdirSync(bin);
+  p.env.PATH = bin + ':' + p.env.PATH;
+  const set = (id: number) => {
+    const data = {
+      id,
+      fork: false,
+      full_name: 'org/source',
+      html_url: 'https://example.org/org/source',
+      clone_url: 'https://example.org/org/source.git',
+      ssh_url: 'git@example.org:org/source.git'
+    };
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/bin/sh
+case "$*" in
+'auth status --hostname example.org') exit 0 ;;
+'api repos/org/source --hostname example.org') echo '${JSON.stringify(data)}' ;;
+*) exit 1 ;;
+esac
+`,
+      { mode: 0o700 }
+    );
+  };
+  set(53);
+  writeFileSync(join(bin, 'glab'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  p.git(p.source, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  const role = { provider: 'github', remote: 'origin' };
+  return { set, destination: { base: 'dev', fetch: role, push: role } };
+}
+
+function act(p: Box, request: object) {
+  const plan = p.run('plan', request);
+  return p.run('authorize', { ...request, operator: true, token: plan.token });
+}
+
+describe('external authority', () => {
+  it('distinguishes location, adoption and explicit approval on a private Git store', () => {
+    using p = fixture();
+    const { set, destination } = host(p);
+    p.files();
+    const path = join(p.issues, '0001-existing.md');
+    const found =
+      "---\nnumber: 1\ntitle: 'Discuss issue'\nstate: 'approved'\nblockedBy: [2]\nparent: null\n---\n> Quoted words\n";
+    writeFileSync(path, found);
+    p.git(p.issues, 'init', '-q');
+    p.git(p.issues, 'add', '.');
+    p.git(p.issues, 'commit', '-qm', 'private file');
+    const prior = p.git(p.issues, 'rev-parse', 'HEAD');
+    const { id: binding } = p.choose({ issues: p.issues });
+    const meta = {
+      binding,
+      run: 'store-run',
+      number: 1,
+      expected: p.run('read', { number: 1 }).hash
+    };
+    using _ = acquire(p);
+    assert.equal(p.run('list').issues[0].adopted, false);
+    const target = { ...meta, destination, action: 'approve' };
+    p.hold('check', { ...meta, destination });
+    p.hold('plan', target);
+    const adopt = { ...meta, action: 'adopt' };
+    const display = p.run('plan', adopt);
+    assert.match(display.issue.body, /Quoted words/);
+    p.hold('authorize', { ...adopt, token: display.token });
+    act(p, adopt);
+    assert.equal(p.run('read', { number: 1 }).adopted, true);
+    p.hold('check', target);
+    const preview = p.run('plan', target);
+    set(94);
+    p.hold('authorize', { ...target, token: preview.token, operator: true });
+    set(53);
+    act(p, target);
+    assert.equal(p.run('check', target).approved, true);
+    set(94);
+    p.hold('check', target);
+    set(53);
+    const changed = found.replace('[2]', '[3]');
+    writeFileSync(path, changed);
+    assert.equal(p.run('read', { number: 1 }).adopted, false);
+    p.hold('check', { ...target, expected: p.run('read', { number: 1 }).hash });
+    writeFileSync(path, found);
+    p.hold('check', target);
+    assert.equal(p.git(p.issues, 'rev-parse', 'HEAD'), prior);
+    assert.equal(p.git(p.issues, 'diff', '--cached', '--name-only'), '');
+  });
+  it('binds a combined decision to the displayed revision and never to a held issue', () => {
+    using p = fixture();
+    const { destination } = host(p);
+    const meta = bound(p);
+    using _ = acquire(p);
+    const doc = p.run('create', { ...meta, ...example });
+    assert.equal(doc.adopted, true);
+    const target = { ...meta, destination, number: 1 };
+    p.hold('check', { ...target, expected: doc.hash });
+    const intent = { ...target, expected: doc.hash, action: 'adopt-approve' };
+    const old = p.run('plan', intent);
+    const held = p.run('hold', { ...intent, operator: true, held: true });
+    p.hold('authorize', {
+      ...intent,
+      expected: held.hash,
+      token: old.token,
+      operator: true
+    });
+    const unheld = p.run('hold', {
+      ...intent,
+      expected: held.hash,
+      operator: true,
+      held: false
+    });
+    assert.equal(unheld.adopted, true);
+    const approved = act(p, { ...intent, expected: unheld.hash });
+    assert.equal(approved.state, 'approved');
+    const checked = p.run('check', { ...target, expected: approved.hash });
+    assert.equal(checked.approved, true);
+    const review = p.run('hold', {
+      ...target,
+      expected: approved.hash,
+      held: true,
+      operator: true
+    });
+    p.hold('check', { ...target, expected: review.hash });
+    const cleared = p.run('hold', {
+      ...target,
+      expected: review.hash,
+      held: false,
+      operator: true
+    });
+    assert.equal(
+      p.run('check', { ...target, expected: cleared.hash }).approved,
+      true
+    );
+    act(p, { ...target, expected: cleared.hash, action: 'revoke' });
+    p.hold('check', { ...target, expected: cleared.hash });
+    assert.doesNotMatch(
+      readFileSync(join(p.issues, '.tkstack-journal'), 'utf8'),
+      /binding|approval|verified_destination|example\\.org/
+    );
+  });
+  it('requires separate revocable refinement grants and checks the pushed refusal first', () => {
+    using p = fixture();
+    const { destination } = host(p);
+    const meta = bound(p);
+    using _ = acquire(p);
+    const doc = p.run('create', { ...meta, ...example });
+    const target = { ...meta, destination, number: 1 };
+    const proposed = {
+      ...target,
+      expected: doc.hash,
+      body: 'Plan 2',
+      mode: 'append'
+    };
+    p.hold('refine', proposed);
+    act(p, { ...meta, action: 'grant-append' });
+    p.hold('refine', { ...proposed, mode: 'replaceBody' });
+    const refined = p.run('refine', proposed);
+    assert.equal(refined.state, 'awaitingApproval');
+    assert.equal(refined.adopted, true);
+    assert.ok(refined.body.startsWith(example.body));
+    const next = { ...proposed, expected: refined.hash };
+    p.hold('check', next);
+    act(p, { ...meta, action: 'revoke-append' });
+    p.hold('refine', next);
+    act(p, { ...meta, action: 'grant-replaceBody' });
+    writeFileSync(
+      join(p.source, '.tituskirch-skills.json'),
+      '{"work":{"refine":{"replaceBody":false}}}'
+    );
+    p.git(p.source, 'add', '.');
+    p.git(p.source, 'commit', '-qm', 'refuse');
+    p.git(p.source, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    p.hold('refine', { ...next, mode: 'replaceBody' });
+    assert.equal(p.run('read', { number: 1 }).hash, refined.hash);
+  });
+});

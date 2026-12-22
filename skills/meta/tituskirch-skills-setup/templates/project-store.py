@@ -375,6 +375,130 @@ class Project:
                 "state": str(self.root), "config": cfg and cfg["path"],
                 "issues": issue and issue["path"]}
 
+    def resolver(self, *args):
+        path = Path(__file__).with_name("resolve-config.sh")
+        raw = subprocess.check_output(["sh", path, *args], stderr=subprocess.PIPE)
+        # A pre-cutover resolver prints nothing on a successful, empty committed read.
+        return {} if not raw.strip() and "--committed-only" in args else decode(raw)
+
+    def repo_dir(self):
+        need(self.main)
+        cfg = self.resolver("--repo", str(self.main), "--committed-only", "--revision", "HEAD")
+        dirs = {(cfg.get(k) or {}).get("local", {}).get("dir") for k in ("issue", "work")}
+        dirs.discard(None)
+        need(len(dirs) <= 1, "resolve conflicting tracker paths")
+        return (self.main / (dirs.pop() if dirs else ".agents/issues")).resolve()
+
+    def destination(self, req):
+        # The request names roles, never the ID or effective URLs to trust.
+        spec = req["destination"]
+        base = spec["base"]
+        need(isinstance(base, str) and not base.startswith("-"))
+        git("check-ref-format", "refs/heads/" + base)
+        dest = {"base": base}
+        for role in ("fetch", "push"):
+            choice = spec[role]
+            need(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", choice["remote"]))
+            need(choice["provider"] in ("github", "gitlab"))
+            found = self.resolver("--forge", "--role", role, "--provider", choice["provider"],
+                                  "--remote", choice["remote"], "--single-url")
+            dest[role] = {key: found[key] for key in
+                          ("provider", "host", "repository", "id", "remote", "fingerprint")}
+        return dest
+
+    def governed(self, dest, mode=None):
+        ref = "refs/remotes/" + dest["fetch"]["remote"] + "/" + dest["base"]
+        sha = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+        cfg = self.resolver("--committed-only", "--revision", sha)
+        need(cfg.get("work") is not False and cfg.get("issue") is not False,
+             "pushed tracker refusal")
+        if mode:
+            refine = cfg.get("work", {}).get("refine", {})
+            need(isinstance(refine, dict) and refine.get(mode) is not False and
+                 self.data.get("grants", {}).get(mode) == self.data["issues"]["store"],
+                 "require a separate store grant and no pushed refusal")
+        return sha
+
+    def identity_of(self, number):
+        s = self.files()[number].stat()
+        return [s.st_dev, s.st_ino, s.st_mtime_ns, s.st_ctime_ns]
+
+    def authority(self, doc):
+        number = doc["number"]
+        a = self.data.get("authority", {}).get(str(number))
+        if a and a["store"] == self.data["issues"]["store"] and a["project"] == self.data["id"] and \
+           a["hash"] == doc["hash"] and a["file"] == self.identity_of(number):
+            return a
+        return {}
+
+    def visible(self, doc):
+        return {**doc, "adopted": bool(self.authority(doc))}
+
+    def remember(self, number, auth, raw_hash):
+        key = str(number)
+        if auth:
+            self.data.setdefault("authority", {})[key] = {
+                **auth, "store": self.data["issues"]["store"], "project": self.data["id"],
+                "hash": raw_hash, "file": self.identity_of(number)}
+        else:
+            self.data.get("authority", {}).pop(key, None)
+
+    def act(self, req, submit):
+        action = req["action"]
+        store = self.data["issues"]["store"]
+        plan = {"store": store, "binding": self.data["id"], "action": action}
+        grant = re.fullmatch(r"(grant|revoke)-(append|replaceBody)", action)
+        if grant:
+            plan["active"] = self.data.get("grants", {}).get(grant[2]) == store
+        else:
+            need(action in ("adopt", "approve", "adopt-approve", "revoke"))
+            num = positive(req["number"])
+            path = self.files()[num]
+            raw = read(path)
+            doc = issue(raw, num)
+            need(doc["hash"] == req["expected"])
+            auth = self.authority(doc)
+            plan.update(issue=self.visible(doc), file=self.identity_of(num))
+            if action != "revoke":
+                need(not doc["held"], "held issue")
+            if action == "approve":
+                need(auth, "adopt this revision first")
+            if action.endswith("approve"):
+                need(doc["state"] in (None, "approved", "awaitingApproval", "changesRequested"))
+                plan["destination"] = self.destination(req)
+                plan["governing"] = self.governed(plan["destination"])
+        plan["token"] = seal(plan)
+        if not submit:
+            return plan
+        self.writable(req)
+        need(req.get("operator") is True and req["token"] == plan["token"],
+             "confirm the displayed action")
+        if grant:
+            grants = self.data.setdefault("grants", {})
+            if grant[1] == "grant":
+                grants[grant[2]] = store
+            else:
+                grants.pop(grant[2], None)
+            save(self.path, self.data)
+            return {"action": action}
+        need(read(path) == raw and self.identity_of(num) == plan["file"])
+        next_auth = {} if action == "revoke" else {"revision": doc["revision"]}
+        if action.endswith("approve"):
+            next_auth["approval"] = plan["destination"]
+            if doc["state"] != "approved":
+                return self.write(req, "state", path, num, raw, field(raw, "state", "approved"), next_auth)
+        self.remember(num, next_auth, doc["hash"])
+        save(self.path, self.data)
+        return self.visible(doc)
+
+    def check(self, doc, req):
+        need(doc["hash"] == req["expected"] and not doc["held"], "changed or held issue")
+        auth = self.authority(doc)
+        need(auth.get("approval") and auth["approval"] == self.destination(req),
+             "approval missing or destination changed")
+        self.governed(auth["approval"])
+        return {"approved": True, "revision": auth["revision"]}
+
     def writable(self, req):
         self.resolve(req)
         need(self.data and self.data["id"] == req["binding"] and self.data["issues"])
@@ -447,10 +571,13 @@ class Project:
              "outside edit after replacement")
         store.update(checkpoint=seal(log), count=len(entries))
         self.data.pop("writing")
+        next_auth = self.data.pop("next", {})
+        if applied:
+            self.remember(number, next_auth, current)
         save(self.path, self.data)
         return {"outcome": outcome, "seq": result["seq"]}
 
-    def write(self, req, cmd, path, number, before, after):
+    def write(self, req, cmd, path, number, before, after, next_auth=None):
         self.writable(req)
         store = self.data["issues"]
         log = self.history()
@@ -465,6 +592,7 @@ class Project:
         # Save only an intent until the bytes are verified. No recovery path
         # ever replays a proposed edit, including an interrupted create.
         self.data["writing"] = intent
+        self.data["next"] = next_auth or {}
         save(self.path, self.data)
         self.writable(req)
         log["entries"].append(intent)
@@ -474,7 +602,9 @@ class Project:
         need((read(path) if present(path) else None) == before, "issue changed before replacement")
         atomic(path, after, before is None)
         need(self.recover(req)["outcome"] == "complete")
-        return issue(read(path), number)
+        result = issue(read(path), number)
+        need(result["hash"] == intent["after"], "outside edit at final read")
+        return self.visible(result)
 
     def store(self, cmd, req):
         active = self.resolve(req)
@@ -482,11 +612,13 @@ class Project:
         if cmd == "recover":
             return self.recover(req)
         need("writing" not in self.data, "reconcile interrupted write")
+        if cmd in ("plan", "authorize"):
+            return self.act(req, cmd == "authorize")
         if cmd == "history":
             return self.history()
         files = self.files()
         if cmd == "list":
-            return {"issues": [issue(read(path), num) for num, path in files.items()]}
+            return {"issues": [self.visible(issue(read(path), num)) for num, path in files.items()]}
         if cmd == "create":
             self.writable(req)
             number = max(files, default=0) + 1
@@ -494,22 +626,36 @@ class Project:
             parsed = issue(raw, number)
             need(not parsed["held"] or req.get("confirmHold") is True)
             path = Path(active["issues"]) / f'{number:04}-{req["slug"]}.md'
-            return self.write(req, cmd, path, number, None, raw)
+            return self.write(req, cmd, path, number, None, raw, {"revision": parsed["revision"]})
         number = positive(req["number"])
         path = files[number]
         raw = read(path)
         doc = issue(raw, number)
         if cmd == "read":
-            return doc
+            return self.visible(doc)
+        if cmd == "check":
+            return self.check(doc, req)
         self.writable(req)
         need(req["expected"] == doc["hash"], "issue changed, read again")
+        if cmd == "refine":
+            need(self.authority(doc) and not doc["held"] and
+                 doc["state"] in (None, "refining", "awaitingApproval", "approved"))
+            mode = req["mode"]
+            need(mode in ("append", "replaceBody") and req["body"].strip())
+            self.governed(self.destination(req), mode)
+            body = (doc["body"] + "\n\n" if mode == "append" else "") + req["body"]
+            front = raw.decode().removesuffix(doc["body"])
+            next_raw = field((front + body).encode(), "state", "awaitingApproval")
+            new = issue(next_raw, number)
+            need(new["revision"] != doc["revision"])
+            return self.write(req, cmd, path, number, raw, next_raw, {"revision": new["revision"]})
         if cmd == "hold":
             need(req.get("operator") is True and type(req["held"]) is bool and
                  req["held"] != doc["held"], "operator confirmation required")
             new = [t for t in doc["labels"] if t.casefold() != "ai: hold"]
             if req["held"]:
                 new.append("ai: hold")
-            return self.write(req, cmd, path, number, raw, field(raw, "labels", new))
+            return self.write(req, cmd, path, number, raw, field(raw, "labels", new), self.authority(doc))
         need(False, "unknown store operation")
 
     def run(self, cmd, req):
@@ -518,6 +664,7 @@ class Project:
             need(req.get("operator") is True)
             return self.finish_binding()
         need(not present(self.pending), "incomplete confirmation, inspect and recover binding")
+        need(not (self.data or {}).get("writing") or cmd == "recover", "recover interrupted write")
         if cmd == "preview":
             return self.preview(req)
         if cmd == "bind":
@@ -531,6 +678,6 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         print(json.dumps(Project().run(sys.argv[1], decode(sys.stdin.read() or "{}"))))
-    except (OSError, ValueError, LookupError, TypeError, RecursionError, subprocess.SubprocessError) as err:
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError) as err:
         reason = str(err) if type(err) == ValueError else "unavailable or malformed binding"
         sys.exit("Hold: " + reason)
