@@ -1,5 +1,12 @@
 #!/bin/sh
-# skill-capability: work-loop 1
+# skill-capability: work-loop 2
+case $0 in
+  templates/*|*/templates/*)
+    helper_dir=${0%/*}
+    if [ "${helper_dir##*/}" = templates ]; then
+      sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=3 || exit 15
+    fi ;;
+esac
 # Run from the tracked repository. See the skill's REFERENCE for inputs and recovery.
 #
 # Usage: sh work-loop.sh <command> [arguments]

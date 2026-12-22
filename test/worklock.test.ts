@@ -82,7 +82,7 @@ const defaultWindow = { WORKLOCK_STALE_AFTER: '' };
 const lockEnv = (dir: string) => ({
   ...process.env,
   XDG_CONFIG_HOME: join(dir, 'xdg'),
-  TITUSKIRCH_SKILLS_PROFILE: '',
+  TITUSKIRCH_SKILLS_PROFILE: undefined,
   ...fixedWindow
 });
 

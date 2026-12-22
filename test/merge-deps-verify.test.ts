@@ -155,6 +155,7 @@ it('uses only committed dependency checks and refs, even with conflicting privat
     const git = (...args: string[]) => {
       const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
     };
     git('init', '-q');
     const config = join(cwd, '.tituskirch-skills.json');
@@ -174,6 +175,18 @@ it('uses only committed dependency checks and refs, even with conflicting privat
       '-qm',
       'policy'
     );
+    const pinned = git('rev-parse', 'HEAD');
+    const next = { ...policy, verifyRefs: ['origin/main'] };
+    writeFileSync(config, JSON.stringify(next));
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qam',
+      'next'
+    );
     for (const file of [config, join(cwd, '.tituskirch-skills.local.json')]) {
       writeFileSync(
         file,
@@ -185,7 +198,29 @@ it('uses only committed dependency checks and refs, even with conflicting privat
       );
     }
     const resolved = dependencyPolicy(cwd);
-    assert.deepEqual(resolved, policy);
+    assert.deepEqual(resolved, next);
+    const skill = join(ROOT, 'skills/repo/merge-deps');
+    const earlier = spawnSync(
+      'sh',
+      [
+        join(skill, 'templates/resolve-config.sh'),
+        '--with-provenance',
+        '--revision',
+        pinned,
+        '--check',
+        'verify'
+      ],
+      {
+        cwd,
+        encoding: 'utf8',
+        env: { ...process.env, ...checkoutRuntime(skill) }
+      }
+    );
+    assert.equal(earlier.status, 0, earlier.stderr);
+    assert.deepEqual(
+      JSON.parse(earlier.stdout).config.verifyRefs,
+      policy.verifyRefs
+    );
     assert.equal(verify(resolved).stdout, 'install\nproject\nlegacy\n');
   } finally {
     rmSync(cwd, { recursive: true, force: true });

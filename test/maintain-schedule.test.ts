@@ -80,7 +80,7 @@ function run(
       ...process.env,
       TITUSKIRCH_RUNTIME_SCOPES: join(ROOT, 'cores'),
       TITUSKIRCH_RUNTIME_BINDINGS: '',
-      TITUSKIRCH_SKILLS_PROFILE: '',
+      TITUSKIRCH_SKILLS_PROFILE: undefined,
       CI: '',
       ...env
     }

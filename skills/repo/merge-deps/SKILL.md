@@ -1,7 +1,6 @@
 ---
 name: merge-deps
 metadata:
-  worker-role: dependencies
   summary: Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 description: Triages and merges a repo's open dependency-bot requests — Dependabot on GitHub, the configured Renovate identity on GitLab — selected strictly by author, each verified on its own head before merging; merging is opt-in per repo and a major bump always waits for a human. To update dependencies yourself, use update-deps; to ship a release, use release. Invoke manually only — never fires proactively and never opens a request. Use when the user asks to triage, review or merge Dependabot or Renovate requests or dependency bumps, or says things like "merge the dependabot PRs", "Dependabot PRs mergen".
 allowed-tools:

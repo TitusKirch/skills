@@ -1,5 +1,12 @@
 #!/bin/sh
-# skill-capability: worklock 1
+# skill-capability: worklock 2
+case $0 in
+  templates/*|*/templates/*)
+    helper_dir=${0%/*}
+    if [ "${helper_dir##*/}" = templates ]; then
+      sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=3 || exit 15
+    fi ;;
+esac
 # The work loops' single-flight lock, as one command per step.
 #
 #   worklock.sh id                               print a new run id

@@ -52,7 +52,7 @@ Use the first applicable category on each side.
 | 1     | Merged                   | Forge head and base, containment or patch evidence | Default selection |
 | 2     | Upstream gone            | `[gone]` after refresh                             | Default selection |
 | 3     | Closed request, unmerged | Request closed without merging                     | Separate consent  |
-| 4     | Stale by age             | Tip committer date exceeds `pruneBranches.age`     | Separate consent  |
+| 4     | Stale by age             | Tip committer date is over 90 days ago             | Separate consent  |
 
 [Prove merges](REFERENCE.md#detecting-a-squash-or-rebase-merge) at the recorded tip. A request from this repo must have merged into the integration branch and cover that tip. When a branch moved beyond a merged request's head, show both SHAs and test the current tip independently. Patch comparisons cover eligible rebase and squash merges. Read exit statuses. Missing evidence makes an affected action undetermined and ineligible.
 

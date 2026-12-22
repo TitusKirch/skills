@@ -1,7 +1,6 @@
 ---
 name: refine-issue
 metadata:
-  worker-role: refine
   summary: Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 description: Gets one filed issue ready for the AI work loop on GitHub, GitLab, Linear or local issue files — checks it against the repo today, flags a duplicate or an already-solved issue, finds the decisions an agent may not make alone and settles them with the human, writing the answers into the issue body. It never applies the approved label itself. Unattended or when asked for autonomous refinement, it settles what an implementer may decide and collects the rest as questions with a recommended answer, for one human approval. When consensus is requested or justified, two workers refine it and only their disputes reach the human. To create or edit issues, use issue; to answer a list of decisions a run already named, use decide. Use when the user asks whether an issue is ready to hand over, wants one refined or its open questions settled, or says things like "is issue 42 ready", "refine issue 42", "Issue 42 vorbereiten", "Issue abklären".
 allowed-tools:

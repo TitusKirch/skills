@@ -10,8 +10,10 @@ def valid($s; $root):
         .maxItems, .minLength, .pattern, .minimum)
         | all(keys[]; startswith("x-")))
       and (if $s | has("$ref") then
-        ($s."$ref" | select(startswith("#/$defs/")) | split("/")[2]) as $name
-        | valid($root."$defs"[$name]; $root)
+        ($s."$ref" | split("/")) as $parts
+        | ($parts | length == 3 and .[:2] == ["#", "$defs"])
+          and ($root."$defs" | has($parts[2]))
+          and valid($root."$defs"[$parts[2]]; $root)
       else true end)
       and (if $s | has("type") then any($s.type | if type == "array" then .[] else . end;
         . as $t | ($v | type) == $t or ($t == "integer" and ($v | numbers | floor == .))) else true end)
@@ -23,14 +25,14 @@ def valid($s; $root):
         [$s.oneOf[] | . as $sub | $v | select(valid($sub; $root))] | length == 1
       else true end)
       and (if $s | has("not") then valid($s.not; $root) | not else true end)
-      and (if ($s | has("if")) and valid($s.if; $root) then valid($s.then // true; $root) else true end)
+      and (if ($s | has("if")) and valid($s.if; $root) then valid(if $s | has("then") then $s.then else true end; $root) else true end)
       and (if type == "object" then
         length >= ($s.minProperties // 0)
         and all($s.required[]?; . as $key | $v | has($key))
         and all($s.dependentRequired | objects | to_entries[]; . as $dep
           | ($v | has($dep.key) | not) or all($dep.value[]; . as $key | $v | has($key)))
         and all(to_entries[]; . as $entry
-          | ($entry.key | valid($s.propertyNames // true; $root))
+          | ($entry.key | valid(if $s | has("propertyNames") then $s.propertyNames else true end; $root))
           and ($entry.value | valid(
             if ($s.properties // {} | has($entry.key)) then $s.properties[$entry.key]
             elif $s | has("additionalProperties") then $s.additionalProperties

@@ -6,11 +6,13 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).absolute().parent
 RESOLVER = HERE / "resolve-config.sh"
 STEM = ".tituskirch-skills"
+PRIORITY = ["urgent", "high", "medium", "low"]
 LABELS = {
     "approved": "ai: approved", "implementing": "ai: implementing",
     "awaitingReview": "ai: awaiting review", "reviewing": "ai: reviewing",
@@ -25,7 +27,7 @@ INTEGRATIONS = {
     "work.resolveConflictsWith": ("resolveConflicts", "resolving-merge-conflicts"),
     "work.diagnoseWith": ("diagnosingBugs", "diagnosing-bugs"),
 }
-BOUNDS = {"work.concurrency", "work.review.maxRounds", "work.review.hardCap",
+BOUNDS = {"pruneBranches.age", "work.concurrency", "work.review.maxRounds", "work.review.hardCap",
           "work.review.timeout", "work.loop.wait", "work.loop.maxWait",
           "work.lock.staleAfter"}
 GRANTS = {"work.refine.append", "work.refine.replaceBody", "work.refine.scope",
@@ -34,7 +36,6 @@ GRANTS = {"work.refine.append", "work.refine.replaceBody", "work.refine.scope",
 POLICY = {"attended", "defaultProfile", "launcher", "work.refine.scope"}
 TUNING = {"work.parallel", "work.admission", "work.loop.mode"}
 RECORDS = {"syncTemplate", "featuresOffered"}
-STEPS = set("triage-security merge-deps update-deps tituskirch-skills-setup sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs".split())
 
 
 def require(ok, reason):
@@ -55,7 +56,9 @@ def unique(pairs):
 
 
 def load(raw):
-    return json.loads(raw.decode("utf8"), object_pairs_hook=unique)
+    value = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
+    encoded(value)  # Reject non-finite numbers.
+    return value
 
 
 def encoded(value):
@@ -103,11 +106,38 @@ def private():
         yield "local", Path(os.fsdecode(trees[0][9:])) / (STEM + ".local")
 
 
+def entries(parent):
+    try:
+        if parent.is_symlink():
+            raise ValueError
+        return list(parent.iterdir())
+    except FileNotFoundError:
+        return []
+
+
 def leases():
     common = Path(os.fsdecode(run("git", "rev-parse", "--path-format=absolute",
                                   "--git-common-dir").rstrip(b"\n")))
-    roots = [common, *(common / "worktrees").glob("*")]
-    return sum(1 for root in roots for p in (root / "tituskirch-skills/work").rglob("*.lock"))
+    # Worktree directories can themselves contain unrelated *.lock files.
+    base = common / "tituskirch-skills/work"
+    dirs = [base, *(base / step for step in ("implement", "review", "refine"))]
+    for verb in ("push", "gate"):
+        dirs.extend(entries(base / verb))
+    dirs.extend(p / "tituskirch-skills/work" for p in entries(common / "worktrees"))
+    return sum(p.name.endswith(".lock") for d in dirs for p in entries(d))
+
+
+def revision():
+    try:
+        return run("git", "rev-parse", "--verify", "-q", "HEAD").strip().hex()
+    except subprocess.CalledProcessError:
+        return run("git", "symbolic-ref", "HEAD").hex()
+
+
+def ladder(values):
+    if not isinstance(values, list):
+        return None
+    return [v[10:] if isinstance(v, str) and v.startswith("priority: ") else v for v in values]
 
 
 def properties(schema, node):
@@ -129,12 +159,13 @@ class Inventory:
         self.holds = []
         self.mappings = {}
         self.count = 0
+        self.inherit = self.linear = False
 
     def report(self, scope, path, status, reason=""):
         self.count += 1
         if status in ("unresolved", "temporary restriction"):
             self.holds.append(self.count)
-        print(self.count, scope, path, status, reason)
+        print(f"{self.count} {scope} {path} {status} {reason.strip()}".rstrip())
 
     def visit(self, doc, scope="repo", prefix="", node=None):
         props = properties(self.schema, self.schema if node is None else node)
@@ -149,13 +180,17 @@ class Inventory:
                         self.visit(profile, name)
                 continue
             status, reason = "kept", ""
-            replacement = value
             if path in BOUNDS or (path == "work.parallel" and value is False):
                 status, reason = "unresolved", "bound: retain equivalent limit or obtain explicit change"
                 if scope == "repo" and type(value) is int:
                     reason += f" ({value})"
                 if path == "work.review.timeout":
                     reason += " → 600s default"
+            elif path == "work.tracker" and scope == "repo" and self.inherit:
+                status, reason = "unresolved", "same as issue.tracker; confirm inheritance"
+                keep[key] = value
+            elif path in {"preset", "docs.preset", "docs.render", "forge", "forgeHost"}:
+                status, reason = "unresolved", "retired; verify destination and intent"
             elif path in TUNING:
                 status, reason = "automatic", "adaptive dispatch"
             elif path == "agents":
@@ -172,13 +207,18 @@ class Inventory:
                 elif new not in doc:
                     keep[new] = enabled
                 status, reason = "unresolved", "confirm integration " + new
+            elif path in {"work.lock", "work.loop"} and value == {}:
+                status, reason = "automatic", "retired empty section"
             elif path in RECORDS:
                 status, reason = "unresolved", "move separately with record owner"
-                keep[key] = value
+                if key == "syncTemplate":
+                    keep[key] = value
             elif path == "work.priorityLabels":
                 status, reason = "unresolved", "verify priority order or native Linear priority"
                 if scope == "repo":
-                    self.mappings[path] = ["urgent", "high", "medium", "low"]
+                    if not self.linear and ladder(value) == PRIORITY:
+                        reason = "equivalent ladder; retain spellings and verify, no relabel"
+                    self.mappings[path] = "native" if self.linear else PRIORITY
             elif prefix == "work.labels." and key in LABELS.keys() | ALIASES.keys():
                 target = ALIASES.get(key, key)
                 mapped = False if value is False else LABELS[target]
@@ -193,14 +233,15 @@ class Inventory:
                 if scope == "repo":
                     self.mappings[path] = value
                 keep[key] = value
-            elif prefix == "maintainRepo.schedule." and key in STEPS:
-                if isinstance(value, dict) and set(value) == {"days"}:
+            elif prefix == "maintainRepo.schedule." and key in node.get("propertyNames", {}).get("enum", []):
+                if (isinstance(value, dict) and set(value) == {"days"}
+                        and type(value["days"]) is int and value["days"] > 0):
                     days = 7 if key in ("merge-deps", "update-deps") else 30
                     status, reason = "unresolved", f"interval → {days} days"
                     keep[key] = True
                 else:
                     keep[key] = value
-            elif isinstance(value, dict) and value and (key in props or path in ("work.loop", "work.lock")):
+            elif isinstance(value, dict) and value and path not in GRANTS and (key in props or path in ("work.loop", "work.lock")):
                 replacement = self.visit(value, scope, path + ".", props.get(key, {}))
                 if replacement or path == "maintainRepo.schedule":
                     keep[key] = replacement
@@ -215,7 +256,7 @@ class Inventory:
                 keep[key] = value
             if value is False:
                 reason += " explicit opt-out"
-            if path in GRANTS:
+            if path in GRANTS and value is not False:
                 reason += (" permission: revalidate pushed scope" if scope == "repo" and path != "work.refine.scope"
                            else " permission ends; no transfer")
             if scope != "repo" and status == "kept":
@@ -248,6 +289,7 @@ def main():
     args = parser.parse_args()
     root = Path(os.fsdecode(run("git", "rev-parse", "--show-toplevel").rstrip(b"\n")))
     schema = load(read(args.schema))
+    require(isinstance(schema, dict) and "properties" in schema, "missing schema inventory")
     inv = Inventory(schema)
     runtime = run("sh", HERE / "check-dependencies.sh", HERE.parent)
     profile = os.environ.pop("TITUSKIRCH_SKILLS_PROFILE", None)
@@ -260,7 +302,13 @@ def main():
         print("Unset TITUSKIRCH_SKILLS_PROFILE before cutover.")
     print("Private layers and profiles end. No grant transfers. Set TITUSKIRCH_SKILLS_UNATTENDED=1 per run.")
     print("Unattended: scoped local writes only without grants. Hold unapproved outward actions.")
-    projected = inv.visit(decode(raw, ext))
+    document = decode(raw, ext)
+    issue, work = document.get("issue"), document.get("work")
+    inv.inherit = (isinstance(issue, dict) and isinstance(work, dict)
+                   and isinstance(issue.get("tracker"), str) and issue["tracker"] == work.get("tracker"))
+    tracker = issue.get("tracker") if isinstance(issue, dict) else None
+    inv.linear = (work.get("tracker", tracker) if isinstance(work, dict) else tracker) == "linear"
+    projected = inv.visit(document)
     personal = [stamp(profile)]
     for layer, stem in private():
         for i, path in enumerate(files(stem), 1):
@@ -276,13 +324,28 @@ def main():
             "project changed during inventory")
     print("Local lease records:", count)
     print("Resolve privately before retiring:", inv.holds)
+    records = root / (STEM + ".records.json")
+    history = read(records) if os.path.lexists(records) else None
     if args.candidate:
+        require("syncTemplate" not in document, "have sync-template reconcile its record first")
+        if "featuresOffered" in document:
+            offered = document["featuresOffered"]
+            current = load(history) if history else None
+            require(isinstance(current, dict) and current.get("featuresOffered") == offered,
+                    "verify matching offer history in records first")
+            run("jq", "-e", "-L", HERE, "--slurpfile", "s", args.schema,
+                'include "config-schema"; valid($s[0]."$defs".featureOfferRecord; $s[0])',
+                data=encoded(offered))
         require(source, "need repository source")
         candidate = read(args.candidate)
         parsed = decode(candidate, ext)
         run("jq", "-e", "-L", HERE, "--slurpfile", "s", args.schema,
             'include "config-schema"; ($s | length) == 1 and valid($s[0]; $s[0])', data=encoded(parsed))
         if args.action != "read-back":
+            if inv.inherit and isinstance(parsed.get("work"), dict) and "tracker" not in parsed["work"]:
+                projected["work"].pop("tracker")
+            elif inv.inherit and set(projected["work"]) == {"tracker"} and "work" not in parsed:
+                del projected["work"]
             require(encoded(projected) == encoded(parsed), "candidate changes decisions; reconcile separately")
     if not args.observations:
         print("External mappings and active leases unknown. Obtain scoped read-back.")
@@ -295,29 +358,35 @@ def main():
     print("External leases:", len(obs["leases"]))
     require(not count and not obs["leases"] and obs.get("drained") is True, "drain and re-read leases")
     require(source and args.candidate, "need repository source and candidate")
-    records = root / (STEM + ".records.json")
-    context = stamp(str(source), source.stat().st_mode, schema, runtime.hex(), personal, obs,
-                    candidate.hex(), read(records).hex() if os.path.lexists(records) else None)
+    context = stamp(str(source), revision(), source.stat().st_mode, schema, runtime.hex(), personal, obs,
+                    candidate.hex(), history.hex() if history is not None else None)
     if args.action == "read-back":
         require(raw == candidate and args.token == context, "read-back drift; preserve both copies")
         require(encoded(load(run("sh", RESOLVER, "--document", "--repo", root))) == encoded(parsed),
                 "worktree read-back mismatch")
         print("Verified worktree. Recheck pushed revision separately.")
         return
-    require(encoded(obs.get("mappings")) == encoded(inv.mappings), "re-read mappings and opt-outs")
+    require(isinstance(obs.get("mappings"), dict), "missing mappings")
+    mappings = dict(obs["mappings"])
+    if not inv.linear and "work.priorityLabels" in mappings:
+        mappings["work.priorityLabels"] = ladder(mappings["work.priorityLabels"])
+    require(encoded(mappings) == encoded(inv.mappings), "re-read mappings and opt-outs")
     require(encoded(obs.get("resolved")) == encoded(inv.holds), "resolve outstanding decisions")
     token = stamp(context, raw.hex(), source.stat().st_ino)
     if args.action == "preview":
         print("Confirm:", token)
     else:
         require(not profile and
-                os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "") in ("", "0"), "operator required")
+                os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "0") == "0", "operator required")
         require(args.token == token, "preview changed; confirm again")
         print("Read-back:", context)
 
 
 if __name__ == "__main__":
     try:
-        main()
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.CalledProcessError):
+        if sys.argv[1:] == ["--check-json"]:
+            load(sys.stdin.buffer.read())
+        else:
+            main()
+    except (OSError, ValueError, KeyError, IndexError, TypeError, RecursionError, subprocess.CalledProcessError):
         raise SystemExit("migration held: check installation, schema and input privately") from None

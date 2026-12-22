@@ -56,7 +56,7 @@ test('standalone export leaves an absent reference absent', (t) => {
   assert.equal(existsSync(join(target, 'REFERENCE.md')), false);
 });
 
-test('a queue handoff binds the review worker before its profile check', (t) => {
+test('a queue handoff binds the review worker before resolving settings', (t) => {
   const box = sandbox(null);
   t.after(box.cleanup);
   const base = dirname(box.xdg);
@@ -112,6 +112,113 @@ test('a queue handoff binds the review worker before its profile check', (t) => 
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /^shared\t/m);
   }
+});
+
+for (const layout of ['shared', 'standalone']) {
+  test(`${layout} work refuses a partial upgrade before lock or task creation`, (t) => {
+    const box = sandbox(null);
+    t.after(box.cleanup);
+    const skill = box.skill;
+    const core = join(dirname(skill), 'tituskirch-core');
+    const templates = join(skill, 'templates');
+    const shared = layout === 'shared';
+    if (shared) {
+      rmSync(skill, { recursive: true });
+      cpSync(join(ROOT, 'skills/work/implement-issue'), skill, {
+        recursive: true
+      });
+      cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+    }
+    const env = shared ? bindRuntime(skill) : {};
+    const run = (helper: string, ...args: string[]) =>
+      spawnSync('sh', [join(templates, helper + '.sh'), ...args], {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env: { ...process.env, ...env }
+      });
+    const manifest = join(skill, 'dependencies.tsv');
+    const rows = readFileSync(manifest, 'utf8');
+    const check = () => run('check-dependencies', skill);
+    const refuse = (helper: string) => {
+      for (const result of [
+        check(),
+        run('worklock', 'acquire', 'tree', 'worker'),
+        run('work-loop', 'task', 'begin', 'trial')
+      ]) {
+        assert.notEqual(result.status, 0, result.stdout);
+        assert.match(result.stderr, new RegExp(helper));
+        assert.equal(result.stdout, '');
+      }
+      assert.equal(
+        existsSync(join(box.repo, '.git/tituskirch-skills/work')),
+        false
+      );
+    };
+    for (const [helper, version, previous] of [
+      ['resolve-config', 3, '1 2'],
+      ['work-loop', 2, '1'],
+      ['worklock', 2, '1']
+    ] as const) {
+      const entry = join(shared ? core : templates, helper + '.sh');
+      const body = readFileSync(entry, 'utf8');
+      const header = '# skill-capability: ' + helper + ' ';
+      assert.deepEqual(
+        body.split('\n').filter((line) => line.startsWith(header)),
+        [header + version]
+      );
+      const prefix = 'core\t' + helper + '\t';
+      assert.ok(rows.includes(prefix + version + '\t' + layout + '\t'));
+      writeFileSync(entry, body.replace(header + version, header + previous));
+      refuse(helper);
+      // Reverting both pieces can fool a checker that only compares them to each other.
+      writeFileSync(
+        manifest,
+        rows.replace(prefix + version, prefix + previous.slice(-1))
+      );
+      refuse(helper);
+      writeFileSync(entry, body);
+      refuse(helper);
+      writeFileSync(
+        manifest,
+        rows
+          .split('\n')
+          .filter((row) => !row.startsWith(prefix))
+          .join('\n')
+      );
+      refuse(helper);
+      writeFileSync(manifest, rows);
+    }
+    const restored = check();
+    assert.equal(restored.status, 0, restored.stderr);
+    assert.equal(run('worklock', 'acquire', 'tree', 'worker').status, 0);
+    assert.equal(run('worklock', 'release', 'tree', 'worker').status, 0);
+    assert.equal(run('work-loop', 'task', 'begin', 'trial').status, 0);
+  });
+}
+
+test('relative standalone calls stop with a resolver-only checker', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  copyStandalone('work/implement-issue', join(box.repo, 'worker'));
+  const cwd = join(box.repo, 'worker');
+  // The previous checker would accept --core-only after validating only the resolver.
+  writeFileSync(
+    join(cwd, 'templates/check-dependencies.sh'),
+    '#!/bin/sh\n[ "$2" = --core-only ] || exit 2\n'
+  );
+  for (const args of [
+    ['templates/resolve-config.sh', '--attended'],
+    ['templates/worklock.sh', 'acquire', 'tree', 'worker'],
+    ['templates/work-loop.sh', 'task', 'begin', 'trial']
+  ]) {
+    const result = spawnSync('sh', args, { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 15, result.stderr);
+    assert.equal(result.stdout, '');
+  }
+  assert.equal(
+    existsSync(join(box.repo, '.git/tituskirch-skills/work')),
+    false
+  );
 });
 
 test('a waiting shared lock refuses a replacement before the next acquisition', (t) => {

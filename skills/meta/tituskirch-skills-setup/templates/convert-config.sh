@@ -7,11 +7,11 @@ resolver=$templates/resolve-config.sh
 
 die() { printf 'convert-config: %s\n' "$*" >&2; exit 1; }
 usage() {
-  die 'usage: convert-config.sh plan LAYER FORMAT SCHEMA | apply LAYER FORMAT TOKEN SCHEMA | status LAYER | complete|restore LAYER TOKEN SCHEMA'
+  die 'usage: convert-config.sh plan repo FORMAT SCHEMA | apply repo FORMAT TOKEN SCHEMA | status repo | complete|restore repo TOKEN SCHEMA'
 }
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
-# Global conversions share a receipt even from repos with different object formats.
+# Keep receipt names stable across worktrees.
 blob_hash() (
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_DEFAULT_HASH
   git -C / hash-object "$@"
@@ -19,7 +19,6 @@ blob_hash() (
 hash() { blob_hash --no-filters -- "$1"; }
 inode() { ls -di "$1" | awk 'NR == 1 { print $1 }'; }
 repository_mode() {
-  [ "$layer" = repo ] || return 0
   LC_ALL=C ls -ld "$1" | awk '{
     for (i = 2; i <= 8; i += 3)
       printf "%d", (substr($1, i, 1) == "r") * 4 + (substr($1, i+1, 1) == "w") * 2 + (substr($1, i+2, 1) ~ /[xst]/)
@@ -37,30 +36,18 @@ case $action in
 esac
 case $action:$format in plan:json|plan:yaml|plan:yml|apply:json|apply:yaml|apply:yml|status:|complete:|restore:) ;; *) usage ;; esac
 
-repo=$(git rev-parse --show-toplevel 2>/dev/null) || repo=
-case $layer in
-  global)
-    base=${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}
-    [ -n "$base" ] || die 'no global config directory'
-    directory=$base/tituskirch-skills name=config
-    ;;
-  repo|local)
-    [ -n "$repo" ] || die 'no repository worktree'
-    common=$(git rev-parse --path-format=absolute --git-common-dir)
-    directory=$repo name=.tituskirch-skills
-    if [ "$layer" = local ]; then
-      directory=$(git worktree list --porcelain | awk 'NR == 1 { dir = substr($0, 10) } NR == 2 && $0 != "bare" { print dir }')
-      name=.tituskirch-skills.local
-    fi
-    ;;
-  *) usage ;;
+[ "$layer" = repo ] || die 'private files are retired and read-only; use migration preview'
+case $action in
+  plan|status) ;;
+  *) case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in 0) ;; *) die 'operator required' ;; esac
+     [ -z "${TITUSKIRCH_SKILLS_PROFILE:-}" ] || die 'unset the legacy profile first' ;;
 esac
-directory=$(CDPATH= cd -- "${directory:?no main worktree}" && pwd -P) || die 'cannot find the selected layer'
+repo=$(git rev-parse --show-toplevel) || die 'no repository worktree'
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+directory=$(CDPATH= cd -- "$repo" && pwd -P)
+name=.tituskirch-skills
 stem=$directory/$name
-case $layer in
-  global) storage=$(dirname "$directory")/.tituskirch-skills-conversion ;;
-  *) storage=$common/tituskirch-skills/config-conversion ;;
-esac
+storage=$common/tituskirch-skills/config-conversion
 space=$storage/$(fingerprint "$stem")
 pending=$space/pending
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/skills-convert.XXXXXXXX")
@@ -81,14 +68,13 @@ same() { jq -ne --slurpfile first "$1" --slurpfile second "$2" '$first == $secon
 decode() {
   sh "$resolver" --document --format "$2" "$1" >"$3" 2>"$scratch/error" ||
     die "$4 is refused by the resolver"
+  if [ "$2" = json ]; then
+    python3 "$templates/migrate.py" --check-json <"$1" 2>"$scratch/error" ||
+      die "check Python and duplicate or invalid keys at $4"
+  fi
 }
 effective() {
-  if [ "$#" -eq 1 ]; then
-    sh "$resolver" --with-provenance ${repo:+--repo "$repo"} >"$1" 2>"$scratch/error"
-  else
-    sh "$resolver" --with-provenance ${repo:+--repo "$repo"} \
-      --replace-layer "$layer" --format "$3" "$2" >"$1" 2>"$scratch/error"
-  fi
+  sh "$resolver" --with-provenance --repo "$repo" >"$1" 2>"$scratch/error"
 }
 validate() {
   jq -e -L "$templates" --slurpfile schema "$schema" '
@@ -96,31 +82,6 @@ validate() {
     ($schema | length) == 1 and valid($schema[0]; $schema[0])
   ' "$1" >/dev/null 2>&1 || die "$2 fails the config schema"
 }
-git_at() (
-  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-  git -C "$@"
-)
-in_worktree() { git_at "$1" rev-parse --show-toplevel >/dev/null 2>&1; }
-global_storage() {
-  [ "$layer" = global ] || return 0
-  for location in "$(dirname "$storage")" "$storage" "$space"; do
-    [ ! -L "$location" ] || die "global recovery path $location is a symlink"
-    if [ -d "$location" ] && in_worktree "$location"; then
-      die "global recovery location $storage must be outside a Git worktree"
-    fi
-  done
-}
-private_path() {
-  case $layer in
-    repo) return 0 ;;
-    global) in_worktree "$directory" || return 0 ;;
-  esac
-  if git_at "$directory" ls-files --error-unmatch -- "${1##*/}" >/dev/null 2>&1; then
-    die "$1 is tracked"
-  fi
-  git_at "$directory" check-ignore -q -- "${1##*/}" || die "$1 must be ignored first"
-}
-
 # Quote keys and strings. Render only block collections and scalar spellings the resolver accepts.
 render() {
   if [ "$format" = json ]; then jq . "$scratch/source.json"; return; fi
@@ -152,28 +113,24 @@ prepare() {
   decode "$scratch/render" "$format" "$scratch/destination.json" "$destination"
   validate "$scratch/destination.json" "$destination"
   same "$scratch/source.json" "$scratch/destination.json" || die "format changes typed settings between $source and $destination"
-  effective "$scratch/baseline" "$original" "${source##*.}" ||
-    die "$source or another layer is refused by the resolver"
-  effective "$scratch/candidate" "$scratch/render" "$format" ||
-    die "$destination or another layer is refused by the resolver"
-  same "$scratch/baseline" "$scratch/candidate" || die "format changes effective settings or provenance between $source and $destination"
+  if [ "$action" = plan ] || [ "$action" = apply ]; then
+    effective "$scratch/baseline" || die 'cannot resolve the current revision'
+  fi
 }
 
 plan() {
-  global_storage
   source=$(scan)
   regular "$source" || die "expected one regular $layer config at $stem (.json, .yaml, .yml); found: ${source:-none}"
   case ${source##*.}:$format in json:json|yaml:yaml|yaml:yml|yml:yml|yml:yaml) die 'choose the other format' ;; esac
   destination=$stem.$format
-  private_path "$destination"
   digest=$(hash "$source")
   source_inode=$(inode "$source")
   mode=$(repository_mode "$source")
   cp "$source" "$scratch/original"
   [ "$(hash "$scratch/original")" = "$digest" ] || die "$source changed during preview"
   prepare "$scratch/original"
-  effective "$scratch/current" || die "$source is refused by ordinary resolution"
-  same "$scratch/baseline" "$scratch/current" || die 'the active config changed during preview'
+  sh "$resolver" --document --repo "$repo" >"$scratch/current" 2>"$scratch/error" &&
+    same "$scratch/source.json" "$scratch/current" || die 'the active config changed during preview'
   candidate_hash=$(hash "$scratch/render")
   backup_base=$space/original.$(fingerprint "$source" "$digest" "$destination")
   sequence=1
@@ -182,7 +139,7 @@ plan() {
     sequence=$((sequence + 1))
     backup=$backup_base.$sequence
   done
-  plan_token=$(fingerprint "$source" "$destination" "$digest" "$source_inode" "$mode" "$backup" "$(hash "$schema")" "$candidate_hash")
+  plan_token=$(fingerprint "$source" "$destination" "$digest" "$source_inode" "$mode" "$backup" "$(hash "$schema")" "$candidate_hash" "$(hash "$scratch/baseline")")
 }
 
 show_plan() {
@@ -193,18 +150,12 @@ show_plan() {
     lines=$(sh "$resolver" --comment-lines --format "${source##*.}" "$scratch/original")
     if [ -n "$lines" ]; then
       printf '%s\n' "$lines" | while IFS= read -r line; do
-        printf 'Discarded comment at line %s' "$line"
-        if [ "$layer" = repo ]; then
-          printf ' — '
-          sed -n "${line}p" "$scratch/original"
-        else printf '\n'; fi
+        printf 'Discarded comment at line %s\n' "$line"
       done
     fi
   fi
-  if [ "$layer" = repo ]; then
-    printf 'Repository file permissions: %s\n' "$mode"
-    cat "$scratch/render"
-  else printf 'Inspect the private source locally at %s.\n' "$source"; fi
+  printf 'Repository file permissions: %s\n' "$mode"
+  printf 'Inspect the repository source locally. Settings are unchanged.\n'
   printf 'Confirm: %s\n' "$plan_token"
 }
 
@@ -215,7 +166,6 @@ writer_start() {
 }
 
 lock() {
-  global_storage
   mkdir -p "$space"
   host=$(fingerprint "$(uname -n)")
   start=$(writer_start "$$") || start=unknown
@@ -253,7 +203,8 @@ read_pending() {
   digest=$(printf '%s\n' "$record" | jq -er .originalHash)
   source_inode=$(printf '%s\n' "$record" | jq -er .sourceInode)
   mode=$(printf '%s\n' "$record" | jq -r '.repositoryMode // ""')
-  case $mode in ''|[0-7][0-7][0-7]) ;; *) die "invalid record at $pending" ;; esac
+  case $mode in [0-7][0-7][0-7]) ;; *) die "invalid record at $pending" ;; esac
+  baseline=$(printf '%s\n' "$record" | jq -r '.baseline // ""')
   converted=$(printf '%s\n' "$record" | jq -er .candidateHash)
   backup=$(printf '%s\n' "$record" | jq -er .backup)
   case $source in "$stem.json"|"$stem.yaml"|"$stem.yml") ;; *) die "invalid record at $pending" ;; esac
@@ -346,7 +297,10 @@ retire() {
 }
 
 finish() {
-  effective "$scratch/active" && same "$scratch/active" "$scratch/baseline" ||
+  sh "$resolver" --document --repo "$repo" >"$scratch/current" 2>"$scratch/error" &&
+    same "$scratch/source.json" "$scratch/current" &&
+    effective "$scratch/active" &&
+    { [ -z "$baseline" ] || [ "$(hash "$scratch/active")" = "$baseline" ]; } ||
     return 1
   inspect
   [ "$(scan)" = "$1" ] || recovery_error "another config appeared beside $1"
@@ -372,7 +326,6 @@ restore() {
   fi
   inspect
   if [ "$state" = d ]; then
-    private_path "$source"
     stage_bytes "$backup/bytes" "$restored"
     link "$restored" "$source" || recovery_error "cannot restore $source without replacing a file"
   fi
@@ -383,7 +336,6 @@ restore() {
 
 complete() {
   inspect
-  private_path "$destination"
   if [ "$state" = s ]; then
     stage_bytes "$scratch/render" "$candidate"
     inspect
@@ -398,7 +350,6 @@ complete() {
     fi
   fi
   inspect
-  private_path "$destination"
   if [ "$state" = sd ] && ! retire "$source"; then
     restore >&2
     die "could not retire $source"
@@ -410,6 +361,7 @@ complete() {
 }
 
 if [ "$action" != status ]; then
+  sh "$templates/check-dependencies.sh" "$templates/.." >/dev/null || die 'repair mixed installation first'
   [ -f "$schema" ] || die 'the shared config schema is required'
   schema=$(CDPATH= cd -- "$(dirname "$schema")" && pwd -P)/${schema##*/}
 fi
@@ -427,7 +379,7 @@ case $action in
     cp "$scratch/original" "$backup/bytes"
     jq -n --arg source "$source" --arg destination "$destination" --arg backup "$backup" \
       --arg originalHash "$digest" --arg sourceInode "$source_inode" \
-      --arg repositoryMode "$mode" --arg candidateHash "$candidate_hash" \
+      --arg repositoryMode "$mode" --arg candidateHash "$candidate_hash" --arg baseline "$(hash "$scratch/baseline")" \
       '$ARGS.named' >"$backup/record"
     link "$backup/record" "$pending"
     read_pending

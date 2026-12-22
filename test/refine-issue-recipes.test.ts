@@ -54,7 +54,7 @@ const run = (
       ...process.env,
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
-      TITUSKIRCH_SKILLS_PROFILE: '',
+      TITUSKIRCH_SKILLS_PROFILE: undefined,
       TITUSKIRCH_SKILLS_UNATTENDED: '0',
       ...checkoutRuntime(skill),
       CI: '',
@@ -199,7 +199,7 @@ describe('refinement queue dispatch preflight', () => {
     unattended = '0',
     launchAttendance = unattended,
     operation = '',
-    profile = ''
+    profile?: string
   ) =>
     spawnSync(
       'sh',
@@ -477,7 +477,7 @@ it('personal profiles cannot supply local or Linear grants or change the committ
           ...process.env,
           ...checkoutRuntime(skill),
           XDG_CONFIG_HOME: xdg,
-          TITUSKIRCH_SKILLS_PROFILE: ''
+          TITUSKIRCH_SKILLS_PROFILE: undefined
         }
       }
     );

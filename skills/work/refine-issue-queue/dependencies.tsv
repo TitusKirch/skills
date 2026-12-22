@@ -1,7 +1,7 @@
 skill	refine-issue-queue
-core	resolve-config	1	shared	tituskirch-core
-core	work-loop	1	shared	tituskirch-core
-core	worklock	1	shared	tituskirch-core
+core	resolve-config	3	shared	tituskirch-core
+core	work-loop	2	shared	tituskirch-core
+core	worklock	2	shared	tituskirch-core
 file	templates/check-dependencies.sh
 file	templates/opencode-agent.md
 file	templates/resolve-config.sh
@@ -9,4 +9,3 @@ file	templates/work-loop.sh
 file	templates/worklock.sh
 required	refine-issue
 optional	decide	decide	sibling
-optional	implement-issue	implement-issue	sibling

@@ -1,7 +1,6 @@
 ---
 name: design-brand
 metadata:
-  worker-role: design
   summary: Explores and previews text wordmarks and favicons for a human to choose.
 description: Invoke manually only. Design a text wordmark and favicon for a project. Two authorized models propose and cross-critique brand.json variants, then show rendered light and dark previews so the operator can choose which config to write.
 allowed-tools:

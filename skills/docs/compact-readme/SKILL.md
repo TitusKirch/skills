@@ -1,7 +1,6 @@
 ---
 name: compact-readme
 metadata:
-  worker-role: routine
   summary: Slims down an existing overstuffed README without losing information.
 description: Compacts an existing README so the install/run command is easy to find. Preserves facts by merging sections, folding details or linking to published docs, and keeps the kirchDev house style. Use to tighten, condense or declutter a README. Do not use to create one.
 allowed-tools:

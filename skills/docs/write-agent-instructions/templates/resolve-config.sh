@@ -1,32 +1,14 @@
 #!/bin/sh
-# skill-capability: resolve-config 1 2
-# Apply profiles after layers. See docs/2.ai-work-loop for precedence.
-# Merge objects recursively. Arrays, scalars and null replace.
-# --get prints raw strings, one item per line for arrays, else JSON.
-# --default covers missing and null. --explain omits values.
-# Explicit profiles must exist. Implicit choices may fall back.
+# skill-capability: resolve-config 3
+# Effective settings come only from the selected commit. Detection is
+# advisory. Raw file decoding is reserved for setup and migration.
 set -e
 
-# Schema x-privateLayer.
-PRIVATE_KEYS='[["agents"],["attended"],["defaultProfile"],["launcher"],["work","concurrency"]]'
-# pnpm skills:sync derives roles from frontmatter and schema.
-AGENT_ROLES='["implement","review","refine","routine","reasoning","dependencies","design"]'
-AGENT_SKILL_ROLES='{"merge-deps":"dependencies","sync-manifest-links":"routine","update-deps":"dependencies","implement-issue":"implement","refine-issue":"refine","review-issue":"review","compact-readme":"routine","design-brand":"design","write-agent-instructions":"reasoning","write-contributing":"routine","write-docs":"reasoning","tituskirch-skills-setup":"routine"}'
-# Schema x-repoLocalLayer.
-LOCAL_KEYS='[["verifyRefs"],["taskAllowance"],["work","cap"],["triageInbox","cap"]]'
-RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
-RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"tituskirch-skills-setup","configure-tituskirch-skills":"tituskirch-skills-setup"}'
-INTEGRATIONS='[
-  {"scope":[], "old":"grillWith", "new":"grilling", "skill":"grilling"},
-  {"scope":["work"], "old":"diagnoseWith", "new":"diagnosingBugs", "skill":"diagnosing-bugs"},
-  {"scope":["work"], "old":"resolveConflictsWith", "new":"resolveConflicts", "skill":"resolving-merge-conflicts"}
-]'
-LOCAL_STEM=.tituskirch-skills.local
 REPO_STEM=.tituskirch-skills
 
 usage() {
   echo "resolve-config: $1" >&2
-  echo "usage: sh resolve-config.sh [--explain | --with-provenance | --document | --attended | --get KEY [--default VALUE]] [--repo DIR] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
+  echo "usage: sh resolve-config.sh [--detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
   echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--single-url] [--no-remote] [--expect JSON]" >&2
   exit 2
 }
@@ -45,12 +27,12 @@ case ${resolver_dir##*/} in
     if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
       stop 15 "the installed resolve-config capability is incomplete. Restore the standalone skill."
     fi
-    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only ||
+    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=3 ||
       stop 15 "the installed resolve-config capability could not be validated."
     ;;
 esac
 
-mode=config key= default= defaulted= repo= format= revision= replacement= committed_only=false
+mode=config key= default= defaulted= repo= format= revision= checks= committed_only=false
 remote= target= role= provider= single_url=false no_remote=false expect= implicit_write=false
 new_line='
 '
@@ -60,7 +42,7 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge | --forge-legacy)
+  --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
     only "${1#--}"
     shift
     ;;
@@ -96,10 +78,13 @@ while :; do
     revision=$2
     shift 2
     ;;
-  --replace-layer)
-    case ${2:-} in global|repo|local) replacement=$2 ;; *) usage "--replace-layer needs global, repo or local" ;; esac
-    shift 2
-    ;;
+  --check)
+    case ${2:-} in
+      all|work|launch|review|refine|labels|maintenance|release|merge|triage|verify|prune|docs|write)
+        checks="$checks $2" ;;
+      *) usage "--check needs a known action" ;;
+    esac
+    shift 2 ;;
   --format)
     case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "--format needs json, yaml or yml" ;; esac
     shift 2
@@ -110,7 +95,13 @@ while :; do
 done
 [ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default goes with --get"
 [ -z "$revision" ] || [ -z "${1:-}" ] || usage "--revision and an explicit path are alternatives"
-[ "$mode" != attended ] || default=true
+case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in
+  0) attended=true ;;
+  1) attended=false ;;
+  *) usage "TITUSKIRCH_SKILLS_UNATTENDED must be 0 or 1" ;;
+esac
+[ -z "${TITUSKIRCH_SKILLS_PROFILE+x}" ] ||
+  stop 11 "unset TITUSKIRCH_SKILLS_PROFILE and migrate with tituskirch-skills-setup."
 if [ "$mode" = forge ]; then
   role=${role:-fetch}
   case $role in fetch|push) ;; *) usage "unknown forge role" ;; esac
@@ -125,12 +116,11 @@ fi
 
 [ -z "$format" ] || [ -n "${1:-}" ] || usage "--format goes with an explicit config path"
 
-# Substitute only the previewed layer. Never mask a tracked local file.
 document_mode() { [ "$mode" = document ] || [ "$mode" = comment-lines ]; }
-snapshot=${1:-}
-if [ -n "$replacement" ]; then
-  [ -z "$revision" ] && ! document_mode && [ -n "$format" ] && [ -f "$snapshot" ] || usage "--replace-layer needs a snapshot and --format"
-  shift
+if document_mode; then
+  [ "$#" -le 1 ] && [ -z "$checks" ] && [ "$committed_only" = false ] || usage "decode one document only"
+else
+  [ "$#" -eq 0 ] || usage "only --document or --comment-lines accepts a path"
 fi
 
 unreadable() {
@@ -138,22 +128,17 @@ unreadable() {
 }
 
 revision_error() {
-  echo "resolve-config: $1" >&2
-  stop 1 "the repository revision could not be read."
+  stop 1 "$1. The repository revision could not be read."
 }
 
 # Receipts catch a concurrent switch.
 conversion_stamp() (
-  root=$(CDPATH= cd -- "${2%/*}" 2>/dev/null && pwd -P) || return 0
-  case $1 in
-    global) storage=${root%/*}/.tituskirch-skills-conversion ;;
-    *)
-      common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-      storage=$common/tituskirch-skills/config-conversion ;;
-  esac
+  root=$(CDPATH= cd -- "${1%/*}" 2>/dev/null && pwd -P) || return 0
+  common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  storage=$common/tituskirch-skills/config-conversion
   [ -d "$storage" ] || return 0
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_DEFAULT_HASH
-  key=$(printf '%s\n' "$root/${2##*/}" | git -C / hash-object --stdin) || return 1
+  key=$(printf '%s\n' "$root/${1##*/}" | git -C / hash-object --stdin) || return 1
   space=$storage/$key
   if [ -f "$space/pending" ]; then printf 'pending\n'; fi
   for receipt in "$space"/original.*/completed; do
@@ -161,105 +146,61 @@ conversion_stamp() (
   done
 )
 
-# Locate each layer before reading.
+# Setup also needs discovery before the first commit and during conversion.
 discover() {
-  layer=$1 stem=$2
-  [ -n "$stem" ] || return 0
-  before=$(conversion_stamp "$layer" "$stem")
+  stem=$1
+  before=$(conversion_stamp "$stem")
   set --
   for ext in json yaml yml; do
     [ ! -f "$stem.$ext" ] || set -- "$@" "$stem.$ext"
   done
   case $# in
-    0) after=$(conversion_stamp "$layer" "$stem")
+    0) after=$(conversion_stamp "$stem")
        if [ "$before" != "$after" ] || [ "${after%%"$new_line"*}" = pending ]; then
-         echo "resolve-config: $layer config at $stem is being switched; inspect its conversion status" >&2
+         echo "resolve-config: repo config at $stem is being switched; inspect its conversion status" >&2
          unreadable
        fi ;;
     1) printf '%s\n' "$1" ;;
-    *) printf 'resolve-config: conflicting %s config files:\n' "$layer" >&2
-       printf '  %s\n' "$@" >&2
+    *) printf 'resolve-config: conflicting repo config files:\n  %s\n' "$*" >&2
        unreadable ;;
   esac
 }
 
-# Read the same Git tree we searched.
-if [ -n "$revision" ]; then
-  dir=$repo
-  if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
-  commit=$(git -C "${dir:-.}" rev-parse -q --verify --end-of-options "$revision^{commit}") ||
-    revision_error "cannot resolve repo config revision $revision"
-  paths=$(git -C "${dir:-.}" ls-tree --full-tree --name-only "$commit" -- \
-    "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
-    revision_error "cannot list repo config files at $revision"
-  set -- $paths
-  case $# in
-    0) case $mode:$committed_only in
-         document:* | *:true) exit 0 ;;
-       esac ;;
-    1) config=$revision:$1
-       blob=$commit:$1 ;;
-    *) printf 'resolve-config: conflicting repo config files at %s:\n' "$revision" >&2
-       printf '  %s\n' "$@" >&2
-       unreadable ;;
-  esac
-elif [ -n "${1:-}" ]; then
-  config="$1"
-  dir=${repo:-$(dirname "$config")}
-  case ${config##*/} in
-    "$REPO_STEM".json|"$REPO_STEM".yaml|"$REPO_STEM".yml)
-      discover repo "${config%.*}" >/dev/null ;;
-  esac
-  [ -f "$config" ] || config=
-else
-  dir=$repo
-  if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
-  if [ "$replacement" = repo ]; then config=$snapshot
-  else config=$(discover repo "${dir:+$dir/$REPO_STEM}"); fi
-fi
-
-# Linked trees share the main tree's local file. Bare repos have none.
-localfile=
-if [ "$replacement" = local ]; then
-  localfile=$snapshot
-elif ! document_mode && [ -n "$dir" ]; then
-  if list=$(git -C "$dir" worktree list --porcelain 2>/dev/null); then
-    main=$(printf '%s\n' "$list" | sed -n '1s/^worktree //p')
-    if [ -n "$main" ] && [ "$(printf '%s\n' "$list" | sed -n '2p')" != bare ]; then
-      localfile=$(discover local "$main/$LOCAL_STEM")
-    fi
+export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+dir=${repo:-.}
+project_git() { git -C "$dir" -c core.fsmonitor=false "$@"; }
+config= commit=
+if document_mode && [ -z "$revision" ]; then
+  if [ "$#" -ne 0 ]; then
+    config=$1
+    [ -f "$config" ] || unreadable
   else
-    localfile=$(discover local "$dir/$LOCAL_STEM")
+    root=${repo:-$(project_git rev-parse --show-toplevel 2>/dev/null || pwd)}
+    config=$(discover "$root/$REPO_STEM")
   fi
-fi
-
-if [ "$replacement" = global ]; then
-  global=$snapshot
-elif document_mode; then
-  global=
-elif [ -n "${XDG_CONFIG_HOME:-}" ]; then
-  global=$(discover global "$XDG_CONFIG_HOME/tituskirch-skills/config")
-elif [ -n "${HOME:-}" ]; then
-  global=$(discover global "$HOME/.config/tituskirch-skills/config")
 else
-  global=
-fi
-
-no_profile() {
-  echo "resolve-config: TITUSKIRCH_SKILLS_PROFILE names no profile '$TITUSKIRCH_SKILLS_PROFILE'" >&2
-  stop 11 "the profile this run was started with does not exist, so its settings are unknown."
-}
-
-if [ -z "$global$config$localfile" ] && [ "$mode" != forge ] && [ "$mode" != forge-legacy ]; then
-  [ "$mode" != document ] || exit 0
-  [ -z "${TITUSKIRCH_SKILLS_PROFILE:-}" ] || no_profile
-  if [ "$mode" = task-limits ]; then
-    printf '%s\n' '{"taskAllowance":null,"work":null,"triageInbox":null,"mergeDeps":null,"disabled":[]}'
-    exit 0
+  if commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HEAD}^{commit}" 2>/dev/null); then
+    paths=$(project_git ls-tree --full-tree "$commit" -- "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
+      revision_error "cannot list config"
+    case $paths in
+      '') ;;
+      *"$new_line"*) printf 'resolve-config: conflicting repo config files:\n%s\n' "$paths" >&2; unreadable ;;
+      100644*|100755*) config=${revision:-HEAD}:${paths##*[[:space:]]} ;;
+      *) stop 12 "expected a regular committed config file." ;;
+    esac
+  elif [ -n "$revision" ]; then
+    revision_error "cannot resolve repo config revision $revision"
+  elif project_git rev-parse --git-dir >/dev/null 2>&1; then
+    # Distinguish an unborn HEAD from an existing but unreadable commit.
+    ref=$(project_git symbolic-ref -q HEAD) || revision_error "invalid HEAD"
+    status=0
+    project_git show-ref --verify --quiet "$ref" || status=$?
+    [ "$status" = 1 ] || revision_error "unreadable HEAD"
+  elif [ -n "$repo" ] || [ -e .git ]; then
+    revision_error "not a readable repository"
   fi
-  [ -z "$default" ] || printf '%s\n' "$default"
-  exit 0
 fi
+if document_mode && [ -z "$config" ]; then exit 0; fi
 if ! command -v jq >/dev/null 2>&1; then
   cat >&2 <<'EOF'
 resolve-config: jq is not installed. Install it, then run this again:
@@ -267,7 +208,7 @@ resolve-config: jq is not installed. Install it, then run this again:
   macOS:   brew install jq
   Linux:   sudo apt-get install jq, or the same package through dnf, pacman, zypper or apk
 EOF
-  stop 10 "this repo or user has a skills config, and reading it takes jq."
+  stop 10 "reading project settings takes jq."
 fi
 
 # Avoid stray CRs with native Windows jq.
@@ -469,275 +410,225 @@ read_yaml() {
   fi
 }
 
-read_layer() {
-  layer=$1 file=$2 input=$3
-  [ -n "$file" ] || return 0
-  ext=${file##*.}
-  if [ "${replacement:-repo}" = "$layer" ] && [ -n "$format" ]; then ext=$format; fi
-  case $ext in
-    yaml|yml) read_yaml "$layer" "$file" "$input"; return ;;
-  esac
-  if ! jq -es 'length == 1 and (.[0] | type == "object")' "$input" >/dev/null 2>&1; then
-    echo "resolve-config: $file is not one JSON object" >&2
-    unreadable
-  fi
-}
-
-repo_input=$config
-if [ -n "$revision" ] && [ -n "$config" ]; then
+input=$config
+if [ -n "$commit" ] && [ -n "$config" ]; then
   umask 077
-  snapshot=$(mktemp) || revision_error "cannot stage a private snapshot of repo config $config"
-  repo_input=$snapshot
+  snapshot=$(mktemp) || revision_error "cannot stage a private snapshot"
+  input=$snapshot
   trap 'rm -f "$snapshot"' EXIT
   trap 'exit 1' HUP INT TERM
-  git -C "${dir:-.}" cat-file blob "$blob" >"$repo_input" 2>/dev/null ||
-    revision_error "cannot read repo config $config"
-fi
-global_data=$(read_layer global "$global" "$global")
-repo_data=$(read_layer repo "$config" "$repo_input")
-local_data=$(read_layer local "$localfile" "$localfile")
-if [ "$mode" = comment-lines ]; then
-  [ -z "$repo_data" ] || printf '%s\n' "$repo_data"
-  exit
-fi
-if [ "$mode" = document ]; then
-  if [ -n "$repo_data" ]; then printf '%s\n' "$repo_data"; else jq -c . "$repo_input"; fi
-  exit
+  project_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
 fi
 
-global_input=${global:-/dev/null} repo_input=${repo_input:-/dev/null} local_input=${localfile:-/dev/null}
-[ -z "$global_data" ] || global_input=/dev/null
-[ -z "$repo_data" ] || repo_input=/dev/null
-[ -z "$local_data" ] || local_input=/dev/null
-
-layer_jq() (
-  case $layer in
-    global) data=$global_data input=$global_input ;;
-    repo) data=$repo_data input=$repo_input ;;
-    local) data=$local_data input=$local_input ;;
+data=
+if [ -n "$config" ]; then
+  case ${format:-${config##*.}} in
+    yaml|yml) data=$(read_yaml repo "$config" "$input"); input=/dev/null ;;
+    *) if ! jq -es 'length == 1 and (.[0] | type == "object")' "$input" >/dev/null 2>&1; then
+         echo "resolve-config: $config is not one JSON object" >&2
+         unreadable
+       fi ;;
   esac
-  if [ -n "$data" ]; then printf '%s\n' "$data" | jq "$@"; else jq "$@" "$input"; fi
+fi
+if document_mode; then
+  if [ -n "$data" ]; then printf '%s\n' "$data"
+  elif [ "$mode" = document ]; then jq -c . "$input"; fi
+  exit
+fi
+
+# Inspect the selected tree as data. Never source project files, expand
+# script bodies, contact the forge or pass remote URLs on the command line.
+detect() (
+  files=
+  if [ -n "$commit" ]; then
+    files=$(project_git ls-tree --full-tree "$commit" -- package.json composer.json \
+      pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb Makefile \
+      Cargo.toml Cargo.lock mkdocs.yml mkdocs.yaml pyproject.toml) || revision_error "cannot list project files"
+  fi
+  remote_name=$(project_git remote 2>/dev/null) || remote_name=
+  url= base=
+  case $remote_name in
+    ''|*"$new_line"*) ;;
+    *)
+      url=$(project_git remote get-url --all -- "$remote_name" 2>/dev/null) || url=
+      ref=refs/remotes/$remote_name
+      head=$(project_git symbolic-ref -q "$ref/HEAD" 2>/dev/null) || head=
+      case $url in ''|*"$new_line"*) head= ;; esac
+      case $head in "$ref"/*)
+        if project_git rev-parse --verify --quiet --end-of-options "$head^{commit}" >/dev/null; then
+          base=${head#"$ref"/}
+          case $base in -*|*[!A-Za-z0-9_./-]*) base= ;; esac
+        fi ;;
+      esac ;;
+  esac
+  {
+    printf '%s\n' "$url" | jq -Rs '{url:.}'
+    printf '%s\n' "$files" | while read -r bits type oid path; do
+      case $bits in 100644|100755) ;; *) continue ;; esac
+      case $path in
+        *.json|Makefile|*.toml|mkdocs.*)
+          project_git cat-file blob "$oid" | jq -Rs --arg path "$path" '{($path):.}' ;;
+        *) printf '{"%s":true}\n' "$path" ;;
+      esac
+    done
+  } | jq -esc --arg base "$base" '
+    add as $f
+    | def manifest($name): try ($f[$name] | fromjson | objects) catch empty;
+    def script($name):
+      [manifest($name) | .scripts | objects | ("verify","check","test") as $key
+        | .[$key] | select(if type=="string" then test("\\S")
+          else $name=="composer.json" and type=="array" and length>0 end) | $key][0];
+    def hint($value;$source): if $value == null then {} else {value:$value,source:$source} end;
+    def unique_hint: if (map(.value) | unique | length) == 1 then .[0] else {} end;
+    [ {"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
+      | to_entries[] | select($f[.key]) | hint(.value;.key) ] as $locks
+    | ($locks + [manifest("package.json") | .packageManager | strings
+        | hint(split("@")[0];"package.json#packageManager")]) as $managers
+    | (if ($managers | length) == 0 and $f["package.json"] then hint("npm";"package.json")
+       else $managers | unique_hint | select(.value == null or (.value | IN("npm","pnpm","yarn","bun"))) end // {}) as $node
+    | ([$node | select(.value)] +
+        [if $f["composer.json"] then hint("composer";"composer.json") else empty end,
+         if $f["Cargo.toml"] then hint("cargo";"Cargo.toml") else empty end]) as $tools
+    | (if $f["package.json"] and $node == {} then {}
+       elif $tools == [] and $f.Makefile then hint("make";"Makefile")
+       else $tools | unique_hint end) as $tool
+    | script("package.json") as $js | script("composer.json") as $php
+    | (["verify","check","test" | . as $name | select(($f.Makefile // "") | test("^"+$name+":([ \t]|$)";"m"))][0]) as $make
+    | (if $js then
+         if $tool.value == $node.value and $node.value then hint($node.value+" run "+$js;"package.json#scripts."+$js) else {} end
+       elif $php and $tool.value == "composer" then hint("composer run "+$php;"composer.json#scripts."+$php)
+       elif $make then hint("make "+$make;"Makefile")
+       elif $tool.value == "cargo" then hint(if $f["Cargo.lock"] then "cargo test --locked" else "cargo test" end;"Cargo.toml")
+       else {} end) as $check
+    | ([ ("mkdocs.yml","mkdocs.yaml") as $path | $f[$path] | strings
+          | scan("^site_url:[ \t]*\"?([^\" \t\r\n]+)\"?[ \t]*\r?$";"m") | hint(.[0];$path) ] +
+       [ ("Cargo.toml","pyproject.toml") as $path | $f[$path] | strings
+          | split("\n") | reduce .[] as $line ({section:"",docs:[]};
+              if ($line|test("^\\s*\\[")) then .section=$line
+              elif (.section | test("^\\s*\\[(package|project\\.urls)\\]\\s*$"))
+              then .docs += [$line | scan("^\\s*(?i:documentation)\\s*=\\s*\"([^\"]+)\"\\s*$") | .[0]]
+              else . end) | .docs[] | hint(.;$path) ]
+       | unique_hint | if (.value // "" | test("^https?://[A-Za-z0-9.-]+\\.[A-Za-z]+(:[0-9]+)?(/[A-Za-z0-9_./~-]*)?\\z"))
+          then . else {} end) as $docs
+    | ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
+         | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
+    | {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
+       "pr.base":hint(($base|if .=="" then null else . end);"remote HEAD"),
+       language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
 )
 
-if [ -n "$localfile" ] &&
-  git -C "$(dirname "$localfile")" ls-files --error-unmatch -- "${localfile##*/}" >/dev/null 2>&1; then
-  echo "resolve-config: $localfile is tracked by git; a repo-local config stays uncommitted — untrack it with git rm --cached and ignore it" >&2
-  stop 13 "a private config file is refused."
-fi
-
-# Check even overridden layers and unselected profiles.
-for pair in "repo:$config" "global:$global" "local:$localfile"; do
-  layer=${pair%%:*}
-  file=${pair#*:}
-  [ -n "$file" ] || continue
-  removed=$(layer_jq -r '
-    def endpoints($prefix): .release | objects | keys[]
-      | select(. == "head" or . == "base") | "\($prefix)release.\(.)";
-    endpoints(""), (.profiles | objects | to_entries[]
-      | .key as $name | .value | objects | endpoints("profiles.\($name)."))')
-  [ -n "$removed" ] || continue
-  code=13
-  migration="migrate to release.stages with tituskirch-skills-setup reconcile"
-  case $layer in
-    repo) code=14 ;;
-    local) migration="remove it from the clone-local config; see tituskirch-skills-setup reconcile" ;;
-  esac
-  printf '%s\n' "$removed" | while IFS= read -r key; do
-    echo "resolve-config: $file: $key was removed; $migration" >&2
-  done
-  stop "$code" "the config uses removed release endpoints."
-done
-
-# {} can re-enable a disabled section.
-if [ -n "$localfile" ]; then
-  layer=local file=$localfile
-  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$LOCAL_KEYS" '
-    def leaves($path):
-      (if $path[0] == "profiles" then $path[2:] else $path end) as $key
-      | if any($localKeys[]; . == $key) then $path
-        elif (type == "object" or type == "array") and length > 0
-        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end;
-    def worker($p; $v): ($p[0] | type) == "string" and
-      (($p | length) == 1 and $v == false or
-        (($p[1] | type) == "string" and
-          (($p | length) == 2 or (($p | length) == 3 and ($p[2] | type) == "number"))));
-    def designated($p; $v): any(($keys + $localKeys)[];
-      if . == ["agents"] then $p[0] == "agents" and
-        (if $p[1] == "roles" then worker($p[2:]; $v) else worker($p[1:]; $v) end)
-      else . == $p end);
-    . as $c
-    | [ leaves([]) | select(length > 0) as $p
-      | select(
-          if $p[0] == "$schema" then $p != ["$schema"]
-          elif $p[0] == "profiles" then
-            if ($p[1] | type) != "string" then true
-            elif ($p | length) == 2 then ($c | getpath($p)) != {}
-            else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]; $c | getpath($p)) | not) end
-          else designated($p; $c | getpath($p)) | not end)
-      | $p | map(tostring | if . == "" then "\"\"" else . end) | join(".") ]')
-  if [ "$refused" != "[]" ]; then
-    printf '%s' "$refused" | jq -r '.[]' | while IFS= read -r key; do
-      echo "resolve-config: the $layer config $file may not set $key — a private layer sets only personal or machine keys" >&2
-    done
-    stop 13 "a private config file is refused."
-  fi
-fi
-
-if [ -n "$localfile" ]; then
-  layer=local
-  invalid=$(layer_jq -r '
-    def valid_refs:
-      if . == null then true
-      elif type != "array" then false
-      else length == (unique | length) and all(.[];
-        if type == "string" then test("^[^-\\s~^:?*\\[\\\\][^\\s~^:?*\\[\\\\]*\\z")
-        else false end)
-      end;
-    def invalid($path): select(.verifyRefs | valid_refs | not) | $path;
-    invalid("verifyRefs"),
-    (.profiles | objects | to_entries[] | .key as $name | .value | objects
-      | invalid("profiles.\($name).verifyRefs"))' )
-  if [ -n "$invalid" ]; then
-    printf 'resolve-config: %s has invalid repo-local refs:\n%s\n' "$localfile" "$invalid" >&2
-    stop 12 "repo-local verifyRefs must be null or a list of unique ref names."
-  fi
-fi
-
-if [ -n "$global" ]; then
-  layer=global
-  layer_jq -e '
-    if has("profiles") then .profiles | type == "object" and all(.[];
-      type == "object" and (has("profiles") or has("defaultProfile") or has("$schema") | not))
-    else true end' >/dev/null ||
-    stop 12 "global profiles must be mappings without nested profiles, defaultProfile or \$schema."
-fi
-
-for pair in "global:$global" "repo:$config" "local:$localfile"; do
-  layer=${pair%%:*}
-  file=${pair#*:}
-  [ -n "$file" ] || continue
-  renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
-    [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},
-      (objects | .profiles | objects | to_entries[]
-        | {at: "profiles.\(.key).work.labels", v: (.value | objects | .work | objects | .labels | objects)}) ]
-    | .[] | .at as $at | .v | keys_unsorted[] | select($m[.] != null)
-    | "\($at).\(.) was renamed to \($at).\($m[.])"')
-  renamed_skills=$(layer_jq -r --argjson m "$RENAMED_SKILLS" '
-    def keyed($at): [ {at: "\($at)agents", v: (.agents | objects)},
-      {at: "\($at)maintainRepo.schedule", v: (.maintainRepo | objects | .schedule | objects)} ];
-    [ (objects | keyed("")),
-      (objects | .profiles | objects | to_entries[] | .key as $p | .value | objects
-        | keyed("profiles.\($p).")) ]
-    | flatten | .[] | .at as $at | .v | keys_unsorted[] | select($m[.] != null)
-    | "\($at).\(.) names an unknown skill — \(.) was renamed to \($m[.])"')
-  if [ -n "$renamed" ] || [ -n "$renamed_skills" ]; then
-    [ -z "$renamed" ] || printf '%s\n' "$renamed" | while IFS= read -r line; do
-      echo "resolve-config: $file: $line — rename the key, its value stays" >&2
-    done
-    [ -z "$renamed_skills" ] || printf '%s\n' "$renamed_skills" | while IFS= read -r line; do
-      echo "resolve-config: $file: $line; key the entry by the new name" >&2
-    done
-    stop 14 "the config uses a name that no longer exists, and no old name is read as its new one."
-  fi
-  migrations=$(layer_jq -c --argjson integrations "$INTEGRATIONS" '
-    def check($prefix):
-      . as $fragment | $integrations[] as $i
-      | $fragment | getpath($i.scope) | objects
-      | ($prefix + $i.scope + [$i.old] | join(".")) as $old
-      | ($prefix + $i.scope + [$i.new] | join(".")) as $new
-      | if has($i.new) and (.[$i.new] | type) != "boolean" then
-          {invalid: true, message: "\($new) must be true or false"}
-        elif has($i.old) then
-          .[$i.old] as $v | ($v == $i.skill) as $enabled
-          | if ($enabled or $v == false or $v == null) | not then
-              {invalid: true, message: "\($old) selects an unsupported integration; choose \($new): true (\($i.skill)) or false (disabled)"}
-            elif has($i.new) and .[$i.new] != $enabled then
-              {invalid: true, message: "\($old) conflicts with \($new); preserve the intended setting before continuing"}
-            else {invalid: false, message: "\($old) is deprecated; migrate to \($new): \($enabled) after upgrading consumers together"}
-            end
-        else empty end;
-    [check([]), (.profiles | objects | to_entries[] | .key as $p | .value | check(["profiles", $p]))]')
-  if [ "$migrations" != '[]' ]; then
-    printf '%s\n' "$migrations" | jq -r '.[].message' | while IFS= read -r line; do
-      echo "resolve-config: $file: $line" >&2
-    done
-    if printf '%s\n' "$migrations" | jq -e 'any(.[]; .invalid)' >/dev/null; then
-      stop 14 "an integration setting needs migration."
-    fi
-  fi
-  invalid_roles=$(layer_jq -r --argjson roles "$AGENT_ROLES" '
-    def invalid($at):
-      .agents | objects | select(has("roles")) | .roles
-      | if type != "object" or length == 0 then "\($at)agents.roles needs a nonempty role mapping"
-        else to_entries[] | .key as $role |
-          if ($roles | index($role)) == null then "\($at)agents.roles.\($role) names an unknown worker role"
-          else empty end
-        end;
-    invalid(""), (.profiles | objects | to_entries[] | .key as $p | .value | objects | invalid("profiles.\($p)."))')
-  [ -z "$invalid_roles" ] || stop 12 "$file: $invalid_roles"
-done
-
-# Keep private values out of argv. Pass YAML via stdin.
-layers() {
-  filter=$1
-  shift
-  printf '%s\n' "${global_data:-null}" "${repo_data:-null}" "${local_data:-null}" |
-    jq -n "$@" --slurpfile g "$global_input" --slurpfile r "$repo_input" --slurpfile l "$local_input" '
-      input as $yg | input as $yr | input as $yl
-      | ($g[0] // $yg) as $g | ($r[0] // $yr) as $r | ($l[0] // $yl) as $l | '"$filter"
-}
-
-if [ -n "$(layers '$r.defaultProfile // empty | strings' -r)" ]; then
-  echo "resolve-config: defaultProfile in $config selects nothing; only the global and repo-local files set a default profile" >&2
-fi
-
-case "${CI:-}" in
-true | 1 | yes) detected=ci ;;
-*) detected= ;;
+case $mode in
+  grant-evidence) checks="$checks refine write" ;;
+  forge) if [ "$implicit_write" = true ]; then checks="$checks write"; fi ;;
+esac
+facts='{}'
+case $mode:$committed_only in
+  detect:true) facts='{"verify":{},"docs.url":{},"pr.base":{},"language":{},"work.branch":{}}' ;;
+  forge:*|task-limits:*|attended:*|*:true) ;;
+  *) facts=$(detect) ;;
 esac
 
-if [ -n "${TITUSKIRCH_SKILLS_PROFILE:-}" ]; then
-  profile=$TITUSKIRCH_SKILLS_PROFILE source=env by=env
-elif [ -n "$detected" ]; then
-  profile=$detected source=ci by=ci
-else
-  profile=$(layers '$l.defaultProfile // empty | strings' -r) source="repo-local defaultProfile" by=local
-  if [ -z "$profile" ]; then
-    profile=$(layers '$g.defaultProfile // empty | strings' -r) source="global defaultProfile" by=global
-  fi
-fi
-
-if [ -n "$profile" ] &&
-  ! layers 'any($g, $r, $l; (. // {}).profiles // {} | has($p))' -e --arg p "$profile" >/dev/null; then
-  case $source in
-  env) no_profile ;;
-  ci) echo "resolve-config: no profile named '$profile'; using the base config" >&2 ;;
-  *) echo "resolve-config: the $source names no profile '$profile'; using the base config" >&2 ;;
-  esac
-  profile=
-fi
-[ -n "$profile" ] || by=
-
-legacy_forge() {
-  layers '
-    def named($file; $prefix; $active):
-      objects | to_entries[] | select(.key == "forge" or .key == "forgeHost")
-      | {file: $file, key: .key, path: ($prefix + [.key]), active: $active, value: .value};
-    def entries($file):
-      named($file; []; true),
-      (.profiles | objects | to_entries[] | .key as $name
-        | .value | named($file; ["profiles", $name]; $name == $profile));
-    [($r | entries($repo)), (if $repo_only then empty else $g | entries($global) end)]' \
-    -c --arg repo "$config" --arg global "$global" --arg profile "$profile" --argjson repo_only "$committed_only"
+# Classify retired keys before discarding them. Keep values off argv and
+# diagnostics. Holds are checked at the action boundary, including retries.
+resolve() {
+  printf '%s\n' "${data:-null}" "$facts" | jq -nr --slurpfile json "${input:-/dev/null}" \
+  --arg mode "$mode" --arg checks "$checks" --arg key "$key" --arg default "$default" \
+  --argjson attended "$attended" --argjson explicit "$committed_only" '
+  def present($p): (try (getpath($p[:-1]) | objects | has($p[-1])) catch false) // false;
+  def leaves: if type=="object" and length>0
+    then to_entries[] | .key as $k | .value | leaves | [$k]+. else [] end;
+  def note: (.+"\n") | stderr | empty;
+  def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
+  (input // $json[0] // {}) as $raw | input as $facts
+  | def retired:
+      . as $c
+      | def rule($action;$keys): $keys | split(" ")[] | split(".") as $p
+          | select($c | present($p)) | {action:$action,path:$p};
+      rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait"),
+      rule("launch";"agents launcher"),
+      ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
+        | .path as $p | select(($c | getpath($p) | type)!="boolean")),
+      rule("write";"attended"),
+      rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
+      rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
+      rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
+      rule("refine";"work.refine.scope grillWith"),
+      rule("release";"release.head release.base"),
+      rule("labels";"work.priorityLabels"),
+      (.work | objects | .labels | objects | to_entries[]
+       | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
+           else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
+             "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
+       | {action:"labels",path:["work","labels",.key]}),
+      (.maintainRepo | objects | .schedule | objects | to_entries[]
+       | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
+         "tituskirch-skills-setup","sync-manifest-links","write-agent-instructions","write-contributing",
+         "compact-readme","write-docs")|not))
+       | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
+      (rule("all";"profiles") | select($c.profiles!={})),
+      rule("";"forge forgeHost");
+    def bad_command: if type=="string" then test("[^[:space:]]")|not else true end;
+    (if ($raw|(.verify!=null and (.verify | bad_command)) or
+          any(.verifyTiers | arrays | .[]; .verify | bad_command) or
+          any(.mergeDeps | objects | .verify | select(.!=null); bad_command))
+      then "Verification command must be a nonblank string." | stop else empty end),
+    [$raw | retired] as $retired
+  | (reduce $retired[] as $r ({holds:{},notices:[]};
+      ($r.path|join(".")) as $name
+      | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
+  | ($checks | split(" ") | map(select(length>0))) as $actions
+  | ($migration.notices[] | "resolve-config: retired \(.) ignored; reconcile with tituskirch-skills-setup" | note),
+    ($migration.holds | to_entries[] | .key as $a
+      | ("HOLD \($a) for \(.value|join(", ")); reconcile with tituskirch-skills-setup")
+      | if ($actions | index("all") or index($a) or ($a=="all" and length>0))
+        then stop else "resolve-config: "+. | note end),
+    (
+    ($raw | delpaths([$retired[].path]) | del(.profiles) | if (.work|type)=="object" then del(.work.loop,.work.lock) else . end) as $repo
+    | if $mode=="forge" then
+        [$raw | to_entries[] | select(.key=="forge" or .key=="forgeHost")
+          | {file:"repo",key:.key,path:[.key],active:true,value:.value}]
+      elif $mode=="task-limits" then
+        def ceiling($p):
+          if $repo|present($p) then $repo|getpath($p)
+          | if type=="number" and .>0 and .==floor and isfinite then .
+            else "\($p|join(".")) must be a positive integer" | stop end
+          else null end;
+        {taskAllowance:ceiling(["taskAllowance"]),work:ceiling(["work","cap"]),
+         triageInbox:ceiling(["triageInbox","cap"]),mergeDeps:ceiling(["mergeDeps","cap"]),
+         disabled:[("work","triageInbox","mergeDeps") | select($repo[.]==false)]}
+      elif $mode=="attended" then $attended
+      else
+        ($facts | with_entries(.key as $k | ($k|split(".")) as $p
+          | select($repo[$p[0]]!=false)
+          | if ($k | IN("verify","docs.url","pr.base","language","work.branch"))
+              and ($repo|present($p)) and ($repo|getpath($p))!=null
+            then .value={value:($repo|getpath($p)),source:"repo"} elif $explicit then empty else . end)) as $resolved
+        | ($migration + {unresolved:[$resolved|to_entries[] | select(.value=={}) | .key]}) as $info
+        | (reduce ($resolved|to_entries[] | select(.value!={} and (.key|IN("toolchain","forge")|not))) as $r
+            ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
+        | ($explicit==false and $repo.work!=false and (($repo.issue | objects | .tracker | type=="string") // false)
+            and ($repo|present(["work","tracker"])|not)) as $inherit
+        | (if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
+        | if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
+          elif $mode=="config" then $out
+          elif $mode=="grant-evidence" then {config:$out,committed:$repo}
+          elif $mode=="get" then
+            (try ($out|getpath($key|split("."))) catch null)
+            | if .==null then $default | select(.!="")
+              else (if type=="array" then .[] else . end) | if type=="string" then . else tojson end end
+          else $info + {keys:[$out|leaves|select(length>0) as $p
+              | ($resolved[$p|join(".")].source // "repo") as $source
+              | {path:$p,layer:(if $source=="default" or $source=="repo" then $source else "detected" end)}
+              + (if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
+            + (if $mode=="with-provenance" then {config:$out} else {} end)
+          end
+      end)
+  '
 }
-
-if [ "$mode" = forge-legacy ]; then
-  legacy_forge
-  exit
-fi
-
-if [ "$mode" = forge ]; then
-  legacy=$(legacy_forge)
+if [ "$mode" != forge ]; then
+  resolve
+else
+  legacy=$(resolve)
   fail() {
     if [ -z "${notes-}" ]; then
       printf '%s\n' "$legacy" | jq -r '.[] |
@@ -919,102 +810,3 @@ if [ "$mode" = forge ]; then
       '. + {fingerprint:$fingerprint, role:$role, legacy:$legacy}'
   exit
 fi
-
-layers '
-  def integration_controls:
-    reduce $integrations[] as $i (.;
-      ($i.scope + [$i.old]) as $old | ($i.scope + [$i.new]) as $new
-      | if (getpath($i.scope) | objects | has($i.old)) // false then
-          setpath($new; getpath($old) == $i.skill)
-        elif (getpath($i.scope) | objects | has($i.new)) // false then
-          # Preserve refusals for interface 1.
-          setpath($old; if getpath($new) then $i.skill else false end)
-        else . end);
-  def body: (. // {}) | del(.profiles, .defaultProfile, .forge, .forgeHost) | integration_controls;
-  def fragment: (if $p == "" then {} else ((. // {}).profiles // {})[$p] // {} end) | del(.forge, .forgeHost) | integration_controls;
-  def leaves: if type == "object" and length > 0
-    then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
-  def has_path($path): reduce $path[] as $k ({ok: true, v: .};
-    if .ok and (.v | type) == "object" and (.v | has($k)) then {ok: true, v: .v[$k]} else {ok: false} end)
-    | .ok;
-  # Committed non-objects shield their children.
-  def held($committed): . as $v | reduce ($v | leaves | select(length > 0)) as $k ({};
-    if any(range(1; $k | length) as $i | $k[0:$i];
-        . as $a | $committed | has_path($a) and
-          (getpath($a) as $parent | ($parent | type) != "object" and
-            (($parent == false and $a[0] == "agents" and ($a | length) == 2 and
-              ($skill_roles | has($a[1]))) | not)))
-    then . else setpath($k; $v | getpath($k)) end);
-  def agent_paths:
-    .agents | objects | to_entries[] |
-    if .key == "roles" then .value | keys[] | ["agents", "roles", .]
-    else ["agents", .key] end;
-  # Profiles overlay their own layer.
-  def whole_agents: . as $all
-    | reduce ([$all[].v | agent_paths] | unique[]) as $path ($all;
-      ($all | map(select(.v | has_path($path))) | last.layer) as $from
-      | map(if .layer != $from and (.v | has_path($path)) then .v |= delpaths([$path]) else . end));
-  def personal_paths: . as $v | [$personal[] as $k | $v | select(has_path($k)) | $k];
-  def personal: . as $v | reduce personal_paths[] as $k ({}; setpath($k; $v | getpath($k)));
-  def limit_only($stage): type == "object" and length > 0
-    and (keys - (if $stage == "work" then ["cap","concurrency"] else ["cap"] end) == []);
-  ($r | body) as $repo_base
-  | ($repo_base * ($r | fragment)) as $committed
-  | ["work","triageInbox","mergeDeps"] as $stages
-  # A committed profile may replace its base opt-out. Limits alone
-  # must respect global opt-outs.
-  | ($stages | map(. as $stage | select($committed[$stage] | type == "object"
-      and ($repo_base[$stage] == false or (limit_only($stage) | not))))) as $enabled
-  | [ {layer: "global", profile: null, v: ($g | body | held($committed))},
-    {layer: "global", profile: $p, v: ($g | fragment | delpaths(personal_paths) | held($committed))},
-    {layer: "repo", profile: null, v: ($r | body)},
-    {layer: "local", profile: null, v: ($l | body | held($committed))},
-    {layer: "global", profile: $p, v: ($g | fragment | personal | held($committed))},
-    {layer: "repo", profile: $p, v: ($r | fragment)},
-    {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
-  | map(.profile |= (if . == "" then null else . end))
-  | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $layers
-  | reduce $layers[] as $source ({out: {}, sources: []};
-      .out as $prior
-      | ($source | reduce $stages[] as $stage (.;
-          if $prior[$stage] == false and ($enabled | index($stage) == null)
-              and (.v[$stage] | limit_only($stage))
-          then del(.v[$stage]) else . end)) as $next
-      | .out *= $next.v | .sources += [$next])
-  | .out as $written | .sources as $sources
-  | [$skill_roles | to_entries[] | ["agents", .key] as $skill | ["agents", "roles", .value] as $role
-      | select($written | (has_path($skill) | not) and has_path($role))
-      | {skill: $skill, role: $role}] as $inherited
-  | (reduce $inherited[] as $entry ($written; setpath($entry.skill; getpath($entry.role)))) as $out
-  | if $mode == "config" then $out
-    elif $mode == "task-limits" then
-      def ceiling($path):
-        [$layers[].v | select(has_path($path)) | getpath($path)]
-        | if all(.[]; type == "number" and . > 0 and . == floor)
-          then min
-          else error("\($path | join(".")) must be a positive integer")
-          end;
-      {taskAllowance: ceiling(["taskAllowance"]), work: ceiling(["work","cap"]),
-        triageInbox: ceiling(["triageInbox","cap"]), mergeDeps: ceiling(["mergeDeps","cap"]),
-        disabled: ($stages | map(select($out[.] == false)))}
-    elif $mode == "attended" then $out.attended != false
-    elif $mode == "get" then
-      ($key / ".") as $k
-      | (if $out | has_path($k) then $out | getpath($k) else null end)
-      | if . == null then $default | select(. != "")
-        else (if type == "array" then .[] else . end) | if type == "string" then . else tojson end end
-    else {
-      profile: (if $p == "" then null else $p end),
-      selectedBy: (if $by == "" then null else $by end),
-      keys: [$out | leaves | select(length > 0) as $k
-        | (($inherited[] | select(.skill == $k[:2]) | .role + $k[2:]) // $k) as $source
-        | {path: $k} + (if $source == $k then {} else {sourcePath: $source} end)
-          + ($sources | map(select(.v | has_path($source))) | last | {layer, profile})]
-    } | if $mode == "with-provenance" then . + {config: $out}
-        elif $mode == "grant-evidence" then . + {config: $out, committed: $committed,
-          global: (($g | body) * ($g | fragment))}
-        else . end
-    end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
-  --arg key "$key" --arg default "$default" --argjson personal "$PRIVATE_KEYS" \
-  --argjson integrations "$INTEGRATIONS" --argjson repo_only "$committed_only" \
-  --argjson skill_roles "$AGENT_SKILL_ROLES"

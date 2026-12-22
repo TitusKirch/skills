@@ -1,7 +1,6 @@
 ---
 name: write-docs
 metadata:
-  worker-role: reasoning
   summary: Writes feature pages, scaffolds docs trees and reconciles their structure in the TitusKirch docs format.
 description: Writes feature documentation and reconciles a project's docs/ tree in the TitusKirch format — scaffolds the tree when it is missing, adds a page to the right section, reconciles pages without rewriting prose, previewed before writing. For an architecture decision, use write-adr; for cleaning up the ADR log, use prune-adrs. Use when the user wants to write, add, scaffold or update documentation, document a feature, or says things like "write the docs", "add a docs page", "document this", "Doku schreiben", "docs aktualisieren". Also offer it once a feature has cleared review and final approval, to document the shipped result as pages.
 allowed-tools:

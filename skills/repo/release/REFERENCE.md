@@ -25,7 +25,7 @@ The workflow requires a managed PR to validate before tagging. On GitHub it supp
 
 ## Config
 
-`release.*` in the repo-root `.tituskirch-skills.json`, or `release: false` to disable the skill for the repo. Resolution per setting: **config → detected → built-in default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Every key, type, enum and default lives once in the repo-root [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) — the single source of truth.
+[Resolve](#reading-the-config) `release` with `--check release`. Stop on `release: false`. Check `--attended` separately. Promotion policy never supplies human confirmation for a default-branch merge or release.
 
 ```json
 {
@@ -43,7 +43,7 @@ The workflow requires a managed PR to validate before tagging. On GitHub it supp
 | `release.stages`  | Explicit ordered branch chain. The last stage cuts releases. See [Promotion chains](#promotion-chains) for the inferred route. |
 | `release.timeout` | Seconds to bound **each** wait (release PR appearing, checks finishing). Default: 600.                                         |
 
-Also reads `pr.base` (the integration target) and the shared root `language` (report wording), plus — read-only, and only for [Marking shipped](#marking-shipped) — `work.tracker`, `work.labels.{done,repo}` and `work.linear.{team,states.accepted,states.done}`. **Two of those inherit, and this skill inherits them the same way the work skills do:** `work.tracker` falls back to `issue.tracker` and `work.linear.team` to `issue.linear.team`. Reading them without the fallback would make a repo that declares Linear once, under `issue`, Linear to both work loops and not-Linear here — inert on exactly the repo the step was written for.
+Read `pr.base` and report in `language`. For [Marking shipped](#marking-shipped), read `work.tracker` (else `issue.tracker`), `work.labels.{accepted,repo}` and `work.linear.{team,states.accepted,states.done}`. The team falls back to `issue.linear.team`.
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
@@ -53,7 +53,7 @@ The tool grant covers scoped ref, tag, repository and PR reads, including `git d
 
 ### Reading the config
 
-Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD. Use the [schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Recheck the binding before reads and writes.
 
 - **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
 - **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
@@ -74,29 +74,22 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Non-zero exit** stops dependent work. Report the diagnostic.
 - **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
-- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
-- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
+- `--detect` reports values, sources and unresolved choices. Respect explicit refusals. Treat detection as advice. Ask only about material uncertainty. Missing verification cannot pass.
+- `--explain` shows sources and holds. Use `--repo DIR` for clone context, `--revision REV` to pin a commit and `--committed-only` for its explicit decisions. Only setup decodes legacy files with `--document`.
+- Before acting, repeat `--check ACTION` for each relevant hold scope (`work`, `launch`, `review`, `refine`, `labels`, `maintenance`, `release`, `merge`, `triage`, `verify`, `prune`, `docs` and `write` for mutations). Report any stop. Resolve retired decisions with setup.
 
 ### Attended or not
 
-**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
+Use `TITUSKIRCH_SKILLS_UNATTENDED=1` only on explicit instruction. Pass it to workers, retries and continuations. CI grants nothing. Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings before resuming.
 
-Wherever a skill acts "only after confirmation", unattended that means:
+Without an operator, report questions and skip unapproved actions. Unattended, announce the plan before proceeding on this entire allowlist within requested scope only.
 
-| The step would …                              | Unattended, the skill                                                                                  |
-| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
-| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
-| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
+- Scoped working-tree edits Git can restore and dependency-file updates.
+- Staging and committing the named changes after showing the plan.
 
-**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
+A preview stops at the plan. Ref deletion, destructive changes, history rewrites, foreign staged or shared work, ambiguous scope and tracker writes (including local files) are outside that list.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
-
-**Unattended outward actions require standing approval for the actual action, target and scope.** The `approved` label covers that issue's implementation push and hand-off. For config-based approval, verify the action and destination in the governing pushed repo config with `--committed-only`. Only refinement grants can also come from the global layer, within their explicit scope. Merging into the default branch and releasing always require a human.
-
-**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
+For outward actions require a verified grant for this action, target and scope. Check standing grants only in the governing pushed commit. Revalidate each item approval against destination and revision before its push and handoff. No personal grant transfers. Default-branch merges and releases always require a human. Report skips without queuing writes. Escalate only with independent authority.
 
 </skills-config>
 
@@ -453,16 +446,16 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 
 **It is inert unless every one of these holds**, and inert is the common case — the checks are cheap and none of them is a config error to report:
 
-| Condition                                                                           | Otherwise                                                                    |
-| :---------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| the merged edge's `base` **is** the repo's default branch                           | an earlier edge in a chain ships nothing yet — skip                          |
-| `work` is not `false`, and `work.tracker` (else `issue.tracker`) is `linear`        | GitHub has no workflow state to set — see below                              |
-| `work.linear.states.done` is mapped                                                 | the repo declined a shipped column — skip, and see the gap below             |
-| `work.linear.states.accepted` is mapped, **and** `work.labels.accepted` is a string | the candidate query has no discriminating filter left — skip, never widen it |
+| Condition                                                                          | Otherwise                                                                    |
+| :--------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
+| the merged edge's `base` **is** the repo's default branch                          | an earlier edge in a chain ships nothing yet — skip                          |
+| `work` is not `false`, and `work.tracker` (else `issue.tracker`) is `linear`       | GitHub has no workflow state to set — see below                              |
+| `work.linear.states.done` is mapped                                                | the repo declined a shipped column — skip, and see the gap below             |
+| `work.linear.states.accepted` is mapped and `ai: accepted` is enabled and verified | the candidate query has no discriminating filter left — skip, never widen it |
 
-List the team's issues in `work.linear.states.accepted` carrying `work.labels.accepted` and `work.labels.repo` (unless disabled). The tracker query survives a retry after the promoted commit range empties and catches work accepted after landing.
+Check `--check labels` and verify the team, state mappings, label opt-outs and repository scope before writing. List issues in `work.linear.states.accepted` carrying `ai: accepted` and the configured `work.labels.repo` where enabled. This query survives an empty promotion range and catches work accepted after landing.
 
-**A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its work is on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
+**Never widen this query.** Skip and report unreadable config, unresolved filters or a migration hold. `work.labels.accepted: false` disables the label. A `done`-only mapping lacks the accepted state. Either makes the sweep inert so that work still in progress, escalated, blocked or reopened cannot be marked shipped.
 
 **Then ask git whether each one actually shipped.** Read the issue and pull request comments as **Optional** `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, including author authority). If the binding or author evidence is unavailable, leave the issue accepted and report an unverifiable verdict. The newest verdict must open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head or its pull request's merge commit is on the default branch:
 
@@ -546,7 +539,7 @@ gh pr view --repo "$qualified" "$n" --json files --jq '.files[].path'
 | **opened by the release identity** | its `user.id` is a trusted one (below)                                                    |
 | **nothing but a release**          | every changed path is one the tool writes here (below). Any other path → stop and name it |
 
-**A trusted `user.id`** is in `trustedBots` read with `--revision <pushed release base SHA> --committed-only` under the selected profile, or opened the last merged release into this base. Otherwise stop and name the author.
+**A trusted `user.id`** is in `trustedBots` read with `--revision <pushed release base SHA> --committed-only`, or opened the last merged release into this base. Otherwise stop and name the author.
 
 **What the tool writes here** — [release tools](#release-tools): for release-please the manifest, a changelog, a version file or an `extra-files` entry of `release-please-config.json`; for release-me a component’s changelog or a `files` entry of `release-me.yaml`. For bumpthis, use the [effective plan](#bumpthis).
 

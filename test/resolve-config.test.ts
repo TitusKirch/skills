@@ -8,7 +8,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -41,6 +41,7 @@ test('forge resolution verifies an effective SSH remote against an authenticated
   const box = open(null);
   const bin = join(box.repo, 'bin');
   mkdirSync(bin);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   writeFileSync(
     join(bin, 'glab'),
     `#!/bin/sh
@@ -169,7 +170,7 @@ ${snippet(skill, 'close-approval')}`
 });
 
 describe('operation-scoped forge verification', () => {
-  const fixture = (profile = '') => {
+  const fixture = () => {
     const box = open(null);
     const bin = join(box.repo, 'bin');
     mkdirSync(bin);
@@ -189,8 +190,7 @@ describe('operation-scoped forge verification', () => {
       resolve(
         box,
         {
-          PATH: `${bin}:${process.env.PATH}`,
-          TITUSKIRCH_SKILLS_PROFILE: profile
+          PATH: `${bin}:${process.env.PATH}`
         },
         join(ROOT, 'scripts/resolve-config.sh'),
         args
@@ -274,25 +274,28 @@ describe('operation-scoped forge verification', () => {
     assert.equal(run('--forge', '--remote', 'origin').status, 16);
   });
 
-  test('legacy defaults and profiles are diagnosed without selecting a host or tracker', () => {
+  test('retired defaults are diagnosed without selecting a host or tracker', () => {
     const { box, git, run } = fixture();
     git('remote', 'add', 'origin', 'https://github.com/octo/base.git');
     const file = join(box.repo, '.tituskirch-skills.yaml');
     writeFileSync(
       file,
-      'forge: github\nforgeHost: null\nissue:\n  tracker: linear\nprofiles:\n  ci:\n    forgeHost: another.example.test\n'
+      'forge: github\nforgeHost: null\nissue:\n  tracker: linear\n'
     );
-    assert.deepEqual(parse(run().stdout), { issue: { tracker: 'linear' } });
+    snapshot(box);
+    assert.deepEqual(parse(run('--committed-only').stdout), {
+      issue: { tracker: 'linear' }
+    });
     const resolved = run('--forge', '--remote', 'origin');
     assert.equal(resolved.status, 0, resolved.stderr);
     assert.match(resolved.stderr, /forge matches; removable/);
     assert.match(resolved.stderr, /forgeHost previously unset/);
-    assert.match(resolved.stderr, /profiles.ci.forgeHost conflicts/);
     assert.equal(
       run('--forge', '--remote', 'origin', '--expect', resolved.stdout).status,
       0
     );
     writeFileSync(file, 'forgeHost: another.example.test\n');
+    snapshot(box);
     const checked = run(
       '--forge',
       '--remote',
@@ -307,7 +310,7 @@ describe('operation-scoped forge verification', () => {
       join(box.repo, '.tituskirch-skills.local.json'),
       '{"forge":"github"}'
     );
-    assert.equal(run().status, 13);
+    assert.equal(run().status, 0);
   });
 
   test('legacy forge hosts use the verified web scheme for migration and rechecks', async (t) => {
@@ -358,33 +361,25 @@ describe('operation-scoped forge verification', () => {
               join(box.repo, '.tituskirch-skills.json'),
               JSON.stringify({ forgeHost: legacy })
             );
+            snapshot(box);
             check(run, 'forgeHost', matches);
           }
         );
       }
-      await t.test(
-        `SSH origin with ${scheme} web evidence and an active profile`,
-        () => {
-          const { box, git, run } = fixture('ci');
-          stubProject(
-            box,
-            'github.com',
-            `${scheme}://github.com/${repository}`
-          );
-          git('remote', 'add', 'origin', ssh);
-          const file = join(box.repo, '.tituskirch-skills.json');
-          for (const [legacy, matches] of [
-            [`GITHUB.COM${defaultPort}`, true],
-            ['github.com:22', false]
-          ] as const) {
-            writeFileSync(
-              file,
-              JSON.stringify({ profiles: { ci: { forgeHost: legacy } } })
-            );
-            check(run, 'profiles.ci.forgeHost', matches);
-          }
+      await t.test(`SSH origin with ${scheme} web evidence`, () => {
+        const { box, git, run } = fixture();
+        stubProject(box, 'github.com', `${scheme}://github.com/${repository}`);
+        git('remote', 'add', 'origin', ssh);
+        const file = join(box.repo, '.tituskirch-skills.json');
+        for (const [legacy, matches] of [
+          [`GITHUB.COM${defaultPort}`, true],
+          ['github.com:22', false]
+        ] as const) {
+          writeFileSync(file, JSON.stringify({ forgeHost: legacy }));
+          snapshot(box);
+          check(run, 'forgeHost', matches);
         }
-      );
+      });
     }
 
     function stubProject(box: Sandbox, authority: string, web: string) {
@@ -439,137 +434,11 @@ esac
   });
 });
 
-test('legacy integration controls keep their meaning across profiles', () => {
-  const box = open(null);
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.json'),
-    JSON.stringify({
-      grillWith: null,
-      work: { diagnoseWith: 'diagnosing-bugs', resolveConflictsWith: false },
-      profiles: {
-        interactive: {
-          grillWith: 'grilling',
-          work: {
-            diagnoseWith: false,
-            resolveConflictsWith: 'resolving-merge-conflicts'
-          }
-        }
-      }
-    })
-  );
-  const base = resolve(box);
-  assert.equal(base.status, 0, base.stderr);
-  assert.deepEqual(parse(base.stdout), {
-    grillWith: null,
-    grilling: false,
-    work: {
-      diagnoseWith: 'diagnosing-bugs',
-      diagnosingBugs: true,
-      resolveConflictsWith: false,
-      resolveConflicts: false
-    }
-  });
-  assert.match(
-    base.stderr,
-    /work\.resolveConflictsWith.*work\.resolveConflicts.*false/
-  );
-  const profile = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'interactive' });
-  assert.equal(profile.status, 0, profile.stderr);
-  assert.deepEqual(parse(profile.stdout), {
-    grillWith: 'grilling',
-    grilling: true,
-    work: {
-      diagnoseWith: false,
-      diagnosingBugs: false,
-      resolveConflictsWith: 'resolving-merge-conflicts',
-      resolveConflicts: true
-    }
-  });
-});
-
-test('a standalone resolver applies the same profile to JSON or YAML', () => {
-  const json = open(null);
-  const yaml = open(null);
-  writeFileSync(
-    join(json.repo, '.tituskirch-skills.json'),
-    JSON.stringify({
-      work: false,
-      profiles: {
-        local: { verifyRefs: ['origin/main', 'origin/dev'], pr: null }
-      }
-    })
-  );
-  writeFileSync(
-    join(yaml.repo, '.tituskirch-skills.yaml'),
-    '# shared settings\nwork: false\nprofiles:\n  local:\n    verifyRefs: [origin/main, origin/dev]\n    pr: null\n'
-  );
-  const env = { TITUSKIRCH_SKILLS_PROFILE: 'local' };
-  for (const args of [
-    [],
-    ['--explain'],
-    ['--with-provenance'],
-    ['--attended'],
-    ['--get', 'work', '--default', 'true'],
-    ['--get', 'pr', '--default', 'fallback'],
-    ['--get', 'verifyRefs']
-  ]) {
-    const expected = resolve(json, env, json.resolver, args);
-    assert.equal(expected.status, 0, expected.stderr);
-    assert.deepEqual(resolve(yaml, env, yaml.resolver, args), expected);
-  }
-});
-
-test('a modern profile override produces the same refusal for older consumers', () => {
-  const box = open(null);
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.yaml'),
-    'work:\n  resolveConflictsWith: resolving-merge-conflicts\nprofiles:\n  ci:\n    work:\n      resolveConflicts: false\n'
-  );
-  for (const key of ['work.resolveConflicts', 'work.resolveConflictsWith']) {
-    const result = resolve(
-      box,
-      { TITUSKIRCH_SKILLS_PROFILE: 'ci' },
-      box.resolver,
-      ['--get', key]
-    );
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, 'false\n');
-  }
-});
-
-test('custom integration settings stop resolution even in inactive global profiles', () => {
-  const box = open(null);
-  const global = join(box.xdg, 'tituskirch-skills');
-  mkdirSync(global, { recursive: true });
-  const file = join(global, 'config.json');
-  for (const config of [
-    { grillWith: 'custom-provider' },
-    { profiles: { inactive: { work: { diagnoseWith: 'custom-provider' } } } }
-  ]) {
-    writeFileSync(file, JSON.stringify(config));
-    const result = resolve(box);
-    assert.equal(result.status, 14, result.stderr);
-    assert.equal(result.stdout, '');
-    assert.match(result.stderr, /choose .*: true .* or false/);
-    assert.doesNotMatch(result.stderr, /custom-provider/);
-  }
-  writeFileSync(
-    file,
-    '{"profiles":{"inactive":{"work":{"resolveConflictsWith":null,"resolveConflicts":true}}}}'
-  );
-  const conflict = resolve(box);
-  assert.equal(conflict.status, 14, conflict.stderr);
-  assert.equal(conflict.stdout, '');
-  assert.match(
-    conflict.stderr,
-    /profiles\.inactive\.work\.resolveConflictsWith conflicts with profiles\.inactive\.work\.resolveConflicts/
-  );
-});
-
 test('existing jq JSON input retains its scalar behavior before formatting', () => {
   const box = open(null);
   const json = '{"value":NaN}';
   writeFileSync(join(box.repo, '.tituskirch-skills.json'), json);
+  snapshot(box);
   const jq = spawnSync('jq', ['-e', '.value | type == "number"'], {
     input: json
   });
@@ -582,168 +451,6 @@ test('existing jq JSON input retains its scalar behavior before formatting', () 
   ]);
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.stdout, 'null\n');
-});
-
-test('committed docs presets still resolve in the base and a selected profile', () => {
-  const box = open(null, 'docs/write-docs');
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.yaml'),
-    'docs:\n  preset: cli\n  render: duxt\nprofiles:\n  api:\n    docs:\n      preset: service\n'
-  );
-  execFileSync('git', ['add', '.tituskirch-skills.yaml'], { cwd: box.repo });
-  execFileSync(
-    'git',
-    [
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.invalid',
-      'commit',
-      '-qm',
-      'Commit legacy docs presets'
-    ],
-    { cwd: box.repo }
-  );
-
-  const args = ['--committed-only', '--revision', 'HEAD', '--get', 'docs'];
-  const base = resolve(box, {}, box.resolver, args);
-  assert.equal(base.status, 0, base.stderr);
-  assert.deepEqual(parse(base.stdout), { preset: 'cli', render: 'duxt' });
-
-  const profile = resolve(
-    box,
-    { TITUSKIRCH_SKILLS_PROFILE: 'api' },
-    box.resolver,
-    args
-  );
-  assert.equal(profile.status, 0, profile.stderr);
-  assert.deepEqual(parse(profile.stdout), {
-    preset: 'service',
-    render: 'duxt'
-  });
-});
-
-test('retired docs settings remain readable and setup lists their raw paths', () => {
-  const box = open(null, 'docs/write-docs');
-  const path = join(box.repo, '.tituskirch-skills.yaml');
-  const original = [
-    '# Documentation settings',
-    'docs:',
-    '  # Keep the published URL',
-    '  url: https://docs.example.com/guide/',
-    '  render: duxt',
-    'profiles:',
-    '  external:',
-    '    docs:',
-    '      render: null',
-    '  disabled:',
-    '    docs: false',
-    ''
-  ].join('\n');
-  writeFileSync(path, original);
-
-  const expected = { url: 'https://docs.example.com/guide/' };
-  const enabled = (profile?: string) => {
-    const out = resolve(
-      box,
-      profile ? { TITUSKIRCH_SKILLS_PROFILE: profile } : {},
-      box.resolver,
-      ['--get', 'docs']
-    );
-    assert.equal(out.status, 0, out.stderr);
-    return JSON.parse(out.stdout) as unknown;
-  };
-  assert.deepEqual(enabled(), { ...expected, render: 'duxt' });
-  assert.deepEqual(enabled('external'), { ...expected, render: null });
-  assert.equal(enabled('disabled'), false);
-
-  const setup = readFileSync(
-    join(ROOT, 'skills/meta/tituskirch-skills-setup/REFERENCE.md'),
-    'utf8'
-  );
-  const filter = /### Retired docs settings[\s\S]*?```jq\n([\s\S]*?)```/.exec(
-    setup
-  )?.[1];
-  assert.ok(filter, 'setup publishes a read-only inventory recipe');
-  const inventory = () => {
-    const document = resolve(box, {}, box.resolver, ['--document', path]);
-    assert.equal(document.status, 0, document.stderr);
-    return execFileSync('jq', ['-c', filter], {
-      input: document.stdout,
-      encoding: 'utf8'
-    });
-  };
-  assert.equal(
-    inventory(),
-    '["docs","render"]\n["profiles","external","docs","render"]\n'
-  );
-  assert.equal(readFileSync(path, 'utf8'), original);
-
-  // The fixture applies only the separately approved line removals.
-  const approved = original
-    .replace('  render: duxt\n', '')
-    .replace('      render: null\n', '')
-    .replace('    docs:\n  disabled:', '    docs: {}\n  disabled:');
-  writeFileSync(path, approved);
-  assert.deepEqual(enabled(), expected);
-  assert.deepEqual(enabled('external'), expected);
-  assert.equal(enabled('disabled'), false);
-  assert.equal(inventory(), '');
-  assert.equal(readFileSync(path, 'utf8'), approved);
-});
-
-test('a revision without committed config still resolves clone-local verification refs', () => {
-  const box = open(null);
-  execFileSync(
-    'git',
-    [
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.invalid',
-      'commit',
-      '--allow-empty',
-      '-qm',
-      'No committed config'
-    ],
-    { cwd: box.repo }
-  );
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.yaml'),
-    'verify: echo uncommitted\nmergeDeps:\n  verify: echo uncommitted legacy\n'
-  );
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.local.json'),
-    '{"verifyRefs":["origin/main"]}'
-  );
-
-  const result = resolve(box, {}, box.resolver, [
-    '--revision',
-    'HEAD',
-    '--with-provenance'
-  ]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(parse(result.stdout), {
-    profile: null,
-    selectedBy: null,
-    keys: [{ path: ['verifyRefs'], layer: 'local', profile: null }],
-    config: { verifyRefs: ['origin/main'] }
-  });
-  const document = resolve(box, {}, box.resolver, [
-    '--document',
-    '--revision',
-    'HEAD'
-  ]);
-  assert.equal(document.status, 0, document.stderr);
-  assert.equal(document.stdout, '');
-  const approval = resolve(box, {}, box.resolver, [
-    '--committed-only',
-    '--with-provenance',
-    '--revision',
-    'HEAD'
-  ]);
-  assert.equal(approval.status, 0, approval.stderr);
-  assert.equal(approval.stdout, '');
 });
 
 test('a committed config is resolved in the format at its own revision', () => {
@@ -773,16 +480,17 @@ test('a committed config is resolved in the format at its own revision', () => {
 
   const read = (rev: string) =>
     resolve(box, {}, box.resolver, ['--revision', rev, '--with-provenance']);
-  const expected = {
-    profile: null,
-    selectedBy: null,
-    keys: [{ path: ['work'], layer: 'repo', profile: null }],
-    config: { work: false }
-  };
   for (const rev of [json, 'HEAD']) {
     const result = read(rev);
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(parse(result.stdout), expected);
+    assert.deepEqual(parse(result.stdout).config, {
+      work: false,
+      language: 'en'
+    });
+    assert.deepEqual(parse(result.stdout).keys, [
+      { path: ['work'], layer: 'repo' },
+      { path: ['language'], layer: 'default' }
+    ]);
   }
   git('add', '.');
   git('commit', '-qm', 'Conflicting config');
@@ -813,6 +521,7 @@ newline: "one\ntwo"
 ...`
   );
   const out = resolve(box, {}, box.resolver, [
+    '--document',
     '--repo',
     box.repo,
     '--format',
@@ -843,6 +552,7 @@ test('colons in comments after YAML list scalars are ignored', () => {
     join(box.repo, '.tituskirch-skills.yml'),
     'verifyRefs:\n  - origin/dev # note: integration branch\n  - origin/main\t# note:\n'
   );
+  snapshot(box);
   const out = resolve(box, {}, box.resolver, ['--get', 'verifyRefs']);
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.stdout, 'origin/dev\norigin/main\n');
@@ -898,11 +608,14 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
   ];
   function check(source: string, reason: RegExp, probes: string[][]) {
     writeFileSync(file, source);
+    snapshot(box);
     for (const args of probes) {
       const out = resolve(box, {}, box.resolver, args);
       assert.equal(out.status, 12, out.stderr || source);
       assert.equal(out.stdout, '');
-      assert.ok(out.stderr.includes(`repo config ${file}:`));
+      assert.ok(
+        out.stderr.includes(`repo config HEAD:.tituskirch-skills.yml:`)
+      );
       assert.match(out.stderr, reason);
       assert.doesNotMatch(out.stderr, /secret-value/);
       assert.match(
@@ -915,223 +628,15 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
   for (const [source, reason] of syntax) check(source, reason, [[]]);
 });
 
-test('mixed layers preserve whole agents, profile provenance and private limits', () => {
-  const box = open(null);
-  const global = join(box.xdg, 'tituskirch-skills');
-  mkdirSync(global, { recursive: true });
-  writeFileSync(
-    join(global, 'config.yaml'),
-    'attended: true\nagents:\n  implement-issue:\n    hard: global-worker\n'
-  );
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.json'),
-    '{"work":false,"profiles":{"laptop":{"pr":null}}}'
-  );
-  const local = join(box.repo, '.tituskirch-skills.local.yml');
-  writeFileSync(
-    local,
-    'defaultProfile: laptop\nagents:\n  implement-issue:\n    run: local-worker\nprofiles:\n  laptop:\n    attended: false\n    work:\n      concurrency: 2\n'
-  );
-  const mixed = resolve(box, {}, box.resolver, ['--with-provenance']);
-  assert.equal(mixed.status, 0, mixed.stderr);
-  assert.deepEqual(parse(mixed.stdout), {
-    profile: 'laptop',
-    selectedBy: 'local',
-    keys: [
-      { path: ['attended'], layer: 'local', profile: 'laptop' },
-      {
-        path: ['agents', 'implement-issue', 'run'],
-        layer: 'local',
-        profile: null
-      },
-      { path: ['work'], layer: 'repo', profile: null },
-      { path: ['pr'], layer: 'repo', profile: 'laptop' }
-    ],
-    config: {
-      attended: false,
-      work: false,
-      agents: { 'implement-issue': { run: 'local-worker' } },
-      pr: null
-    }
-  });
-  writeFileSync(local, 'work:\n  refine:\n    append: true\n');
-  const refused = resolve(box);
-  assert.equal(refused.status, 13);
-  assert.equal(refused.stdout, '');
-  assert.match(
-    refused.stderr,
-    /local config .*\.local\.yml may not set work\.refine\.append/
-  );
-  writeFileSync(local, 'attended: false\n');
-  execFileSync('git', ['add', local], { cwd: box.repo });
-  const tracked = resolve(box);
-  assert.equal(tracked.status, 13);
-  assert.match(tracked.stderr, /\.local\.yml is tracked by git/);
-});
-
-test('a same-layer conflict names all files before settings can be used', () => {
-  const box = open(null);
-  const global = join(box.xdg, 'tituskirch-skills');
-  mkdirSync(global, { recursive: true });
-  for (const ext of ['json', 'yaml', 'yml']) {
-    writeFileSync(join(global, `config.${ext}`), '{}');
-  }
-  const args = ['--get', 'attended', '--default', 'true'];
-  const result = resolve(box, {}, box.resolver, args);
-  assert.equal(result.status, 12);
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /conflicting global config files/);
-  for (const ext of ['json', 'yaml', 'yml'])
-    assert.ok(result.stderr.includes(join(global, `config.${ext}`)));
-  rmSync(global, { recursive: true });
-  writeFileSync(join(box.repo, '.tituskirch-skills.yml'), '{}');
-  const noJq = resolve(box, { PATH: pathWithoutJq(box) }, box.resolver, args);
-  assert.equal(noJq.status, 10);
-  assert.equal(noJq.stdout, '');
-  assert.match(noJq.stderr, /jq is not installed/);
-});
-
-describe('profile selection', () => {
-  test('no profile selected leaves the base config alone', () => {
-    const box = open('with-profiles.json');
-    const out = parse(resolve(box).stdout);
-    assert.equal((out.work as Record<string, unknown>).branch, 'branch:dev');
-    assert.deepEqual(out.release, { promote: 'auto' });
-  });
-
-  test('TITUSKIRCH_SKILLS_PROFILE selects the overlay', () => {
-    const box = open('with-profiles.json');
-    const out = parse(resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'ci' }).stdout);
-    assert.equal((out.work as Record<string, unknown>).branch, 'worktree');
-    assert.equal(out.release, false, 'a profile can disable a skill');
-  });
-
-  test('CI=true selects the ci profile', () => {
-    const box = open('with-profiles.json');
-    const out = parse(resolve(box, { CI: 'true' }).stdout);
-    assert.equal((out.work as Record<string, unknown>).branch, 'worktree');
-  });
-
-  test('CI=false does NOT select it — a non-empty value is not a truthy one', () => {
-    const box = open('with-profiles.json');
-    const out = parse(resolve(box, { CI: 'false' }).stdout);
-    assert.equal((out.work as Record<string, unknown>).branch, 'branch:dev');
-  });
-
-  test('an explicit profile beats CI detection', () => {
-    const box = open('with-profiles.json');
-    const out = parse(
-      resolve(box, { CI: 'true', TITUSKIRCH_SKILLS_PROFILE: 'audit' }).stdout
-    );
-    assert.equal((out.work as Record<string, unknown>).branch, 'branch:dev');
-    assert.deepEqual(out.commit, { scopeVocab: ['only-this'] });
-  });
-
-  test('an explicitly named unknown profile fails with exit 11, and says so', () => {
-    const box = open('with-profiles.json');
-    const run = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'typo' });
-    assert.equal(run.status, 11);
-    assert.equal(
-      run.stdout,
-      '',
-      'no base config leaks out as if it were the overlay'
-    );
-    assert.match(run.stderr, /names no profile 'typo'/);
-  });
-
-  for (const args of [
-    [],
-    ['--explain'],
-    ['--attended'],
-    ['--get', 'work.branch', '--default', 'worktree']
-  ])
-    test(`no config file defines the named profile either (${args[0] ?? 'plain'})`, () => {
-      const box = open(null);
-      const run = resolve(
-        box,
-        { TITUSKIRCH_SKILLS_PROFILE: 'unattended' },
-        box.resolver,
-        args
-      );
-      assert.equal(run.status, 11, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.match(run.stderr, /names no profile 'unattended'/);
-      // Nothing was named: the empty variable and a detected ci stay without a config.
-      const unnamed: Record<string, string>[] = [
-        { TITUSKIRCH_SKILLS_PROFILE: '' },
-        { CI: 'true' }
-      ];
-      for (const env of unnamed)
-        assert.equal(resolve(box, env, box.resolver, args).status, 0);
-    });
-
-  test('a detected ci the config does not define degrades to the base, and says so', () => {
-    const box = open('minimal.json');
-    const run = resolve(box, { CI: 'true' });
-    assert.equal(run.status, 0);
-    assert.deepEqual(parse(run.stdout), { language: 'de' });
-    assert.match(run.stderr, /no profile named 'ci'/);
-  });
-});
-
-describe('merge semantics', () => {
-  test('objects merge recursively — siblings survive', () => {
-    const box = open('with-profiles.json');
-    const out = parse(resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'ci' }).stdout);
-    const work = out.work as Record<string, unknown>;
-    const labels = work.labels as Record<string, unknown>;
-    assert.equal(labels.approved, 'ci: queued', 'overlay wins');
-    assert.equal(
-      labels.awaitingReview,
-      'ai: awaiting review',
-      'untouched sibling survives'
-    );
-    assert.equal(labels.accepted, 'ai: accepted');
-    assert.equal(work.cap, 10, 'untouched key in the same section survives');
-  });
-
-  test('arrays are replaced, never concatenated', () => {
-    const box = open('with-profiles.json');
-    const out = parse(
-      resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'audit' }).stdout
-    );
-    assert.deepEqual((out.commit as Record<string, unknown>).scopeVocab, [
-      'only-this'
-    ]);
-  });
-
-  test('an explicit null sets null rather than deleting the key', () => {
-    const box = open('with-profiles.json');
-    const out = parse(
-      resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'audit' }).stdout
-    );
-    assert.ok('verify' in out, 'the key is still present');
-    assert.equal(out.verify, null);
-  });
-
-  test('profiles never appear in the resolved output', () => {
-    const box = open('with-profiles.json');
-    const envs: Record<string, string>[] = [
-      {},
-      { TITUSKIRCH_SKILLS_PROFILE: 'ci' }
-    ];
-    for (const env of envs) {
-      assert.equal('profiles' in parse(resolve(box, env).stdout), false);
-    }
-  });
-
-  test('a config without profiles resolves to itself', () => {
-    const box = open('minimal.json');
-    assert.deepEqual(parse(resolve(box).stdout), { language: 'de' });
-  });
-});
-
 describe('exit codes — the difference between "nothing to do" and "broken"', () => {
-  test('no config at all is exit 0 with no output, not an error', () => {
+  test('an unborn repository has safe defaults', () => {
     const box = open(null);
     const run = resolve(box);
     assert.equal(run.status, 0);
-    assert.equal(run.stdout.trim(), '');
+    assert.deepEqual(parse(run.stdout), {
+      language: 'en',
+      work: { branch: 'worktree' }
+    });
   });
 
   for (const args of [[], ['--explain'], ['--get', 'verify'], ['--attended']])
@@ -1151,28 +656,15 @@ describe('exit codes — the difference between "nothing to do" and "broken"', (
       assert.match(run.stderr, /^ +Linux: .*apt-get install jq/m);
     });
 
-  for (const layer of ['global', 'local'])
-    test(`a ${layer} file alone needs jq too`, () => {
-      const box = open(null);
-      const dir = join(box.xdg, 'tituskirch-skills');
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(
-        layer === 'global'
-          ? join(dir, 'config.json')
-          : join(box.repo, '.tituskirch-skills.local.json'),
-        '{"attended":false}'
-      );
-      assert.equal(resolve(box, { PATH: pathWithoutJq(box) }).status, 10);
-    });
-
   // jq.exe ends its lines in CRLF unless it is told -b, which jq 1.6 on Linux does not know.
   for (const binary of [true, false])
-    test(`a jq that writes CRLF ${binary ? 'resolves a private config like any other' : 'and has no -b is called without it'}`, () => {
+    test(`a jq that writes CRLF ${binary ? 'uses binary mode' : 'and has no -b is called without it'}`, () => {
       const box = open(null);
       writeFileSync(
         join(box.repo, '.tituskirch-skills.json'),
         '{"work":{"branch":"branch:dev"}}'
       );
+      snapshot(box);
       if (binary)
         writeFileSync(
           join(box.repo, '.tituskirch-skills.local.json'),
@@ -1203,17 +695,11 @@ exit $status
           box.resolver,
           ['--get', key]
         );
-      if (binary) assert.equal(get('work.concurrency').stdout, '2\n');
+      if (binary) assert.equal(get('work.concurrency').stdout, '');
       const branch = get('work.branch');
       assert.equal(branch.status, 0, branch.stderr);
       assert.equal(branch.stdout.trim(), 'branch:dev');
     });
-
-  test('no config at all needs no jq', () => {
-    const box = open(null);
-    const run = resolve(box, { PATH: pathWithoutJq(box) });
-    assert.deepEqual(run, { status: 0, stdout: '', stderr: '' });
-  });
 
   // The message is all a reader gets: nothing beside the script lists the codes.
   const stops: [
@@ -1224,19 +710,14 @@ exit $status
     [10, '{}', (box) => ({ PATH: pathWithoutJq(box) })],
     [11, '{}', () => ({ TITUSKIRCH_SKILLS_PROFILE: 'typo' })],
     [12, '[]', () => ({})],
-    [13, '{}', () => ({})],
     [14, '{"work":{"labels":{"done":"x"}}}', () => ({})]
   ];
   for (const [status, config, env] of stops)
     test(`exit ${status} says what it means and that the run stops`, () => {
       const box = open(null);
       writeFileSync(join(box.repo, '.tituskirch-skills.json'), config);
-      if (status === 13)
-        writeFileSync(
-          join(box.repo, '.tituskirch-skills.local.json'),
-          '{"verify":"true"}'
-        );
-      const run = resolve(box, env(box));
+      snapshot(box);
+      const run = resolve(box, env(box), box.resolver, ['--check', 'labels']);
       assert.equal(run.status, status, run.stderr);
       assert.equal(run.stdout, '');
       assert.match(
@@ -1276,6 +757,7 @@ exit $status
     test(`${name} is exit 12 with no output, not an absent config`, () => {
       const box = open(null);
       writeFileSync(join(box.repo, '.tituskirch-skills.json'), content);
+      snapshot(box);
       const run = resolve(box);
       assert.equal(run.status, 12, run.stderr);
       assert.equal(run.stdout, '');
@@ -1288,194 +770,23 @@ exit $status
       join(box.repo, '.tituskirch-skills.json'),
       '\n\n  {"verify":"pnpm verify"}\n\n'
     );
-    const run = resolve(box);
+    snapshot(box);
+    const run = resolve(box, {}, box.resolver, ['--committed-only']);
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), { verify: 'pnpm verify' });
   });
 });
 
-// The lifecycle keys were renamed with no release accepting both. A config still using
-// an old key would otherwise resolve cleanly, and every skill would read the new key as
-// absent and fall back to a default string the tracker may not have.
-describe('a renamed work.labels key', () => {
-  const renamed: [old: string, now: string][] = [
-    ['ready', 'approved'],
-    ['working', 'implementing'],
-    ['reviewRequested', 'awaitingReview'],
-    ['needsHuman', 'escalated'],
-    ['done', 'accepted']
-  ];
-  for (const [old, now] of renamed)
-    test(`work.labels.${old} is exit 14, naming work.labels.${now}`, () => {
-      const box = open(null);
-      writeFileSync(
-        join(box.repo, '.tituskirch-skills.json'),
-        JSON.stringify({ work: { labels: { [old]: 'ai: x' } } })
-      );
-      const run = resolve(box);
-      assert.equal(run.status, 14, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.match(
-        run.stderr,
-        new RegExp(`work\\.labels\\.${old} .*work\\.labels\\.${now}\\b`)
-      );
-    });
-
-  test('an old key inside a profile fails too, whether selected or not', () => {
-    const box = open(null);
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({
-        work: { labels: { approved: 'ai: approved' } },
-        profiles: { ci: { work: { labels: { done: 'ci: done' } } } }
-      })
-    );
-    const run = resolve(box);
-    assert.equal(run.status, 14, run.stderr);
-    assert.match(
-      run.stderr,
-      /profiles\.ci\.work\.labels\.done .*profiles\.ci\.work\.labels\.accepted\b/
-    );
-  });
-
-  test('the new keys, and work: false, resolve as before', () => {
-    const box = open(null);
-    const labels = Object.fromEntries(renamed.map(([, now]) => [now, now]));
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({ work: { labels }, profiles: { off: { work: false } } })
-    );
-    const run = resolve(box);
-    assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(parse(run.stdout), { work: { labels } });
-  });
-});
-
-// The skills renamed with no release accepting both names. A config keying a worker or a
-// schedule entry by an old name would otherwise resolve cleanly, and the skill reading the
-// new key would run as if the entry were absent.
-describe('a skill keyed under its old name', () => {
-  const keyed: [at: string[], old: string, now: string][] = [
-    [['agents'], 'work-implement', 'implement-issue'],
-    [['agents'], 'work-review', 'review-issue']
-  ];
-  const nest = (at: string[], leaf: unknown): unknown =>
-    at.reduceRight<unknown>((v, k) => ({ [k]: v }), leaf);
-  for (const [at, old, now] of keyed)
-    test(`${at.join('.')}.${old} is exit 14, an unknown skill naming ${now}`, () => {
-      const box = open(null);
-      writeFileSync(
-        join(box.repo, '.tituskirch-skills.json'),
-        JSON.stringify(nest(at, { [old]: { days: 7 } }))
-      );
-      const run = resolve(box);
-      assert.equal(run.status, 14, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.match(
-        run.stderr,
-        new RegExp(`${at.join('\\.')}\\.${old} .*unknown skill.*\\b${now}\\b`)
-      );
-    });
-
-  test('an old name inside a profile fails too, whether selected or not', () => {
-    const box = open(null);
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({
-        profiles: { ci: { agents: { 'work-review': { run: 'x' } } } }
-      })
-    );
-    const run = resolve(box);
-    assert.equal(run.status, 14, run.stderr);
-    assert.match(
-      run.stderr,
-      /profiles\.ci\.agents\.work-review .*unknown skill.*\breview-issue\b/
-    );
-  });
-
-  for (const old of [
-    'tituskirch-skills-config',
-    'configure-tituskirch-skills'
-  ]) {
-    const newName = 'tituskirch-skills-setup';
-    for (const [layer, at] of [
-      ['repo', ['agents']],
-      ['repo', ['maintainRepo', 'schedule']],
-      ['global', ['agents']],
-      ['local', ['agents']]
-    ] as const) {
-      for (const profile of [[], ['profiles', 'ci']]) {
-        const path = [...profile, ...at];
-        test(`${layer} ${[...path, old].join('.')} names ${newName} directly`, () => {
-          const box = open(null);
-          const global = join(box.xdg, 'tituskirch-skills');
-          mkdirSync(global, { recursive: true });
-          const file = {
-            repo: join(box.repo, '.tituskirch-skills.json'),
-            global: join(global, 'config.json'),
-            local: join(box.repo, '.tituskirch-skills.local.json')
-          }[layer];
-          const entry =
-            at[0] === 'agents' ? { run: 'private-value' } : { days: 7 };
-          writeFileSync(file, JSON.stringify(nest(path, { [old]: entry })));
-          const run = resolve(box);
-          assert.equal(run.status, 14, run.stderr);
-          assert.equal(run.stdout, '');
-          assert.ok(
-            run.stderr.includes(`${file}: ${[...path, old].join('.')}`)
-          );
-          assert.match(
-            run.stderr,
-            /unknown skill .* was renamed to tituskirch-skills-setup\b/
-          );
-          assert.doesNotMatch(run.stderr, /private-value/);
-        });
-      }
-    }
-
-    test(`a private YAML profile names the replacement for ${old} without leaking values`, () => {
-      const box = open(null);
-      const file = join(box.repo, '.tituskirch-skills.local.yaml');
-      writeFileSync(
-        file,
-        `profiles:\n  later:\n    agents:\n      ${old}:\n        run: private-value\n`
-      );
-      const run = resolve(box);
-      assert.equal(run.status, 14, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.ok(run.stderr.includes(`${file}: profiles.later.agents.${old}`));
-      assert.match(run.stderr, /was renamed to tituskirch-skills-setup\b/);
-      assert.doesNotMatch(run.stderr, /private-value/);
-    });
-  }
-
-  test('the new names, and maintainRepo: false, resolve as before', () => {
-    const box = open(null);
-    const config = {
-      agents: { 'implement-issue': { run: 'x' }, 'review-issue': { run: 'y' } },
-      maintainRepo: {
-        schedule: { 'tituskirch-skills-setup': { days: 7 } }
-      },
-      profiles: { off: { maintainRepo: false } }
-    };
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify(config)
-    );
-    const run = resolve(box);
-    assert.equal(run.status, 0, run.stderr);
-    const { profiles: _, ...base } = config;
-    assert.deepEqual(parse(run.stdout), base);
-  });
-});
-
-// One key, read by the script: a skill names the key and its documented default, and never
-// has to know how jq spells a missing value.
 describe('--get reads one key', () => {
   const config = {
-    work: { branch: 'branch:dev', cap: 0, parallel: false, feedback: null },
+    work: {
+      branch: 'branch:dev',
+      cap: 5,
+      diagnosingBugs: false,
+      feedback: null
+    },
     commit: { scopeVocab: ['api', 'web app'], scopes: [] },
-    agents: { 'review-issue': { run: 'codex:x@high' } },
+    issue: { local: { dir: 'items' } },
     release: false
   };
   const box = open(null);
@@ -1483,6 +794,7 @@ describe('--get reads one key', () => {
     join(box.repo, '.tituskirch-skills.json'),
     JSON.stringify(config)
   );
+  snapshot(box);
   const get = (key: string, ...rest: string[]) => {
     const run = resolve(box, {}, box.resolver, ['--get', key, ...rest]);
     assert.equal(run.status, 0, run.stderr);
@@ -1491,16 +803,16 @@ describe('--get reads one key', () => {
 
   test('a set value wins over the default, whatever its type', () => {
     assert.equal(get('work.branch', '--default', 'worktree'), 'branch:dev\n');
-    assert.equal(get('work.cap', '--default', '5'), '0\n');
+    assert.equal(get('work.cap', '--default', '8'), '5\n');
     assert.equal(
-      get('agents.review-issue'),
-      '{"run":"codex:x@high"}\n',
+      get('issue.local'),
+      '{"dir":"items"}\n',
       'an object is one line of JSON'
     );
   });
 
   test('false is an answer, and only an absent or null key takes the default', () => {
-    assert.equal(get('work.parallel', '--default', 'true'), 'false\n');
+    assert.equal(get('work.diagnosingBugs', '--default', 'true'), 'false\n');
     assert.equal(get('release', '--default', 'on'), 'false\n');
     assert.equal(get('work.labels.approved', '--default', 'ai: x'), 'ai: x\n');
     assert.equal(get('work.feedback', '--default', 'issue'), 'issue\n');
@@ -1517,37 +829,10 @@ describe('--get reads one key', () => {
     assert.equal(get('commit.scopes', '--default', 'auto'), '');
   });
 
-  test('it reads the resolved config, profile and --repo included', () => {
-    const profiled = open('with-profiles.json');
-    const read = (env: Record<string, string>, args: string[] = []) =>
-      resolve(profiled, env, profiled.resolver, [
-        '--get',
-        'work.branch',
-        ...args
-      ]).stdout;
-    assert.equal(read({}), 'branch:dev\n');
-    assert.equal(read({ CI: 'true' }), 'worktree\n');
-    assert.equal(read({ CI: 'true' }, ['--repo', profiled.repo]), 'worktree\n');
-  });
-
-  test('without a config file the default is the answer, with or without jq', () => {
-    const bare = open(null);
-    const envs: Record<string, string>[] = [{}, { PATH: pathWithoutJq(bare) }];
-    for (const env of envs) {
-      const run = resolve(bare, env, bare.resolver, [
-        '--get',
-        'work.branch',
-        '--default',
-        'worktree'
-      ]);
-      assert.equal(run.status, 0, run.stderr);
-      assert.equal(run.stdout, 'worktree\n');
-    }
-  });
-
   test('a config that does not resolve prints no default', () => {
     const broken = open(null);
     writeFileSync(join(broken.repo, '.tituskirch-skills.json'), '[]');
+    snapshot(broken);
     const run = resolve(broken, {}, broken.resolver, [
       '--get',
       'work.branch',
@@ -1562,6 +847,10 @@ describe('--get reads one key', () => {
   // nothing, which reads as a repo without a config.
   for (const args of [
     ['--get'],
+    ['--repo'],
+    ['--replace-layer', 'repo'],
+    ['--check', 'oops'],
+    ['--forge-legacy'],
     ['--get', 'work.branch', '--default'],
     ['--default', 'x'],
     ['--gett', 'work.branch'],
@@ -1580,6 +869,7 @@ describe('installed in isolation', () => {
     // The copy has no repo root above it, so anything reaching outside the skill
     // folder would fail here — which is the whole point of the arrangement.
     const box = open('with-profiles.json', 'repo/atomic-commit');
+    snapshot(box);
     const run = resolve(box);
     assert.equal(run.status, 0);
     assert.equal(parse(run.stdout).language, 'en');
@@ -1593,9 +883,11 @@ describe('installed in isolation', () => {
       'docs/write-docs',
       'meta/tituskirch-skills-setup'
     ];
-    const results = paths.map(
-      (p) => resolve(open('with-profiles.json', p), { CI: 'true' }).stdout
-    );
+    const results = paths.map((p) => {
+      const box = open('with-profiles.json', p);
+      snapshot(box);
+      return resolve(box, { CI: 'true' }).stdout;
+    });
     const first = results[0];
     assert.ok(first, 'at least one skill must resolve');
     for (const out of results) {
@@ -1647,18 +939,22 @@ describe('the recipe in the config block', () => {
       join(box.repo, '.tituskirch-skills.json'),
       '{"work":{"branch":"branch:dev"},"attended":false}'
     );
+    snapshot(box);
     assert.equal(
       follow(box).stdout,
-      '{"work":{"branch":"branch:dev"},"attended":false}branch:devtrue\n'
+      '{"work":{"branch":"branch:dev"},"language":"en"}branch:devtrue\n'
     );
     assert.equal(
       follow(box, {}, 'work.cap').stdout,
-      '{"work":{"branch":"branch:dev"},"attended":false}thedefaulttrue\n'
+      '{"work":{"branch":"branch:dev"},"language":"en"}thedefaulttrue\n'
     );
   });
 
   test('takes the defaults where the repo has no config', () => {
-    assert.equal(follow(open(null)).stdout, '{}thedefaulttrue\n');
+    assert.equal(
+      follow(open(null)).stdout,
+      '{"language":"en","work":{"branch":"worktree"}}worktreetrue\n'
+    );
   });
 
   test('ends with the resolver’s status and message where it stops', () => {
@@ -1666,7 +962,7 @@ describe('the recipe in the config block', () => {
     const run = follow(box, { TITUSKIRCH_SKILLS_PROFILE: 'typo' });
     assert.equal(run.status, 11);
     assert.equal(run.stdout, '');
-    assert.match(run.stderr, /names no profile 'typo'/);
+    assert.match(run.stderr, /unset TITUSKIRCH_SKILLS_PROFILE/);
   });
 });
 
@@ -1686,16 +982,23 @@ describe('the gate recipe reads verifyRefs', () => {
     config?: string,
     jq = true,
     node = 'v22.14.0',
-    local?: string
+    local?: string,
+    detectable = true
   ) => {
     const box = open(null);
+    if (detectable)
+      writeFileSync(
+        join(box.repo, 'package.json'),
+        '{"scripts":{"test":"node --test"}}'
+      );
     if (config !== undefined)
       writeFileSync(join(box.repo, '.tituskirch-skills.json'), config);
+    snapshot(box);
     if (local !== undefined)
       writeFileSync(join(box.repo, '.tituskirch-skills.local.json'), local);
     writeFileSync(
       join(box.skill, 'templates', 'verify-run.sh'),
-      'echo ran\nwhile [ $# -gt 0 ]; do [ "$1" != --ref ] || echo "$2"; shift; done\n'
+      '#!/bin/sh\n# skill-capability: verify-run 1\necho ran\nwhile [ $# -gt 0 ]; do [ "$1" != --ref ] || echo "$2"; shift; done\n'
     );
     const script = [
       'skill=$1',
@@ -1752,7 +1055,17 @@ describe('the gate recipe reads verifyRefs', () => {
     for (const config of ['{}', '{"verifyRefs":null}', '{"verifyRefs":[]}'])
       assert.equal(refs(config), 'ran\n', config);
     assert.equal(refs(), 'ran\n', 'no config file');
-    assert.equal(refs(undefined, false), 'ran\n', 'no config file, no jq');
+    assert.equal(gate(undefined, false).status, 10);
+  });
+
+  test('no command and no detected project checks cannot produce a pass', () => {
+    const result = gate('{}', true, 'v22.14.0', undefined, false);
+    assert.equal(result.status, 3, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(
+      result.stderr,
+      /gate unavailable: no project verification command/
+    );
   });
 
   test('a Node version nobody filled in stops before the runner', () => {
@@ -1761,15 +1074,15 @@ describe('the gate recipe reads verifyRefs', () => {
     assert.equal(run.stdout, '');
   });
 
-  test('the gate uses repo-local refs, including an explicit empty override', () => {
+  test('the gate ignores repo-local refs, including an explicit empty override', () => {
     const config = '{"verifyRefs":["origin/main"]}';
     const run = gate(config, true, 'v22.14.0', '{"verifyRefs":["origin/dev"]}');
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(run.stdout, 'ran\norigin/dev\nrepo-local\n');
+    assert.equal(run.stdout, 'ran\norigin/main\n');
 
     const cleared = gate(config, true, 'v22.14.0', '{"verifyRefs":[]}');
     assert.equal(cleared.status, 0, cleared.stderr);
-    assert.equal(cleared.stdout, 'ran\nrepo-local\n');
+    assert.equal(cleared.stdout, 'ran\norigin/main\n');
   });
 });
 
@@ -1784,6 +1097,7 @@ describe('--attended answers whether a human is there', () => {
         join(box.repo, '.tituskirch-skills.json'),
         JSON.stringify(config)
       );
+    snapshot(box);
     return resolve(box, env(box), box.resolver, ['--attended']);
   };
   const answer = (...args: Parameters<typeof attended>) => {
@@ -1799,23 +1113,6 @@ describe('--attended answers whether a human is there', () => {
     assert.equal(answer({ language: 'de' }), 'true\n', 'absent is attended');
   });
 
-  test('no config at all is attended, with or without jq', () => {
-    assert.equal(answer(undefined), 'true\n');
-    assert.equal(
-      answer(undefined, (box) => ({ PATH: pathWithoutJq(box) })),
-      'true\n'
-    );
-  });
-
-  test('a profile cannot switch attendance', () => {
-    const config = { profiles: { unattended: { attended: false } } };
-    assert.equal(
-      answer(config, () => ({ TITUSKIRCH_SKILLS_PROFILE: 'unattended' })),
-      'true\n'
-    );
-    assert.equal(answer(config), 'true\n');
-  });
-
   // Attended is the one answer that has an unattended session wait for input nobody gives.
   test('a config that cannot be read answers nothing instead of attended', () => {
     const unread = attended({ attended: false }, (box) => ({
@@ -1829,9 +1126,7 @@ describe('--attended answers whether a human is there', () => {
   });
 });
 
-// The global layer supplies defaults. The repo-local layer is restricted to
-// designated keys, and committed reads provide independent approval evidence.
-describe('private layers', () => {
+describe('private settings and approval evidence', () => {
   const writeGlobal = (box: Sandbox, config: unknown) => {
     const dir = join(box.xdg, 'tituskirch-skills');
     mkdirSync(dir, { recursive: true });
@@ -1842,9 +1137,6 @@ describe('private layers', () => {
       join(repo, '.tituskirch-skills.local.json'),
       JSON.stringify(config)
     );
-  const work = (out: Record<string, unknown>) =>
-    out.work as Record<string, unknown>;
-
   test('external review clears bots only from the governing repository allowlist', () => {
     const skill = join(ROOT, 'skills/repo/review-external-pr');
     const reference = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
@@ -1879,8 +1171,8 @@ describe('private layers', () => {
     };
     const bots = [{ id: 123, login: 'test[bot]' }];
     writeGlobal(box, { trust: { test: 'manual' }, trustedBots: bots });
-    const without = commit({ profiles: { audit: {} } });
-    const withBot = commit({ profiles: { audit: { trustedBots: bots } } });
+    const without = commit({});
+    const withBot = commit({ trustedBots: bots });
     const review = (governing: string) =>
       spawnSync(
         'sh',
@@ -1894,7 +1186,6 @@ describe('private layers', () => {
           env: {
             PATH: process.env.PATH ?? '',
             XDG_CONFIG_HOME: box.xdg,
-            TITUSKIRCH_SKILLS_PROFILE: 'audit',
             ...checkoutRuntime(skill),
             skill,
             governing,
@@ -1911,1091 +1202,59 @@ describe('private layers', () => {
     assert.equal(allowed.status, 0, allowed.stderr);
   });
 
-  test('global project defaults yield to committed values across profiles', () => {
+  test('even malformed or tracked personal files and dirty grants cannot change the committed evidence', () => {
     const box = open(null);
-    writeGlobal(box, {
-      pr: { base: 'global' },
-      verify: 'global-check',
-      futureKey: true,
-      profiles: {
-        audit: {
-          work: { cap: 3 },
-          pr: false,
-          verify: 'audit',
-          verifyRefs: ['origin/main']
-        }
-      }
-    });
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      '{"work":false,"pr":{"base":"dev"},"profiles":{"audit":{"pr":{"language":"de"},"verifyRefs":null}}}'
-    );
-    const run = resolve(
-      box,
-      { TITUSKIRCH_SKILLS_PROFILE: 'audit' },
-      box.resolver,
-      ['--with-provenance']
-    );
-    assert.equal(run.status, 0, run.stderr);
-    const { config, keys } = parse(run.stdout);
-    assert.deepEqual(config, {
-      pr: { base: 'dev', language: 'de' },
-      verify: 'audit',
-      futureKey: true,
-      work: false,
-      verifyRefs: null
-    });
-    assert.ok(Array.isArray(keys));
-    assert.deepEqual(
-      keys.find((key) => key.path[0] === 'verify'),
-      {
-        path: ['verify'],
-        layer: 'global',
-        profile: 'audit'
-      }
-    );
-    const repoOnly = resolve(
-      box,
-      { TITUSKIRCH_SKILLS_PROFILE: 'audit' },
-      box.resolver,
-      ['--committed-only']
-    );
-    assert.equal(repoOnly.status, 0, repoOnly.stderr);
-    assert.deepEqual(parse(repoOnly.stdout), {
-      pr: { base: 'dev', language: 'de' },
-      work: false,
-      verifyRefs: null
-    });
-  });
-
-  test('later layers win: global, then repo, then repo-local', () => {
-    const box = open('minimal.json');
-    writeGlobal(box, { work: { concurrency: 2 }, attended: false });
-    assert.equal(work(parse(resolve(box).stdout)).concurrency, 2);
-
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({ language: 'de', work: { concurrency: 3, cap: 4 } })
-    );
-    let out = parse(resolve(box).stdout);
-    assert.equal(work(out).concurrency, 3, 'the repo beats the global file');
-    assert.equal(out.attended, false, 'an untouched global key survives');
-
-    writeLocal(box, { work: { concurrency: 5 } });
-    out = parse(resolve(box).stdout);
-    assert.equal(work(out).concurrency, 5, 'the repo-local file beats both');
-    assert.equal(work(out).cap, 4, 'a committed sibling survives');
-    assert.equal(out.language, 'de');
-  });
-
-  test('a global file alone resolves, without any committed config', () => {
-    const box = open(null);
-    writeGlobal(box, { attended: false });
-    const run = resolve(box);
-    assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(parse(run.stdout), { attended: false });
-  });
-
-  test('a clone can supply the refs its verification gate needs', () => {
-    const box = open(null);
-    writeLocal(box, { verifyRefs: ['origin/main'] });
-    const run = resolve(box);
-    assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(parse(run.stdout), { verifyRefs: ['origin/main'] });
-  });
-
-  test('the effective refs and their provenance come from the same resolution', () => {
-    const box = open(null);
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({ verifyRefs: ['origin/main'] })
-    );
-    writeLocal(box, {
-      profiles: {
-        audit: { verifyRefs: ['origin/dev'] },
-        empty: { verifyRefs: [] },
-        clear: { verifyRefs: null }
-      }
-    });
-
-    for (const [profile, refs, layer] of [
-      ['', ['origin/main'], 'repo'],
-      ['audit', ['origin/dev'], 'local'],
-      ['empty', [], 'local'],
-      ['clear', null, 'local']
-    ] as const) {
-      const run = resolve(
-        box,
-        { TITUSKIRCH_SKILLS_PROFILE: profile },
-        box.resolver,
-        ['--with-provenance']
-      );
-      assert.equal(run.status, 0, run.stderr);
-      assert.deepEqual(parse(run.stdout), {
-        config: { verifyRefs: refs },
-        profile: profile || null,
-        selectedBy: profile ? 'env' : null,
-        keys: [{ path: ['verifyRefs'], layer, profile: profile || null }]
-      });
-    }
-  });
-
-  test('a malformed repo-local verifyRefs list is a config error, even in an unused profile', () => {
-    const box = open(null);
-    for (const value of [
-      'origin/main',
-      [''],
-      ['-x'],
-      ['origin/main', 'origin/main'],
-      [null],
-      ['main\n'],
-      ['HEAD~1']
-    ]) {
-      writeLocal(box, { profiles: { unused: { verifyRefs: value } } });
-      const run = resolve(box);
-      assert.equal(run.status, 12, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.match(run.stderr, /profiles\.unused\.verifyRefs/);
-    }
-  });
-
-  const undesignated: [config: unknown, path: string][] = [
-    [{ verify: 'true' }, 'verify'],
-    [{ trustedBots: [] }, 'trustedBots'],
-    [{ trust: {} }, 'trust'],
-    [{ verifyTiers: [] }, 'verifyTiers'],
-    [{ mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
-    [{ work: {} }, 'work'],
-    [{ notAKey: 1 }, 'notAKey'],
-    [{ profiles: { ci: { verify: 'true' } } }, 'profiles.ci.verify'],
-    [{ work: { concurrency: { extra: 1 } } }, 'work.concurrency.extra'],
-    [{ agents: 'claude:opus@high' }, 'agents'],
-    [{ agents: [{ run: 'x' }] }, 'agents.0.run'],
-    [
-      { profiles: { ci: { work: { concurrency: { extra: 1 } } } } },
-      'profiles.ci.work.concurrency.extra'
-    ],
-    [{ work: { concurrency: [{ extra: 1 }] } }, 'work.concurrency.0.extra'],
-    [
-      { profiles: { ci: { work: { concurrency: [{ extra: 1 }] } } } },
-      'profiles.ci.work.concurrency.0.extra'
-    ],
-    [{ profiles: [{}] }, 'profiles.0'],
-    [{ $schema: { extra: 1 } }, '$schema.extra'],
-    [{ profiles: { ci: { $schema: 'x' } } }, 'profiles.ci.$schema']
-  ];
-  for (const [config, path] of undesignated)
-    test(`a repo-local file setting ${path} is rejected with its path and layer`, () => {
-      const box = open('with-profiles.json');
-      writeLocal(box, config);
-      const run = resolve(box);
-      assert.equal(run.status, 13, run.stderr);
-      assert.equal(run.stdout, '', 'nothing resolves past a rejected layer');
-      assert.ok(
-        run.stderr.includes('local config'),
-        `names the layer: ${run.stderr}`
-      );
-      assert.ok(run.stderr.includes(path), `names the path: ${run.stderr}`);
-    });
-
-  test('global profile fragments must be mappings without profile metadata', () => {
-    const box = open(null);
-    for (const profiles of [
-      [{}],
-      { ci: false },
-      { ci: { defaultProfile: 'x' } }
-    ]) {
-      writeGlobal(box, { profiles });
-      const run = resolve(box);
-      assert.equal(run.status, 12, run.stderr);
-      assert.match(run.stderr, /global profiles must be mappings/);
-    }
-  });
-
-  describe('the launcher and the agents of a private layer', () => {
-    const pair = ['claude:a@high', 'codex:b@high'];
-    const commit = (box: ReturnType<typeof open>, config: unknown) =>
-      writeFileSync(
-        join(box.repo, '.tituskirch-skills.json'),
-        JSON.stringify(config)
-      );
-
-    test('a skill inherits its whole role with provenance unless it has its own entry', () => {
-      const box = open(null);
-      writeGlobal(box, {
-        agents: {
-          roles: { routine: { run: 'claude:global' } },
-          'compact-readme': { run: 'codex:exception' }
-        }
-      });
-      commit(box, { agents: { roles: { routine: { run: 'claude:repo' } } } });
-      writeLocal(box, {
-        agents: { 'sync-manifest-links': false },
-        profiles: {
-          p: { agents: { roles: { routine: { run: 'codex:local' } } } }
-        }
-      });
-      const result = resolve(
-        box,
-        { TITUSKIRCH_SKILLS_PROFILE: 'p' },
-        box.resolver,
-        ['--with-provenance']
-      );
-      assert.equal(result.status, 0, result.stderr);
-      const { config, keys } = JSON.parse(result.stdout) as {
-        config: { agents: Record<string, unknown> };
-        keys: { path: string[] }[];
-      };
-      assert.deepEqual(config.agents['tituskirch-skills-setup'], {
-        run: 'codex:local'
-      });
-      assert.deepEqual(config.agents['compact-readme'], {
-        run: 'codex:exception'
-      });
-      assert.equal(config.agents['sync-manifest-links'], false);
-      assert.deepEqual(
-        keys.find((key) => key.path[1] === 'tituskirch-skills-setup'),
-        {
-          path: ['agents', 'tituskirch-skills-setup', 'run'],
-          sourcePath: ['agents', 'roles', 'routine', 'run'],
-          layer: 'local',
-          profile: 'p'
-        }
-      );
-    });
-
-    test('role assignments match all twelve legacy assignments in each layer and profile', () => {
-      const box = open(null);
-      const pair = ['claude:first', 'claude:second@high'];
-      const roles = {
-        implement: { run: pair[0], hard: pair[1] },
-        review: { run: 'codex:review' },
-        refine: { consensus: pair, rounds: [1, 2] },
-        routine: { run: 'claude:routine' },
-        reasoning: { run: 'codex:reasoning@medium' },
-        dependencies: { escalate: pair },
-        design: { consensus: pair, rounds: 3 }
-      };
-      const legacy = {
-        'implement-issue': roles.implement,
-        'review-issue': roles.review,
-        'refine-issue': roles.refine,
-        'tituskirch-skills-setup': roles.routine,
-        'compact-readme': roles.routine,
-        'sync-manifest-links': roles.routine,
-        'write-contributing': roles.routine,
-        'write-agent-instructions': roles.reasoning,
-        'write-docs': roles.reasoning,
-        'merge-deps': roles.dependencies,
-        'update-deps': roles.dependencies,
-        'design-brand': roles.design
-      };
-      for (const [layer, write] of [
-        ['global', writeGlobal],
-        ['repo', commit],
-        ['local', writeLocal]
-      ] as const) {
-        for (const profile of [null, 'p']) {
-          for (const launcher of ['hc', 'builtin']) {
-            const env: Record<string, string> = profile
-              ? { TITUSKIRCH_SKILLS_PROFILE: profile }
-              : {};
-            const wrap = (agents: unknown) =>
-              profile
-                ? { profiles: { [profile]: { launcher, agents } } }
-                : { launcher, agents };
-            const read = () => {
-              const result = resolve(box, env, box.resolver, [
-                '--with-provenance'
-              ]);
-              assert.equal(result.status, 0, result.stderr);
-              return JSON.parse(result.stdout) as {
-                config: { agents: Record<string, unknown>; launcher: string };
-                keys: {
-                  path: string[];
-                  sourcePath?: string[];
-                  layer: string;
-                  profile: string | null;
-                }[];
-              };
-            };
-            write(box, wrap(legacy));
-            const original = read();
-            write(box, wrap({ roles }));
-            const inherited = read();
-            assert.equal(inherited.config.launcher, original.config.launcher);
-            assert.deepEqual(inherited.config.agents, { roles, ...legacy });
-            for (const path of original.keys
-              .map(({ path }) => path)
-              .filter(([root]) => root === 'agents')) {
-              const entry = inherited.keys.find(
-                ({ path: k }) => k.join('.') === path.join('.')
-              );
-              assert.ok(entry?.sourcePath);
-              assert.equal(
-                entry.sourcePath.slice(0, 2).join('.'),
-                'agents.roles'
-              );
-              assert.equal(entry.layer, layer);
-              assert.equal(entry.profile, profile);
-            }
-          }
-        }
-        write(box, {});
-      }
-    });
-
-    test('role entries replace across files and overlay within a file', () => {
-      const box = open(null);
-      writeGlobal(box, {
-        agents: {
-          roles: { implement: { run: 'claude:global', hard: 'claude:hard' } }
-        }
-      });
-      commit(box, {
-        agents: { roles: { implement: { run: 'claude:repo' } } },
-        profiles: {
-          p: { agents: { roles: { implement: { hard: 'claude:profile' } } } }
-        }
-      });
-      const effective = (env = {}) =>
-        JSON.parse(resolve(box, env, box.resolver).stdout).agents[
-          'implement-issue'
-        ];
-      assert.deepEqual(effective(), { run: 'claude:repo' });
-      assert.deepEqual(effective({ TITUSKIRCH_SKILLS_PROFILE: 'p' }), {
-        run: 'claude:repo',
-        hard: 'claude:profile'
-      });
-    });
-
-    test('a higher layer can replace a committed opt-out with a skill worker', () => {
-      const box = open(null);
-      commit(box, { agents: { 'review-issue': false } });
-      writeLocal(box, { agents: { 'review-issue': { run: 'codex:local' } } });
-      const result = resolve(box);
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(JSON.parse(result.stdout).agents['review-issue'], {
-        run: 'codex:local'
-      });
-    });
-
-    test('a legacy no-effect escalation remains explicit and blocks role inheritance', () => {
-      const box = open(null);
-      writeGlobal(box, { agents: { 'write-docs': { escalate: pair } } });
-      commit(box, { agents: { roles: { reasoning: { run: 'claude:role' } } } });
-      const result = resolve(box);
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(JSON.parse(result.stdout).agents['write-docs'], {
-        escalate: pair
-      });
-      assert.deepEqual(
-        JSON.parse(result.stdout).agents['write-agent-instructions'],
-        { run: 'claude:role' }
-      );
-    });
-
-    test('malformed role assignments retain their provenance beside a legacy escalation', () => {
-      for (const reasoning of [{ escalate: pair }, false, null]) {
-        const box = open(null);
-        writeGlobal(box, { agents: { 'write-docs': { escalate: pair } } });
-        const configFile = {
-          profiles: { p: { agents: { roles: { reasoning } } } }
-        };
-        if (reasoning === null) commit(box, configFile);
-        else writeLocal(box, configFile);
-        const result = resolve(
-          box,
-          { TITUSKIRCH_SKILLS_PROFILE: 'p' },
-          box.resolver,
-          ['--with-provenance']
-        );
-        assert.equal(result.status, 0, result.stderr);
-        const { config, keys } = JSON.parse(result.stdout);
-        assert.deepEqual(config.agents['write-docs'], { escalate: pair });
-        assert.deepEqual(config.agents['write-agent-instructions'], reasoning);
-        const suffix = reasoning ? ['escalate'] : [];
-        assert.deepEqual(
-          keys.find(
-            ({ path }: { path: string[] }) =>
-              path[1] === 'write-agent-instructions'
-          ),
-          {
-            path: ['agents', 'write-agent-instructions', ...suffix],
-            sourcePath: ['agents', 'roles', 'reasoning', ...suffix],
-            layer: reasoning === null ? 'repo' : 'local',
-            profile: 'p'
-          }
-        );
-      }
-    });
-
-    test('an unknown role is reported with its source even in an inactive profile', () => {
-      const box = open(null);
-      writeLocal(box, {
-        profiles: {
-          p: { agents: { roles: { typo: { run: 'claude:worker' } } } }
-        }
-      });
-      const result = resolve(box);
-      assert.equal(result.status, 12, result.stderr);
-      assert.equal(result.stdout, '');
-      assert.match(
-        result.stderr,
-        /\.local\.json: profiles\.p\.agents\.roles\.typo names an unknown worker role/
-      );
-    });
-
-    test('reach every repo that names none', () => {
-      const box = open('minimal.json');
-      const agents = {
-        'refine-issue': { consensus: pair },
-        'implement-issue': { run: 'claude:a@high', hard: 'claude:b@high' }
-      };
-      writeGlobal(box, { launcher: 'hc', agents });
-      const out = parse(resolve(box).stdout);
-      assert.equal(out.launcher, 'hc');
-      assert.deepEqual(out.agents, agents);
-    });
-
-    test('an entry comes whole from the last file that sets it', () => {
-      const box = open('minimal.json');
-      commit(box, {
-        agents: { 'refine-issue': { run: 'claude:repo@high' } }
-      });
-      writeGlobal(box, {
-        agents: {
-          'refine-issue': { consensus: pair },
-          'review-issue': { run: 'codex:b@high' }
-        }
-      });
-      assert.deepEqual(parse(resolve(box).stdout).agents, {
-        'refine-issue': { run: 'claude:repo@high' },
-        'review-issue': { run: 'codex:b@high' }
-      });
-
-      writeLocal(box, { agents: { 'refine-issue': { consensus: pair } } });
-      assert.deepEqual(parse(resolve(box).stdout).agents, {
-        'refine-issue': { consensus: pair },
-        'review-issue': { run: 'codex:b@high' }
-      });
-    });
-
-    test('a profile still overlays the entry of its own file, and is explained so', () => {
-      const box = open('minimal.json');
-      commit(box, {
-        agents: { 'implement-issue': { run: 'claude:repo@high' } },
-        profiles: {
-          p: { agents: { 'implement-issue': { hard: 'claude:hard@high' } } }
-        }
-      });
-      writeLocal(box, {
-        defaultProfile: 'p',
-        agents: { 'implement-issue': { run: 'claude:local@high' } }
-      });
-      assert.deepEqual(parse(resolve(box).stdout).agents, {
-        'implement-issue': { run: 'claude:repo@high', hard: 'claude:hard@high' }
-      });
-      const { keys } = JSON.parse(
-        resolve(box, {}, box.resolver, ['--explain']).stdout
-      ) as { keys: { path: string[]; layer: string }[] };
-      assert.deepEqual(
-        keys
-          .filter((k) => k.path[0] === 'agents')
-          .map((k) => [k.path.at(-1), k.layer]),
-        [
-          ['run', 'repo'],
-          ['hard', 'repo']
-        ]
-      );
-    });
-
-    test('a renamed skill is refused there too', () => {
-      const box = open('minimal.json');
-      writeGlobal(box, { agents: { 'work-review': { run: 'codex:b@high' } } });
-      const run = resolve(box);
-      assert.equal(run.status, 14, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.match(
-        run.stderr,
-        /config\.json: agents\.work-review .*review-issue/
-      );
-    });
-  });
-
-  test('a private key never switches a committed work: false back on', () => {
-    const box = open('minimal.json');
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({ language: 'de', work: false })
-    );
-    writeGlobal(box, { work: { concurrency: 2 } });
-    writeLocal(box, { work: { concurrency: 3 } });
-    assert.equal(parse(resolve(box).stdout).work, false, 'from a base layer');
-
-    writeLocal(box, {
-      defaultProfile: 'fast',
-      profiles: { fast: { work: { concurrency: 8 } } }
-    });
-    assert.equal(
-      parse(resolve(box).stdout).work,
-      false,
-      'from a private profile fragment'
-    );
-
-    const explained = JSON.parse(
-      resolve(box, {}, box.resolver, ['--explain']).stdout
-    ) as { keys: { path: string[]; layer: string }[] };
-    assert.deepEqual(
-      explained.keys.find((k) => k.path.join('.') === 'work'),
-      { path: ['work'], layer: 'repo', profile: null },
-      'the committed value is the one explained'
-    );
-  });
-
-  test('private limits preserve the committed stage decisions', () => {
-    const box = open('minimal.json');
-    for (const enabled of [false, true]) {
-      const base = enabled
-        ? { work: { parallel: true }, triageInbox: { comment: true } }
-        : { work: false, triageInbox: false };
-      writeFileSync(
-        join(box.repo, '.tituskirch-skills.json'),
-        JSON.stringify({
-          ...base,
-          profiles: {
-            capped: { work: { cap: 2 }, triageInbox: { cap: 2 } },
-            configured: {
-              work: { parallel: false },
-              triageInbox: { comment: false }
-            }
-          }
-        })
-      );
-      for (const profile of ['', 'capped', 'configured']) {
-        for (const cap of [false, true]) {
-          for (const concurrency of [false, true]) {
-            const localCap = cap ? { cap: 1 } : {};
-            const localConcurrency = concurrency ? { concurrency: 3 } : {};
-            writeLocal(box, {
-              ...(cap || concurrency
-                ? { work: { ...localCap, ...localConcurrency } }
-                : {}),
-              ...(cap ? { triageInbox: localCap } : {})
-            });
-            const env = { TITUSKIRCH_SKILLS_PROFILE: profile };
-            const name = JSON.stringify({ enabled, profile, cap, concurrency });
-            const config = parse(resolve(box, env).stdout);
-            const limits = parse(
-              resolve(box, env, box.resolver, ['--task-limits']).stdout
-            );
-            const profileCap = profile === 'capped' ? { cap: 2 } : {};
-            const work =
-              profile === 'configured'
-                ? { parallel: false }
-                : enabled
-                  ? base.work
-                  : {};
-            const triageInbox =
-              profile === 'configured'
-                ? { comment: false }
-                : enabled
-                  ? base.triageInbox
-                  : {};
-            const disabled = !enabled && profile === '';
-            assert.deepEqual(
-              {
-                work: config.work,
-                triageInbox: config.triageInbox,
-                disabled: limits.disabled
-              },
-              {
-                work: disabled
-                  ? false
-                  : {
-                      ...work,
-                      ...localCap,
-                      ...localConcurrency,
-                      ...profileCap
-                    },
-                triageInbox: disabled
-                  ? false
-                  : { ...triageInbox, ...localCap, ...profileCap },
-                disabled: disabled ? ['work', 'triageInbox'] : []
-              },
-              name
-            );
-          }
-        }
-      }
-    }
-  });
-
-  test('a private file may carry $schema for its editor', () => {
-    const box = open('minimal.json');
-    writeLocal(box, {
-      $schema:
-        'https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json',
-      attended: false
-    });
-    assert.equal(resolve(box).status, 0);
-  });
-
-  test('a repo-local key with an empty name is rejected and shown', () => {
-    const box = open('minimal.json');
-    writeLocal(box, { '': 1 });
-    const run = resolve(box);
-    assert.equal(run.status, 13, run.stderr);
-    assert.equal(run.stdout, '');
-    assert.match(run.stderr, /may not set ""/);
-  });
-
-  test('a private file that is not one object is exit 12, naming it', () => {
-    const box = open('minimal.json');
-    writeFileSync(join(box.repo, '.tituskirch-skills.local.json'), '[]');
-    const run = resolve(box);
-    assert.equal(run.status, 12);
-    assert.match(
-      run.stderr,
-      /tituskirch-skills\.local\.json is not one JSON object/
-    );
-  });
-
-  test('a tracked repo-local file is rejected', () => {
-    const box = open('minimal.json');
-    writeLocal(box, { attended: false });
-    execFileSync('git', ['add', '-f', '.tituskirch-skills.local.json'], {
-      cwd: box.repo
-    });
-    const run = resolve(box);
-    assert.equal(run.status, 13, run.stderr);
-    assert.equal(run.stdout, '');
-    assert.match(run.stderr, /tracked/);
-  });
-
-  describe('profiles across layers', () => {
-    test('a private layer may define a profile and select it by default', () => {
-      const box = open('minimal.json');
-      writeLocal(box, {
-        defaultProfile: 'fast',
-        profiles: { fast: { work: { concurrency: 8 } } }
-      });
-      const out = parse(resolve(box).stdout);
-      assert.equal(work(out).concurrency, 8);
-      assert.ok(!('defaultProfile' in out), 'defaultProfile is dropped');
-      assert.ok(!('profiles' in out), 'profiles is dropped');
-    });
-
-    test('the repo-local default beats the global one', () => {
-      const box = open('with-profiles.json');
-      writeGlobal(box, { defaultProfile: 'ci' });
-      assert.equal(
-        work(parse(resolve(box).stdout)).branch,
-        'worktree',
-        'the global default selects a committed profile'
-      );
-      writeLocal(box, { defaultProfile: 'unattended' });
-      const out = parse(resolve(box).stdout);
-      assert.equal(out.attended, false);
-      assert.equal(work(out).branch, 'branch:dev');
-    });
-
-    test('the environment and CI detection beat a private default', () => {
-      const box = open('with-profiles.json');
-      writeLocal(box, { defaultProfile: 'unattended' });
-      const env = parse(
-        resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'audit' }).stdout
-      );
-      assert.ok(!('attended' in env));
-      assert.equal(env.verify, null);
-      const ci = parse(resolve(box, { CI: 'true' }).stdout);
-      assert.ok(!('attended' in ci));
-      assert.equal(work(ci).branch, 'worktree');
-    });
-
-    test('definitions merge by name, and the selected profile applies once, last', () => {
-      const box = open('with-profiles.json');
-      writeGlobal(box, { profiles: { ci: { work: { concurrency: 1 } } } });
-      writeLocal(box, {
-        work: { concurrency: 2 },
-        profiles: { ci: { work: { concurrency: 3 } } }
-      });
-      const out = parse(resolve(box, { CI: 'true' }).stdout);
-      assert.equal(
-        work(out).branch,
-        'worktree',
-        'the committed fragment applies'
-      );
-      assert.equal(
-        work(out).concurrency,
-        3,
-        'the repo-local fragment wins the merge by name, over every base layer'
-      );
-
-      writeLocal(box, { work: { concurrency: 2 } });
-      assert.equal(
-        work(parse(resolve(box, { CI: 'true' }).stdout)).concurrency,
-        1,
-        'a global fragment still lands after the repo-local base'
-      );
-    });
-
-    test('a private default naming no profile falls back to the base, with a notice', () => {
-      const box = open('with-profiles.json');
-      writeGlobal(box, { defaultProfile: 'gone' });
-      const run = resolve(box);
-      assert.equal(run.status, 0, run.stderr);
-      assert.equal(work(parse(run.stdout)).branch, 'branch:dev');
-      assert.match(run.stderr, /'gone'/);
-    });
-
-    test('an undefined name in the environment stays an error', () => {
-      const box = open('with-profiles.json');
-      writeLocal(box, { defaultProfile: 'ci' });
-      const run = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'gone' });
-      assert.equal(run.status, 11);
-      assert.equal(run.stdout, '');
-    });
-
-    test('a profile a private layer defines satisfies the environment variable', () => {
-      const box = open('minimal.json');
-      writeGlobal(box, { profiles: { mine: { attended: false } } });
-      const run = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'mine' });
-      assert.equal(run.status, 0, run.stderr);
-      assert.equal(parse(run.stdout).attended, false);
-    });
-  });
-
-  describe('explain', () => {
-    test('reports per leaf key the winning layer and profile, and no values', () => {
-      const box = open('with-profiles.json');
-      writeGlobal(box, { attended: true });
-      writeLocal(box, {
-        work: { concurrency: 4 },
-        profiles: { ci: { work: { concurrency: 6 } } }
-      });
-      const run = resolve(box, { CI: 'true' }, box.resolver, ['--explain']);
-      assert.equal(run.status, 0, run.stderr);
-      const out = JSON.parse(run.stdout) as {
-        profile: string | null;
-        selectedBy: string | null;
-        keys: { path: string[]; layer: string; profile: string | null }[];
-      };
-      assert.equal(out.profile, 'ci');
-      assert.equal(out.selectedBy, 'ci');
-      const at = (path: string) =>
-        out.keys.find((k) => k.path.join('.') === path);
-      assert.deepEqual(at('work.concurrency'), {
-        path: ['work', 'concurrency'],
-        layer: 'local',
-        profile: 'ci'
-      });
-      assert.deepEqual(at('work.branch'), {
-        path: ['work', 'branch'],
-        layer: 'repo',
-        profile: 'ci'
-      });
-      assert.deepEqual(at('work.cap'), {
-        path: ['work', 'cap'],
-        layer: 'repo',
-        profile: null
-      });
-      assert.deepEqual(at('attended'), {
-        path: ['attended'],
-        layer: 'global',
-        profile: null
-      });
-      assert.deepEqual(
-        at('commit.scopeVocab')?.path,
-        ['commit', 'scopeVocab'],
-        'an array is one leaf'
-      );
-      assert.ok(
-        !run.stdout.includes('pnpm check'),
-        'the explanation dumps no values'
-      );
-    });
-
-    test('names the layer whose default selected the profile', () => {
-      const box = open('with-profiles.json');
-      writeLocal(box, { defaultProfile: 'unattended' });
-      const explain = (env: Record<string, string> = {}) =>
-        JSON.parse(resolve(box, env, box.resolver, ['--explain']).stdout) as {
-          profile: string | null;
-          selectedBy: string | null;
-          keys: { path: string[]; layer: string }[];
-        };
-      const local = explain();
-      assert.equal(local.profile, 'unattended');
-      assert.equal(local.selectedBy, 'local');
-      assert.equal(
-        local.keys.find((k) => k.path.join('.') === 'attended')?.layer,
-        'repo',
-        'the value itself is the committed one'
-      );
-
-      writeLocal(box, {});
-      writeGlobal(box, { defaultProfile: 'audit' });
-      assert.equal(explain().selectedBy, 'global');
-      assert.equal(
-        explain({ TITUSKIRCH_SKILLS_PROFILE: 'unattended' }).selectedBy,
-        'env'
-      );
-
-      writeGlobal(box, { defaultProfile: 'gone' });
-      const fallback = explain();
-      assert.equal(fallback.profile, null);
-      assert.equal(
-        fallback.selectedBy,
-        null,
-        'a default that fell back selected nothing'
-      );
-    });
-
-    test('normal output stays the resolved config', () => {
-      const box = open('minimal.json');
-      writeLocal(box, { attended: false });
-      assert.deepEqual(parse(resolve(box).stdout), {
-        language: 'de',
-        attended: false
-      });
-    });
-  });
-
-  test('a linked worktree reads the main worktree’s local file and its own committed config', () => {
-    const box = open('minimal.json');
-    execFileSync('git', ['add', '.tituskirch-skills.json'], { cwd: box.repo });
-    execFileSync(
-      'git',
-      ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'],
-      { cwd: box.repo }
-    );
-    const linked = join(box.repo, '..', 'linked');
-    execFileSync('git', ['worktree', 'add', '-q', linked], { cwd: box.repo });
-    writeFileSync(
-      join(linked, '.tituskirch-skills.json'),
-      JSON.stringify({ language: 'fr' })
-    );
-    writeLocal(box, { attended: false });
-    writeLocal(box, { attended: true, work: { concurrency: 9 } }, linked);
-
-    const linkedConfig = () => {
-      const run = spawnSync('sh', [box.resolver], {
-        cwd: linked,
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH ?? '', XDG_CONFIG_HOME: box.xdg }
-      });
-      assert.equal(run.status, 0, run.stderr);
-      return parse(run.stdout);
+    const file = join(box.repo, '.tituskirch-skills.json');
+    const config = {
+      issue: { tracker: 'linear' },
+      work: { refine: { append: true, replaceBody: false }, cap: 3 },
+      verifyRefs: ['origin/dev']
     };
-    assert.deepEqual(linkedConfig(), { language: 'fr', attended: false });
-
-    rmSync(join(box.repo, '.tituskirch-skills.local.json'));
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.local.yaml'),
-      'attended: false\n'
-    );
-    rmSync(join(linked, '.tituskirch-skills.json'));
-    writeFileSync(join(linked, '.tituskirch-skills.yml'), 'language: fr\n');
-    assert.deepEqual(linkedConfig(), { language: 'fr', attended: false });
-  });
-});
-
-describe('a committed revision read from a copy', () => {
-  // A skill checking an approval resolves the committed file, written out to a temporary copy.
-  test('--repo keeps the clone’s private layers and profile selection', () => {
-    const box = open('with-profiles.json');
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.local.json'),
-      JSON.stringify({ defaultProfile: 'unattended' })
-    );
-    const copy = join(box.xdg, '..', 'committed.json');
-    writeFileSync(
-      copy,
-      readFileSync(join(box.repo, '.tituskirch-skills.json'), 'utf8')
-    );
-
-    const bare = resolve(box, {}, box.resolver, [copy]);
-    assert.equal(bare.status, 0, bare.stderr);
-    assert.ok(!('attended' in parse(bare.stdout)), 'a copy alone has no clone');
-
-    const run = resolve(box, {}, box.resolver, ['--repo', box.repo, copy]);
-    assert.equal(run.status, 0, run.stderr);
-    assert.equal(parse(run.stdout).attended, false);
-
-    const explained = resolve(box, {}, box.resolver, [
-      '--explain',
-      '--repo',
-      box.repo,
-      copy
-    ]);
-    assert.equal(JSON.parse(explained.stdout).selectedBy, 'local');
-  });
-
-  test('--repo without a directory is a usage error', () => {
-    const box = open('minimal.json');
-    const run = resolve(box, {}, box.resolver, ['--repo']);
-    assert.equal(run.status, 2);
-    assert.equal(run.stdout, '');
-  });
-});
-
-// The resolver cannot read the schema — it ships alone inside each skill — so it carries the
-// designations as literals. Compare each layer's keys with the schema.
-describe('the private-layer designation is the schema’s', () => {
-  type Designation = 'x-privateLayer' | 'x-repoLocalLayer';
-  type Node = {
-    properties?: Record<string, Node>;
-    $ref?: string;
-    allOf?: Node[];
-    oneOf?: Node[];
-    'x-privateLayer'?: boolean;
-    'x-repoLocalLayer'?: boolean;
-  };
-  const schema = JSON.parse(
-    readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
-  ) as Node & { $defs: Record<string, Node> };
-  const marked = (
-    node: Node,
-    mark: Designation,
-    path: string[],
-    seen: Set<Node>
-  ): string[][] => {
-    if (seen.has(node)) return [];
-    seen.add(node);
-    const own = node[mark] ? [path] : [];
-    const target = node.$ref
-      ? [schema.$defs[node.$ref.replace('#/$defs/', '')] as Node]
-      : [];
-    const branches = [...(node.allOf ?? []), ...(node.oneOf ?? []), ...target];
-    const children = Object.entries(node.properties ?? {})
-      .filter(([key]) => !(path.length === 0 && key === 'profiles'))
-      .flatMap(([key, child]) =>
-        marked(child, mark, [...path, key], new Set(seen))
-      );
-    return [
-      ...own,
-      ...children,
-      ...branches.flatMap((b) => marked(b, mark, path, seen))
-    ];
-  };
-
-  for (const [mark, constant] of [
-    ['x-privateLayer', 'PRIVATE_KEYS'],
-    ['x-repoLocalLayer', 'LOCAL_KEYS']
-  ] as const)
-    test(`${constant} lists exactly the keys the schema marks ${mark}`, () => {
-      const script = readFileSync(
-        join(ROOT, 'scripts', 'resolve-config.sh'),
-        'utf8'
-      );
-      const literal = new RegExp(`^${constant}='(.*)'$`, 'm').exec(script)?.[1];
-      assert.ok(literal, `the resolver carries no ${constant} literal`);
-      const key = (p: string[]) => p.join('.');
-      const fromSchema = [
-        ...new Set(marked(schema, mark, [], new Set()).map(key))
-      ].sort();
-      assert.deepEqual(
-        (JSON.parse(literal) as string[][]).map(key).sort(),
-        fromSchema
-      );
-      assert.ok(fromSchema.length > 0, 'the schema marks some key');
+    writeFileSync(file, JSON.stringify(config));
+    writeLocal(box, { work: { cap: 1 } });
+    snapshot(box);
+    writeGlobal(box, {
+      work: { refine: { replaceBody: true } },
+      language: 'fr',
+      taskAllowance: 1
     });
-});
-
-describe('the global layer without XDG_CONFIG_HOME', () => {
-  test('is read from ~/.config/tituskirch-skills/config.json', () => {
-    const box = open('minimal.json');
-    const home = join(box.xdg, 'home');
-    mkdirSync(join(home, '.config', 'tituskirch-skills'), { recursive: true });
-    writeFileSync(
-      join(home, '.config', 'tituskirch-skills', 'config.json'),
-      '{"attended":false}'
+    writeFileSync(join(box.xdg, 'tituskirch-skills', 'config.yaml'), 'broken');
+    writeFileSync(join(box.repo, '.tituskirch-skills.local.yml'), '!!broken');
+    writeFileSync(file, '{"work":{"refine":{"replaceBody":true}}}');
+    const read = (...args: string[]) =>
+      resolve(box, { CI: 'true' }, box.resolver, args);
+    const evidence = read('--grant-evidence');
+    assert.equal(evidence.status, 0, evidence.stderr);
+    const effective = {
+      ...config,
+      language: 'en',
+      work: { ...config.work, branch: 'worktree', tracker: 'linear' }
+    };
+    assert.deepEqual(parse(evidence.stdout), {
+      committed: config,
+      config: effective
+    });
+    assert.deepEqual(parse(read('--committed-only').stdout), config);
+    assert.deepEqual(parse(read('--task-limits').stdout), {
+      taskAllowance: null,
+      work: 3,
+      mergeDeps: null,
+      triageInbox: null,
+      disabled: []
+    });
+    const provenance = parse(read('--with-provenance').stdout);
+    assert.deepEqual(provenance.config, effective);
+    assert.deepEqual(provenance.keys, parse(read('--explain').stdout).keys);
+    assert.ok(
+      (provenance.keys as { sourcePath?: string[] }[]).some(
+        (k) => k.sourcePath?.join('.') === 'issue.tracker'
+      )
     );
-    const env = { HOME: home, XDG_CONFIG_HOME: '' };
-    assert.equal(parse(resolve(box, env).stdout).attended, false);
+    assert.doesNotMatch(read('--explain').stdout, /linear|origin\/dev/);
+    assert.equal(read('--grant-evidence', file).status, 2);
+    assert.equal(read('--get', 'language', file).status, 2);
+    assert.equal(read('--revision', 'unknown').status, 1);
   });
-});
-
-test('removed release endpoints stop resolution even in unselected profiles', () => {
-  const box = open(null);
-  const config = {
-    release: { head: 'dev', stages: ['dev', 'staging', 'main'] },
-    profiles: { publish: { release: { base: 'main' } } }
-  };
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.json'),
-    JSON.stringify(config)
-  );
-
-  const result = resolve(box);
-  assert.equal(result.status, 14, result.stderr);
-  assert.match(result.stderr, /release\.head/);
-  assert.match(result.stderr, /profiles\.publish\.release\.base/);
-  assert.match(result.stderr, /tituskirch-skills-setup reconcile/);
-  assert.equal(result.stdout, '');
-
-  const document = resolve(box, {}, box.resolver, ['--document']);
-  assert.equal(document.status, 0, document.stderr);
-  assert.deepEqual(parse(document.stdout), config);
-});
-
-test('private legacy endpoints are refused without printing their values', () => {
-  const global = open(null);
-  const dir = join(global.xdg, 'tituskirch-skills');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, 'config.yaml'),
-    'profiles:\n  ship:\n    release:\n      head: private-branch\n'
-  );
-
-  const local = open(null);
-  writeFileSync(
-    join(local.repo, '.tituskirch-skills.local.json'),
-    '{"release":{"base":"private-branch"}}'
-  );
-
-  for (const [box, key] of [
-    [global, /profiles\.ship\.release\.head/],
-    [local, /release\.base/]
-  ] as const) {
-    const result = resolve(box);
-    assert.equal(result.status, 13, result.stderr);
-    assert.match(result.stderr, key);
-    assert.match(result.stderr, /tituskirch-skills-setup reconcile/);
-    assert.doesNotMatch(result.stderr, /private-branch/);
-    assert.equal(result.stdout, '');
-  }
-});
-
-test('release profiles replace the route as a whole and can still disable release', () => {
-  const box = open(null);
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.json'),
-    JSON.stringify({
-      pr: { base: 'dev' },
-      release: {
-        stages: ['dev', 'staging', 'main'],
-        promote: 'auto',
-        timeout: 90
-      },
-      profiles: {
-        direct: { release: { stages: ['stable'], promote: false } },
-        off: { release: false }
-      }
-    })
-  );
-
-  const direct = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'direct' });
-  assert.equal(direct.status, 0, direct.stderr);
-  assert.deepEqual(parse(direct.stdout), {
-    pr: { base: 'dev' },
-    release: { stages: ['stable'], promote: false, timeout: 90 }
-  });
-
-  const off = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'off' });
-  assert.equal(off.status, 0, off.stderr);
-  assert.equal(parse(off.stdout).release, false);
 });
 
 // Only commit inside disposable fixture repositories.
@@ -3137,6 +1396,393 @@ describe('project detection', () => {
     assert.equal(ask({ TITUSKIRCH_SKILLS_UNATTENDED: '1' }).stdout, 'false\n');
     assert.equal(ask({ TITUSKIRCH_SKILLS_UNATTENDED: '0' }).stdout, 'true\n');
     assert.equal(ask({ TITUSKIRCH_SKILLS_UNATTENDED: 'true' }).status, 2);
-    assert.equal(ask({ TITUSKIRCH_SKILLS_PROFILE: 'leftover' }).status, 11);
+    for (const selector of ['', 'leftover'])
+      assert.equal(ask({ TITUSKIRCH_SKILLS_PROFILE: selector }).status, 11);
   });
+});
+
+test('setup decodes a single file before the first commit and detects conversion gaps and conflicts', () => {
+  const box = open(null);
+  const stem = join(box.repo, '.tituskirch-skills');
+  const raw = (...args: string[]) =>
+    resolve(box, {}, box.resolver, ['--document', '--repo', box.repo, ...args]);
+  const key = execFileSync('git', ['hash-object', '--stdin'], {
+    cwd: box.repo,
+    input: stem + '\n',
+    encoding: 'utf8'
+  }).trim();
+  const storage = join(
+    box.repo,
+    '.git',
+    'tituskirch-skills',
+    'config-conversion',
+    key
+  );
+  mkdirSync(storage, { recursive: true });
+  writeFileSync(join(storage, 'pending'), '');
+  assert.equal(raw().status, 12);
+  writeFileSync(stem + '.yaml', '# legacy\nprofiles: {} # note\n');
+  assert.deepEqual(parse(raw().stdout), { profiles: {} });
+  assert.equal(
+    resolve(box, {}, box.resolver, [
+      '--comment-lines',
+      '--format',
+      'yaml',
+      stem + '.yaml'
+    ]).stdout,
+    '1\n2\n'
+  );
+  writeFileSync(stem + '.json', '{}');
+  assert.equal(raw().status, 12);
+  assert.deepEqual(parse(raw('--format', 'json', stem + '.json').stdout), {});
+  assert.equal(raw(stem + '.json', stem + '.yaml').status, 2);
+});
+
+test('a symlink cannot impersonate a regular committed config blob', () => {
+  const box = open(null);
+  symlinkSync(
+    '{"trust":{"test":"authority"}}',
+    join(box.repo, '.tituskirch-skills.json')
+  );
+  snapshot(box);
+  assert.equal(resolve(box, {}, box.resolver, ['--grant-evidence']).status, 12);
+});
+
+describe('migration boundaries', () => {
+  const read = (box: Sandbox, ...args: string[]) =>
+    resolve(box, {}, box.resolver, args);
+  const configured = (config: unknown) => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify(config)
+    );
+    snapshot(box);
+    return box;
+  };
+  test('lost policy and bounds block their own actions even in combined or committed-only calls', () => {
+    const box = configured({
+      agents: { 'implement-issue': false },
+      attended: false,
+      maintainRepo: {
+        schedule: { 'update-deps': { days: 7 }, 'merge-deps': false }
+      },
+      work: {
+        parallel: false,
+        concurrency: 1,
+        loop: { maxWait: 20 },
+        lock: { staleAfter: 900 },
+        review: {
+          timeout: 2400,
+          maxRounds: 2,
+          hardCap: 4,
+          githubLabelMirror: false
+        },
+        refine: { scope: [{ store: 'secret' }], append: true },
+        labels: { repo: false, approved: 'custom', hold: false },
+        priorityLabels: [
+          'priority: urgent',
+          'priority: high',
+          'priority: medium',
+          'priority: low'
+        ]
+      },
+      release: { head: 'dev' }
+    });
+    const report = detect(box);
+    assert.deepEqual(report.holds, {
+      launch: ['agents'],
+      write: ['attended'],
+      work: [
+        'work.concurrency',
+        'work.loop.maxWait',
+        'work.lock.staleAfter',
+        'work.parallel'
+      ],
+      review: [
+        'work.review.hardCap',
+        'work.review.maxRounds',
+        'work.review.timeout'
+      ],
+      refine: ['work.refine.scope'],
+      release: ['release.head'],
+      labels: ['work.priorityLabels', 'work.labels.approved'],
+      maintenance: ['maintainRepo.schedule.update-deps']
+    });
+    for (const action of ['all', ...Object.keys(report.holds)]) {
+      const run = read(
+        box,
+        '--committed-only',
+        '--revision',
+        'HEAD',
+        '--check',
+        'verify',
+        '--check',
+        action,
+        '--get',
+        'verify',
+        '--default',
+        'fallback'
+      );
+      assert.equal(run.status, 14, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.match(run.stderr, /HOLD.*tituskirch-skills-setup/);
+      assert.doesNotMatch(run.stderr, /secret|custom/);
+    }
+    const ok = read(
+      box,
+      '--check',
+      'docs',
+      '--check',
+      'prune',
+      '--committed-only'
+    );
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(parse(ok.stdout), {
+      maintainRepo: { schedule: { 'merge-deps': false } },
+      work: {
+        review: { githubLabelMirror: false },
+        refine: { append: true },
+        labels: { repo: false, hold: false }
+      },
+      release: {}
+    });
+    assert.equal(read(box, '--grant-evidence').status, 14);
+  });
+  test('routine tuning is reported and cannot override preserved decisions', () => {
+    const box = configured({
+      docs: { preset: 'api', render: 'old' },
+      pruneBranches: { age: 30, protect: ['dev'] },
+      work: {
+        parallel: true,
+        admission: 'fixed',
+        loop: { mode: 'auto', wait: 50 },
+        tracker: 'local',
+        diagnosingBugs: false
+      },
+      issue: { tracker: 'github' },
+      grilling: false,
+      release: false
+    });
+    const result = read(box, '--check', 'all', '--with-provenance');
+    assert.equal(result.status, 0, result.stderr);
+    const report = parse(result.stdout);
+    assert.deepEqual(report.holds, {});
+    assert.deepEqual(report.notices, [
+      'docs.preset',
+      'docs.render',
+      'pruneBranches.age',
+      'work.admission',
+      'work.loop.mode',
+      'work.loop.wait',
+      'work.parallel'
+    ]);
+    assert.deepEqual(report.config, {
+      language: 'en',
+      docs: {},
+      pruneBranches: { protect: ['dev'] },
+      work: { branch: 'worktree', tracker: 'local', diagnosingBugs: false },
+      issue: { tracker: 'github' },
+      grilling: false,
+      release: false
+    });
+  });
+  test('a profile never activates, including on CI, or silently drops a ceiling', () => {
+    const box = configured({
+      profiles: { ci: { work: { cap: 1 }, language: 'fr', attended: false } }
+    });
+    const result = resolve(box, { CI: 'true' }, box.resolver, [
+      '--with-provenance'
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(parse(result.stdout).config, {
+      language: 'en',
+      work: { branch: 'worktree' }
+    });
+    assert.equal(read(box, '--check', 'work').status, 14);
+    for (const args of [
+      [],
+      ['--grant-evidence'],
+      ['--attended'],
+      ['--forge'],
+      ['--detect'],
+      ['--task-limits']
+    ]) {
+      const blocked = resolve(
+        box,
+        { TITUSKIRCH_SKILLS_PROFILE: 'ci' },
+        box.resolver,
+        args
+      );
+      assert.equal(blocked.status, 11);
+      assert.equal(blocked.stdout, '');
+      assert.match(blocked.stderr, /unset TITUSKIRCH_SKILLS_PROFILE/);
+    }
+  });
+  test('limits preserve stage decisions, never default over invalid caps', () => {
+    const box = configured({
+      taskAllowance: 7,
+      work: { cap: 4 },
+      triageInbox: { cap: 3 },
+      mergeDeps: { cap: 2 }
+    });
+    assert.deepEqual(parse(read(box, '--task-limits').stdout), {
+      taskAllowance: 7,
+      work: 4,
+      triageInbox: 3,
+      mergeDeps: 2,
+      disabled: []
+    });
+    const disabled = configured({
+      work: false,
+      triageInbox: false,
+      mergeDeps: false,
+      issue: { tracker: 'local' },
+      docs: false,
+      pr: false
+    });
+    assert.deepEqual(parse(read(disabled, '--task-limits').stdout), {
+      taskAllowance: null,
+      work: null,
+      triageInbox: null,
+      mergeDeps: null,
+      disabled: ['work', 'triageInbox', 'mergeDeps']
+    });
+    assert.deepEqual(parse(read(disabled).stdout), {
+      language: 'en',
+      work: false,
+      triageInbox: false,
+      mergeDeps: false,
+      issue: { tracker: 'local' },
+      docs: false,
+      pr: false
+    });
+    for (const cap of [0, null, '1', false, -1, 1.2]) {
+      const out = read(configured({ work: { cap } }), '--task-limits');
+      assert.notEqual(out.status, 0);
+      assert.match(out.stderr, /work.cap must be a positive integer/);
+      assert.equal(out.stdout, '');
+    }
+  });
+});
+
+test('sources distinguish detected checks, grants and committed overrides at each revision', () => {
+  const box = open(null);
+  const pkg = join(box.repo, 'Cargo.toml');
+  writeFileSync(
+    pkg,
+    '[package]\ndocumentation = "https://docs.example.test/rust/"\n'
+  );
+  writeFileSync(join(box.repo, 'Cargo.lock'), '');
+  snapshot(box);
+  const config = join(box.repo, '.tituskirch-skills.json');
+  writeFileSync(
+    config,
+    '{"issue":{"language":"de"},"pr":{"base":"dev"},"verify":"custom","docs":false}'
+  );
+  snapshot(box);
+  writeFileSync(pkg, 'broken');
+  const read = (...args: string[]) => resolve(box, {}, box.resolver, args);
+  const expected = {
+    language: 'en',
+    work: { branch: 'worktree' },
+    verify: 'cargo test --locked',
+    docs: { url: 'https://docs.example.test/rust/' }
+  };
+  const rev = ['--revision', 'HEAD^'];
+  assert.deepEqual(parse(read(...rev, '--grant-evidence').stdout), {
+    committed: {},
+    config: expected
+  });
+  const provenance = parse(read(...rev, '--with-provenance').stdout);
+  assert.deepEqual(provenance.config, expected);
+  assert.deepEqual(provenance.keys, [
+    { path: ['verify'], layer: 'detected' },
+    { path: ['docs', 'url'], layer: 'detected' },
+    { path: ['language'], layer: 'default' },
+    { path: ['work', 'branch'], layer: 'default' }
+  ]);
+  assert.deepEqual(parse(read(...rev, '--committed-only').stdout), {});
+  assert.deepEqual(parse(read().stdout), {
+    language: 'en',
+    work: { branch: 'worktree' },
+    issue: { language: 'de' },
+    pr: { base: 'dev' },
+    verify: 'custom',
+    docs: false
+  });
+  assert.deepEqual(detect(box, '--committed-only').values, {
+    'pr.base': 'dev',
+    verify: 'custom'
+  });
+});
+
+test('a configured command cannot silently verify nothing', () => {
+  for (const bad of [
+    { verify: '  ' },
+    { verifyTiers: [{ name: 'lite', paths: ['*.md'], verify: '\t' }] },
+    { mergeDeps: { verify: '\n' } }
+  ]) {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify(bad)
+    );
+    snapshot(box);
+    for (const args of [[], ['--get', 'verify'], ['--check', 'verify']]) {
+      const read = resolve(box, {}, box.resolver, args);
+      assert.notEqual(read.status, 0);
+      assert.match(read.stderr, /nonblank/);
+    }
+  }
+});
+
+test('unknown maintenance names hold only maintenance', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      maintainRepo: { schedule: { unknown: true, 'update-deps': true } }
+    })
+  );
+  snapshot(box);
+  assert.deepEqual(detect(box).holds, {
+    maintenance: ['maintainRepo.schedule.unknown']
+  });
+  assert.equal(
+    resolve(box, {}, box.resolver, ['--check', 'maintenance']).status,
+    14
+  );
+  assert.equal(resolve(box, {}, box.resolver, ['--check', 'labels']).status, 0);
+});
+
+test('unsupported integration choices hold affected work without changing explicit boolean decisions', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      grillWith: false,
+      grilling: true,
+      work: {
+        diagnoseWith: 'unsupported',
+        resolveConflictsWith: false,
+        resolveConflicts: false,
+        diagnosingBugs: 'invalid'
+      }
+    })
+  );
+  snapshot(box);
+  assert.deepEqual(detect(box).holds, {
+    work: [
+      'work.diagnosingBugs',
+      'work.resolveConflictsWith',
+      'work.diagnoseWith'
+    ],
+    refine: ['grillWith']
+  });
+  assert.equal(resolve(box, {}, box.resolver, ['--check', 'work']).status, 14);
+  assert.deepEqual(
+    parse(resolve(box, {}, box.resolver, ['--committed-only']).stdout),
+    { grilling: true, work: { resolveConflicts: false } }
+  );
 });

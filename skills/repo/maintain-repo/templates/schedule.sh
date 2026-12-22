@@ -171,7 +171,15 @@ if [ -z "${TITUSKIRCH_RUNTIME_BINDINGS-}" ] &&
 fi
 set -- --revision HEAD --check maintenance
 [ "$verb" != record ] || set -- "$@" --check write
-resolved=$(sh "$here/resolve-config.sh" "$@") || unknown "the committed config could not be resolved"
+resolved=$(sh "$here/resolve-config.sh" "$@") || {
+  # Only explain the refused step. Never continue from a partial config.
+  if [ "$?" = 14 ]; then
+    key=$(sh "$here/resolve-config.sh" --revision HEAD --detect |
+      jq -er '.holds.maintenance[0] | strings | ltrimstr("maintainRepo.schedule.") | tojson') &&
+      unknown "the committed schedule needs migration for step $key"
+  fi
+  unknown "the committed config could not be resolved"
+}
 
 # Validate even disabled entries before converting any name to a shell field.
 schedule=$(printf '%s' "$resolved" | jq -er --arg steps "$STEPS" '

@@ -98,7 +98,7 @@ function configured(dir: string, config: unknown, commit = true): void {
 const bare = (dir: string): NodeJS.ProcessEnv => ({
   ...process.env,
   CI: '',
-  TITUSKIRCH_SKILLS_PROFILE: '',
+  TITUSKIRCH_SKILLS_PROFILE: undefined,
   XDG_CONFIG_HOME: join(dir, 'xdg')
 });
 
@@ -6425,7 +6425,7 @@ provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.g
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
-issue=local:0007-a fingerprint=$read append=hint.txt
+issue=local:0007-a tracker=local fingerprint=$read append=hint.txt
 after=$read
 set -e -- ready\n${drain}${handoff}${filled}`,
               'sh',
@@ -7788,7 +7788,7 @@ describe('review-issue binds hint routes to a published commit', () => {
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       XDG_CONFIG_HOME: join(dir, '.xdg'),
-      TITUSKIRCH_SKILLS_PROFILE: '',
+      TITUSKIRCH_SKILLS_PROFILE: undefined,
       CI: ''
     };
     const git = (...args: string[]) => {

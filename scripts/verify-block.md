@@ -5,21 +5,19 @@ Use isolated when the skill can check a fresh tree. Edit this source and run `pn
 
 ## Running the repo's checks
 
-Use the root `verify` key. At the run's first config read, resolve values and provenance together.
-Keep the result internal and reuse it for every gate, including tiers. Keep any `--repo` and config
-path the skill specifies.
+Resolve root `verify` and provenance together at the first read. Keep the skill's `--repo` and
+`--revision`. Reuse the private result across tiers for the same inputs.
 
 ```sh
-resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance) || exit
-resolved='{}' refs_layer=
-if [ -n "$resolution" ]; then
-  resolved=$(printf '%s' "$resolution" | jq -c '.config') || exit
-  refs_layer=$(printf '%s' "$resolution" | jq -r '.keys[] | select(.path == ["verifyRefs"]) | .layer') || exit
-fi
-verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
+resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance --check verify) || exit
+resolved=$(printf '%s' "$resolution" | jq -ec '.config | objects') || exit
+refs_layer=$(printf '%s' "$resolution" | jq -r '.keys[] | select(.path == ["verifyRefs"]) | .layer') || exit
+verify=$(printf '%s' "$resolved" | jq -r '.verify | if . == null then empty
+  elif type == "string" and test("\\S") then . else error("invalid verify") end') || exit
 ```
 
-**Only where it is absent, `null` or unreadable, detect it.** Take the first that exists:
+For absent or null `verify`, the resolver suggests a command from committed files.
+Show the source (`--detect`). Detection grants no permission to install or run anything.
 
 | Where to look                        | In this order               |
 | :----------------------------------- | :-------------------------- |
@@ -32,7 +30,8 @@ Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
 `yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
 
-If the repo declares no check command, report that the gate did not run.
+Confirm the command and toolchain against the tested snapshot. Resolve conflicts first.
+Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what did not run.
 
 ### Separate verification from operator authority
 
@@ -61,18 +60,21 @@ output as evidence. Inspect intended generated changes before applying them, and
 files unexecuted and runner metadata in scratch.
 
 [`templates/verify-run.sh`](templates/verify-run.sh) builds that boundary on Linux with
-[bubblewrap](https://github.com/containers/bubblewrap). It runs one command on the named source:
+[bubblewrap](https://github.com/containers/bubblewrap). This example assumes an authorized
+gate with Node and pnpm inputs. Adapt the inputs to the project.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
-refs=
-[ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
+refs=$(printf '%s' "$resolved" |
   jq -r '.verifyRefs | if . == null then empty
     elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
-    else error end') ||
+    else error("invalid verifyRefs") end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
+[ -n "$verify" ] || { echo 'gate unavailable: no project verification command' >&2; exit 3; }
 set --
-for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
+while IFS= read -r ref; do [ -z "$ref" ] || set -- "$@" --ref "$ref"; done <<REFS
+$refs
+REFS
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
 # Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
 # alone. The session's own only where $sha pins none, or a range or alias that version satisfies.
@@ -80,7 +82,7 @@ node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
   --deps node_modules --lock pnpm-lock.yaml --log "${scratch:?}/gate.log" "$@" \
-  -- pnpm verify
+  -- sh -c "$verify"
 ```
 
 - `--commit <rev>` selects a commit (default `HEAD`). `--tree` includes tracked and non-ignored
@@ -93,8 +95,8 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
   If an edit or branch switch changed the lockfile or a dependency declaration since the last
   install, pass no `--deps`: install in the same command, `sh -c '<frozen install> || exit; <gate>'`,
   with the offline store mounted read-only as `--input <dir>`.
-- Pass one `--ref <ref>` per effective root `verifyRefs` entry. A repo-local override follows
-  profile merge order and replaces the list. Absent, null or empty means no refs or Git metadata.
+- Pass one `--ref <ref>` per committed root `verifyRefs` entry.
+  Absent, null or empty means no refs or Git metadata.
   The runner snapshots the last-fetched ref histories in a standalone repo at the source's HEAD.
   An unreadable list, unresolved ref or missing history is unavailable. Use no fetch or fallback.
 
@@ -107,8 +109,8 @@ A correctly provisioned install or test failure is red. Missing offline dependen
 submodule files that caused a failure mean unavailable.
 
 Use a fresh private log per attempt. Inspect it if the diagnostic is insufficient. Report missing
-or truncated evidence, the JSON verdict and reason, and the layer and refs of a local
-`verifyRefs` override, including an explicit empty one. Redact secrets.
+or truncated evidence, the JSON verdict and reason, and the source and refs of
+`verifyRefs`, including an explicit empty list. Redact secrets.
 
 An equivalent container, VM or client sandbox must provide every control above and record
 source, toolchain and command exit. Without that boundary or required inputs, report

@@ -84,7 +84,7 @@ it('requires both HEAD and the pushed target to permit a merge', () => {
     JSON.stringify(patch)
   );
   const skill = join(ROOT, 'skills/repo/merge-deps');
-  const mode = (governing: string, profile = '') => {
+  const mode = (governing: string, profile?: string) => {
     const recipe = recipeOf('merge-mode');
     const result = spawnSync(
       'sh',
