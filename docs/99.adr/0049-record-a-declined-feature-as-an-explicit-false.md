@@ -3,6 +3,8 @@ title: 'Record a declined feature as an explicit false'
 description: 'An unset opt-in feature key means not decided yet, a decline is written as false, and a new feature defaults to off unless it arrives with a breaking change.'
 status: 'accepted'
 date: '2026-12-03'
+redirectFrom:
+  - /adr/0056-record-a-declined-feature-as-an-explicit-false
 ---
 
 # ADR-0049 — Record a declined feature as an explicit false

@@ -3,6 +3,8 @@ title: 'Renumber a migrated log once, and keep a protocol'
 description: 'A prune-adrs migration ends by renumbering the log without gaps in one scripted pass, and a committed protocol maps every old id until every reviewer has signed the migration off.'
 status: 'accepted'
 date: '2026-11-24'
+redirectFrom:
+  - /adr/0048-renumber-a-migrated-log-once-and-keep-a-protocol
 ---
 
 # ADR-0041 — Renumber a migrated log once, and keep a protocol

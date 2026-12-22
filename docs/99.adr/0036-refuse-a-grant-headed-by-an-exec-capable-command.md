@@ -3,6 +3,8 @@ title: 'Refuse a grant headed by an exec-capable command'
 description: 'A scoped allowed-tools rule whose head can run another command is a blanket Bash spelled narrowly, so the gate refuses it unless a named spelling is cleared with a reason.'
 status: 'accepted'
 date: '2026-11-23'
+redirectFrom:
+  - /adr/0043-refuse-a-grant-headed-by-an-exec-capable-command
 ---
 
 # ADR-0036 — Refuse a grant headed by an exec-capable command

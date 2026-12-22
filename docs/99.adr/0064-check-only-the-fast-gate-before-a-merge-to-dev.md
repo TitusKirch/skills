@@ -3,6 +3,8 @@ title: 'Check only the fast gate before a merge to dev'
 description: 'A short gate keeps implementation and review moving. Slow tests and CodeQL can find faults after they reach dev, so a failed run takes priority over the next merge.'
 status: 'accepted'
 date: '2026-12-22'
+redirectFrom:
+  - /adr/0071-check-only-the-fast-gate-before-a-merge-to-dev
 ---
 
 # ADR-0064 — Check only the fast gate before a merge to dev

@@ -3,6 +3,8 @@ title: 'Allow global defaults with scoped refinement grants'
 description: 'Accept project defaults globally while keeping outward writes tied to explicit authority.'
 status: 'accepted'
 date: '2026-12-20'
+redirectFrom:
+  - /adr/0065-allow-global-defaults-with-scoped-refinement-grants
 ---
 
 # ADR-0058 — Allow global defaults with scoped refinement grants

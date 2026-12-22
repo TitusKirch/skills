@@ -3,6 +3,8 @@ title: "Keep a skill's rationale in its own design file"
 description: 'Per-skill rationale leaves the decision log for a DESIGN.md in the skill folder, which nothing in the skill points at; the log keeps decisions that shape the repo.'
 status: 'accepted'
 date: '2026-11-23'
+redirectFrom:
+  - /adr/0044-keep-a-skills-rationale-in-its-own-design-file
 ---
 
 # ADR-0037 — Keep a skill's rationale in its own design file

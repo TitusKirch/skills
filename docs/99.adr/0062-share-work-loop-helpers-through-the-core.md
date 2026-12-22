@@ -3,6 +3,8 @@ title: 'Share work-loop helpers through the core'
 description: 'Make the validated core the default for work-loop procedures, locks and isolated verification.'
 status: 'accepted'
 date: '2026-12-20'
+redirectFrom:
+  - /adr/0069-share-work-loop-helpers-through-the-core
 ---
 
 # ADR-0062 — Share work-loop helpers through the core

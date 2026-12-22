@@ -3,6 +3,8 @@ title: 'Grant a request as one exact command'
 description: 'A prefix rule on gh api, glab api or curl pre-approves the write along with the read, so a skill grants the one command it drives with no wildcard, or lets the call ask.'
 status: 'accepted'
 date: '2026-11-26'
+redirectFrom:
+  - /adr/0050-grant-a-request-as-one-exact-command
 ---
 
 # ADR-0043 — Grant a request as one exact command

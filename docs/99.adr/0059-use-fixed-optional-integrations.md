@@ -3,6 +3,8 @@ title: 'Use fixed optional integrations'
 description: 'Separate enablement from provider discovery for interviews, diagnosis and conflict resolution.'
 status: 'accepted'
 date: '2026-12-20'
+redirectFrom:
+  - /adr/0066-use-fixed-optional-integrations
 ---
 
 # ADR-0059 — Use fixed optional integrations

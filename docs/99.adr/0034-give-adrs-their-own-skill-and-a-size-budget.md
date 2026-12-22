@@ -3,6 +3,8 @@ title: 'Give ADRs their own skill and a size budget'
 description: 'The decision log moves from write-docs to a new write-adr skill, which admits architecture decisions only, aims for about 300 words per record and allows no amendments.'
 status: 'accepted'
 date: '2026-11-18'
+redirectFrom:
+  - /adr/0041-give-adrs-their-own-skill-and-a-size-budget
 ---
 
 # ADR-0034 — Give ADRs their own skill and a size budget

@@ -3,6 +3,8 @@ title: "Leave a worker's effort to the caller, also where a spawn can carry it"
 description: 'One client gained a per-spawn effort setting. The queues still set none: the placement rule for a pin holds, and the premise that a spawn cannot carry an effort is retired.'
 status: 'accepted'
 date: '2026-11-26'
+redirectFrom:
+  - /adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it
 ---
 
 # ADR-0048 — Leave a worker's effort to the caller, also where a spawn can carry it

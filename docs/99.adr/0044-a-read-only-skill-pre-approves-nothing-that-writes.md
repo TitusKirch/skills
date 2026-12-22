@@ -3,6 +3,8 @@ title: 'A read-only skill pre-approves nothing that writes'
 description: 'git log, git diff, git show and git rev-list write a file under --output, so a skill that grants no way to write holds none of them as a prefix.'
 status: 'accepted'
 date: '2026-11-26'
+redirectFrom:
+  - /adr/0051-a-read-only-skill-pre-approves-nothing-that-writes
 ---
 
 # ADR-0044 — A read-only skill pre-approves nothing that writes

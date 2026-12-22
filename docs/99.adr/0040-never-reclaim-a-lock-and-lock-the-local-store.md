@@ -3,6 +3,8 @@ title: 'Never reclaim a lock, and lock the local store'
 description: 'A run never reclaims a stale work-loop lock; it reports it for a human to remove, a per-run id decides whose lock a heartbeat or release may touch, and a short store lock serialises writes to the local tracker.'
 status: 'accepted'
 date: '2026-11-24'
+redirectFrom:
+  - /adr/0047-never-reclaim-a-lock-and-lock-the-local-store
 ---
 
 # ADR-0040 — Never reclaim a lock, and lock the local store

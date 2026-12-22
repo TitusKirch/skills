@@ -3,6 +3,8 @@ title: 'Choose Playwright for browser capture'
 description: 'Browser capture gets a sibling to vhs-demo, with application-owned TypeScript specifications and a pinned Docker environment; the choice follows workflow features rather than a speed claim.'
 status: 'accepted'
 date: '2026-10-12'
+redirectFrom:
+  - /adr/0039-choose-playwright-for-browser-capture
 ---
 
 # ADR-0032 — Choose Playwright for browser capture

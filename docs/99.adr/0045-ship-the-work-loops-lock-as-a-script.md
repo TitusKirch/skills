@@ -3,6 +3,8 @@ title: "Ship the work loop's lock as a script"
 description: 'The single-flight lock becomes templates/worklock.sh in the four work-loop skills: an unattended client refuses the same steps written out as a recipe.'
 status: 'accepted'
 date: '2026-11-26'
+redirectFrom:
+  - /adr/0052-ship-the-work-loops-lock-as-a-script
 ---
 
 # ADR-0045 — Ship the work loop's lock as a script

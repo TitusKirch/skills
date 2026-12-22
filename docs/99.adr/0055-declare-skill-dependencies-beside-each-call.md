@@ -3,6 +3,8 @@ title: 'Declare skill dependencies beside each call'
 description: 'Generate portable dependency declarations and validate the selected workflow before it changes state.'
 status: 'accepted'
 date: '2026-12-19'
+redirectFrom:
+  - /adr/0062-declare-skill-dependencies-beside-each-call
 ---
 
 # ADR-0055 — Declare skill dependencies beside each call

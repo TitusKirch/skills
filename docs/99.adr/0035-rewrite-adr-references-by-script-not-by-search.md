@@ -3,6 +3,8 @@ title: 'Rewrite ADR references by script, not by search'
 description: 'prune-adrs migrates an overgrown decision log in reviewed batches; a shipped POSIX script, covered by test/, applies the confirmed map — the second runtime file this repo ships.'
 status: 'accepted'
 date: '2026-11-18'
+redirectFrom:
+  - /adr/0042-rewrite-adr-references-by-script-not-by-search
 ---
 
 # ADR-0035 — Rewrite ADR references by script, not by search

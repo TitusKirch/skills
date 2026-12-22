@@ -3,6 +3,8 @@ title: 'Pilot a shared core for standalone skills'
 description: 'Trial a versioned config resolver with an opt-in distribution and a standalone rollback.'
 status: 'accepted'
 date: '2026-12-19'
+redirectFrom:
+  - /adr/0061-pilot-a-shared-core-for-standalone-skills
 ---
 
 # ADR-0054 — Pilot a shared core for standalone skills

@@ -3,6 +3,8 @@ title: "Keep a case's world outside the skill folder"
 description: 'evals.json stays beside the skill; fixtures, trees and stand-ins live under the repo root evals/, because the installer users run copies a skill folder whole.'
 status: 'accepted'
 date: '2026-11-26'
+redirectFrom:
+  - /adr/0053-keep-a-cases-world-outside-the-skill-folder
 ---
 
 # ADR-0046 — Keep a case's world outside the skill folder

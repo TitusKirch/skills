@@ -3,6 +3,8 @@ title: 'Reuse task authority for included worker starts'
 description: 'An operator can delegate a whole run without authorizing spending or being asked again at every review.'
 status: 'accepted'
 date: '2026-12-22'
+redirectFrom:
+  - /adr/0074-reuse-task-authority-for-included-worker-starts
 ---
 
 # ADR-0067 — Reuse task authority for included worker starts

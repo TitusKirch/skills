@@ -3,6 +3,8 @@ title: "Let the work loop's references lose repetition"
 description: "Repetition and narrative rationale may be removed from the work loop's references; every distinct rule stays, in the text or in a tested script."
 status: 'accepted'
 date: '2026-12-07'
+redirectFrom:
+  - /adr/0060-let-the-work-loops-references-lose-repetition
 ---
 
 # ADR-0053 — Let the work loop's references lose repetition

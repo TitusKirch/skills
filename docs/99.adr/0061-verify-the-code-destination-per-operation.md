@@ -3,6 +3,8 @@ title: 'Verify the code destination per operation'
 description: 'Bind forge reads and writes to Git and authenticated project evidence.'
 status: 'accepted'
 date: '2026-12-20'
+redirectFrom:
+  - /adr/0068-verify-the-code-destination-per-operation
 ---
 
 # ADR-0061 — Verify the code destination per operation

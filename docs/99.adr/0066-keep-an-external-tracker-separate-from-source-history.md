@@ -3,6 +3,8 @@ title: 'Keep an external tracker separate from source history'
 description: 'An explicitly bound store can hold private issues without adding project files or committing workflow history to the customer repository.'
 status: 'accepted'
 date: '2026-12-22'
+redirectFrom:
+  - /adr/0073-keep-an-external-tracker-separate-from-source-history
 ---
 
 # ADR-0066 — Keep an external tracker separate from source history

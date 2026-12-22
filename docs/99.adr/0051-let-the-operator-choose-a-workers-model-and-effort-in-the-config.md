@@ -3,6 +3,8 @@ title: "Let the operator choose a worker's model and effort in the config"
 description: "A root agents key names what each queued worker runs, as client:model@effort, and a root launcher key names how it starts. Without an entry a worker still takes the caller's session."
 status: 'accepted'
 date: '2026-12-04'
+redirectFrom:
+  - /adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config
 ---
 
 # ADR-0051 — Let the operator choose a worker's model and effort in the config

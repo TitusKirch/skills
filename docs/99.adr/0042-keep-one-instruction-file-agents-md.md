@@ -3,6 +3,8 @@ title: 'Keep one instruction file, AGENTS.md'
 description: 'Claude Code now reads AGENTS.md itself, so the repo drops CLAUDE.md and the byte-identical mirror with its gate test.'
 status: 'accepted'
 date: '2026-11-24'
+redirectFrom:
+  - /adr/0049-keep-one-instruction-file-agents-md
 ---
 
 # ADR-0042 — Keep one instruction file, AGENTS.md

@@ -3,6 +3,8 @@ title: 'Separate project decisions from worker selection'
 description: 'One optional repository file records durable choices. A coordinator checks permissions, restrictions and available capacity for each launch.'
 status: 'accepted'
 date: '2026-12-22'
+redirectFrom:
+  - /adr/0072-separate-project-decisions-from-worker-selection
 ---
 
 # ADR-0065 — Separate project decisions from worker selection

@@ -3,6 +3,8 @@ title: 'Serve shared guidance from the core'
 description: 'Keep essential rules local and put deferred guidance in a validated, versioned core.'
 status: 'accepted'
 date: '2026-12-21'
+redirectFrom:
+  - /adr/0070-serve-shared-guidance-from-the-core
 ---
 
 # ADR-0063 — Serve shared guidance from the core

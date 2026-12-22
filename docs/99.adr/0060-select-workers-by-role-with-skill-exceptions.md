@@ -3,6 +3,8 @@ title: 'Select workers by role with skill exceptions'
 description: 'Apply the operator’s role assignment when a worker has no skill-specific exception.'
 status: 'accepted'
 date: '2026-12-20'
+redirectFrom:
+  - /adr/0067-select-workers-by-role-with-skill-exceptions
 ---
 
 # ADR-0060 — Select workers by role with skill exceptions

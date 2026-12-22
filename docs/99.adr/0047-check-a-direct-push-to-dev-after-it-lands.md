@@ -3,6 +3,8 @@ title: 'Check a direct push to dev after it lands'
 description: 'The work loop can push to the integration branch with no pull request; CI runs on that push so a broken commit is visible on the server, while the local gate stays the only check before it.'
 status: 'accepted'
 date: '2026-11-26'
+redirectFrom:
+  - /adr/0054-check-a-direct-push-to-dev-after-it-lands
 ---
 
 # ADR-0047 — Check a direct push to dev after it lands

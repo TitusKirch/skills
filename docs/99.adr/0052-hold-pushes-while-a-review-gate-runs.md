@@ -3,6 +3,8 @@ title: 'Hold pushes while a review gate runs'
 description: 'On a shared branch the work loops share a gate lock: review gates hold it side by side, implement pushes wait for them, and a waiting push goes before the next gate.'
 status: 'accepted'
 date: '2026-12-06'
+redirectFrom:
+  - /adr/0059-hold-pushes-while-a-review-gate-runs
 ---
 
 # ADR-0052 — Hold pushes while a review gate runs

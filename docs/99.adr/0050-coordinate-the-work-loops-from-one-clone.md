@@ -3,6 +3,8 @@ title: 'Coordinate the work loops from one clone'
 description: 'One coordinating clone per repository holds every work-loop claim; work elsewhere runs only under a claim it holds, and two independent clones working one repository are unsupported.'
 status: 'accepted'
 date: '2026-12-04'
+redirectFrom:
+  - /adr/0057-coordinate-the-work-loops-from-one-clone
 ---
 
 # ADR-0050 — Coordinate the work loops from one clone

@@ -3,6 +3,8 @@ title: 'Keep the local tracker in one tree, without a review lease'
 description: 'The main working tree holds the authoritative copy of the local issue files, and the review lease stays off there, because a file in the checkout reaches no further than the locks.'
 status: 'accepted'
 date: '2026-11-23'
+redirectFrom:
+  - /adr/0045-keep-the-local-tracker-in-one-tree-without-a-review-lease
 ---
 
 # ADR-0038 — Keep the local tracker in one tree, without a review lease

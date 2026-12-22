@@ -3,6 +3,8 @@ title: 'Lock the issue and the tree, not the loop'
 description: 'The work loops lock at three scopes — drain, issue and working tree — so direct runs on different issues no longer exclude each other, and a busy tree offers a worktree instead of failing.'
 status: 'accepted'
 date: '2026-11-18'
+redirectFrom:
+  - /adr/0040-lock-the-issue-and-the-tree-not-the-loop
 ---
 
 # ADR-0033 — Lock the issue and the tree, not the loop

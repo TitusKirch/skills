@@ -3,6 +3,8 @@ title: 'Commit generated records beside preferences'
 description: 'Keep scaffold decisions and feature-offer history with the repository revision that recorded them.'
 status: 'accepted'
 date: '2026-12-20'
+redirectFrom:
+  - /adr/0064-commit-generated-records-beside-preferences
 ---
 
 # ADR-0057 — Commit generated records beside preferences

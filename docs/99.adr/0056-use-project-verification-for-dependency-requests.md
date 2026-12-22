@@ -3,6 +3,8 @@ title: 'Use project verification for dependency requests'
 description: 'Run the full project gate for dependency changes and preserve additional checks during migration.'
 status: 'accepted'
 date: '2026-12-19'
+redirectFrom:
+  - /adr/0063-use-project-verification-for-dependency-requests
 ---
 
 # ADR-0056 — Use project verification for dependency requests

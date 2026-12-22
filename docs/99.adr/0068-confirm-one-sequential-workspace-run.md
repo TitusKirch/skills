@@ -3,6 +3,8 @@ title: 'Confirm one sequential workspace run'
 description: 'An operator can delegate a list of repositories, give each a turn and resume without starting a second supervisor.'
 status: 'accepted'
 date: '2026-12-22'
+redirectFrom:
+  - /adr/0075-confirm-one-sequential-workspace-run
 ---
 
 # ADR-0068 — Confirm one sequential workspace run
