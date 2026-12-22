@@ -93,6 +93,10 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
       'HTTP 403: API rate limit exceeded\nX-RateLimit-Reset: 1800000000',
       /rate limited.*1800000000/
     ],
+    [
+      'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)',
+      /rate limited.*reset/
+    ],
     ['HTTP 429', /rate limited.*reset/],
     [
       'Get "https://api.github.com/repos/octo/404": dial tcp: i/o timeout',
@@ -194,11 +198,24 @@ case "gh $*" in
     printf '{"id":%s,"full_name":"${repo}","html_url":"https://${qualified}"}\\n' "$id" ;;
   '${post}')
     printf '%s\\n' '${JSON.stringify([issue])}' >>created
-    test "$mode" = ok || exit 1
+    case "$mode" in lost|multiple|partial|switched) exit 1 ;; esac
     echo https://${qualified}/issues/31 ;;
-  'gh pr edit --repo ${qualified} 9 --body-file draft') echo https://${qualified}/pull/9 ;;
-  '${check}/issues/31') cat created |jq '.[0]' ;;
-  '${check}/pulls/9') jq -n --rawfile b draft '{number:9,body:$b}' ;;
+  'gh pr edit --repo ${qualified} 9 --body-file draft')
+    jq -n --rawfile b draft '{number:9,body:$b}' >edited
+    echo https://${qualified}/pull/9 ;;
+  '${check}/issues/31')
+    case "$mode" in
+      unreadable) exit 1 ;;
+      wrong-user) jq '.[0]|.user.id=8' created ;;
+      wrong-title) jq '.[0]|.title="Other"' created ;;
+      *) jq '.[0]' created ;;
+    esac ;;
+  '${check}/pulls/9')
+    case "$mode" in
+      unreadable) exit 1 ;;
+      stale) jq '.body="Previous"' edited ;;
+      *) cat edited ;;
+    esac ;;
   '${pages}')
     printf '%s\\n' '${JSON.stringify([
       { ...issue, user: { id: 8 } },
@@ -228,12 +245,20 @@ ${bind}
 printf '%s\\n' "$bound" >preview
 sh "$resolver" --forge --remote origin --provider github --expect "$destination" >/dev/null
 ${guard}
-${command}
-if [ "$mode" = ok ]; then
-  same_github || exit 1
-  gh api --hostname "$host" "repos/$repository/${command === edit ? 'pulls/9' : 'issues/31'}" |
-    jq -e --rawfile b "$file" '.body==$b and .number==${command === edit ? 9 : 31}' >/dev/null || exit 1
-fi
+case "$mode" in
+  lost|multiple|partial|switched)
+    ${command}
+    ;;
+  *)
+    reply=$(${command === edit ? edit : create}) || exit 1
+    same_github || exit 1
+    number=\${reply##*/}
+    test "$reply" = "https://$qualified/${command === edit ? 'pull' : 'issues'}/$number" || exit 1
+    record=$(gh api --hostname "$host" "repos/$repository/${command === edit ? 'pulls' : 'issues'}/$number") || exit 1
+    printf '%s\\n' "$record" | jq -e --argjson n "$number" --rawfile b "$file" --arg t "$title" --argjson a "$bound" '
+      .body==$b and .number==$n and ${command === edit ? '$n==9' : '.user.id==$a.id and .title==$t'}
+    ' >/dev/null || exit 1 ;;
+esac
 `
   );
   const run = resolve(
@@ -278,6 +303,24 @@ test('an approved issue and related PR edit recheck both identities on the selec
     actor,
     `${check}/pulls/9`
   ]);
+});
+
+test('successful replies alone cannot confirm a write', (t) => {
+  for (const mode of ['unreadable', 'wrong-user', 'wrong-title']) {
+    const run = write(t, mode);
+    assert.notEqual(run.status, 0);
+    assert.equal(run.calls.at(-1), `${check}/issues/31`);
+    assert.equal(run.calls.filter((call) => call === post).length, 1);
+  }
+  for (const mode of ['unreadable', 'stale']) {
+    const run = write(t, mode, edit);
+    assert.notEqual(run.status, 0);
+    assert.equal(run.calls.at(-1), `${check}/pulls/9`);
+    assert.equal(
+      run.calls.filter((call) => call.startsWith('gh pr edit ')).length,
+      1
+    );
+  }
 });
 
 test('dry run, same-login account drift, unknown actor and repo replacement stop before writing', (t) => {

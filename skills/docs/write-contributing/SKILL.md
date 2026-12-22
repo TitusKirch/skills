@@ -19,7 +19,7 @@ allowed-tools:
 
 Build `CONTRIBUTING.md` from the repository’s branch, check, commit and intake rules. Use [REFERENCE.md](REFERENCE.md) and [the skeleton](templates/CONTRIBUTING.template.md).
 
-Scaffold a missing guide or reconcile an existing one. For GitHub default branch discovery, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts.
+Scaffold a missing guide or reconcile an existing one. For **every GitHub read** (branch, private reporting, required PR checks and other settings), use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. Recheck after a wait or hand-off. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts.
 
 ## Derived, not retyped
 
