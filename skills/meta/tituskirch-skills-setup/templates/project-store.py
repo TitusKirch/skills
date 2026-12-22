@@ -402,8 +402,13 @@ class Project:
             need(choice["provider"] in ("github", "gitlab"))
             found = self.resolver("--forge", "--role", role, "--provider", choice["provider"],
                                   "--remote", choice["remote"], "--single-url")
+            # Keep each invocation's checkout-bound fingerprint local to its resolver.
+            # Approval instead pins both effective URLs (including push rewrites) per clone.
             dest[role] = {key: found[key] for key in
-                          ("provider", "host", "repository", "id", "remote", "fingerprint")}
+                          ("provider", "host", "repository", "id", "remote")}
+            need(found["fingerprint"] and found["remote"] == choice["remote"])
+            dest[role]["urls"] = self.identity["remote"]
+        need(digest(git("remote", "-v")) == self.identity["remote"], "changed effective remotes")
         return dest
 
     def governed(self, dest, mode=None):
@@ -504,12 +509,15 @@ class Project:
         need(self.data and self.data["id"] == req["binding"] and self.data["issues"])
         run = req["run"]
         need(isinstance(run, str) and re.fullmatch(r"[a-zA-Z0-9._-]+", run))
-        owner = self.common / "tituskirch-skills/work/store.lock/owner"
+        self.owner(req, self.common, "store")
+        need(decode(read(self.path, True)) == self.data, "binding changed during write")
+
+    def owner(self, req, base, lock):
+        owner = base / "tituskirch-skills/work" / (lock + ".lock") / "owner"
         need(owner.resolve() == owner)
         record = distinct([s.split("=", 1) for s in read(owner).decode().splitlines()])
-        need(record["host"] == os.uname().nodename and record["run"] == run and
-             record["refreshed"].isdigit(), "short store lock lost")
-        need(decode(read(self.path, True)) == self.data, "binding changed during write")
+        need(record["host"] == os.uname().nodename and record["run"] == req["run"] and
+             record["refreshed"].isdigit(), "required lock lost")
 
     def history(self):
         store = self.data["issues"]
@@ -606,6 +614,61 @@ class Project:
         need(result["hash"] == intent["after"], "outside edit at final read")
         return self.visible(result)
 
+    def transition(self, req, doc, raw, path):
+        current, to = doc["state"], req["to"]
+        need(req["from"] == current and not doc["held"], "held or stale lifecycle")
+        n, run = doc["number"], req["run"]
+        auth = dict(self.authority(doc))
+        need(auth, "adopt a displayed revision before claiming it")
+        review = current == "awaitingReview"
+        refine = to == "refining" or current == "refining"
+        station = "review" if review else "refine" if refine else "implement"
+        self.owner(req, self.common, f"{station}/{n}")
+        if not review:
+            if not refine:
+                self.owner(req, Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])), "tree")
+                self.check(doc, req)
+            if to in ("implementing", "refining"):
+                need(current in ((None, "awaitingApproval") if refine else ("approved", "changesRequested")))
+                claim = {"run": run, "from": current}
+                name = req.get("assignee")
+                if name and not doc["assignee"]:
+                    need(isinstance(name, str) and name.isprintable())
+                    raw_out = field(raw, "assignee", name)
+                    claim["assigned"] = name
+                else:
+                    raw_out = raw
+                auth["lease"] = claim
+            else:
+                claim = auth.pop("lease")
+                need(current in ("implementing", "refining") and claim["run"] == run)
+                need(to == claim["from"] or (not refine and to in ("blocked", "escalated", "awaitingReview")))
+                if to == "awaitingReview":
+                    result = self.link_work("reconcile", req)
+                    need(result["shared"] or result.get("pr") == "open")
+                    head = result["commits"][-1]
+                    need(auth.get("reviewed") != head, "no new work to review")
+                    auth.update(author=run, submitted=head)
+                if "assigned" in claim:
+                    need(claim["assigned"] == doc["assignee"])
+                    raw_out = field(raw, "assignee", None)
+                else:
+                    raw_out = raw
+        else:
+            need(to in ("accepted", "changesRequested", "escalated") and run != auth["author"])
+            result = self.link_work("reconcile", req)
+            need(result["commits"][-1] == auth["submitted"] and
+                 (result["shared"] or result.get("pr") == "open"), "unreviewed or landed replacement")
+            body = req["feedback"].strip()
+            count = auth.get("round", 0) + 1
+            need(body and positive(req["round"]) == count and
+                 not re.search(r"^## AI review — round ", body, re.M))
+            auth.update(reviewed=auth["submitted"], round=count)
+            raw_out = raw + f"\n\n## AI review — round {count}\n\n{body}\n".encode()
+        changed = field(raw_out, "state", to)
+        need(issue(changed, n)["state"] == to)
+        return self.write({**req, "claim": run}, to or "release", path, n, raw, changed, auth)
+
     def store(self, cmd, req):
         active = self.resolve(req)
         need(active.get("issues"), "confirm the issue store first")
@@ -637,6 +700,8 @@ class Project:
             return self.check(doc, req)
         self.writable(req)
         need(req["expected"] == doc["hash"], "issue changed, read again")
+        if cmd == "transition":
+            return self.transition(req, doc, raw, path)
         if cmd == "refine":
             need(self.authority(doc) and not doc["held"] and
                  doc["state"] in (None, "refining", "awaitingApproval", "approved"))
@@ -646,6 +711,13 @@ class Project:
             body = (doc["body"] + "\n\n" if mode == "append" else "") + req["body"]
             front = raw.decode().removesuffix(doc["body"])
             next_raw = field((front + body).encode(), "state", "awaitingApproval")
+            if doc["state"] == "refining":
+                self.owner(req, self.common, f"refine/{number}")
+                lease = self.authority(doc)["lease"]
+                need(lease["run"] == req["run"])
+                if "assigned" in lease:
+                    need(lease["assigned"] == doc["assignee"])
+                    next_raw = field(next_raw, "assignee", None)
             new = issue(next_raw, number)
             need(new["revision"] != doc["revision"])
             return self.write(req, cmd, path, number, raw, next_raw, {"revision": new["revision"]})
@@ -657,6 +729,209 @@ class Project:
                 new.append("ai: hold")
             return self.write(req, cmd, path, number, raw, field(raw, "labels", new), self.authority(doc))
         need(False, "unknown store operation")
+
+    def link_source(self, *args):
+        return git("--no-lazy-fetch", "--no-replace-objects", "-c", "core.fsmonitor=false", *args)
+
+    def private_check(self, path, doc, text, branch=False):
+        n = doc["number"]
+        # Also recognize titles and issue filenames converted into branch slugs.
+        def words(value):
+            return " ".join(re.findall(r"[^\W_]+", value.casefold()))
+
+        flat = " " + words(text) + " "
+        secrets = [doc["title"], path.stem.split("-", 1)[1], doc["body"],
+                   self.data["id"], self.data["issues"]["store"], str(self.root),
+                   str(path.parent), doc["hash"], doc["revision"], doc["approvedRevision"]]
+        if self.data["config"]:
+            secrets.append(self.data["config"]["path"])
+        secrets.extend(s for s in doc["body"].splitlines() if len(words(s)) >= 4)
+        pattern = rf"(?:#\s*|\b(?:issue|local|ticket|refs?)[\W_]*|(?<![a-z0-9])0+)0*{n}(?!\d)"
+        if branch:
+            pattern += rf"|(?<![a-z0-9]){n}(?![a-z0-9])"
+        need(not re.search(pattern + r"|\.tkstack|\b(?:approved|approval|changesRequested|"
+                 r"awaitingReview|review history|brief record)\b", text, re.I)
+             and not any(words(s) and " " + words(s) + " " in flat for s in secrets),
+             "private material in proposed source work")
+
+    def link_patch(self, path, doc, parent, commit=None, message=None):
+        git = self.link_source
+        if commit:
+            headers, _, message = git("cat-file", "commit", commit).decode().partition("\n\n")
+            need([s[7:] for s in headers.splitlines() if s.startswith("parent ")] == [parent],
+                 "unexpected source ancestry")
+        need(isinstance(message, str) and message.strip())
+        diff = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none",
+                "--submodule=short", "--no-color", "--full-index", "-U0", parent,
+                commit if commit else "--cached", "--")
+        patch = git(*diff)
+        need(patch and b"\nBinary files " not in patch, "expected inspectable source changes")
+        names = git(*diff[:1], "--name-only", "-z", *diff[1:]).decode()
+        added = "\n".join(s[1:] for s in patch.decode().split("\n") if s.startswith("+"))
+        self.private_check(path, doc, "\n".join([message, names, added]))
+        return digest(encode([message.strip(), digest(patch)]))
+
+    def link_work(self, cmd, req):
+        active = self.resolve(req)
+        need(active.get("issues") and "writing" not in self.data)
+        number = positive(req["number"])
+        path = self.files()[number]
+        doc = issue(read(path), number)
+        need(not doc["held"] and req["expected"] == doc["hash"])
+        auth = self.authority(doc)
+        dest = self.destination(req)
+        need(auth.get("approval") and encode(auth["approval"]) == encode(dest),
+             "missing approval or changed code destination")
+        self.governed(dest)
+        doc["approvedRevision"] = auth["revision"]
+        identity = dict(store=self.data["issues"]["store"], number=number,
+                        revision=auth["revision"], destination=dest)
+        links = self.data.get("links", {})
+        key = str(number)
+        old = links.get(key)
+        git = self.link_source
+
+        def sha(value):
+            need(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", value))
+            need(git("rev-parse", "--verify", value + "^{commit}").decode().strip() == value)
+            return value
+
+        def tip(ref):
+            return sha(git("rev-parse", "--verify", "--end-of-options", ref).decode().strip())
+
+        def ancestor(start, end):
+            git("merge-base", "--is-ancestor", start, end)
+
+        fetch, source, base = dest["fetch"], dest["push"], dest["base"]
+        remote = "refs/remotes/" + fetch["remote"] + "/" + base
+        planning = cmd == "link-plan" and "prText" not in req
+        if old is None:
+            need(planning, "missing linkage")
+            shared = req["shared"]
+            branch = req["branch"]
+            need(type(shared) is bool and shared == (branch == base))
+            if shared:
+                need(all(fetch[k] == source[k] for k in ("provider", "host", "repository", "id")))
+            old = dict(**identity, branch=branch, shared=shared, baseSha=tip(remote),
+                       commits=[], offset=0, history=[])
+        need(all(encode(old[k]) == encode(v) for k, v in identity.items()), "linkage changed")
+        link = dict(old)
+        shared, branch, commits = old["shared"], old["branch"], old["commits"]
+        self.private_check(path, doc, branch, True)
+        if planning:
+            need(req["branch"] == branch and req["shared"] is shared and "landed" not in old)
+            need(req["baseSha"] == tip(remote))
+            git("check-ref-format", "refs/heads/" + branch)
+            if "message" not in req:
+                need(not any(k in req for k in ("push", "pr", "commits", "rebase")))
+                return dict(branch=branch, shared=shared, baseSha=req["baseSha"])
+        head = commits[-1] if commits else None
+        if cmd == "linkage":
+            return old
+        pending = old.get("pending")
+        rebase = req.get("rebase") is True
+        if planning or "commits" in req:
+            need(cmd == ("link-plan" if planning else "link") and "push" not in req and
+                 "pr" not in req and "prText" not in req)
+            need(git("symbolic-ref", "HEAD").decode().strip() == "refs/heads/" + branch)
+            local = tip("HEAD")
+            offset, start = old["offset"], old["baseSha"]
+            if planning:
+                need(not rebase and "commits" not in req)
+                if shared and old.get("push"):
+                    offset, start = len(commits), tip(remote)
+                    ancestor(head, start)
+                need(start == req["baseSha"])
+                need(local == (head if len(commits) > offset else start), "unlinked local work")
+                plan = dict(parent=local, patch=self.link_patch(path, doc, local, message=req["message"]))
+                need(not pending or pending == plan)
+                link.update(pending=plan)
+            else:
+                new = req["commits"]
+                need(isinstance(new, list) and new and new[-1] == local)
+                if rebase:
+                    need(not pending and not (shared and old.get("push")))
+                    parent = req["baseSha"]
+                    need(parent == tip(remote) and parent != start and len(new) == len(commits) - offset)
+                    ancestor(start, parent)
+                    for before, after in zip(commits[offset:], new):
+                        need(self.link_patch(path, doc, start, before) ==
+                             self.link_patch(path, doc, parent, sha(after)), "rebase changed work")
+                        start, parent = before, after
+                    link.update(baseSha=req["baseSha"], commits=commits[:offset] + new)
+                elif pending:
+                    need(new == [local] and self.link_patch(path, doc, pending["parent"], local)
+                         == pending["patch"], "commit differs from plan")
+                    if shared and old.get("push"):
+                        link.update(offset=len(commits), baseSha=pending["parent"])
+                    link.pop("pending")
+                    link.update(commits=commits + new)
+                else:
+                    need(new == [head], "unplanned commit")
+                    return old
+                if rebase or old.get("push"):
+                    link["history"] = old["history"] + [{k: v for k, v in old.items()
+                        if k in ("baseSha", "commits", "push", "pr", "prText", "request")}]
+                for k in ("push", "pr", "prText"):
+                    link.pop(k, None)
+        else:
+            need(head and not pending and not rebase, "incomplete linkage")
+            if cmd == "link-plan":
+                need(not shared and "push" not in req and "pr" not in req)
+                text = req["prText"]
+                self.private_check(path, doc, text["title"] + "\n" + text["body"])
+                link["prText"] = digest(encode([text["title"], text["body"]]))
+                need(old.get("prText", link["prText"]) == link["prText"])
+            else:
+                push = req["push"]
+                actual = sha(push["head"])
+                need(encode(push) == encode(dict(source=source, branch=branch, head=actual)))
+                if shared:
+                    need("pr" not in req and tip(remote) == actual)
+                    ancestor(head, actual)
+                    if "push" not in old:
+                        need(actual == head, "verify exact initial push")
+                else:
+                    need(actual == head)
+                link["push"] = dict(push, head=head)
+                if "pr" in req:
+                    pr = req["pr"]
+                    text = digest(encode([pr["title"], pr["body"]]))
+                    need(not shared and pr["base"] == base and old["prText"] == text)
+                    self.private_check(path, doc, pr["title"] + "\n" + pr["body"])
+                    need(encode(pr["target"]) == encode(fetch) and
+                         all(encode(pr[k]) == encode(push[k]) for k in push))
+                    need(positive(pr["number"]) == old.get("request", pr["number"]))
+                    link.update(request=pr["number"], pr=pr["state"])
+                    if pr["state"] == "merged":
+                        landed = sha(pr["landed"])
+                        need(landed != old["baseSha"])
+                        ancestor(old["baseSha"], landed)
+                        ancestor(landed, tip(remote))
+                        if git("merge-base", head, landed).decode().strip() != head:
+                            # For squash merges require the exact aggregate source delta.
+                            diff = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                                    "--full-index", "--binary", "--ignore-submodules=none")
+                            need(git(*diff, landed + "^", landed) == git(*diff, old["baseSha"], head))
+                        link["landed"] = landed
+                    else:
+                        need(pr["state"] == "open" and "landed" not in pr)
+                else:
+                    need("pr" not in old and (shared or cmd == "link"))
+                need(all(link[k] == old[k] for k in ("push", "landed") if k in old))
+                if cmd == "reconcile":
+                    need(link == old, "record verified publication first")
+                    since = req.get("since")
+                    need(since is None or since in commits, "unknown prior issue head")
+                    return dict(link, range=commits[commits.index(since)+1:] if since else commits,
+                                tip=actual)
+        need("landed" not in old or old == link)
+        self.writable(req)
+        need(self.files()[number] == path and digest(read(path)) == doc["hash"])
+        if link != old:
+            self.data["links"] = {**links, key: link}
+            save(self.path, self.data)
+        return link
 
     def run(self, cmd, req):
         self.lock(cmd == "bind")
@@ -671,6 +946,8 @@ class Project:
             return self.bind(req)
         if cmd in ("status", "resolve"):
             return self.resolve({**req, "inspect": cmd == "status"})
+        if cmd in ("link-plan", "link", "linkage", "reconcile"):
+            return self.link_work(cmd, req)
         return self.store(cmd, req)
 
 

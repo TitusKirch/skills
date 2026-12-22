@@ -298,9 +298,9 @@ describe('external project location', () => {
 
 type Box = ReturnType<typeof fixture>;
 const lock = join(ROOT, 'scripts/worklock.sh');
-const acquire = (p: Box, run = 'store-run') => {
+const acquire = (p: Box, run = 'store-run', name = 'store') => {
   const cmd = (verb: string) =>
-    execFileSync('sh', [lock, verb, 'store', run], {
+    execFileSync('sh', [lock, verb, name, run, '1'], {
       cwd: p.source,
       env: p.env,
       encoding: 'utf8',
@@ -663,4 +663,438 @@ describe('external authority', () => {
     p.hold('refine', { ...next, mode: 'replaceBody' });
     assert.equal(p.run('read', { number: 1 }).hash, refined.hash);
   });
+});
+
+describe('external linkage', () => {
+  const prText = { title: 'Handle empty rows', body: 'Adds a fallback' };
+  const message = 'fix: handle empty rows';
+
+  function work(
+    p: Box,
+    meta: ReturnType<typeof bound>,
+    branch = 'fix/empty-rows'
+  ) {
+    const { set, destination } = host(p);
+    const { hash, number } = p.run('create', {
+      ...meta,
+      ...example,
+      title: 'Orchard inbox',
+      body: 'Confidential orchard correspondence'
+    });
+    const request = {
+      ...meta,
+      number,
+      expected: hash,
+      action: 'approve',
+      destination
+    };
+    const planApproval = p.run('plan', request);
+    const role = planApproval.destination.fetch;
+    const approved = p.run('authorize', {
+      ...request,
+      operator: true,
+      token: planApproval.token
+    });
+    const git = (...args: string[]) => p.git(p.source, ...args);
+    const head = () => git('rev-parse', 'HEAD');
+    const baseSha = head();
+    const fetched = 'refs/remotes/origin/dev';
+    git('update-ref', fetched, baseSha);
+    const shared = branch === 'dev';
+    if (!shared) git('switch', '-qc', branch);
+    const stage = (value: string, file = 'table') => {
+      writeFileSync(join(p.source, file), value);
+      git('add', '--', file);
+    };
+    const plan = { branch, shared, baseSha, message };
+    const push = (sha = head()) => ({
+      source: planApproval.destination.push,
+      branch,
+      head: sha
+    });
+    const pr = () => ({
+      ...push(),
+      target: role,
+      base: 'dev',
+      number: 42,
+      ...prText,
+      state: 'open'
+    });
+    function call(cmd: string, args: object = {}, hold = false) {
+      const row = {
+        ...meta,
+        number,
+        expected: approved.hash,
+        destination,
+        ...args
+      };
+      return hold ? p.hold(cmd, row) : p.run(cmd, row);
+    }
+    function commit(value = 'fallback') {
+      stage(value);
+      call('link-plan', plan);
+      git('commit', '-qm', message);
+      return call('link', { commits: [head()] });
+    }
+    return {
+      git,
+      head,
+      branch,
+      plan,
+      stage,
+      push,
+      pr,
+      call,
+      commit,
+      fetched,
+      set,
+      role
+    };
+  }
+
+  it('holds missing authority, private artifacts and commits that differ from the staged plan', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const w = work(p, meta);
+    w.stage('fallback');
+    w.call('linkage', {}, true);
+    const branch = { branch: w.branch, shared: false, baseSha: w.plan.baseSha };
+    assert.deepEqual(w.call('link-plan', branch), branch);
+    for (const name of ['fix/example', 'fix/orchard-inbox', 'fix/1-rows'])
+      w.call('link-plan', { ...branch, branch: name }, true);
+    w.call('linkage', {}, true);
+    for (const change of [
+      { destination: { base: 'other', fetch: w.role, push: w.role } },
+      { expected: 'old' },
+      { run: 'other' },
+      { message: 'fix: orchard-inbox' },
+      { message: 'Refs #1' },
+      { message: 'Approval by owner' }
+    ])
+      w.call('link-plan', { ...w.plan, ...change }, true);
+    for (const text of [
+      p.issues,
+      'Confidential orchard correspondence',
+      '0001-example.md'
+    ]) {
+      w.stage(text);
+      w.call('link-plan', w.plan, true);
+    }
+    w.stage('fallback');
+    w.set(73);
+    w.call('link-plan', w.plan, true);
+    w.set(53);
+    const pending = w.call('link-plan', w.plan);
+    w.stage('different');
+    w.git('commit', '-qm', message);
+    w.call('link', { commits: [w.head()] }, true);
+    w.call('reconcile', { push: w.push(), pr: w.pr() }, true);
+    assert.deepEqual(w.call('linkage'), pending);
+    const held = p.run('hold', {
+      ...meta,
+      number: 1,
+      expected: p.run('read', { number: 1 }).hash,
+      operator: true,
+      held: true
+    });
+    w.call('linkage', { expected: held.hash }, true);
+  });
+
+  it('keeps exact request evidence across restarts, rebase and landing without publishing the tracker', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const w = work(p, meta);
+    const journal = join(p.issues, '.tkstack-journal');
+    const before = readFileSync(journal);
+    const original = w.commit();
+    const push = w.push();
+    w.call('link', { push });
+    w.call('reconcile', { push }, true);
+    w.call('link-plan', { prText: { ...prText, body: 'See #1' } }, true);
+    w.call('link-plan', { prText });
+    const evidence = { push, pr: w.pr() };
+    w.call('link', evidence);
+    assert.deepEqual(w.call('reconcile', evidence).range, original.commits);
+    w.call('link', { push, pr: { ...w.pr(), number: 43 } }, true);
+    w.call(
+      'reconcile',
+      { push, pr: { ...w.pr(), target: { ...w.role, id: 'other' } } },
+      true
+    );
+    w.git('switch', '-q', 'dev');
+    w.stage('other', 'upstream');
+    w.git('commit', '-qm', 'upstream');
+    const baseSha = w.head();
+    w.git('update-ref', w.fetched, baseSha);
+    w.git('switch', '-q', w.branch);
+    w.git('rebase', '-q', 'dev');
+    const update = { rebase: true, baseSha, commits: [w.head()] };
+    const changed = w.call('link', update);
+    assert.deepEqual(changed.history[0].commits, original.commits);
+    assert.equal(changed.push, undefined);
+    w.call('link', evidence, true);
+    w.call('link-plan', { prText });
+    const current = { push: w.push(), pr: w.pr() };
+    w.call('link', current);
+    w.call(
+      'link',
+      { ...current, pr: { ...current.pr, state: 'merged', landed: baseSha } },
+      true
+    );
+    const merged = {
+      ...current,
+      pr: { ...current.pr, state: 'merged', landed: w.head() }
+    };
+    w.call('link', merged, true);
+    w.git('update-ref', w.fetched, w.head());
+    const refs = w.git('show-ref');
+    w.call('link', merged);
+    assert.equal(w.call('reconcile', merged).landed, w.head());
+    w.call('link', current, true);
+    assert.equal(w.git('show-ref'), refs);
+    assert.equal(w.git('status', '--porcelain'), '');
+    assert.deepEqual(readFileSync(journal), before);
+  });
+
+  it('distinguishes the gated shared tip from the issue range and rejects mixed local history', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const w = work(p, meta, 'dev');
+    const first = w.commit().commits[0];
+    w.git('update-ref', w.fetched, first);
+    w.call('link', { push: w.push() });
+    w.stage('sibling', 'other');
+    w.git('commit', '-qm', 'sibling');
+    const sibling = w.head();
+    w.stage('follow-up');
+    w.call('link-plan', w.plan, true);
+    w.git('update-ref', w.fetched, sibling);
+    const readback = w.call('reconcile', { push: w.push() });
+    assert.equal(readback.tip, sibling);
+    assert.deepEqual(readback.range, [first]);
+    w.call('link-plan', { ...w.plan, baseSha: sibling });
+    w.git('commit', '-qm', message);
+    const last = w.head();
+    w.call('link', { commits: [sibling, last] }, true);
+    w.call('link', { commits: [last] });
+    w.git('update-ref', w.fetched, last);
+    const evidence = { push: w.push() };
+    w.call('link', evidence);
+    assert.deepEqual(w.call('reconcile', evidence).range, [first, last]);
+    assert.deepEqual(w.call('reconcile', { ...evidence, since: first }).range, [
+      last
+    ]);
+    w.call('reconcile', { ...evidence, since: sibling }, true);
+  });
+});
+
+describe('private lifecycle', () => {
+  for (const versioned of [false, true])
+    it(`reviews privately across restarts, private Git = ${versioned}`, () => {
+      using p = fixture();
+      const { destination } = host(p);
+      const git = (...args: string[]) => p.git(p.source, ...args);
+      p.files();
+      if (versioned) {
+        p.git(p.issues, 'init', '-q');
+        p.git(p.issues, 'commit', '--allow-empty', '-qm', 'private initial');
+      }
+      const original = versioned ? p.git(p.issues, 'rev-parse', 'HEAD') : null;
+      const linked = join(p.home, 'linked');
+      git('worktree', 'add', '-q', '--detach', linked);
+      writeFileSync(join(p.source, '.git', 'info', 'exclude'), 'cache\n');
+      writeFileSync(join(p.source, 'cache'), 'personal');
+      writeFileSync(join(p.source, 'note'), 'private note');
+      const before = () => {
+        const snapshot = (directory: string) => [
+          p.git(directory, 'status', '--porcelain', '--ignored'),
+          p.git(directory, 'diff', '--cached', '--binary'),
+          p.git(directory, 'diff', '--binary'),
+          p.git(directory, 'rev-parse', 'HEAD'),
+          p.git(directory, 'stash', 'list')
+        ];
+        return [
+          snapshot(p.source),
+          snapshot(linked),
+          git('show-ref'),
+          readFileSync(join(p.source, '.git', 'info', 'exclude'), 'utf8'),
+          readFileSync(join(p.source, 'cache'), 'utf8'),
+          readFileSync(join(p.source, 'note'), 'utf8')
+        ];
+      };
+      const prior = before();
+      const selection = p.choose({ issues: p.issues });
+      const env = {
+        TITUSKIRCH_PROJECT_STATE: selection.state,
+        TITUSKIRCH_PROJECT_BINDING: selection.id
+      };
+      const options = { binding: selection.id, number: 1, destination };
+      const edit = (
+        cmd: string,
+        data: object,
+        run = 'impl',
+        where = p.source
+      ) => {
+        using _store = acquire(p, run);
+        return p.run(cmd, { ...options, run, ...data }, where, env);
+      };
+      const document = edit('create', {
+        ...example,
+        body: 'Orchard correspondence',
+        title: 'Private orchard'
+      });
+      {
+        using _store = acquire(p, 'impl');
+        act(p, { ...options, run: 'impl', action: 'grant-append' });
+      }
+      const refined = edit('refine', {
+        expected: document.hash,
+        mode: 'append',
+        body: 'Include edge cases'
+      });
+      let current: ReturnType<typeof act>;
+      {
+        using _store = acquire(p, 'impl');
+        current = act(p, {
+          ...options,
+          run: 'impl',
+          expected: refined.hash,
+          action: 'approve'
+        });
+      }
+      const revision = current.revision;
+      assert.equal(current.state, 'approved');
+      const item = () => ({ ...options, expected: current.hash });
+      const step = (to: string, extra: object = {}, run = 'impl') => {
+        current = edit(
+          'transition',
+          { ...item(), from: current.state, to, ...extra },
+          run,
+          run === 'impl' ? p.source : linked
+        );
+        assert.equal(current.state, to);
+      };
+      const source = git('rev-parse', 'HEAD');
+      const branch = 'fix/handle-rows';
+      const meta = { branch, shared: false, baseSha: source };
+      const prText = {
+        title: 'Insert a fallback',
+        body: 'Return a useful empty result.'
+      };
+      const plan = p.run('plan', { ...item(), action: 'approve' });
+      for (const round of [1, 2]) {
+        {
+          using _tree = acquire(p, 'impl', 'tree');
+          using _job = acquire(p, 'impl', 'implement:1');
+          step('implementing', { assignee: 'developer' });
+          assert.equal(current.assignee, 'developer');
+        }
+        if (round === 1) {
+          assert.deepEqual(before(), prior);
+          p.run('link-plan', { ...item(), ...meta });
+          git('switch', '-qc', branch);
+        }
+        writeFileSync(
+          join(p.source, 'table'),
+          round === 1 ? 'fallback' : 'fallback on empty input'
+        );
+        git('add', 'table');
+        const message = 'fix: handle empty rows';
+        edit('link-plan', { ...item(), ...meta, message });
+        git('commit', '-qm', message);
+        const head = git('rev-parse', 'HEAD');
+        edit('link', { ...item(), commits: [head] });
+        edit('link-plan', { ...item(), prText });
+        const push = { source: plan.destination.push, branch, head };
+        const pr = {
+          ...push,
+          ...prText,
+          number: 93,
+          target: plan.destination.fetch,
+          base: 'dev',
+          state: 'open'
+        };
+        const receipt = { push, pr };
+        {
+          using _tree = acquire(p, 'impl', 'tree');
+          using _job = acquire(p, 'impl', 'implement:1');
+          using _store = acquire(p, 'impl');
+          p.hold('transition', {
+            ...item(),
+            from: 'implementing',
+            to: 'awaitingReview',
+            ...receipt,
+            run: 'impl'
+          });
+        }
+        edit('link', { ...item(), ...receipt });
+        const planned = before();
+        {
+          using _tree = acquire(p, 'impl', 'tree');
+          using _job = acquire(p, 'impl', 'implement:1');
+          step('awaitingReview', receipt);
+          assert.equal(current.assignee, null);
+        }
+        {
+          using _review = acquire(p, 'critic', 'review:1');
+          const stale = {
+            ...item(),
+            from: 'awaitingReview',
+            to: 'accepted',
+            ...receipt,
+            run: 'critic',
+            feedback: 'Looks fine',
+            round
+          };
+          const status = p.run(
+            'reconcile',
+            { ...item(), ...receipt },
+            linked,
+            env
+          );
+          assert.equal(status.commits.at(-1), head);
+          assert.equal(status.revision, revision);
+          {
+            using _store = acquire(p, 'critic');
+            p.hold('transition', { ...stale, round: round + 1 });
+            p.hold('transition', { ...stale, to: 'reviewing' });
+          }
+          step(
+            round === 1 ? 'changesRequested' : 'accepted',
+            {
+              ...receipt,
+              round,
+              feedback:
+                round === 1 ? 'Handle an empty row' : 'Verified empty rows'
+            },
+            'critic'
+          );
+          using _store = acquire(p, 'critic');
+          p.hold('transition', stale);
+          assert.equal(p.run('check', item(), linked, env).revision, revision);
+        }
+        assert.deepEqual(before(), planned);
+      }
+      assert.equal(current.body.match(/^## AI review — round /gm)?.length, 2);
+      const history = p.run('history', options);
+      assert.equal(
+        history.entries.filter(
+          (x: { transition: string }) => x.transition === 'accepted'
+        ).length,
+        1
+      );
+      assert.doesNotMatch(
+        JSON.stringify(history),
+        /example\.org|fix\/handle-rows/
+      );
+      assert.doesNotMatch(
+        git('log', '--format=%B', '-p'),
+        /Orchard|orchard|tkstack|Private|AI review|#1\b/
+      );
+      if (versioned)
+        assert.equal(p.git(p.issues, 'rev-parse', 'HEAD'), original);
+    });
 });
