@@ -401,15 +401,12 @@ describe('the Herdr launch in implement-issue', () => {
       using h = harness(provider);
       const call = (script: string) =>
         h.call(script, root, { worker_use: 'implement' }, callers);
-      // A first binding can pin an old caller alongside an intact new recipe and guard.
+      // Binding refuses the mixed install. Check the guard independently as well.
       writeFileSync(queue, legacy);
-      const bound = execFileSync('sh', binding, { encoding: 'utf8' });
-      for (const path of [
-        ...callers,
-        join(provider, 'REFERENCE.md'),
-        join(provider, 'templates/worker-guard.py')
-      ])
-        assert.ok(bound.includes('\t' + realpathSync(path) + '\t'), path);
+      const refused = spawnSync('sh', binding, { encoding: 'utf8' });
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.equal(refused.stdout, '');
+      assert.match(refused.stderr, /incompatible worker guard/);
       const held = call(admit());
       assert.equal(held.status, 1, held.stderr);
       assert.match(held.stderr, /Hold:/);
@@ -419,6 +416,12 @@ describe('the Herdr launch in implement-issue', () => {
 
       writeFileSync(queue, current);
       const pinned = execFileSync('sh', binding, { encoding: 'utf8' });
+      for (const path of [
+        ...callers,
+        join(provider, 'REFERENCE.md'),
+        join(provider, 'templates/worker-guard.py')
+      ])
+        assert.ok(pinned.includes('\t' + realpathSync(path) + '\t'), path);
       pass(call(launch(codex, 'hc_preflight')));
       writeFileSync(queue, legacy);
       const start = call(launch());
