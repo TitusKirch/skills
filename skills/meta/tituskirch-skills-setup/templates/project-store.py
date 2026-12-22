@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import subprocess
@@ -105,6 +106,99 @@ def location(name):
 
 def separate(a, b):
     return a != b and a not in b.parents and b not in a.parents
+
+
+JOURNAL = ".tkstack-journal"
+STATES = {None, "approved", "implementing", "awaitingReview", "changesRequested",
+          "escalated", "accepted", "blocked", "refining", "awaitingApproval"}
+
+
+def positive(n):
+    need(type(n) is int and n > 0)
+    return n
+
+
+def scalar(value):
+    value = value.strip()
+    if not value or value == "null":
+        return None
+    if value.startswith("'"):
+        need(re.fullmatch(r"'(?:[^']|'')*'", value))
+        return value[1:-1].replace("''", "'")
+    if value.startswith('"'):
+        v = json.loads(value)
+        need(isinstance(v, str) and v.isprintable())
+        return v
+    need(re.fullmatch(r"[\w .:/@+-]+", value))
+    return value
+
+
+def labels(value):
+    # Bound the parser to the documented one-line flow array.
+    parts = []
+    need(value.startswith("[") and value.endswith("]"))
+    rest = value[1:-1].strip()
+    while rest:
+        token = re.match(r"""(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^'"\[\],]+)\s*(,|$)""", rest)
+        need(token)
+        name = scalar(rest[:token.start(1)])
+        need(name and name not in parts and name.isprintable())
+        parts.append(name)
+        rest = rest[token.end():].lstrip()
+    return parts
+
+
+def issue(raw, number):
+    text = raw.decode()
+    match = re.match(r"---\r?\n(.+?)\r?\n---(?:\r?\n|$)", text, re.S)
+    need(match, "expected opening metadata")
+    front = {}
+    for line in match[1].splitlines():
+        key, sep, value = line.partition(":")
+        need(sep and key in ("number", "state", "labels", "priority", "assignee",
+             "title", "parent", "blockedBy") and key not in front, "invalid issue metadata")
+        front[key] = value.strip()
+    need(front["number"] == str(positive(number)))
+    title = scalar(front["title"])
+    state = scalar(front.get("state", ""))
+    need(title and state in STATES, "invalid title or lifecycle state")
+    blockers = json.loads(front.get("blockedBy", "[]"))
+    parent = json.loads(front.get("parent", "null"))
+    need(isinstance(blockers, list) and all(positive(i) for i in blockers))
+    need(parent is None or positive(parent))
+    body = text[match.end():]
+    tags = labels(front.get("labels", "[]"))
+    return {"number": number, "hash": digest(raw), "state": state, "title": title,
+            "body": body, "parent": parent, "blockedBy": blockers, "labels": tags,
+            "priority": scalar(front.get("priority", "")), "assignee": scalar(front.get("assignee", "")),
+            "held": any(t.casefold() == "ai: hold" for t in tags),
+            "revision": digest(encode([title, body, blockers, parent]))}
+
+
+def field(raw, name, value):
+    front, sep, body = raw.partition(b"\n---")
+    need(sep)
+    cr = b"\r" if front.startswith(b"---\r\n") else b""
+    key = name.encode() + b":"
+    kept = [line for line in front.split(b"\n") if not line.startswith(key)]
+    line = ("'" + value + "'").encode() if name == "state" and value else encode(value)
+    return b"\n".join(kept + [key + b" " + line + cr]) + sep + body
+
+
+def create(req, number):
+    need(req.get("operator") is True and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", req["slug"]))
+    need(isinstance(req["title"], str) and req["title"].strip() and req["title"].isprintable())
+    meta = dict(number=number, title=req["title"], state=None, priority=req.get("priority"),
+                labels=req.get("labels", []), assignee=None, blockedBy=req.get("blockedBy", []),
+                parent=req.get("parent"))
+    body = req["body"]
+    need(isinstance(body, str) and body.strip())
+    return b"---\n" + b"".join(k.encode() + b": " + encode(v) + b"\n"
+          for k, v in meta.items()) + b"---\n" + body.encode()
+
+
+def seal(log):
+    return digest(encode(log))
 
 
 class Project:
@@ -240,6 +334,14 @@ class Project:
         if not present(marker):
             need(not self.data or not self.data["issues"], "missing marker")
             save(marker, {"store": dest["store"], "binding": obj["id"]}, True)
+        journal = path / JOURNAL
+        if "checkpoint" not in dest:
+            log = {"store": dest["store"], "entries": []}
+            if present(journal):
+                need(decode(read(journal, True)) == log, "foreign or restored journal")
+            else:
+                save(journal, log, True)
+            dest.update(checkpoint=seal(log), count=0)
         self.data = obj
         result = self.resolve({})
         save(self.path, obj)
@@ -264,6 +366,7 @@ class Project:
                 need(found["inode"] == item["inode"], "replaced selection, rebind explicitly")
         if issue:
             self.marker(Path(issue["path"]), issue)
+            self.history()
         if cfg:
             need(digest(read(Path(cfg["path"]))) == cfg["hash"] and
                  digest(encode(self.committed())) == data["committed"],
@@ -271,6 +374,143 @@ class Project:
         return {"mode": "external" if cfg or issue else "ordinary", "id": data["id"],
                 "state": str(self.root), "config": cfg and cfg["path"],
                 "issues": issue and issue["path"]}
+
+    def writable(self, req):
+        self.resolve(req)
+        need(self.data and self.data["id"] == req["binding"] and self.data["issues"])
+        run = req["run"]
+        need(isinstance(run, str) and re.fullmatch(r"[a-zA-Z0-9._-]+", run))
+        owner = self.common / "tituskirch-skills/work/store.lock/owner"
+        need(owner.resolve() == owner)
+        record = distinct([s.split("=", 1) for s in read(owner).decode().splitlines()])
+        need(record["host"] == os.uname().nodename and record["run"] == run and
+             record["refreshed"].isdigit(), "short store lock lost")
+        need(decode(read(self.path, True)) == self.data, "binding changed during write")
+
+    def history(self):
+        store = self.data["issues"]
+        journal = Path(store["path"]) / JOURNAL
+        log = decode(read(journal, True))
+        need(log["store"] == store["store"] and isinstance(log["entries"], list))
+        entries = log["entries"]
+        count = store["count"]
+        need(len(entries) in (count, count + 1) and
+             seal({**log, "entries": entries[:count]}) == store["checkpoint"],
+             "missing or altered journal, history unknown")
+        if len(entries) > count:
+            last = entries[-1]
+            need(last["outcome"] in ("intent", "complete", "not-applied") and
+                 {**last, "outcome": "intent"} == self.data.get("writing"),
+                 "unrecognized journal changes")
+        return log
+
+    def files(self):
+        directory = Path(self.data["issues"]["path"])
+        files = {}
+        for file in sorted(directory.glob("*.md")):
+            match = re.fullmatch(r"([0-9]{4,})-[a-zA-Z0-9_.-]+\.md", file.name)
+            need(match, "unexpected file in issue directory")
+            num = positive(int(match[1]))
+            need(num not in files, "duplicate issue number")
+            safe(file)
+            files[num] = file
+        return files
+
+    def recover(self, req):
+        self.writable(req)
+        pending = self.data.get("writing")
+        log = self.history()
+        if not pending:
+            return {"outcome": "idle"}
+        store = self.data["issues"]
+        folder = Path(store["path"])
+        path = folder / pending["file"]
+        number = pending["number"]
+        files = self.files()
+        need(files.get(number, path) == path, "issue path changed")
+        current = digest(read(path)) if present(path) else None
+        need(current in (pending["before"], pending["after"]),
+             "outside edit, preserve both and reconcile")
+        applied = current == pending["after"]
+        outcome = "complete" if applied else "not-applied"
+        result = {**pending, "outcome": outcome}
+        entries = log["entries"]
+        if len(entries) == store["count"]:
+            need(not applied, "missing journal intent")
+            entries.append(result)
+        else:
+            need(entries[-1]["outcome"] in ("intent", outcome), "history and issue disagree")
+            entries[-1] = result
+        save(folder / JOURNAL, log)
+        self.writable(req)
+        need((digest(read(path)) if present(path) else None) == current,
+             "outside edit after replacement")
+        store.update(checkpoint=seal(log), count=len(entries))
+        self.data.pop("writing")
+        save(self.path, self.data)
+        return {"outcome": outcome, "seq": result["seq"]}
+
+    def write(self, req, cmd, path, number, before, after):
+        self.writable(req)
+        store = self.data["issues"]
+        log = self.history()
+        need(not self.data.get("writing") and after != before)
+        intent = {"seq": store["count"] + 1, "number": number, "file": path.name,
+                  "transition": cmd, "prior": before.decode() if before else None,
+                  "before": digest(before) if before else None, "after": digest(after),
+                  "time": int(time.time()), "run": req["run"], "outcome": "intent",
+                  "claim": req.get("claim")}
+        claim = intent["claim"]
+        need(claim is None or re.fullmatch(r"[A-Za-z0-9._:-]+", claim))
+        # Save only an intent until the bytes are verified. No recovery path
+        # ever replays a proposed edit, including an interrupted create.
+        self.data["writing"] = intent
+        save(self.path, self.data)
+        self.writable(req)
+        log["entries"].append(intent)
+        save(path.parent / JOURNAL, log)
+        self.writable(req)
+        need(self.files().get(number) == (path if before else None))
+        need((read(path) if present(path) else None) == before, "issue changed before replacement")
+        atomic(path, after, before is None)
+        need(self.recover(req)["outcome"] == "complete")
+        return issue(read(path), number)
+
+    def store(self, cmd, req):
+        active = self.resolve(req)
+        need(active.get("issues"), "confirm the issue store first")
+        if cmd == "recover":
+            return self.recover(req)
+        need("writing" not in self.data, "reconcile interrupted write")
+        if cmd == "history":
+            return self.history()
+        files = self.files()
+        if cmd == "list":
+            return {"issues": [issue(read(path), num) for num, path in files.items()]}
+        if cmd == "create":
+            self.writable(req)
+            number = max(files, default=0) + 1
+            raw = create(req, number)
+            parsed = issue(raw, number)
+            need(not parsed["held"] or req.get("confirmHold") is True)
+            path = Path(active["issues"]) / f'{number:04}-{req["slug"]}.md'
+            return self.write(req, cmd, path, number, None, raw)
+        number = positive(req["number"])
+        path = files[number]
+        raw = read(path)
+        doc = issue(raw, number)
+        if cmd == "read":
+            return doc
+        self.writable(req)
+        need(req["expected"] == doc["hash"], "issue changed, read again")
+        if cmd == "hold":
+            need(req.get("operator") is True and type(req["held"]) is bool and
+                 req["held"] != doc["held"], "operator confirmation required")
+            new = [t for t in doc["labels"] if t.casefold() != "ai: hold"]
+            if req["held"]:
+                new.append("ai: hold")
+            return self.write(req, cmd, path, number, raw, field(raw, "labels", new))
+        need(False, "unknown store operation")
 
     def run(self, cmd, req):
         self.lock(cmd == "bind")
@@ -284,7 +524,7 @@ class Project:
             return self.bind(req)
         if cmd in ("status", "resolve"):
             return self.resolve({**req, "inspect": cmd == "status"})
-        need(False, "unknown store operation")
+        return self.store(cmd, req)
 
 
 if __name__ == "__main__":

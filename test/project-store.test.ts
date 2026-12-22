@@ -1,6 +1,6 @@
 // Real repositories and independent CLI processes. No personal config or tracker.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -293,5 +293,197 @@ describe('external project location', () => {
     p.git(p.source, 'commit', '-qm', 'settings');
     p.hold('resolve', {}, linked);
     p.hold('resolve', {}, linked, { TITUSKIRCH_PROJECT_STATE: bound.state });
+  });
+});
+
+type Box = ReturnType<typeof fixture>;
+const lock = join(ROOT, 'scripts/worklock.sh');
+const acquire = (p: Box, run = 'store-run') => {
+  const cmd = (verb: string) =>
+    execFileSync('sh', [lock, verb, 'store', run], {
+      cwd: p.source,
+      env: p.env,
+      encoding: 'utf8',
+      stdio: 'pipe'
+    });
+  assert.match(cmd('acquire'), /acquired/);
+  return { run, [Symbol.dispose]: () => cmd('release') };
+};
+function bound(p: Box) {
+  p.files();
+  const { id } = p.choose({ issues: p.issues });
+  return { binding: id, run: 'store-run' };
+}
+const example = {
+  slug: 'example',
+  title: "A: user's example",
+  body: "Plan\n\nstate: 'approved'\n",
+  operator: true
+};
+function parallel(p: Box, cmd: string, data: object) {
+  return new Promise<{ status: number | null; out: string; err: string }>(
+    (resolve, reject) => {
+      const child = spawn('python3', ['-I', tool, cmd], {
+        env: p.env,
+        cwd: p.source
+      });
+      let out = '',
+        err = '';
+      child.stdout.on('data', (buf) => (out += buf));
+      child.stderr.on('data', (buf) => (err += buf));
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, out, err }));
+      child.stdin.end(JSON.stringify(data));
+    }
+  );
+}
+
+// Terminate the whole process between durable writes without adding a test mode to the CLI.
+function interrupt(p: Box, n: number, cmd: string, data: object) {
+  const r = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
+import json,os,runpy,sys
+module=runpy.run_path(sys.argv[1])
+save_file=module["atomic"]
+def stop(*args,**kwargs):
+    global count
+    save_file(*args,**kwargs)
+    count-=1
+    if not count: os._exit(86)
+count=int(sys.argv[2])
+save_file.__globals__["atomic"]=stop
+module["Project"]().run(sys.argv[3],json.load(sys.stdin))
+`,
+      tool,
+      String(n),
+      cmd
+    ],
+    { cwd: p.source, env: p.env, input: JSON.stringify(data), encoding: 'utf8' }
+  );
+  assert.equal(r.status, 86, r.stderr);
+}
+describe('external store journal', () => {
+  it('requires the real short lock and binding before a create', () => {
+    using p = fixture();
+    const meta = bound(p);
+    const request = { ...meta, ...example };
+    p.hold('create', request);
+    using _ = acquire(p);
+    p.hold('create', { ...request, run: 'other' });
+    p.hold('create', { ...request, binding: 'other' });
+    p.hold('create', { ...request, slug: '../x' });
+    p.hold('create', { ...request, operator: false });
+    assert.deepEqual(p.run('list').issues, []);
+  });
+  it('allocates under contention and wins a hold exactly once', async () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const requests = await Promise.all(
+      [0, 1, 2].map(() => parallel(p, 'create', { ...meta, ...example }))
+    );
+    for (const result of requests) assert.equal(result.status, 0, result.err);
+    assert.deepEqual(
+      requests.map((r) => JSON.parse(r.out).number).sort(),
+      [1, 2, 3]
+    );
+    const old = p.run('read', { number: 2 });
+    const action = {
+      ...meta,
+      number: 2,
+      operator: true,
+      expected: old.hash,
+      held: true
+    };
+    p.hold('hold', { ...action, operator: false });
+    const holds = await Promise.all(
+      [0, 1].map(() => parallel(p, 'hold', action))
+    );
+    assert.deepEqual(holds.map((r) => r.status).sort(), [0, 1]);
+    const current = p.run('read', { number: 2 });
+    assert.equal(current.held, true);
+    assert.equal(current.state, null);
+    assert.equal(current.body, example.body);
+    assert.equal(current.revision, old.revision);
+    p.hold('hold', { ...action, held: false });
+    assert.equal(
+      p.run('hold', { ...action, expected: current.hash, held: false }).held,
+      false
+    );
+    assert.equal(p.run('history').entries.length, 5);
+  });
+  it('settles every interrupted write once, preserving prior contents and drafts', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const { number } = p.run('create', { ...meta, ...example });
+    const file = join(p.issues, '0001-example.md');
+    writeFileSync(join(p.issues, '.draft'), 'unfinished');
+    for (let n = 1; n <= 5; n++) {
+      const before = p.run('read', { number });
+      const prior = readFileSync(file, 'utf8');
+      interrupt(p, n, 'hold', {
+        ...meta,
+        expected: before.hash,
+        number,
+        operator: true,
+        held: !before.held
+      });
+      if (n < 5) p.hold('list');
+      p.run('recover', meta);
+      const after = p.run('read', { number });
+      assert.equal(after.held, n >= 3 ? !before.held : before.held);
+      const log = p.run('history');
+      const entry = log.entries.at(-1);
+      assert.equal(entry.outcome, n >= 3 ? 'complete' : 'not-applied');
+      assert.equal(entry.prior, prior);
+      assert.equal(entry.before, before.hash);
+      assert.equal(entry.seq, n + 1);
+      assert.equal(entry.run, meta.run);
+      p.run('recover', meta);
+      assert.deepEqual(p.run('history'), log);
+      assert.equal(
+        readFileSync(join(p.issues, '.draft'), 'utf8'),
+        'unfinished'
+      );
+    }
+  });
+  it('keeps outside edits while reconciling and rejects restored or missing history', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const journal = join(p.issues, '.tkstack-journal');
+    const empty = readFileSync(journal);
+    const { hash } = p.run('create', { ...meta, ...example });
+    const active = readFileSync(journal);
+    writeFileSync(journal, empty);
+    p.hold('history');
+    p.hold('create', { ...meta, ...example });
+    renameSync(journal, journal + '.kept');
+    p.hold('resolve');
+    writeFileSync(journal, active, { mode: 0o600 });
+    interrupt(p, 2, 'hold', {
+      ...meta,
+      operator: true,
+      number: 1,
+      held: true,
+      expected: hash
+    });
+    const file = join(p.issues, '0001-example.md');
+    const prior = readFileSync(file, 'utf8');
+    writeFileSync(file, prior + 'Editor version\n');
+    p.hold('recover', meta);
+    assert.equal(readFileSync(file, 'utf8'), prior + 'Editor version\n');
+    assert.equal(
+      JSON.parse(readFileSync(journal, 'utf8')).entries.at(-1).prior,
+      prior
+    );
+    writeFileSync(file, prior);
+    p.run('recover', meta);
+    assert.equal(p.run('read', { number: 1 }).held, false);
   });
 });
