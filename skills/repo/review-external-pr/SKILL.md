@@ -14,7 +14,7 @@ allowed-tools:
 
 ### 1. Load config & resolve the forge
 
-Run [the resolver](templates/resolve-config.sh) and read [Config](REFERENCE.md#config). Confirm the configured GitHub or GitLab CLI can authenticate at the resolved host. Name the host and stop on failure.
+Run [the resolver](templates/resolve-config.sh), read [Config](REFERENCE.md#config) and apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Authenticate with `gh` only for GitHub or `glab` for GitLab. Name host and stop on failure.
 
 ### 2. Select the pull request — external ones only
 

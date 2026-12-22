@@ -84,7 +84,7 @@ Report evidence and conflicts in the plan. Drop forbidden candidates, omit optio
 - Pick `type(scope): subject` per group from the detected conventions. Subject = imperative, lowercase, no trailing period, within the max length. Add a body only when the _why_ isn't obvious; when you do, **hard-wrap every body line** to the repo's `body-max-line-length` (100 by default under config-conventional, unless disabled) — one long line is the most common `commit-msg` hook rejection.
 - **For release-please, use `feat`/`fix` for changes that should ship and when in doubt.** Use `refactor` only for changes known to have no consumer-visible effect. See [Release-gated repos](REFERENCE.md#release-gated-repos).
 - **For a release-impact request or a repo-defined check that applies to the planned commit**, use [Bumpthis commit impact](REFERENCE.md#bumpthis-commit-impact) in a Bumpthis project. Include the advisory in the plan, including plan-only runs.
-- **Reference the issue when in issue context.** If this session is clearly working on a specific issue (it came up, or the `issue` skill created/updated it), add a `Refs #N` footer to the commit(s) that relate to it — for an issue the forge does not hold, its tracker's own reference (`Refs ENG-42`, a local issue's `Refs <its file's path>`), since its number is another issue's on the forge. Reference only, not `Closes` (closing is the PR's job). Don't tag unrelated commits.
+- Add `Refs #N` only to commits clearly related to the session’s issue. Use the tracker reference outside the forge (`Refs ENG-42` or `Refs <its file’s path>`). Reserve closing for the PR.
 
 ### 4. Present the plan (always, before any commit)
 
@@ -117,7 +117,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 ## Guardrails
 
 - **Never `--no-verify` or `--no-gpg-sign`.** Let husky/commitlint hooks run; respect the repo's **git** setting `commit.gpgsign` (`git config`, not the `commit` section of `.tituskirch-skills.json` — this skill has no key for signing) so signed repos stay signed. If a hook rejects a commit, surface the error and stop.
-- Read the commit error before investigating signing. Use `git cat-file -p <sha>` or `git verify-commit <sha>` locally. For GitHub’s verification badge, resolve the selected GitHub destination with `--forge --provider github`, carry any explicit target, then run `gh api --hostname "$host" "repos/$repository/commits/$sha" --jq .commit.verification`. Skip that lookup when evidence is unavailable.
+- Read commit errors before investigating signing. Verify locally with `git cat-file -p <sha>` or `git verify-commit <sha>`. For optional GitHub badges, resolve with `--forge --provider github` and any explicit target. Use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Check with `gh api --hostname "$host" "repos/$repository/commits/$sha" --jq .commit.verification`.
 - **Commit only — never push, amend, or rebase** unless explicitly asked.
 - **Keep the message attribution-free** — it describes the change, never the tool that made it. No `Co-authored-by:` naming an assistant, no `Generated with`/🤖 line, no session/permalink URL, no agent self-naming (Claude, Codex, Copilot, Cursor, or any future assistant). Strip it if the harness injects it, regardless of any `attribution` setting.
 - **Don't commit secrets.** Scan staged content for `.env`, keys, tokens; warn and exclude.
@@ -127,4 +127,4 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Reference
 
-**Open it at step 1** for the recipes that read a repo's conventions instead of assuming them — the commitlint rules in force, the scope vocabulary, and whether the repo is release-gated. **At step 3, the moment one file carries two concerns**, for the hunk-level staging mechanics and a worked split of exactly that. **Whenever a commit's type or grouping is not obvious**, for the type catalogue, the grouping heuristics and the plan's output shape: [REFERENCE.md](REFERENCE.md).
+Read [REFERENCE.md](REFERENCE.md) at step 1 for commitlint, scopes and release gates, at step 3 for mixed-file staging and a worked split, and whenever type, grouping or plan format is unclear.

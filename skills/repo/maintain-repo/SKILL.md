@@ -19,6 +19,8 @@ allowed-tools:
 
 Run an ordered upkeep pass on explicit request. Each skill owns its edits. The pass owns the clean tree, gate, commit and report. Resolve committed HEAD first. Stop if `maintainRepo: false`.
 
+For manual and scheduled work, apply the selected worker’s GitHub rule before your own reads too — `triage-security` for alerts, **The forge and its host** in `merge-deps` for requests, `update-deps` for Actions, `atomic-commit` for badges, `sync-manifest-links` for manifest URLs and `write-contributing` for all lookups including branch, private reporting and required PR checks. Use only `gh`, including shipped readers. Carry verified destination and account across workers. Report conflicts or failure and hold that operation. Never switch tools or accounts.
+
 <skills-outcome>
 
 ## Requested outcome

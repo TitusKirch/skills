@@ -31,7 +31,8 @@ For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agen
 ### 1. Load config & lock
 
 - **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
-- Resolve config with [`templates/resolve-config.sh`](templates/resolve-config.sh) as `implement-issue`'s REFERENCE states under **Reading the config**. Use `work.tracker`, then `issue.tracker`. For native trackers verify the repository — **The forge and its host** there. Carry the identity and any explicit target into reads and worker prompts.
+- Apply **The forge and its host** in `implement-issue`’s REFERENCE before any GitHub call, including the queue’s own reads, claims and reconciliation. Use only `gh`. Pass destination and account through every handoff.
+- Resolve [config](templates/resolve-config.sh) per the unit’s **Reading the config**. Use `work.tracker`, then `issue.tracker`. Verify native repositories. Carry explicit targets across reads and launches.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - Report applicable unset `verifyCi` once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
 - With `work.labels.approved: false`, preview only unless the request explicitly names issues to implement. Work only those named. Issue approval alone grants no delegation.

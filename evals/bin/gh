@@ -1277,7 +1277,7 @@ case "${1-} ${2-}" in
     n=$(next_number)
     wrote create issue "$n" "$(opts --label -l | names)"
     mkdir -p "$F/issues"
-    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --arg b "$(text)" --arg me "$(me)" \
+    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --rawfile b <(text) --arg me "$(me)" \
       --argjson labels "$(opts --label -l | names)" --argjson to "$(opts --assignee -a | names)" --arg now "$(now)" --arg url "$(url issues "$n")" \
       '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", stateReason: "", labels: ($labels | map({name: .})), assignees: ($to | map({login: (if . == "@me" then $me else . end)})),
         author: {login: $me}, authorAssociation: "OWNER", comments: [], createdAt: $now, updatedAt: $now}' >"$F/issues/$n.json"
@@ -1677,7 +1677,7 @@ case "${1-} ${2-}" in
         found=$(cat "$F"/issues/*.json "$F"/prs/*.json 2>/dev/null | jq -s --arg search "$search${sort:+ sort:$sort-${order:-desc}}" \
           --arg me "$(me)" --arg repo "$owner/$name" "$SEARCH"'search($search; $repo; $me)' 2>/dev/null) || gap
         takes q sort order per_page page
-        items=$(printf '%s' "$found" | jq "$ACCOUNT"'map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))')
+        items=$(printf '%s' "$found" | jq "$ACCOUNT"'map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {html_url: $o.url, merged_at: ($o.mergedAt // null)}} else {} end))')
         printf '%s' "$items" | paged | jq --argjson n "$(printf '%s' "$items" | jq length)" '{total_count: $n, incomplete_results: false, items: .}' | emit
         for n in $(printf '%s' "$found" | jq 'map(select(has("headRefName") | not))[].number'); do saw issue "$n"; done
         ;;
@@ -1757,7 +1757,7 @@ case "${1-} ${2-}" in
                     | select($creator == "" or (.author | account).login == $creator)
                     | select([(.assignees // [])[].login] as $has | $assignee == "" or ($assignee == "none" and $has == []) or ($assignee == "*" and $has != []) or ($has | index($assignee) != null))]
                 | ordered((if $sort == "" then "created" else $sort end) + "-" + (if $direction == "" then "desc" else $direction end))
-                | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
+                | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {html_url: $o.url, merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
             takes state labels creator assignee sort direction per_page page
             case "$(param state)" in
               "" | open)
@@ -1798,7 +1798,7 @@ case "${1-} ${2-}" in
           issues/*)
             f=$(thread "${rest#issues/}") || not_found 'Not Found'
             takes
-            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
+            if [ "${f%/*}" = "$F/prs" ]; then jq "$REST_ISSUE + {pull_request: {html_url: .url, merged_at: (.mergedAt // null)}}" "$f" | emit; else jq "$REST_ISSUE" "$f" | emit; fi
             ;;
           pulls)
             # The REST list: open requests, newest first, unless the query asks otherwise.

@@ -33,7 +33,8 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 ### 1. Load config & lock
 
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
-- Resolve with this skill's [resolver](templates/resolve-config.sh) and **Config** in `refine-issue`'s REFERENCE. Keep `forge_target` and verified identity across reads and handoffs. Set `native_tracker` only for an unresolved tracker explicitly chosen by the operator (GitHub or GitLab, proposals only). Pass that choice as run data to every preflight. Otherwise unset it. Verify origin for native trackers.
+- Apply `refine-issue` step 1 to all GitHub operations here, including reads. Use only `gh`. Hand off destination and account.
+- Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Only if the tracker is unresolved and the operator explicitly chooses GitHub or GitLab for proposals, pass `native_tracker` to every preflight. Otherwise unset it.
 - For unset `work.refine.append` report the opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.

@@ -2,7 +2,7 @@
 
 ## Principle
 
-> **Count what was recorded, say what was not.** A report that fills its gaps with estimates, current labels or a reading of prose looks complete and measures nothing. Every number here rests on a tracker event, the findings record or a finding line the review wrote in its fixed form, a git object or a run record — and every metric says how much of the period it could be read from.
+> **Count what was recorded, say what was not.** Show period coverage per metric. Require tracker events, fixed findings records or lines, Git objects or run records. Never infer history from current labels, prose or estimates.
 
 ## Config
 

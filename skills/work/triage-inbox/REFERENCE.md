@@ -439,7 +439,7 @@ One marked comment per issue (a marked entry in the issue file on `local`). Its 
 
 ### Finding the earlier assessment
 
-An earlier assessment is a comment that **both** carries the marker **and** was written by the account this run posts as. The marker alone proves nothing — anyone can type it — so a marked comment by another author is neither edited nor counted: the issue stays in the inbox, and the report names the comment as a marker this skill did not write. Who the run's account is comes from the tracker (`trackers/`), read once per run.
+Require both marker and run account for an earlier assessment. Never edit or count another author’s marked comment. Report it and keep the issue in the inbox. Read the account per tracker recipe and recheck on GitHub.
 
 Found and bound to the current revision → the issue is not new; leave it. Found and bound to another revision → **edit that comment in place** with the new assessment. Not found → post one. Never two.
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdtempDisposableSync,
   readFileSync,
@@ -9,7 +9,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, copyStandalone } from './helpers.ts';
 
 const reader = join(ROOT, 'skills/repo/triage-security/templates/alerts.py');
 const root = 'repos/acme/app';
@@ -77,6 +77,10 @@ function inspect(
     otherForge?: boolean;
     moved?: boolean;
     disabled?: boolean;
+    diagnostic?: string;
+    missing?: boolean;
+    script?: string;
+    error?: string;
   } = {}
 ) {
   using box = mkdtempDisposableSync(join(tmpdir(), 'alerts-'));
@@ -117,12 +121,13 @@ function inspect(
   };
   const emit = (value: string) => `printf '%s\\n' '${value}'`;
   client(
-    'gh',
+    options.missing ? 'unused' : 'gh',
     `
     test "$1 $2 $3 $4 $5 $6" = "api --hostname github.com --method GET --include"
     test "$#" -eq 7
     test -z "\${GH_DEBUG-}\${DEBUG-}"
     echo ${privateMarker} >&2
+    ${options.error ? `echo '${options.error}' >&2; exit 1` : ''}
     ${
       options.moved
         ? `if [ "$7" = "${root}" ] && grep -q 'code-scanning/analyses' calls; then
@@ -133,27 +138,35 @@ function inspect(
     }
     case "$7" in
       ${Object.entries(replies)
-        .map(([endpoint, body]) => `'${endpoint}') ${emit(body)} ;;`)
+        .map(
+          ([endpoint, body]) =>
+            `'${endpoint}') ${emit(body)}; exit ${body.startsWith('HTTP/2.0 200') ? 0 : 1} ;;`
+        )
         .join('\n')}
       *) echo forbidden >> calls; exit 1 ;;
     esac
   `
   );
   const result = spawnSync(
-    'python3',
+    options.missing
+      ? execFileSync('sh', ['-c', 'command -v python3'], {
+          encoding: 'utf8'
+        }).trim()
+      : 'python3',
     [
       '-I',
       '-B',
-      reader,
+      options.script ?? reader,
       'origin',
       host,
-      ...(options.detail ? ['--protected'] : [])
+      ...(options.detail ? ['--protected'] : []),
+      ...(options.diagnostic ? ['--private-diagnostics'] : [])
     ],
     {
       cwd: dir,
       encoding: 'utf8',
       env: {
-        PATH: dir + ':' + process.env.PATH,
+        PATH: options.missing ? dir : dir + ':' + process.env.PATH,
         HOME: dir,
         DEBUG: '1',
         GH_DEBUG: 'api'
@@ -162,11 +175,87 @@ function inspect(
   );
   const calls = readFileSync(join(dir, 'calls'), 'utf8');
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stderr, '');
-  assert.doesNotMatch(calls + result.stdout, /NEVER_EMIT_THIS|glab |forbidden/);
-  assert.deepEqual(readdirSync(dir).sort(), ['calls', 'gh', 'git', 'glab']);
+  assert.equal(result.stderr, options.diagnostic ?? '');
+  assert.doesNotMatch(
+    calls + result.stdout + result.stderr,
+    /NEVER_EMIT_THIS|glab |forbidden/
+  );
+  assert.deepEqual(
+    readdirSync(dir).sort(),
+    ['calls', 'git', 'glab', options.missing ? 'unused' : 'gh'].sort()
+  );
   return { data: JSON.parse(result.stdout), calls };
 }
+
+test('standalone private remedies keep held counts, requests and aggregate disclosure unchanged', () => {
+  using box = mkdtempDisposableSync(join(tmpdir(), 'reader-'));
+  const skill = join(box.path, 'triage-security');
+  copyStandalone('repo/triage-security', skill);
+  const script = join(skill, 'templates/alerts.py');
+  const failure = (status: number, header = '') =>
+    response(
+      { message: privateMarker + ' (HTTP 404)' },
+      undefined,
+      status,
+      header
+    );
+  const pages = {
+    [dep]: failure(401),
+    [code]: denied,
+    [secret]: failure(404),
+    [stored]: failure(429, 'X-RateLimit-Reset: 1893456000\r\n')
+  };
+  const silent = inspect(pages, { script });
+  assert.equal(silent.data.outcome, 'held');
+  assert.deepEqual(
+    inspect(pages, {
+      script,
+      diagnostic:
+        'gh CLI: 401, authenticate\ngh CLI: 403, request permission\n' +
+        'gh CLI: 404 absent or hidden, check path and access\ngh CLI: rate limited, wait for reset 1893456000\n'
+    }),
+    silent
+  );
+  const limited = inspect(
+    {
+      ...pages,
+      [dep]: failure(
+        403,
+        'X-RateLimit-Remaining: 0\nX-RateLimit-Reset: 1893456000private\n'
+      ),
+      [code]: failure(403, 'Retry-After: 30\nX-RateLimit-Reset: 1893456001\n'),
+      [secret]: response([]),
+      [stored]: response([])
+    },
+    {
+      script,
+      diagnostic:
+        'gh CLI: rate limited, wait for reset\ngh CLI: rate limited, wait for reset 1893456001\n'
+    }
+  );
+  assert.equal(limited.data.dependabot, 'unknown');
+  assert.equal(limited.data.outcome, 'unchanged');
+  for (const [error, remedy] of [
+    ['not logged in', 'no login, authenticate'],
+    [
+      'connection refused https://private.example/404',
+      'unknown state, check network'
+    ]
+  ] as const) {
+    const result = inspect(
+      {},
+      { script, error, diagnostic: 'gh CLI: ' + remedy + '\n' }
+    );
+    assert.equal(result.data.outcome, 'failed');
+    assert.equal(result.calls.match(/^gh /gm)?.length, 1);
+  }
+  const missing = inspect(
+    {},
+    { script, missing: true, diagnostic: 'Install missing gh\n' }
+  );
+  assert.equal(missing.data.outcome, 'held');
+  assert.equal(missing.data.dependabot, 'unknown');
+});
 
 test('complete lists use the default branch and keep the latest stored CodeQL error at zero alerts', () => {
   const { data, calls } = inspect({

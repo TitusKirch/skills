@@ -64,7 +64,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 ### 1. Detect conventions (read the repo — never assume)
 
-- **Destination** — [verify the repository and host](REFERENCE.md#the-forge-and-its-host) for the operation’s remote before reading the forge.
+- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge read. Use only `gh` for GitHub.
 - **Explicit native stack request** — follow [Native GitHub stacks](REFERENCE.md#native-github-stacks) after resolving the repository. Detecting a parent during ordinary PR creation grants no stack operation.
 - **Base ← head** — use explicit `pr.base`, else the verified forge default. Check detected values against that destination. Show sources and resolve conflicts in the plan. Head is the current branch (`git branch --show-current`).
 - **Refresh** — `git fetch <remote>` for the verified base remote, **also where the user named the base**: step 2 compares the head with its published copy. A head published on another remote: that one too. Always the whole remote, so a branch not pushed yet is no error. It asks — it is deliberately not pre-approved; declined or failing, go on with the refs on hand and say so in the plan.
@@ -91,7 +91,7 @@ Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-co
 
 ### 4. Present the plan (always, before creating)
 
-Show: title · `base ← head` · the forge and, when it is not the forge's public one, the **host** · ready/draft · existing-PR status · the rendered body. Where the base is another PR's branch, say so on the `base ← head` line: the merge is gated on the PR below. Flag anything missing (unpushed branch, guessed base, no linked issue). Format in [REFERENCE.md](REFERENCE.md#plan-output).
+[Show](REFERENCE.md#plan-output) title, `base ← head`, forge, host, repository, GitHub login if applicable, ready/draft, existing PR status and rendered body. Mark a PR base branch and its merge prerequisite on the branch line. Flag gaps such as an unpushed head, guessed base or missing issue.
 
 ### 5. Create — update your own — or stop
 
@@ -130,4 +130,4 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Reference
 
-**Open it at step 1** for the per-forge detection recipes and how the forge and its host are resolved, and, on **any branch whose base the user did not name**, for the stacked-branch reading and its refusal cases: basing a PR wrongly fails silently, so that check runs unasked. **At step 3** for the umbrella-title heuristics and the template-filling rules, **at step 4** for the plan's exact shape: [REFERENCE.md](REFERENCE.md).
+Read [REFERENCE.md](REFERENCE.md) at step 1 for forge detection and host resolution. Unless the user named the base, always check stacked branches and refusal cases. Return at step 3 for umbrella titles and template rules and step 4 for plan format.

@@ -28,6 +28,14 @@ Stop and report if `triageInbox: false`. By default, report only.
 
 ### 1. Load config & resolve tracker
 
+Even for linked work, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+
+Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+
+At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+
+Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Match assessments by issue, author and marker or exact content. Reuse one verified result. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+
 Follow [config and tracker selection](REFERENCE.md#config). Check the [posting approval](REFERENCE.md#posting-approval), batch limits, [trust policy](REFERENCE.md#the-trust-policy), `trustedBots` and invocation attendance.
 
 If `triageInbox.comment` is unset, say once _"`triageInbox.comment` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Assess and report without asking. Include the notice in unattended reports.
@@ -130,4 +138,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 Config, the trust policy, the inbox query, revision binding, the assessment's shape, the checks and the report — everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE.md).
 
-**One file per tracker recipe, and a repo reads exactly one.** `work.tracker` (falling back to `issue.tracker`) is a single value, so the branch is settled before any of them is opened: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md).
+Read only the selected recipe — [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md).

@@ -1,0 +1,520 @@
+// Resolver tests stop at project identity. Exercise the printed checks and the
+// actual tracker/PR commands across the gap between preview and a lost reply.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { ROOT, forgeIdentity, resolve, sandbox } from './helpers.ts';
+
+const host = 'ghe.example.test:8443';
+const repo = 'octo/kit';
+const qualified = `${host}/${repo}`;
+const resolver = join(ROOT, 'scripts/resolve-config.sh');
+const target = ['--forge', '--remote', 'origin', '--provider'];
+const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
+const [bind, guard, recover] = Array.from(
+  read('scripts/forge-block.md').matchAll(/^```sh\n([\s\S]*?)^```/gm),
+  (match) => match[1]
+);
+const create = /\bgh issue create [^`]+/
+  .exec(read('skills/work/issue/trackers/github.md'))![0]
+  .split(' [')[0]!
+  .replace('<t>', '"$title"')
+  .replace('<f>', '"$file"');
+const edit = /\bgh pr edit [^`]+/
+  .exec(read('skills/repo/pull-request/REFERENCE.md'))![0]
+  .replace('<n>', '9')
+  .replace('<f>', '"$file"');
+
+function fixture(t: TestContext) {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const bin = join(box.repo, 'bin');
+  mkdirSync(bin);
+  for (const tool of ['sh', 'git', 'jq', 'cat', 'sed', 'grep']) {
+    const path = execFileSync('sh', ['-c', 'command -v "$1"', 'find', tool], {
+      encoding: 'utf8'
+    }).trim();
+    symlinkSync(path, join(bin, tool));
+  }
+  execFileSync(
+    'git',
+    ['remote', 'add', 'origin', `https://user:PRIVATE@${qualified}.git`],
+    { cwd: box.repo }
+  );
+  const env = {
+    PATH: bin,
+    HOME: box.repo,
+    GH_HOST: 'other.test',
+    GH_REPO: 'other/wrong',
+    GH_ENTERPRISE_TOKEN: 'PRIVATE'
+  };
+  const stub = (tool: string, script: string) =>
+    writeFileSync(
+      join(bin, tool),
+      `#!/bin/sh
+echo "${tool} $*" >>calls
+${script}
+exit 99
+`,
+      { mode: 0o755 }
+    );
+  for (const other of ['curl', 'glab', 'wget']) stub(other, '');
+  const file = (name: string, body: string) =>
+    writeFileSync(join(box.repo, name), body);
+  const log = () =>
+    readFileSync(join(box.repo, 'calls'), 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+  file('calls', '');
+  return { box, env, stub, file, log };
+}
+
+test('GitHub failures preserve a safe cause and exit 16 without trying another client', (t) => {
+  const { box, env, stub, log, file } = fixture(t);
+  for (const [failure, remedy] of [
+    ['', /install missing gh/i],
+    ['please run: gh auth login', /authenticate/],
+    [
+      'gh: To use GitHub CLI in automation, set the GH_TOKEN environment variable.',
+      /authenticate/
+    ],
+    [
+      'gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.',
+      /authenticate/
+    ],
+    ['Bad credentials (HTTP 401)', /authenticate/],
+    ['HTTP 403: Resource not accessible by integration', /403.*permission/],
+    ['HTTP 403\nX-RateLimit-Reset: 1800000000', /403.*permission/],
+    ['HTTP 404', /404.*absent.*hidden/],
+    [
+      'HTTP 403: API rate limit exceeded\nX-RateLimit-Reset: 1800000000',
+      /rate limited.*1800000000/
+    ],
+    [
+      'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)',
+      /rate limited.*reset/
+    ],
+    ['HTTP 403\nRetry-After: 30', /rate limited.*reset/],
+    ['HTTP 429', /rate limited.*reset/],
+    [
+      'Get "https://api.github.com/repos/octo/404": dial tcp: i/o timeout',
+      /unknown state.*network/
+    ],
+    ['gh: request failed (HTTP 403)', /403.*permission/],
+    ['gh: unauthenticated path (HTTP 404)', /404.*absent.*hidden/],
+    [
+      'Get "https://api.github.com/repos/octo/unauthenticated": dial tcp: i/o timeout',
+      /unknown state.*network/
+    ],
+    [
+      'Get "https://api.github.com/repos/octo/rate-limited": dial tcp: i/o timeout',
+      /unknown state.*network/
+    ],
+    ['HTTP/2 401 Unauthorized', /authenticate/],
+    ['dial tcp: timeout', /unknown state.*network/]
+  ] as const) {
+    file('calls', '');
+    if (failure)
+      stub(
+        'gh',
+        'echo "$GH_ENTERPRISE_TOKEN REDACT"\necho "$FAILURE" >&2\nexit 1'
+      );
+    const run = resolve(box, { ...env, FAILURE: failure }, resolver, [
+      ...target,
+      'github'
+    ]);
+    assert.equal(run.status, 16, run.stderr);
+    assert.match(run.stderr, remedy);
+    assert.doesNotMatch(run.stdout + run.stderr, /PRIVATE|REDACT/);
+    assert.deepEqual(log(), failure ? [project] : []);
+  }
+});
+
+const project = `gh api repos/${repo} --hostname ${host}`;
+test('successful resolution keeps CLI warnings out of project JSON and diagnostics', (t) => {
+  const { box, env, stub, log } = fixture(t);
+  stub(
+    'gh',
+    `echo "PRIVATE warning" >&2\n${forgeIdentity('github', [qualified])}`
+  );
+  const run = resolve(box, env, resolver, [...target, 'github']);
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stdout + run.stderr, /PRIVATE/);
+  assert.equal(JSON.parse(run.stdout).qualified, qualified);
+  assert.deepEqual(log(), [project]);
+});
+
+const actor = `gh api --hostname ${host} user`;
+const check = `gh api --hostname ${host} repos/${repo}`;
+test('manifest discovery uses the GitHub identity approved by the caller', (t) => {
+  const { box, env, stub, file, log } = fixture(t);
+  const manifest = read('skills/repo/sync-manifest-links/REFERENCE.md')
+    .split('# manifest-origin:begin')[1]!
+    .split('# manifest-origin:end')[0]!;
+  file(
+    'recipe',
+    manifest.replaceAll('$skill/templates/resolve-config.sh', '$resolver')
+  );
+  stub(
+    'gh',
+    `${forgeIdentity('github', [qualified])}
+case "gh $*" in
+  '${actor}') echo '{"id":7,"login":"octo"}'; exit 0 ;;
+esac`
+  );
+  const call = (expected: string) =>
+    resolve(
+      box,
+      {
+        ...env,
+        resolver,
+        forge_provider: 'github',
+        manifest_account: expected
+      },
+      'recipe'
+    );
+  const same = call(`${host}/7`);
+  assert.equal(same.status, 0, same.stderr);
+  assert.equal(same.stdout.trim(), `https://${qualified}`);
+  assert.deepEqual(log(), [project, actor]);
+  for (const other of [`${host}/8`, 'other.test/7']) {
+    const run = call(other);
+    assert.notEqual(run.status, 0);
+    assert.equal(run.stdout, '');
+  }
+});
+
+const post = `gh issue create --repo ${qualified} --title Fix it --body-file draft`;
+const pages = `gh api --hostname ${host} --paginate repos/${repo}/issues?state=all`;
+const body = 'A fix\n';
+const issueUrl = (n: number) => `https://${qualified}/issues/${n}`;
+const issue = {
+  number: 31,
+  html_url: issueUrl(31),
+  user: { id: 7 },
+  title: 'Fix it',
+  body,
+  state: 'closed'
+};
+
+function write(
+  t: TestContext,
+  mode: string,
+  command = `${create} || {\n${recover}\n}`
+) {
+  const { box, env, stub, file, log } = fixture(t);
+  file('draft', body);
+  stub(
+    'gh',
+    `${forgeIdentity('github', [qualified])}
+case "gh $*" in
+  '${actor}')
+    id=7
+    if test -f preview && test "$mode" = drift; then id=8; fi
+    if test -f created && test "$mode" = switched; then id=8; fi
+    if test "$mode" = unknown; then id=null; fi
+    printf '{"login":"octo","id":%s}\\n' "$id" ;;
+  '${check}')
+    id=1
+    if test "$mode" = moved; then id=2; fi
+    printf '{"id":%s,"full_name":"${repo}","html_url":"https://${qualified}"}\\n' "$id" ;;
+  '${post}')
+    printf '%s\\n' '${JSON.stringify([issue])}' >>created
+    case "$mode" in lost|multiple|partial|switched|redirect|absent|moved-item|repeated) exit 1 ;; esac
+    echo https://${qualified}/issues/31 ;;
+  'gh pr edit --repo ${qualified} 9 --body-file draft')
+    jq -n --rawfile b draft '{number:9,body:$b}' >edited
+    echo https://${qualified}/pull/9 ;;
+  '${check}/issues/31')
+    case "$mode" in
+      unreadable) exit 1 ;;
+      wrong-user) jq '.[0]|.user.id=8' created ;;
+      wrong-title) jq '.[0]|.title="Other"' created ;;
+      *) jq '.[0]' created ;;
+    esac ;;
+  '${check}/pulls/9')
+    case "$mode" in
+      unreadable) exit 1 ;;
+      stale) jq '.body="Previous"' edited ;;
+      *) cat edited ;;
+    esac ;;
+  '${pages}')
+    printf '%s\\n' '${JSON.stringify([
+      { ...issue, number: 21, html_url: issueUrl(21), user: { id: 8 } },
+      { ...issue, number: 22, html_url: issueUrl(22), title: 'other' },
+      { ...issue, number: 23, html_url: issueUrl(23), body: 'A fix' },
+      {
+        ...issue,
+        number: 24,
+        html_url: `https://${qualified}/pull/24`,
+        pull_request: { html_url: `https://${qualified}/pull/24` }
+      }
+    ])}'
+    case "$mode" in
+      redirect) jq '.[0].html_url="https://else.test/o/r/issues/31"' created ;;
+      absent) jq 'del(.[0].html_url)' created ;;
+      moved-item) jq '.[0].html_url="${issueUrl(11)}"' created ;;
+      repeated) jq '.+[.[0]|.number=21|.html_url="${issueUrl(21)}"|.body="no"]' created ;;
+      *) cat created ;;
+    esac
+    case "$mode" in
+      multiple) printf '%s\\n' '${JSON.stringify([{ ...issue, number: 32, html_url: issueUrl(32) }])}' ;;
+      partial) exit 1 ;;
+    esac ;;
+  *) exit 99 ;;
+esac
+exit 0`
+  );
+  file(
+    'recipe',
+    `set -e
+destination=$(sh "$resolver" --forge --remote origin --provider github)
+host=$(echo "$destination" | jq -er .host)
+repository=$(echo "$destination" | jq -er .repository)
+qualified=$(echo "$destination" | jq -er .qualified)
+title="Fix it"
+file=draft
+${bind}
+printf '%s\\n' "$bound" >preview
+sh "$resolver" --forge --remote origin --provider github --expect "$destination" >/dev/null
+${guard}
+case "$mode" in
+  lost|multiple|partial|switched|redirect|absent|moved-item|repeated)
+    ${command}
+    ;;
+  *)
+    reply=$(${command === edit ? edit : create}) || exit 1
+    same_github || exit 1
+    number=\${reply##*/}
+    test "$reply" = "https://$qualified/${command === edit ? 'pull' : 'issues'}/$number" || exit 1
+    record=$(gh api --hostname "$host" "repos/$repository/${command === edit ? 'pulls' : 'issues'}/$number") || exit 1
+    printf '%s\\n' "$record" | jq -e --argjson n "$number" --rawfile b "$file" --arg t "$title" --argjson a "$bound" '
+      .body==$b and .number==$n and ${command === edit ? '$n==9' : '.user.id==$a.id and .title==$t'}
+    ' >/dev/null || exit 1 ;;
+esac
+`
+  );
+  const run = resolve(
+    box,
+    { ...env, resolver, mode, approved: mode === 'dry' ? 'no' : 'yes' },
+    'recipe'
+  );
+  return {
+    ...run,
+    calls: log(),
+    read: (name: string) => readFileSync(join(box.repo, name), 'utf8')
+  };
+}
+
+test('an approved issue and related PR edit recheck both identities on the selected host', (t) => {
+  const opened = write(t, 'ok');
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.deepEqual(JSON.parse(opened.read('preview')), {
+    host,
+    id: 7,
+    login: 'octo'
+  });
+  assert.deepEqual(opened.calls, [
+    project,
+    actor,
+    check,
+    actor,
+    post,
+    check,
+    actor,
+    `${check}/issues/31`
+  ]);
+  const edited = write(t, 'ok', edit);
+  assert.equal(edited.status, 0, edited.stderr);
+  assert.deepEqual(edited.calls, [
+    project,
+    actor,
+    check,
+    actor,
+    `gh pr edit --repo ${qualified} 9 --body-file draft`,
+    check,
+    actor,
+    `${check}/pulls/9`
+  ]);
+});
+
+test('successful replies alone cannot confirm a write', (t) => {
+  for (const mode of ['unreadable', 'wrong-user', 'wrong-title']) {
+    const run = write(t, mode);
+    assert.notEqual(run.status, 0);
+    assert.equal(run.calls.at(-1), `${check}/issues/31`);
+    assert.equal(run.calls.filter((call) => call === post).length, 1);
+  }
+  for (const mode of ['unreadable', 'stale']) {
+    const run = write(t, mode, edit);
+    assert.notEqual(run.status, 0);
+    assert.equal(run.calls.at(-1), `${check}/pulls/9`);
+    assert.equal(
+      run.calls.filter((call) => call.startsWith('gh pr edit ')).length,
+      1
+    );
+  }
+});
+
+test('dry run, same-login account drift, unknown actor and repo replacement stop before writing', (t) => {
+  for (const mode of ['dry', 'drift', 'unknown', 'moved']) {
+    const run = write(t, mode);
+    assert.notEqual(run.status, 0, mode);
+    assert.deepEqual(
+      run.calls,
+      [project, actor, check, actor].slice(
+        0,
+        mode === 'unknown' ? 2 : mode === 'moved' ? 3 : 4
+      )
+    );
+  }
+});
+
+test('lost reply finds the closed issue on the next page, ambiguous or incomplete reads stop', (t) => {
+  for (const mode of [
+    'lost',
+    'multiple',
+    'partial',
+    'switched',
+    'redirect',
+    'absent',
+    'moved-item',
+    'repeated'
+  ]) {
+    const run = write(t, mode);
+    assert.equal(run.status === 0, mode === 'lost', run.stderr);
+    assert.equal(run.stdout, mode === 'lost' ? '31\n' : '');
+    assert.equal(run.read('created'), JSON.stringify([issue]) + '\n');
+    const reads = [project, actor, check, actor, post, check, actor];
+    if (mode !== 'switched') reads.push(pages);
+    assert.deepEqual(run.calls, reads);
+  }
+});
+
+test('an uncertain collection comment is recovered under its original account and target', (t) => {
+  const recover = read('skills/work/review-issue/trackers/github.md')
+    .split('# hint-comment-recovery:begin')[1]!
+    .split('# hint-comment-recovery:end')[0];
+  const { box, file, env, stub, log } = fixture(t);
+  const target = `gh api --hostname ${host} --paginate repos/${repo}/issues/53/comments`;
+  const entry = '- [ ] hint · from #42 at ' + 'c'.repeat(40);
+  const comment = (id: number) => ({
+    id,
+    html_url: issueUrl(53) + '#issuecomment-' + id,
+    user: { id: 7 },
+    body: entry
+  });
+  const found = comment(21);
+  file('entry', entry);
+  file(
+    'recipe',
+    `set -e
+destination=$(sh "$resolver" --forge --remote origin --provider github)
+host=${host}
+repository=${repo}
+c=53
+file=entry
+${bind}
+${guard!.split('same_github && [')[0]}
+${recover}`
+  );
+  stub(
+    'gh',
+    `${forgeIdentity('github', [qualified])}
+case "gh $*" in
+  '${actor}') echo '{"id":7,"login":"octo"}' ;;
+  '${check}') echo '{"id":1,"full_name":"${repo}","html_url":"https://${qualified}"}' ;;
+  '${target}') cat response; [ "$mode" != partial ] || exit 1 ;;
+  *) exit 99 ;;
+esac
+exit 0`
+  );
+  for (const [mode, second] of [
+    ['once', [found]],
+    ['partial', [found]],
+    ['none', []],
+    ['duplicate', [found, comment(22)]],
+    [
+      'redirect',
+      [
+        {
+          ...found,
+          html_url: 'https://else.test/o/r/issues/88#issuecomment-21'
+        }
+      ]
+    ],
+    ['moved', [{ ...found, html_url: issueUrl(88) + '#issuecomment-21' }]],
+    ['wrong-id', [{ ...found, html_url: comment(22).html_url }]],
+    ['absent', [{ ...found, html_url: undefined }]],
+    ['repeated', [found, { ...comment(2), body: 'no' }]],
+    ['unknown', [found, { id: 23 }]]
+  ] as const) {
+    file('calls', '');
+    file(
+      'response',
+      [
+        JSON.stringify([
+          { ...comment(1), user: { id: 8 } },
+          { ...comment(2), body: entry + '!' }
+        ]),
+        JSON.stringify(second)
+      ].join('\n')
+    );
+    const run = resolve(box, { ...env, mode, resolver }, 'recipe');
+    assert.equal(run.status === 0, mode === 'once', run.stderr);
+    assert.equal(run.stdout, mode === 'once' ? '21\n' : '');
+    assert.deepEqual(log(), [project, actor, check, actor, target]);
+  }
+});
+
+test('the issue tracker still selects Linear and local without probing, and GitLab uses glab', (t) => {
+  const { box, env, file, stub, log } = fixture(t);
+  stub('gh', '');
+  stub('glab', forgeIdentity('gitlab', [qualified]));
+  const select = [
+    ...read('skills/work/issue/REFERENCE.md').matchAll(
+      /^```bash\n([\s\S]*?)^```/gm
+    )
+  ].find((m) => m[1]?.includes('.issue.tracker'))![1];
+  file(
+    'select',
+    `resolved=$(sh "$resolver") || exit 1
+${select}
+echo "$tracker"`
+  );
+  for (const tracker of ['local', 'linear', 'gitlab']) {
+    file('.tituskirch-skills.json', JSON.stringify({ issue: { tracker } }));
+    execFileSync('git', ['add', '--', '.tituskirch-skills.json'], {
+      cwd: box.repo
+    });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Tester',
+        '-c',
+        'user.email=test@example.test',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'Pick the issue tracker'
+      ],
+      { cwd: box.repo }
+    );
+    const result = resolve(box, { ...env, resolver }, 'select');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), tracker, result.stderr);
+  }
+  assert.deepEqual(log(), []);
+  const result = resolve(box, env, resolver, [...target, 'gitlab']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).provider, 'gitlab');
+  assert.deepEqual(log(), [
+    `glab auth status --hostname ${host}`,
+    `glab api projects/octo%2Fkit --hostname ${host}`
+  ]);
+});
