@@ -77,6 +77,14 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
   for (const [failure, remedy] of [
     ['', /install missing gh/i],
     ['please run: gh auth login', /authenticate/],
+    [
+      'gh: To use GitHub CLI in automation, set the GH_TOKEN environment variable.',
+      /authenticate/
+    ],
+    [
+      'gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.',
+      /authenticate/
+    ],
     ['Bad credentials (HTTP 401)', /authenticate/],
     ['HTTP 403: Resource not accessible by integration', /403.*permission/],
     ['HTTP 403\nX-RateLimit-Reset: 1800000000', /403.*permission/],
@@ -86,6 +94,12 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
       /rate limited.*1800000000/
     ],
     ['HTTP 429', /rate limited.*reset/],
+    [
+      'Get "https://api.github.com/repos/octo/404": dial tcp: i/o timeout',
+      /unknown state.*network/
+    ],
+    ['gh: request failed (HTTP 403)', /403.*permission/],
+    ['HTTP/2 401 Unauthorized', /authenticate/],
     ['dial tcp: timeout', /unknown state.*network/]
   ] as const) {
     file('calls', '');
@@ -108,6 +122,44 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
 const project = `gh api repos/${repo} --hostname ${host}`;
 const actor = `gh api --hostname ${host} user`;
 const check = `gh api --hostname ${host} repos/${repo}`;
+test('manifest discovery uses the GitHub identity approved by the caller', (t) => {
+  const { box, env, stub, file, log } = fixture(t);
+  const manifest = read('skills/repo/sync-manifest-links/REFERENCE.md')
+    .split('# manifest-origin:begin')[1]!
+    .split('# manifest-origin:end')[0]!;
+  file(
+    'recipe',
+    manifest.replaceAll('$skill/templates/resolve-config.sh', '$resolver')
+  );
+  stub(
+    'gh',
+    `${forgeIdentity('github', [qualified])}
+case "gh $*" in
+  '${actor}') echo '{"id":7,"login":"octo"}'; exit 0 ;;
+esac`
+  );
+  const call = (expected: string) =>
+    resolve(
+      box,
+      {
+        ...env,
+        resolver,
+        forge_provider: 'github',
+        manifest_account: expected
+      },
+      'recipe'
+    );
+  const same = call(`${host}/7`);
+  assert.equal(same.status, 0, same.stderr);
+  assert.equal(same.stdout.trim(), `https://${qualified}`);
+  assert.deepEqual(log(), [project, actor]);
+  for (const other of [`${host}/8`, 'other.test/7']) {
+    const run = call(other);
+    assert.notEqual(run.status, 0);
+    assert.equal(run.stdout, '');
+  }
+});
+
 const post = `gh issue create --repo ${qualified} --title Fix it --body-file draft`;
 const pages = `gh api --hostname ${host} --paginate repos/${repo}/issues?state=all`;
 const body = 'A fix\n';
@@ -145,6 +197,8 @@ case "gh $*" in
     test "$mode" = ok || exit 1
     echo https://${qualified}/issues/31 ;;
   'gh pr edit --repo ${qualified} 9 --body-file draft') echo https://${qualified}/pull/9 ;;
+  '${check}/issues/31') cat created |jq '.[0]' ;;
+  '${check}/pulls/9') jq -n --rawfile b draft '{number:9,body:$b}' ;;
   '${pages}')
     printf '%s\\n' '${JSON.stringify([
       { ...issue, user: { id: 8 } },
@@ -175,6 +229,11 @@ printf '%s\\n' "$bound" >preview
 sh "$resolver" --forge --remote origin --provider github --expect "$destination" >/dev/null
 ${guard}
 ${command}
+if [ "$mode" = ok ]; then
+  same_github || exit 1
+  gh api --hostname "$host" "repos/$repository/${command === edit ? 'pulls/9' : 'issues/31'}" |
+    jq -e --rawfile b "$file" '.body==$b and .number==${command === edit ? 9 : 31}' >/dev/null || exit 1
+fi
 `
   );
   const run = resolve(
@@ -197,7 +256,16 @@ test('an approved issue and related PR edit recheck both identities on the selec
     id: 7,
     login: 'octo'
   });
-  assert.deepEqual(opened.calls, [project, actor, check, actor, post]);
+  assert.deepEqual(opened.calls, [
+    project,
+    actor,
+    check,
+    actor,
+    post,
+    check,
+    actor,
+    `${check}/issues/31`
+  ]);
   const edited = write(t, 'ok', edit);
   assert.equal(edited.status, 0, edited.stderr);
   assert.deepEqual(edited.calls, [
@@ -205,7 +273,10 @@ test('an approved issue and related PR edit recheck both identities on the selec
     actor,
     check,
     actor,
-    `gh pr edit --repo ${qualified} 9 --body-file draft`
+    `gh pr edit --repo ${qualified} 9 --body-file draft`,
+    check,
+    actor,
+    `${check}/pulls/9`
   ]);
 });
 

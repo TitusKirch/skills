@@ -18,7 +18,7 @@ glab repo view "$webUrl" --output json \
 git branch --show-current        # head
 ```
 
-If the forge's own view command errors, the repo has no remote on that forge, the host is wrong, or the CLI is not authenticated → **stop**, naming the forge, the host that was tried and the login command that fixes it. Default the base to the forge's default branch; never hardcode `main`/`dev`. Confirm `base ← head` in the plan and let the user override (`--base <other>`).
+If the view fails, stop and name the forge and host. For GitHub follow [The forge and its host](#the-forge-and-its-host) for the specific remedy. For GitLab check the remote, host and authentication. Default the base to the forge's default branch; never hardcode `main`/`dev`. Confirm `base ← head` in the plan and let the user override (`--base <other>`).
 
 ### Merge-request template
 

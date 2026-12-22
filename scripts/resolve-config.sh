@@ -641,12 +641,10 @@ if [ "$mode" != forge ]; then
 else
   legacy=$(resolve) notes=
   fail() {
-    [ -n "$notes" ] || report_legacy "$(reconcile_legacy null)"
+    [ -n "$notes" ] || note_legacy null
     stop 16 "$1"
   }
-  checkout=$(git -C "${dir:-.}" rev-parse --show-toplevel 2>/dev/null) || checkout=
-  root=${checkout:-${dir:-.}}
-  # SSH ports identify endpoints only.
+  checkout=$(project_git rev-parse --show-toplevel 2>/dev/null) || checkout=
   default_ports='def default_port($scheme): {http:80, https:443, ssh:22}[$scheme];'
   urls="$default_ports"'
     def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
@@ -683,12 +681,13 @@ else
           or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
         then "matches; removable" else "conflicts with verified destination" end)} | del(.value))'
   }
-  report_legacy() {
-    printf '%s\n' "$1" | jq -r '.[] | "\(.file): \(.path | join(".")) \(.status)"' >&2
+  note_legacy() {
+    notes=$(reconcile_legacy "$1")
+    printf '%s\n' "$notes" | jq -r '.[] | "\(.file): \(.path | join(".")) \(.status)"' >&2
   }
   if [ "$no_remote" = false ]; then
     [ -n "$checkout" ] || fail "Missing Git checkout."
-    remotes=$(git -C "$root" remote) || fail "Cannot list remotes."
+    remotes=$(project_git remote) || fail "Cannot list remotes."
     if [ -n "$target" ] &&
       printf '%s\n' "$remotes" | jq -Rse --arg target "$target" 'split("\n")|index($target)' >/dev/null; then
       [ -z "$remote" ] || [ "$remote" = "$target" ] ||
@@ -710,8 +709,8 @@ else
   snapshot_remotes() {
     if [ -n "$remotes" ]; then
       printf '%s\n' "$remotes" | while IFS= read -r name; do
-        fetch=$(git -C "$root" remote get-url --all -- "$name" 2>/dev/null) &&
-          push=$(git -C "$root" remote get-url --push --all -- "$name" 2>/dev/null) ||
+        fetch=$(project_git remote get-url --all -- "$name" 2>/dev/null) &&
+          push=$(project_git remote get-url --push --all -- "$name" 2>/dev/null) ||
           { printf 'null\n'; continue; }
         # URLs on stdin may contain credentials.
         printf '%s\n\n%s\n' "$fetch" "$push" |
@@ -725,15 +724,14 @@ else
   destinations=$(snapshot_remotes) || fail "Cannot read effective Git URL."
   token() {
     printf '%s\n' "$checkout" "$role" "$target" "$provider" "$single_url" "$no_remote" "$1" |
-      git -C "$root" hash-object --stdin
+      project_git hash-object --stdin
   }
   fingerprint=$(token "$destinations") || fail "Cannot bind Git destination."
   if [ -n "$expect" ]; then
     printf '%s\n' "$expect" | jq -e --arg fingerprint "$fingerprint" '
       type == "object" and .fingerprint == $fingerprint' >/dev/null ||
       fail "The effective Git destination changed; confirm a new plan."
-    notes=$(reconcile_legacy "$expect")
-    report_legacy "$notes"
+    note_legacy "$expect"
     if { [ -z "$target" ] || [ "$implicit_write" = true ]; } && printf '%s\n' "$notes" |
       jq -e 'any(.[]; .active and .status == "conflicts with verified destination")' >/dev/null; then
       fail "Reconcile legacy forge settings or select a repository."
@@ -751,15 +749,15 @@ else
     candidates=$(printf '%s\n' "$normalized" | jq -c "$urls"'
       [.[].endpoints[] | {host:authority, path}] | unique')
   fi
-  # Never echo raw client errors.
   gh_error() {
     jq -Rs --arg host "$host" '
+      def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
       ascii_downcase | "gh \($host): " +
-      if test("rate[ -]limit|ratelimited|x-ratelimit-remaining: *0\\b|\\b429\\b") then "rate limited, wait for reset" +
+      if http("429") or test("rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
         ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
-      elif test("\\b401\\b|auth login|not logged|unauthenticated|not authenticated|bad credentials") then "401/no login, authenticate"
-      elif test("\\b403\\b") then "403, request permission"
-      elif test("\\b404\\b") then "404 absent or hidden, check path and access"
+      elif http("401") or test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "401/no login, authenticate"
+      elif http("403") then "403, request permission"
+      elif http("404") then "404 absent or hidden, check path and access"
       else "unknown state, check network" end'
   }
   probes=$(
@@ -804,8 +802,7 @@ else
   }
   after=$(snapshot_remotes) && [ "$fingerprint" = "$(token "$after")" ] ||
     fail "The effective Git destination changed during verification."
-  notes=$(reconcile_legacy "$result")
-  report_legacy "$notes"
+  note_legacy "$result"
   printf '%s\n' "$result" |
     jq -c --arg fingerprint "$fingerprint" --arg role "$role" --argjson legacy "$notes" \
       '. + {fingerprint:$fingerprint, role:$role, legacy:$legacy}'
