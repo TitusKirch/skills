@@ -348,7 +348,8 @@ scan() { # $1 = ERE prefilter
 }
 # A path written as text — in code, a comment, backticks — when it names the log or its route.
 bracket() { printf '%s' "$1" | sed 's/[.+*?(){}|$]/[&]/g'; }
-barepath="[A-Za-z0-9_.~/:@%+-]*($(bracket "$route")|$(bracket "$logbase")/)[0-9]+-[A-Za-z0-9_.-]*(#[A-Za-z0-9_-]+)?"
+leaf=${route%/}; leaf=/${leaf##*/}/
+barepath="[A-Za-z0-9_.~/:@%+-]*($(bracket "$leaf")|$(bracket "$logbase")/)[0-9]+-[A-Za-z0-9_.-]*(#[A-Za-z0-9_-]+)?"
 # The prefilter admits whatever a record's file name may be: the tables accept any slug after
 # the dash, so this must too — `0001-2fa.md` is a record, and a prefilter that wanted a letter
 # there never opened the file that linked to it.
@@ -420,6 +421,9 @@ function resolve_route(r,   loc, rest, here, there) {
 function unclear_route(r,   p) {
   p = index(r, ROUTE)
   if (p > 1 && seg(substr(r, p + length(ROUTE))) && ACT[CI] == "move") return "unmappedroute"
+  # A docs link may omit the published prefix. Never guess its local replacement.
+  if (!p && DOC && index(FILE, "docs/") == 1 && (p = index(r, LEAF)) &&
+      seg(substr(r, p + length(LEAF))) && ACT[CI] == "move") return "unmappedroute"
   return "none"
 }
 function classify(path,   r) {
@@ -474,10 +478,13 @@ function apart(k,   key) { # a link out of a log left out: does it lose its reco
   # mean that log's own record.
   if ((CI in REMOVED) && !(CL in THEIRS) && !(k == "route" && ((CI, CS) in OWN))) ev("apart", CI)
 }
+function locale_tag(s) { # A translated page can exist before its first ADR.
+  return (s in LOCALES) || s ~ /^[A-Za-z][A-Za-z][A-Za-z]?(-[A-Za-z][A-Za-z][A-Za-z][A-Za-z])?(-([A-Za-z][A-Za-z]|[0-9][0-9][0-9]))?$/
+}
 function file_locale(target, root,   loc) {
   if (index(target, root) != 1) return ""
   loc = substr(target, length(root) + 1); sub(/\/.*/, "", loc)
-  return loc in LOCALES ? loc : ""
+  return locale_tag(loc) ? loc : ""
 }
 function move_destination(k, path, ts,   target, locale, prefix, house, nextlocale) {
   target = TGT[CI]; locale = CL == "" ? "" : "/" CL
@@ -492,7 +499,7 @@ function move_destination(k, path, ts,   target, locale, prefix, house, nextloca
     if (substr(target, 1, length(prefix)) != prefix) return ""
     nextlocale = substr(target, length(prefix) + 1)
     sub(/\/.*/, "", nextlocale)
-    if (CL == "" && (nextlocale in LOCALES)) return ""
+    if (CL == "" && locale_tag(nextlocale)) return ""
     return URLPREFIX target
   }
   if (substr(target, 1, 1) == "/") return ""
@@ -513,6 +520,7 @@ function handle(h,   frag, path, p, qs, ts, k, pre, target) {
   k = classify(path)
   if (k == "none" || k == "house") return h
   if (k == "unmappedroute") {
+    if (MODE == "apart") ev("apart", CI)
     if (MODE == "rewrite") ev("movedest", CI)
     if (MODE == "check") ev("remains", CI)
     KNOWN = 1; return h
@@ -678,7 +686,7 @@ AWK
 engine() { # $1 = rewrite | check | cites | apart; reads $work/files and $work/idmap
   : > "$work/events"; : > "$work/manifest"; rm -rf "$work/out"; mkdir "$work/out"
   awk -v MODE="$1" -v W="$width" -v LOG="$log" -v LOGPARENT="$logparent" -v LOGBASE="$logbase" \
-    -v ROUTE="$route" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v LANDEDLIST="$work/landed" -v IDMAP="$work/idmap" \
+    -v ROUTE="$route" -v LEAF="$leaf" -v RECORDS="$work/records" -v ANCHORS="$work/anchors" -v LEFTOUT="$work/left-out" -v HOUSELIST="$work/house" -v LANDEDLIST="$work/landed" -v IDMAP="$work/idmap" \
     -v URLS="$work/urls" -v FILES="$work/files" -v OUT="$work/out" -v MANIFEST="$work/manifest" \
     -v EVENTS="$work/events" -v BAREPATH="$barepath" -f "$work/engine.awk" || {
     # Reported here, not left to `set -e`: the check runs in a condition, where a failed

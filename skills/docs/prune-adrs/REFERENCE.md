@@ -68,7 +68,7 @@ One **batch map** per batch, tab-separated, one record per line, `#` comments an
 | `move`  | a repo path — a docs page or a component's `DESIGN.md` — or the site path the repo already links with (`/concepts/…`) | the text that replaces a bare `ADR-NNNN` |
 | `drop`  | —                                                                                                                     | —                                        |
 
-**Verify each destination.** Use published Duxt routes for site links and literal files for repository links. Include the old locale and route prefix in site targets. Queries and the matching site or forge URL prefix carry over. When one target cannot preserve every link, preview and separately approve per-link corrections with verified routes, redirects and exact fragments. Keep the records for unresolved links. Rerun the dry run before approving the batch.
+**Verify each destination.** Use published Duxt routes for site links and literal files for repository links. Keep the old locale and route prefix. Queries and site or forge prefixes carry over. Check locale-like destinations even without translated ADRs. Resolve source links that omit a published prefix separately. When one target cannot preserve every link, preview and separately approve per-link corrections with verified routes, redirects and exact fragments. Keep the records for unresolved links. Rerun the dry run before approving the batch.
 
 **The label reads in a sentence.** It replaces `ADR-0609` wherever it stands — a code comment, a link text, a table cell — so a noun phrase (`the dragon egg page`) works where a path would not.
 

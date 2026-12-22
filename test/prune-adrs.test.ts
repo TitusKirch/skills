@@ -238,6 +238,81 @@ serial('apply', () => {
     );
   });
 
+  // Translated destination pages can predate the first translated ADR. The mixed-
+  // destination case above has a German ADR, so it cannot detect that omission.
+  for (const [kind, link, translated, original] of [
+    [
+      'site',
+      'https://book.invalid/adr/0004-feature-d?view=full',
+      '/de-DE/concepts/d',
+      '/concepts/d'
+    ],
+    [
+      'file',
+      'docs/99.adr/0004-feature-d.md?plain=1',
+      'docs/de-DE/2.concepts/d.md',
+      'docs/2.concepts/d.md'
+    ]
+  ] as const)
+    test(`a ${kind} move cannot switch locale without a translated ADR`, () => {
+      const dir = repo({
+        '.tituskirch-skills.json':
+          '{"docs":{"language":"en","locales":["de-DE"]}}\n',
+        'docs/99.adr/0004-feature-d.md': '# D\n',
+        'docs/2.concepts/d.md': '# Data\n',
+        'docs/de-DE/2.concepts/d.md': '# Daten\n',
+        'README.md': `[en](${link})\n`
+      });
+      const move = (to: string) => `0004\tmove\t${to}\tData\n`;
+      const site = '--site-url=https://book.invalid/';
+      for (const mode of ['--diff', '--apply']) {
+        const denied = run(dir, move(translated), site, mode);
+        assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+        assert.match(denied.stdout, /move target cannot preserve this link/);
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+      const accepted = run(dir, move(original), site, '--apply');
+      assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+      assert.equal(
+        read(dir, 'README.md'),
+        kind === 'site'
+          ? '[en](https://book.invalid/concepts/d?view=full)\n'
+          : '[en](docs/2.concepts/d.md?plain=1)\n'
+      );
+    });
+
+  // One route is published under the site's prefix, while the Markdown source
+  // links inside that site. A test with only published URLs misses stale links.
+  test('a prefixed move cannot leave a logical docs route behind', () => {
+    const source = 'docs/1.guides/test.md';
+    const dir = repo({
+      'docs/99.adr/0004-feature-d.md': '# D\n',
+      'README.md':
+        '[Data](https://book.invalid/sdk/v2/adr/0004-feature-d?view=full)\n',
+      [source]:
+        '[Data](/adr/0004-feature-d?view=full)\nSee /adr/0004-feature-d.\n'
+    });
+    const map = '0004\tmove\t/sdk/v2/concepts/d\tData\n';
+    const flags = ['--route=/sdk/v2/adr/', '--site-url=https://book.invalid/'];
+    for (const mode of ['--diff', '--apply']) {
+      const denied = run(dir, map, ...flags, mode);
+      assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+      assert.match(denied.stdout, /move target cannot preserve this link/);
+      assert.ok(denied.stdout.includes(`${source}:1:`));
+      assert.ok(denied.stdout.includes(`${source}:2:`));
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+    const repaired = '[Data](/concepts/d?view=full)\n';
+    writeFileSync(join(dir, source), repaired);
+    const out = run(dir, map, ...flags, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(dir, source), repaired);
+    assert.equal(
+      read(dir, 'README.md'),
+      '[Data](https://book.invalid/sdk/v2/concepts/d?view=full)\n'
+    );
+  });
+
   test('refuses an unverified prefix or a conflicting target suffix without writes', () => {
     const dir = repo({
       'docs/99.adr/0004-feature-d.md': '# D\n',
