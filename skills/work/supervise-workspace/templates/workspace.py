@@ -134,6 +134,11 @@ def names(items):
     return isinstance(items, list) and all(map(word, items)) and len(items) == len(set(items))
 
 
+def client(route):
+    need(route["provider"] in ("claude", "codex") and word(route["model"])
+         and word(route["effort"]) and route["billing"] in ("subscription", "local", "api", "unknown"))
+
+
 def scope(c):
     actions, merges = c["actions"], c["merges"]
     need(actions and names(actions) and set(actions) <= {
@@ -152,8 +157,7 @@ def scope(c):
         need(c["pre"]["tracker"] == "linear" and c["probe"]["access"] in ("verified", "denied", "unknown"))
         routes.append(c["probe"]["client"])
     for route in routes:
-        need(route["provider"] in ("claude", "codex") and word(route["model"])
-             and word(route["effort"]) and route["billing"] in ("subscription", "local", "api", "unknown"))
+        client(route)
     p = c["pre"]
     need(count(p["v"]) and p["v"] == 1 and p["repo"] == c["repo"])
     need(count(p["approvals"]) and count(p.get("deadline", 0)))
@@ -161,9 +165,15 @@ def scope(c):
     need(p["used"] == {"starts": 0, "seconds": 0, "upkeep": 0})
 
 
+def coordinator(path):
+    d = Path(path)
+    need(str(d.resolve()) == path and d.is_dir())
+    return [[s.st_dev, s.st_ino] for s in (d.stat(), (d / ".git").lstat())]
+
+
 def preview(q, stored):
     inventory = scan(q["source"])
-    choices = []
+    choices, gaps = [], {}
     need(word(q["core"]) and count(q["until"]) and q["until"] > now)
     pending = {c["path"]: c for c in inventory["candidates"]}
     for item in q["choices"]:
@@ -174,6 +184,9 @@ def preview(q, stored):
         need(c["selection"] in ("include", "skip", "decline"))
         if c["selection"] == "include":
             scope(c)
+        p = c.get("pre", {})
+        for reason in p.get("blockers") or ([p["reason"]] if p.get("outcome") in ("blocked", "unknown") else []):
+            gaps.setdefault(reason, []).append(c["repo"])
         choices.append(c)
     need(not pending and all(names([c[k] for c in choices if c["selection"] == "include"])
                              for k in ("project","repo")),
@@ -196,19 +209,42 @@ def preview(q, stored):
         else:
             new.append(c["path"])
     changes = dict(new=new, moved=moved, missing=missing)
-    return dict(v=1, root=root, core=q["core"], until=q["until"], choices=choices, **inventory,
-                previous=prior, changes=changes, last=last)
+    plan = dict(v=1, root=root, core=q["core"], until=q["until"], choices=choices, **inventory,
+                previous=prior, changes=changes, last=last, gaps=gaps)
+    if "rehearsal" in q:
+        a = q["rehearsal"]
+        need(set(a) == {"path","seconds","client"} and count(a["seconds"]) and a["seconds"])
+        client(a["client"])
+        need(covered(a["client"]) and not any(Path(a["path"]).is_relative_to(c["path"]) for c in choices))
+        plan["rehearsal"] = dict(a, identity=coordinator(a["path"]))
+    return plan
+
+
+def next_step(r):
+    if r["intent"]:
+        return "reconcile"
+    if not r.get("ended") and now < r["until"]:
+        if r["queue"]:
+            return "visit"
+        if r.get("parked") and "rehearsal" in r["snapshot"] and "rehearsal" not in r:
+            return "rehearsal"
 
 
 def narrow(r, q):
     need(q["operator"] is True)
+    if "rehearsal" in q:
+        need(q["rehearsal"] is False)
+        r.setdefault("rehearsal", dict(outcome="withdrawn"))
     if "until" in q:
         need(count(q["until"]) and q["until"] <= r["until"])
         r["until"] = q["until"]
     if "repo" not in q:
-        need("until" in q)
+        need("until" in q or "rehearsal" in q)
         return
-    c, = [c for c in r["queue"] if c["repo"] == q["repo"]]
+    c, = [c for c in [*r["queue"], *r.get("parked", {}).values()] if c["repo"] == q["repo"]]
+    if "constraints" in q:
+        need(names(q["constraints"]))
+        c["constraints"] = list(dict.fromkeys(c.get("constraints", []) + q["constraints"]))
     old = c["merges"]
     for k in ("actions", "merges", "clients"):
         if k in q:
@@ -219,13 +255,13 @@ def narrow(r, q):
         c["actions"].remove("merge-dev")
     if "merge-dev" not in c["actions"]:
         c["merges"] = []
-    if c is r["queue"][0] and r["intent"] and r["intent"]["merges"] and old != c["merges"]:
+    if r["intent"] and r["intent"]["repo"] == c["repo"] and r["intent"]["merges"] and old != c["merges"]:
         r.setdefault("priorOrders", []).append(old)
     limits = c["pre"]["limits"]
     for k, v in q.get("limits", {}).items():
         need(count(v) and v <= limits[k])
         limits[k] = v
-    if "deadline" in c:
+    if "started" in c:
         c["deadline"] = min(c["deadline"], c["started"] + limits["seconds"])
 
 
@@ -239,11 +275,18 @@ def current(r):
 
 def entry(r, q):
     current(r)
-    e, c = r["intent"], r["queue"][0]
+    e = r["intent"]
+    need(q["supervisor"] == e["supervisor"] and not e.get("observeOnly") and not e.get("stop"))
+    if e["kind"] == "rehearsal":
+        need("rehearsal" not in r and coordinator(e["path"]) == e["identity"])
+        deadline = min(r["until"], e["deadline"])
+        need(now < deadline)
+        return dict(e, deadline=deadline)
+    c = r["queue"][0]
+    e["constraints"] = c.get("constraints", [])
     limits = c["pre"]["limits"]
     deadline = min(c["deadline"], r["until"], e["started"] + limits["seconds"] - e["used"]["seconds"])
-    need(not e.get("observeOnly") and not e.get("stop") and q["supervisor"] == e["supervisor"]
-         and now < deadline and c["clients"] and e["turn"] in c["actions"])
+    need(now < deadline and c["clients"] and e["turn"] in c["actions"])
     need(e["turn"] == "upkeep" or e["used"]["starts"] < limits["starts"])
     if e["kind"] == "probe":
         return dict(e, deadline=deadline, limits=limits)
@@ -262,6 +305,25 @@ def upkeep_check(c, pre, result, why):
     return True
 
 
+def rehearse(r, q):
+    need(next_step(r) == "rehearsal")
+    settled(q)
+    if "hold" in q:
+        need(word(q["hold"]))
+        r["rehearsal"] = dict(outcome="blocked", reason=q["hold"])
+        return r["rehearsal"]
+    a = r["snapshot"]["rehearsal"]
+    need(q["trust"] is True and coordinator(a["path"]) == a["identity"])
+    need(re.fullmatch("t[a-z0-9]+", q["launcher"]))
+    sid = secrets.token_hex(12)
+    r["intent"] = dict(a, repo=None, workspace=r["run"], core=r["core"], launcher=q["launcher"],
+                       task=secrets.token_hex(12), supervisor=sid, name="w" + sid, kind="rehearsal",
+                       turn="describe", actions=["describe"], clients=[a["client"]], merges=[],
+                       started=now, deadline=min(r["until"], now + a["seconds"]),
+                       limits=dict(starts=1, seconds=a["seconds"]), used=dict(starts=0, seconds=0))
+    return r["intent"]
+
+
 def begin(r, q):
     current(r)
     need(not r["intent"], "unresolved launch: reconcile first")
@@ -276,6 +338,11 @@ def begin(r, q):
                         pre=p, approvals=p["approvals"], used=before["used"])
         r["history"].append(dict(result=decision))
         r["queue"].pop(0)
+        if outcome in ("blocked","unknown"):
+            c["deadline"] = min(c.get("deadline", r["until"]), p.get("deadline", r["until"]))
+            for k in ("starts","seconds"):
+                before["limits"][k] = min(before["limits"][k], p["limits"][k])
+            r.setdefault("parked", {})[c["repo"]] = c
         return decision
 
     if not any(all(row[k] == c[k] for k in row) for row in observed["candidates"]):
@@ -385,8 +452,11 @@ def absent(r, q):
     need(e["supervisor"] == q["supervisor"] and not r.get("receipt"))
     settled(q)
     need(q["notStarted"] is True and word(q["absence"]))
-    c = r["queue"][0]
     p = dict(repo=e["repo"], outcome="skipped", reason="verified no start", evidence=[q["absence"]])
+    if e["kind"] == "rehearsal":
+        r.update(intent=None, rehearsal=p)
+        return p
+    c = r["queue"][0]
     pre = c["pre"]
     withdrawn = e["turn"] not in c["actions"] or e["used"]["starts"] >= pre["limits"]["starts"]
     if not (withdrawn and e["turn"] != "upkeep" and not r.get("ended") and
@@ -402,9 +472,15 @@ def settle(r, q):
     e = r["intent"]
     terminal(r, q, False)
     settled(q)
-    c = r["queue"].pop(0)
     # The checked supervisor validates its wire format. Cross-check identity and charges here.
     p = q["result"]
+    if e["kind"] == "rehearsal":
+        need(p is None or (set(p) == {"evidence"} and word(p["evidence"])))
+        r["rehearsal"] = dict(p or {}, outcome="simulated" if p else "unknown",
+                             entry=e, receipt=r.pop("receipt"))
+        r["intent"] = None
+        return r["rehearsal"]
+    c = r["queue"].pop(0)
     if p is None:
         p = dict(repo=e["repo"], outcome="unknown", reason="recover missing or invalid result")
         r["history"].append(dict(entry=e, receipt=r.pop("receipt"), result=p))
@@ -528,7 +604,10 @@ def report(r):
     for row in results:
         k = row["outcome"]
         totals[k] = 1 + totals.get(k, 0)
-    return dict(decisions=decisions, totals=totals, repositories=results,
+    rehearsal = r.get("rehearsal")
+    if r["intent"] and r["intent"]["kind"] == "rehearsal":
+        rehearsal = dict(outcome="unresolved")
+    return dict(decisions=decisions, totals=totals, repositories=results, rehearsal=rehearsal,
                 excluded=r["snapshot"]["excluded"], run=r["run"],
                 reason=r.get("ended") or ("expired" if now >= r["until"] else "active"))
 
@@ -542,6 +621,8 @@ def execute(cmd, q):
     home = base / "tituskirch-skills/workspaces"
     need(home.is_absolute() and home.resolve() == home)
     if cmd in ("preview", "confirm"):
+        if "rehearsal" in q:
+            need(not home.is_relative_to(q["rehearsal"]["path"]))
         for row in q["source"]["listing"]["rows"]:
             where = row["localPath"]
             if word(where):
@@ -590,9 +671,7 @@ def execute(cmd, q):
     need(r["v"] == 1 and r["root"] == root and r["run"] == q["run"] and
          r["core"] == q["core"] and r["grant"] == stamp(q["authority"]), "run changed")
     if cmd == "report":
-        if "final" in r:
-            return {k: r["final"][k] for k in ("decisions","totals","repositories","excluded","run","reason")}
-        return report(r)
+        return r.get("final") or report(r)
     owner = read(active)
     need(owner["root"] == stamp(root) and q["run"] == owner["run"], "foreign run")
     if cmd in ("finish", "unlock"):
@@ -601,7 +680,7 @@ def execute(cmd, q):
         if cmd == "unlock":
             need(q["operator"] is True)
             r.setdefault("ended", "cancelled")
-        need(not r["queue"] or now >= r["until"] or r.get("ended"))
+        need(not next_step(r))
         r.setdefault("ended", "expired" if now >= r["until"] else "complete")
         r["final"] = report(r)
         save(path, r)
@@ -610,7 +689,7 @@ def execute(cmd, q):
         os.fsync(lock)
         return r["final"]
     if cmd == "status":
-        return r
+        return dict(r, next=next_step(r))
     if cmd == "entry":
         return entry(r, q)
     if cmd == "narrow":
@@ -628,8 +707,20 @@ def execute(cmd, q):
         output = landed(r, q)
     elif cmd == "absent":
         output = absent(r, q)
-    elif cmd == "begin":
+    elif cmd in ("begin", "recheck"):
+        if cmd == "recheck":
+            settled(q)
+            need(not r["queue"] and not r["intent"] and word(q["change"]))
+            c = r["parked"].pop(q["repo"])
+            p = q["pre"]
+            need(p["outcome"] not in ("unknown","blocked") and names(p["evidence"]) and "trust" in p["evidence"])
+            changes = c.setdefault("changes", [])
+            need(q["change"] not in changes)
+            changes.append(q["change"])
+            r["queue"].append(c)
         output = begin(r, q)
+    elif cmd == "rehearse":
+        output = rehearse(r, q)
     elif cmd == "receipt":
         output = terminal(r, q, True)
     else:

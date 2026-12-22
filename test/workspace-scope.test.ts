@@ -7,6 +7,58 @@ import {
   type Visit
 } from './fixtures/workspace.ts';
 
+test('a peer proceeds immediately and a changed trust check resumes only the parked task', () => {
+  using w = world(['parked', 'ready']);
+  const { call, preview } = w,
+    auth = w.confirm({ ...preview, rehearsal: w.rehearsal() });
+  const d = w.dispatch(auth),
+    deadline = preview.until - 120;
+  const refused = {
+    ...d.pre,
+    outcome: 'blocked',
+    reason: 'verify trust',
+    blockers: ['verify trust'],
+    next: null,
+    deadline
+  };
+  const parked = call('begin', { ...d, pre: refused });
+  const clean = { workers: [], locks: [], charges: [], reconciled: true };
+  assert.equal(call('status', auth).next, 'visit');
+  call('rehearse', { ...auth, ...clean, launcher: 't1', trust: true }, false);
+  const peer = call('begin', w.dispatch(auth, 1));
+  const clear = {
+    ...d,
+    ...clean,
+    change: 'confirmed checkout trust',
+    pre: { ...d.pre, evidence: ['trust'] }
+  };
+  call('recheck', clear, false);
+  call('receipt', { ...auth, ...terminal(peer) });
+  call('settle', { ...auth, ...completion(peer) });
+  call('begin', d, false);
+  call('recheck', { ...clear, change: '' }, false);
+  call('recheck', { ...clear, pre: refused }, false);
+  call('recheck', { ...clear, pre: d.pre }, false);
+  call('recheck', { ...clear, workers: ['t4'] }, false);
+  const limit = { ...auth, operator: true, repo: d.repo };
+  call('narrow', {
+    ...limit,
+    limits: { starts: 1 },
+    constraints: ['descriptions only']
+  });
+  const resumed = call('recheck', clear);
+  assert.equal(resumed.task, parked.task);
+  assert.equal(resumed.deadline, deadline);
+  assert.equal(resumed.limits.starts, 1);
+  assert.deepEqual(resumed.constraints, ['descriptions only']);
+  call('narrow', { ...limit, constraints: ['no children'] });
+  assert.deepEqual(
+    call('entry', { ...auth, supervisor: resumed.supervisor }).constraints,
+    ['descriptions only', 'no children']
+  );
+  assert.equal(call('report', auth).totals.quiet, 1);
+});
+
 test('changes to one destination, frozen state or binding hold only the affected visit', () => {
   using w = world(['a', 'b', 'c', 'd', 'empty', 'live']);
   const auth = w.confirm(),
