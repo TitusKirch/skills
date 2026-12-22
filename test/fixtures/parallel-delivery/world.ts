@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const pinned = 'c2d8341836fbd6c2d14187c4ade9e684d4a129e4';
+const supervisor = 'skills/work/supervise-repo/REFERENCE.md';
+const implementation = 'skills/work/implement-issue/REFERENCE.md';
+const report = 'skills/work/report-loop/REFERENCE.md';
+
+export function fixture(root: string, cwd: string, baseline: boolean) {
+  const digest = createHash('sha256');
+  const files = [
+    'scripts/work-loop.sh',
+    'scripts/worklock.sh',
+    'scripts/resolve-config.sh',
+    supervisor
+  ];
+  if (!baseline)
+    files.push(
+      implementation,
+      report,
+      'test/fixtures/parallel-delivery/world.ts',
+      'test/parallel-delivery.test.ts'
+    );
+  for (const file of files) digest.update(readFileSync(join(root, file)));
+  const inputs = digest.digest('hex');
+  if (baseline)
+    assert.equal(
+      inputs,
+      '42f8a22127e0d886fd6b74c2ea274f6af74c05ca0652143e7dd5e2f8d68bffd2',
+      pinned
+    );
+
+  const date = '2026-01-01T00:00:00Z';
+  const env = {
+    LC_ALL: 'C',
+    HOME: cwd,
+    XDG_CONFIG_HOME: cwd,
+    PATH: cwd + ':' + process.env.PATH,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_DATE: date,
+    GIT_AUTHOR_NAME: 'fixture',
+    GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'fixture',
+    GIT_COMMITTER_EMAIL: 'test@example.invalid'
+  };
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'dev', '--object-format=sha1');
+  git('remote', 'add', 'origin', 'https://github.com/acme/shop.git');
+  writeFileSync(
+    join(cwd, 'gh'),
+    `#!/bin/sh
+case "$*" in
+  'auth status --hostname github.com') exit 0 ;;
+  'api repos/acme/shop --hostname github.com')
+    echo '{"id":19,"full_name":"acme/shop","html_url":"https://github.com/acme/shop","clone_url":"https://github.com/acme/shop.git","fork":false}' ;;
+  'api repos/acme/shop/issues/'*'/timeline '*) echo 2026-01-01T00:00:00Z ;;
+  'pr view '*) echo "$tip" ;;
+  'api repos/acme/shop/commits/'*) echo 2026-01-01T00:00:00Z ;;
+  'pr checks '*) echo '[{"name":"gate","workflow":"verify","event":"pull_request","bucket":"pass","link":"https://github.com/acme/shop/actions/runs/'"$run"'"}]' ;;
+  'api repos/acme/shop/actions/runs/'*' '*) echo '{"created_at":"2026-01-01T00:00:01Z","status":"completed","conclusion":"success"}' ;;
+  *) exit 99 ;;
+esac
+`,
+    { mode: 0o700 }
+  );
+  const shell = (
+    args: string[],
+    input: object = {},
+    vars: Record<string, string> = {}
+  ) =>
+    JSON.parse(
+      execFileSync('sh', args, {
+        cwd,
+        env: { ...env, ...vars },
+        input: JSON.stringify(input),
+        encoding: 'utf8'
+      })
+    );
+  const scripts = join(root, 'scripts');
+  const loop = join(scripts, 'work-loop.sh');
+  const task = (action: string, ...args: string[]) =>
+    shell([loop, 'task', action, 'delivery', ...args]);
+
+  function recipe(
+    name: string,
+    input: object,
+    vars: Record<string, string> = {}
+  ) {
+    const file =
+      name === 'eligible-idle'
+        ? report
+        : ['coordinate-next', 'review-handoff'].includes(name)
+          ? supervisor
+          : implementation;
+    const ref = readFileSync(join(root, file), 'utf8');
+    const start = ref.indexOf('# ' + name + ':begin');
+    const end = ref.indexOf('# ' + name + ':end');
+    assert.ok(start >= 0 && end > start, name);
+    // Route the template calls to the corresponding runtime sources in each export.
+    return shell(
+      [
+        '-c',
+        ref.slice(start, end).replaceAll('$skill/templates/', '$scripts/')
+      ],
+      input,
+      { scripts, ...vars }
+    );
+  }
+  function snapshot(source: string, copy: string, ...parents: string[]) {
+    writeFileSync(join(cwd, 'helper'), source);
+    writeFileSync(join(cwd, 'consumer'), copy);
+    git('add', 'helper', 'consumer');
+    return git(
+      'commit-tree',
+      git('write-tree'),
+      '-m',
+      source,
+      ...parents.flatMap((p) => ['-p', p])
+    );
+  }
+  const base = snapshot('v', 'v');
+  git('update-ref', 'refs/heads/dev', base);
+  const read = (id: string, file = 'helper') => git('show', id + ':' + file);
+  const drift = (id: string) =>
+    git('rev-parse', id + ':helper') !== git('rev-parse', id + ':consumer');
+  const ci = new Set<string>();
+  function verifyCI(issue: number, sha: string) {
+    git('update-ref', 'refs/heads/ai/' + issue + '-change', sha);
+    const poll = shell(
+      [loop, 'ci', String(issue + 10), 'github.com/acme/shop', 'verify'],
+      {},
+      {
+        tip: git('rev-parse', 'ai/' + issue + '-change'),
+        run: String(ci.size + 1)
+      }
+    );
+    assert.equal(poll.ci, 'green');
+    assert.equal(poll.head, sha);
+    ci.add(sha);
+  }
+  const preview = (
+    issue: number,
+    sha: string,
+    tip: string,
+    checked: string,
+    accepted: string,
+    now: number
+  ) => {
+    const pr = issue + 10;
+    return shell([loop, 'landing', 'preview'], {
+      target: {
+        host: 'github.com',
+        repo: 'acme/shop',
+        repoId: 19,
+        trunk: 'dev'
+      },
+      protection: { queue: 'MQ_dev', required: ['verify'] },
+      tip,
+      candidate: { tip: checked, protected: true },
+      requests: [pr],
+      members: [
+        {
+          issue,
+          pr,
+          node: 'PR_' + pr,
+          branch: 'ai/' + issue + '-change',
+          base: 'dev',
+          sha,
+          verdict: { id: 'v' + pr, sha: accepted, at: now },
+          stack: null,
+          eligible: true,
+          requirementsMet: ci.has(sha)
+        }
+      ]
+    }).action;
+  };
+
+  function conflict(fixed: string, other: string) {
+    const merge = spawnSync(
+      'git',
+      ['merge-tree', '--write-tree', fixed, other],
+      { cwd, env, encoding: 'utf8' }
+    );
+    assert.equal(merge.status, 1, merge.stderr);
+    assert.match(merge.stdout, /CONFLICT.*helper/);
+  }
+  return {
+    inputs,
+    git,
+    task,
+    recipe,
+    snapshot,
+    base,
+    read,
+    drift,
+    verifyCI,
+    preview,
+    conflict
+  };
+}

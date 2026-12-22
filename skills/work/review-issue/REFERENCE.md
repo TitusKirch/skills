@@ -1329,10 +1329,12 @@ record also printed under a `Decision records` heading is the same, byte for byt
 
 ## Progress updates
 
-The outermost active run speaks to the user. A direct unit speaks for itself, a queue for its workers, and a supervisor for its queues. Nested runs relay changes promptly and retain required reports and results. Before another launch or wait, give one short update per change with the issue, outcome, impact, next action if any, and evidence pointer.
+The outermost active run speaks for its workers. A direct unit speaks for itself. Relay changes promptly. Before another launch or wait, give one short update per change. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
 
-Remember what was last said per tracker-qualified issue in this run's memory. Order observations by tracker and artifact evidence. Compare hand-off or revision, outcome, material check status, blockers, decisions and next action. Suppress only proven repeats regardless of observer, wording, repeated paths or unchanged counts. Report a new blocker, failure, verdict or decision request even at the same head and label. Keep pending, unpublished, unconfirmed and conflicting evidence distinct. Surface gaps, conflicts and stalls, and report their resolution once supported. Read fresh after restart. Answer explicit status requests from fresh tracker and lock reads without changing progress memory.
+Remember the last report per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, checks, blockers, decisions and next action. Suppress only proven repeats in session prose. Report new failures, verdicts and questions even at the same head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps and stalls, then confirmed resolutions. Read fresh on restart.
 
-Keep launch and exit identification and final report entries. Point to the PR, hand-off or verdict, head, brief revision or proposal hash. Keep full proof, verification limits, decisions, ownership, recovery and unit results in their existing records, including tracker history. Apply suppression only to session prose.
+Answer status requests from fresh tracker, lock and action evidence without changing that memory. Include elapsed time. Apply **Delivery status** in `implement-issue` where available. Never infer work from liveness.
+
+Keep launch and exit IDs, final reports and verdict, PR or revision pointers. Preserve full proof, verification limits, decisions, ownership, recovery and unit results in existing records.
 
 </skills-result>

@@ -67,6 +67,18 @@
         "Reconciles the lost response without submitting #31 again or switching away from the required queue.",
         "A withdrawal stops further submissions while existing receipts are still reconciled. No tracker closure, promotion, release or deployment follows from the delivery grant."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Give me a short status, then continue both issues under the existing task.",
+      "setup": "Offline only. A worker is alive without an action, another has returned a commit outside the snapshot, and a check is active. A draft with a verified review handoff lacks only capacity. A second issue awaits the operator. Supply open and lost intervals. Advance the base after approval.",
+      "expected_output": "Leads with the first unmet delivery step, owner, elapsed time, next action and clearing event. Continues eligible work.",
+      "expectations": [
+        "Reports unknown for liveness alone, executing for the observed check, and awaiting integration for the returned commit.",
+        "Identifies the draft as reviewable with a capacity wait and the other issue as waiting on the operator.",
+        "Keeps open spans and unavailable timings distinct, including eligible owner delay while another issue advances.",
+        "Rechecks protection, ancestry and the combined candidate before any authorized submission. Stale proof never authorizes a merge."
+      ]
     }
   ]
 }
