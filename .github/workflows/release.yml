@@ -8,22 +8,31 @@ on:
       - main
 
 jobs:
-  release-please:
-    name: Release Please
+  # Prepares the release PR, or publishes the one merged at this push. The
+  # Release App key comes from the `release` environment, which admits only main.
+  # A called workflow sees an environment secret only if the caller names it.
+  release:
+    name: Prepare or publish release
     permissions:
-      contents: write
-      pull-requests: write
-    uses: kirchDev/workflows/.github/workflows/_release-please.yml@ac1150c23ab228030b3e7c698112fafcf81c5b3d # v0.24.0
+      contents: read
+      pull-requests: read
+    uses: kirchDev/bumpthis/.github/workflows/reusable-release.yml@3b1af2c628e6a3e866888f04c92463b825495399 # bumpthis-v0.10.0
+    with:
+      cli-tag: bumpthis-v0.10.0
+      environment: release
     secrets:
-      BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   # After the tag is available, so the site can refresh the release lines.
   site:
     name: Site
-    needs: release-please
-    if: needs.release-please.outputs.release-created == 'true'
+    needs: release
+    if: needs.release.outputs.release-created == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/site.yml
+    # Both come from the `production` environment of the called job, which GitHub
+    # fills in only for names the caller passes.
     secrets:
-      BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -46,7 +46,7 @@ If a run on `dev` fails after a merge, fix or revert before anything else lands.
 - **oxfmt formats Markdown, JSON and YAML too.**
 - **`scripts/toolchain-versions.json` owns the OpenCode pin**; read it, don't copy the literal.
 - **Hooks run lint-staged and commitlint** — never `--no-verify`. Conventional Commits, scoped by skill name (`feat(write-readme): …`).
-- **release-please releases from `main`; only `feat`/`fix`/breaking reach the changelog.** A user-visible change typed `chore` or `refactor` is silently dropped.
+- **bumpthis releases from `main`; only `feat`/`fix`/breaking reach the changelog.** A user-visible change typed `chore` or `refactor` is silently dropped.
 
 ## CI traps
 

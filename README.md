@@ -91,7 +91,7 @@ For an unattended queue, copy the [refinement](skills/work/refine-issue-queue/te
 - **🔁 Independent review** — one agent implements and pushes, then a fresh reviewer checks the pushed revision. [Herdr Core](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments) runs delegated workers.
 - **🛡️ Lint-clean by construction** — `oxlint` + `oxfmt` (markdown-first) gated by husky + commitlint + lint-staged. CI runs the same checks, plus a conformance check against the [Agent Skills spec](https://agentskills.io/specification).
 - **📋 House-style enforced** — the [`write-readme`](skills/docs/write-readme/SKILL.md) skill prescribes the README layout, section emojis and badge palette so every kirchDev repo looks the same.
-- **🚀 Release-please ready** — Conventional Commits drive automated versioning + CHANGELOG via release-please on `main`.
+- **🚀 Release-ready** — Conventional Commits drive automated versioning + CHANGELOG via bumpthis on `main`.
 
 ## 🧩 Available skills
 
@@ -266,7 +266,7 @@ The [wordmark](docs/_assets/brand/wordmark.svg) pairs an [AI-generated image mar
 
 ## 🛣️ Versioning
 
-[Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md).
+[Semantic Versioning](https://semver.org/) via [bumpthis](https://github.com/kirchDev/bumpthis) — see [CHANGELOG.md](CHANGELOG.md).
 
 ## 📄 License
 
