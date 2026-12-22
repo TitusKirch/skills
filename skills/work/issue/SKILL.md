@@ -24,23 +24,19 @@ allowed-tools:
 
 # issue
 
-Create, update, and search issues without caring which tracker the repo uses. One skill, four trackers — **GitHub** (via `gh`), **GitLab** (via `glab`), **Linear** (via its MCP server) or **local files** — picked per-repo by a small committed config. The skill drafts the issue from your free-text description plus the session context, shows it once, and writes it only after you confirm — or just prints the command when you ask for a plan.
-
-**Opted out?** If the repo config sets `issue` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the issue skill is turned off in `.tituskirch-skills.json`. An _absent_ `issue` block is **not** disabled (it falls back to detection/defaults). Check `.issue == false` on the resolved config before any action — and before indexing `.issue.tracker`.
+Draft from the request and session. Preview changes and write only after confirmation. Stop on resolved `issue: false`.
 
 ## Workflow
 
-### 1. Load config & cache (guided setup on first run)
+### 1. Load config
 
-- **Config** — follow [Reading the config](REFERENCE.md#reading-the-config) before setup or cache access. The `issue.*` section holds the tracker and rules. Read the root [`grilling` control](REFERENCE.md#sharpening-the-request-grilling). Precedence is **config → native → built-in default**.
-- **No / incomplete config, or `/issue setup`** → run the guided setup (step below). Setup is also where the catalog cache is first filled.
-- **Catalog cache** — read `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (JSON). Reuse when younger than ~3 days **and** the `tracker` is unchanged; refresh when missing, stale, the tracker changed, or the user passes `--refresh`. Label staleness in the plan header (`Catalogs (cached, 2d ago): …`).
-
-Config/cache schema, the full setup flow and everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE.md). The tracker recipes are one file each, and step 2 settles which: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
+Follow [Reading the config](REFERENCE.md#reading-the-config) before any action. No file and `{}` use the same defaults. Use [setup](REFERENCE.md#setup) only on request.
 
 ### 2. Determine the tracker
 
-Read `issue.tracker`. For GitHub and GitLab [verify the repository](REFERENCE.md#the-forge-and-its-host) and require the same provider. For Linear confirm workspace access; for local confirm the issue directory. Report unavailable evidence and keep the selected tracker.
+Use `issue.tracker`. Without it use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team or local directory. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch on failure.
+
+Read the selected [tracker recipe](#reference) and [catalog cache](REFERENCE.md#catalog-cache) after binding the destination. Report cache age and refresh on `--refresh`.
 
 ### 3. Detect the action
 
@@ -55,8 +51,8 @@ At intake or when refinement suggests a split, [choose the issue boundaries](REF
 - **Template** — `issue.template` forces one; unset, pick by the templates' own `description` (`.yml`) / `about` (`.md`) text. Read on **both trackers**: the tracker decides where an issue is filed, never what shape its body has.
 - **Title** — summarize in about 60 characters or fewer with the [title rules and template prefix](REFERENCE.md#drafting--the-full-rules).
 - **Body** — a template is the body's **skeleton**: fill its sections, never replace them with a shape of your own. Without one, the [default structure](REFERENCE.md#default-body-structure) applies. Drafted from the description **plus the session context**, in `issue.language` (falling back to the root `language`).
-- **Labels / state / team** — a template's `labels:` and `assignees:` are the repo's own declaration; only **add** what they don't cover, from the **cached catalog** and contextually for this issue. Skip anything matching `issue.labels.exclude`. Linear needs a `team`. **A label another automation acts on is never a contextual pick**: the work loop's lifecycle labels (the `work.labels.*` strings — by default the `ai: …` family) are proposed **only when the request names that hand-off** ("… and mark it ready for the agent"), and the plan then says what the label sets off ([why](REFERENCE.md#labels-that-start-something)).
-- **Priority** — a **native field** on Linear, a **`priority:` label** on GitHub. Neither crosses over; a tracker's own field is not a missing label.
+- **Labels / state / team** — resolve template fields and contextual additions against the catalog. Respect `issue.labels.exclude` and [workflow label rules](REFERENCE.md#labels-that-start-something) even for template defaults. Require a Linear team.
+- **Priority** — use native Linear priority or standard ranks in the tracker's own spelling.
 
 When drafting, read [the full rules](REFERENCE.md#drafting--the-full-rules) for template selection, translation and tracker fields.
 
@@ -71,7 +67,7 @@ One preview: tracker · action · template · title · body · labels/priority/s
 ### 7. Execute — or stop
 
 - **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen") → print the exact `gh` command / MCP call and **stop**.
-- **Otherwise** → confirm, execute in order and report each issue URL or ID. For single and bulk creates, follow [Relations](REFERENCE.md#relations) for link writes, hand-off labels and reporting.
+- **Unattended** → stop at the plan. **Otherwise** confirm, recheck destination, scope, revision and `--check write`, execute in order and report each issue URL or ID. For single and bulk creates, follow [Relations](REFERENCE.md#relations) for link writes, hand-off labels and reporting.
 
 <skills-plan>
 
@@ -104,7 +100,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Never send a label or assignee the tracker can't resolve** — including one a template declares. Resolve against the catalog first, report what was skipped, and never create one to make a template fit.
 - **Cache never committed** — it lives in the git common dir.
 - **Only the requested action** — never close, reassign, or relabel anything you weren't asked to.
-- **Tracker is never silently chosen** — first run always asks (see setup).
+- Never edit PR labels or comments. External sync alone manages PR lifecycle labels.
 
 ## Reference
 

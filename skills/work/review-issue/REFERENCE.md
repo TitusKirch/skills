@@ -24,11 +24,11 @@ The two loops meet at two hand-off labels: `awaitingReview` (implement → revie
 
 Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; every key, type and default: [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)). Review-specific keys:
 
-- Deprecated `work.review.maxRounds` and `hardCap` impose [round limits](#round-limits) only when set.
+- Recheck [history and effort bounds](#round-limits) on each attempt.
 - `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks), default `[]`. `work.review.hints` routes [hints](#where-hints-go), with no tracker writes by default.
-- `work.review.timeout` bounds CI after un-drafting (600 seconds by default). `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
-- `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) is off on `local` unless set. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
-- `work.loop.*` defaults to `auto`, 120 and 600 for backpressure and per-wait bounds. See **Queue state** in `implement-issue`'s REFERENCE.
+- Bound the review CI wait to 600 seconds from the latest ready, head or push evidence. `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
+- `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) stays off on `local`. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
+- Wait on events within the remaining deadline. See **Queue state** in `implement-issue`'s REFERENCE.
 - Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
 - `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
 
@@ -469,9 +469,7 @@ sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 
 ## Round limits
 
-**Unset limits impose no ceiling.** `hardCap` caps entries, including reclaims, at the smaller of its value and six. `maxRounds` caps authorized blocking verdicts, including this one.
-
-Escalate remaining blockers for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). The first proven in-scope blocking verdict sets the baseline. With allowance, verified progress can reach entry seven and beyond. A clean head at a ceiling can pass if acceptance and effort checks hold. Unreadable required counts or history always escalate.
+Escalate remaining blockers on [no progress](#no-progress) or an exhausted [effort allowance](#effort-stop). The first proven in-scope blocking verdict sets the baseline. A clean head at a ceiling can pass if acceptance and effort checks hold. Unreadable required counts or history always escalate.
 
 Before returning for changes, refresh eligibility, holds, approval, head, history and [effort](#effort-stop) under the issue lock. Honor authorized escalations and repo markers. Only fresh human authorization can extend allowance. At a stop, record evidence, limits, remaining or unknown allowance, outstanding checks and the smallest decision or proof needed.
 
@@ -506,13 +504,8 @@ Name the smallest decision needed to continue. Say whether the brief suffices, n
 
 ### The hard cap
 
-```sh
-sh "$skill/templates/work-loop.sh" limits     # <blocking ceiling or -> <entry ceiling or ->
-```
-
-**Exit 3** rejects an explicit `hardCap` below explicit `maxRounds` before applying six. Report both values and that adjusting or removing an override resolves the conflict. Escalate unresolved work. A passing head remains eligible for acceptance. Other read failures escalate.
-
-Both keys are deprecated in every layer and profile. Report explicit values, effective ceilings and the effect of removal. Leave config edits to the operator.
+Honor task and effort bounds. If the reader reports a retired review limit, hold review
+until setup has confirmed its replacement or removal. Never silently extend a bound.
 
 ### Earlier verdicts without blocker ids
 
@@ -728,7 +721,7 @@ Reviews of different source issues can route to one destination at once. Neither
 sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-route <kind>
 ```
 
-The route and destination must match committed `HEAD` under the same profile. A native tracker also needs the verified origin to publish that revision. Recheck before writing and keep the original qualified destination. A mismatch or missing evidence routes to `"list"`.
+The route and destination must match committed `HEAD` and the verified approval scope. A native tracker also needs the verified origin to publish that revision. Recheck before writing and keep the original qualified destination. A mismatch or missing evidence routes to `"list"`.
 
 #### The missing collection
 

@@ -54,7 +54,7 @@ Resolve config via [`templates/resolve-config.sh`](templates/resolve-config.sh) 
 
 - Direct runs follow the [CI opt-in notice](REFERENCE.md#ci-opt-in-notice).
 - **Use the [reading map](REFERENCE.md#reading-this-file)** to retrieve sections by workflow step. Open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md).
-- **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or a config that does not resolve → stop as `error`, nothing locked or claimed ([launching a worker](REFERENCE.md#launching-a-worker)).
+- Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels`. Stop on mismatch or a migration hold ([launching a worker](REFERENCE.md#launching-a-worker)).
 - **Under `tracker: local`, then run** `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → the same stop, with its message ([why](trackers/local.md#which-tree-is-the-tracker)).
 
 ### 2. Resolve the target issue

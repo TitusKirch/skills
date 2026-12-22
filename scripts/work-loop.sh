@@ -14,7 +14,6 @@
 #   landing <preview | submit | reconcile | proof>
 #   admit
 #   task help
-#   worker
 #   worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #   usage-start <run> <implement|review> <issue>
 #   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
@@ -29,7 +28,6 @@
 #   rounds <github | gitlab> <issue>
 #   notes <issue>
 #   open-issues
-#   limits
 #   tier <base rev> <head sha> [--ci]
 #   ci-proof <pr> <host/owner/repo> <base branch> <head sha>
 #   ready <pr> <host/owner/repo> <reviewed sha>
@@ -246,7 +244,7 @@ local_revision() (
 
 # Local files have no catalog. GitLab has no hold mechanic.
 optional_label() {
-  case $1:$2 in gitlab:hold) return 0 ;; esac
+  case $1:$2 in gitlab:hold|local:reviewing) return 0 ;; esac
   default=$(label "$2") || return 1
   [ -n "$default" ] || return 0
   case $1 in github|gitlab)
@@ -676,10 +674,8 @@ observe_working_worker() {
   lock_status=0
   lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
   case $lock_status in 0 | 10 | 11) ;; *) return "$lock_status" ;; esac
-  config
-  window=$(printf '%s\n' "$resolved" | jq -er '
-    (if (.work | type) == "object" then .work.lock.staleAfter else null end) // 14400
-    | select(type == "number" and . > 0 and floor == .)') || return 1
+  window=${WORKLOCK_STALE_AFTER:-14400}
+  case $window in *[!0-9]*) window=14400 ;; esac
   now=$(date +%s) || return "$?"
   stamp=$(printf '%s\n' "$lock" | sed -n '/^run=/p; /^refreshed=/p')
   digest=$(
@@ -979,7 +975,8 @@ EFFORT_HELP
             elif .key == "rounds" then $next else ($ids | length) end)) | .key) // null) as $short
         | (first(.entries[] | select(.id != $parent and (.state == "reserved" or .state == "indeterminate"))) // null) as $pending
         | . as $record
-        | if any(($request.retry // [])[]; . as $id | ([$record.entries[] | select(.id == $id and .state == "failed")] | length) != 1)
+        | if any(($request.retry // [])[]; . as $id | ([$record.entries[] | select(.id == $id and .state == "failed"
+            and (.station as $station | any($request.actions[]; .station == $station)))] | length) != 1)
           then error("retry must name an observed failed action") else . end
         | (.retried + ($request.retry // []) | unique) as $retried
         | ([.entries[] | select(.state == "failed" and (.id as $id | $retried | index($id) == null))]
@@ -1003,9 +1000,15 @@ EFFORT_HELP
           elif $pending then stop("reconcile outstanding or indeterminate action \($pending.id)")
           elif any($request.actions[]; .station as $station | $failed | index($station) != null)
           then stop("earlier failed action needs authorized retry")
+          elif (($request.retry // []) | length) > 0 and
+            (($request.progress | type != "string" or test("[^[:space:]]") == false)
+             or any(.entries[]; .proof == $request.progress or .progress == $request.progress)
+             or any($request.retry[]; . as $id | $record.retried | index($id) != null))
+          then stop("retry needs fresh evidence or changed conditions")
           else .retried = $retried
           | .entries += ($request.actions | map({id, station, kind, worker}
-            + (with_entries(select(.key == "extra" or .key == "question"))) + {state: "reserved"}
+            + (with_entries(select(.key == "extra" or .key == "question")))
+            + (if ($request.retry // [] | length) > 0 then {progress:$request.progress} else {} end) + {state: "reserved"}
             + if $parent != null then {parent: $parent}
               elif $coordinator != null and .id != $coordinator then {parent: $coordinator}
               else {} end))
@@ -1331,7 +1334,7 @@ def load_config():
             if value is not None:
                 raise ValueError("unreconciled lifecycle mapping")
             labels[key] = "ai: " + default
-    window = os.environ.get("WORKLOCK_STALE_AFTER") or (work.get("lock") or {}).get("staleAfter", "")
+    window = os.environ.get("WORKLOCK_STALE_AFTER", "")
     return labels, int(window) if re.fullmatch(r"[0-9]+", str(window)) else 14400
 
 
@@ -2138,7 +2141,9 @@ skill)
   grilling) key=grilling ;;
   *) usage ;;
   esac
-  enabled=$(sh "$(dirname "$0")/resolve-config.sh" --get "$key" --default true) || exit "$?"
+  action=work
+  [ "$key" != grilling ] || action=refine
+  enabled=$(sh "$(dirname "$0")/resolve-config.sh" --check "$action" --get "$key" --default true) || exit "$?"
   [ "$enabled" = false ] || printf '%s\n' "$1"
   ;;
 
@@ -2355,44 +2360,60 @@ partition)
   partition gitlab
   ;;
 
-task)
-  if [ "${1-}" = help ]; then
+admit|task)
+  if [ "$verb" = task ] && [ "${1-}" = help ]; then
     cat <<'HELP'
 work-loop.sh task
   limits
   begin|continue TASK [LIMIT]
-  drain TASK STAGE DRAIN [SCOPE_JSON CONCURRENCY]
-  admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON] [CEILING WORKER_IDS_JSON]
-  finish TASK ID [OUTCOME [issue-local]] [WORKER_PROOFS_JSON]
+  drain TASK STAGE DRAIN [SCOPE_JSON]
+  admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON RESERVATION_JSON]
+  reserve TASK ID RESERVATION_JSON
+  finish TASK ID [OUTCOME [issue-local]] [MEMBER_PROOFS_JSON]
   reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
   resolve-merge TASK SUBMISSION refused|queued|merged
 
-See Rolling admission for dispatch. Only admitted launches. Reconcile
-outstanding with its original ID. Only reserved allows a merge submission.
+Start once on admitted (admit) or reserved (reserve, reserve-merge).
+Reconcile outstanding with its original ID. See Rolling admission.
 HELP
     exit
   fi
-  if [ "${1-}" = limits ] && [ "$#" -eq 1 ]; then
+  if [ "$verb" = admit ]; then
+    [ "$#" -eq 0 ] || usage
+    common=
+    set -- preview
+  elif [ "${1-}" = limits ] && [ "$#" -eq 1 ]; then
     config --task-limits
     printf '%s\n' "$resolved"
     exit
+  else
+    target=null
+    if [ "${1-}" = reserve-merge ] && [ "$#" -eq 5 ]; then
+      governing=$(git rev-parse --verify --end-of-options "$5^{commit}") || exit 1
+      [ "$governing" = "$5" ] || { echo "task allowance: pass the full governing commit ID" >&2; exit 1; }
+      config --revision "$governing" --committed-only --task-limits --check merge
+      target=$resolved
+    fi
+    case ${1-}:${4-} in
+      admit:implement) config --task-limits --check work --check launch --check labels ;;
+      admit:review|admit:refine) config --task-limits --check work --check launch --check labels --check "$4" ;;
+      admit:triageInbox) config --task-limits --check triage ;;
+      admit:mergeDeps|reserve-merge:*) config --task-limits --check merge ;;
+      reserve:*)
+        action=$(printf %s "${4-}" | jq -er 'if has("checks") then "verify" else "launch" end') || exit 1
+        config --task-limits --check "$action" ;;
+      *) config --task-limits ;;
+    esac
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+    umask 077
   fi
-  target=null
-  if [ "${1-}" = reserve-merge ] && [ "$#" -eq 5 ]; then
-    governing=$(git rev-parse --verify --end-of-options "$5^{commit}") || exit 1
-    [ "$governing" = "$5" ] || { echo "task allowance: pass the full governing commit ID" >&2; exit 1; }
-    config --revision "$governing" --committed-only --task-limits
-    target=$resolved
-  fi
-  config --task-limits
-  common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
-  umask 077
-  python3 - "$common" "$resolved" "$target" "$@" <<'PY'
+  python3 - "${common-}" "${resolved-}" "${target-}" "$@" 3<&0 <<'PY'
 import json
 from pathlib import Path
 import re
 import sqlite3
 import sys
+import time
 
 STAGES = {
     "implement": "work", "review": "work", "refine": "work",
@@ -2409,10 +2430,14 @@ def balance(limit, used):
     return None if limit is None else max(0, limit - used)
 
 
+def all_rows(record):
+    return {**record["admissions"], **record.get("reservations", {})}
+
+
 def report(record):
-    admissions = list(record["admissions"].values())
+    admissions = list(all_rows(record).values())
     operations = list(record["merges"].values())
-    count = len(admissions)
+    count = len(record["admissions"])
     limits = record["limits"]
     allowance = minimum(limits["taskAllowance"], record["request"])
     stages = {}
@@ -2436,14 +2461,13 @@ def report(record):
 
 def words(raw):
     value = json.loads(raw)
-    if not isinstance(value, list) or not all(isinstance(word, str) and word for word in value):
+    if not isinstance(value, list) or not all(map(word, value)):
         raise ValueError("expected a JSON array of nonempty strings")
     return value
 
 
 def drain_rows(record, stage, drain):
-    return [row for row in record["admissions"].values()
-            if (row["stage"], row["drain"]) == (stage, drain)]
+    return [r for r in record["admissions"].values() if (r["stage"], r["drain"]) == (stage, drain)]
 
 
 def stopping_attempt(rows):
@@ -2451,16 +2475,195 @@ def stopping_attempt(rows):
                  and not row.get("issueLocal")), None)
 
 
-def positive(raw):
-    if not re.fullmatch(r"[1-9][0-9]*", raw):
-        raise ValueError("expected positive concurrency")
-    return int(raw)
+def word(v):
+    return isinstance(v, str) and v.strip()
 
 
-def weight(row, drain=None):
-    if "workers" in row:
-        return len(row["workers"])
-    return 1 + (row["stage"] == "refine" and row["drain"] != drain)
+def count(v):
+    return type(v) is int and 0 <= v <= 9007199254740991
+
+
+def amount(v):
+    return count(v) or type(v) is float and 0 <= v < float("inf")
+
+
+def group(row):
+    return len(row.get("workers", [])) or row.get("slots", 1)
+
+
+def pressure(run, row, active, now):
+    if not count(run.get("deadline")) or not count(now):
+        raise ValueError("need a finite deadline")
+    if now >= run["deadline"]:
+        return "deadline reached", "reconcile before a new drain", None
+    wake = min(now + 15, run["deadline"])
+    if run.get("reconciled") is not True:
+        return "occupancy unconfirmed", "reconcile starts and leases", wake
+    blocked, unknown = [], []
+    for key in ("cpu", "memory", "disk", "provider"):
+        need = row.get("needs", {}).get(key)
+        if amount(need) and need == 0:
+            continue
+        pool = row.get("pools", {}).get(key)
+        signal = run.get("telemetry", {}).get(key, {})
+        if pool is not None:
+            if not word(pool):
+                raise ValueError("invalid pool")
+            signal = signal.get(pool, {})
+        peers = [r.get("needs", {}).get(key) for r in active
+                 if not pool or r.get("pools", {}).get(key) in (None, pool)]
+        available = signal.get("available")
+        if not (amount(available) and count(signal.get("observedAt")) and count(signal.get("expiresAt"))
+                and signal["observedAt"] <= now < signal["expiresAt"]):
+            unknown.append(key)
+            continue
+        known = sum(v for v in peers if amount(v))
+        if known >= available or amount(need) and known + need > available:
+            blocked.append(key)
+            retry = signal.get("retryAt")
+            if count(retry) and retry > now:
+                wake = min(wake, retry)
+        elif not amount(need) or not all(map(amount, peers)):
+            unknown.append(key)
+    if blocked:
+        return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake
+    if unknown and (active or group(row) > 1):
+        return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
+
+
+def preview(run):
+    candidates, attempts, scope = run["candidates"], run["attempts"], run["scope"]
+    now = run["now"]
+    active = [r for r in attempts if r["state"] in ("starting", "live", "unresolved")]
+    if (not count(run["cap"]) or not count(now) or not count(run["deadline"])
+        or "mode" in run or "concurrency" in run
+        or not isinstance(candidates, list) or not isinstance(attempts, list)
+        or scope is not None and (not isinstance(scope, list) or not all(map(word, scope)))
+        or any(len({r["ref"] for r in rows}) != len(rows) for rows in (active, candidates))
+        or any(not word(r["ref"]) or not count(group(r)) or group(r) not in (1, 2)
+               or not isinstance(r.get("mutex", []), list) or not all(map(word, r.get("mutex", [])))
+               for r in attempts + candidates)
+        or any(r["state"] not in ("ended", "noStart") and r not in active
+               or "priorDrain" in r and (r["priorDrain"] is not True or r not in active) for r in attempts)):
+        raise ValueError("invalid admission snapshot")
+    reserved = sum(not r.get("priorDrain") for r in attempts)
+    stop = run.get("stopped", next(("launch failed for " + r["ref"] for r in attempts if r["state"] == "noStart"), None))
+    if stop is not None and not word(stop):
+        raise ValueError("invalid stop")
+    start = slots = None
+    waiting = []
+    wakes = []
+    if active:
+        wakes.append(now + 15)
+    for row in candidates:
+        ref = row["ref"]
+        mutex = next((r["ref"] for r in active if set(row.get("mutex", [])).intersection(r.get("mutex", []))), None)
+        if scope is not None and ref not in scope:
+            reason, until = "outside this drain", "a new authorized drain"
+        elif any(r["ref"] == ref for r in active):
+            reason, until = "worker already owns " + ref, "worker completion and retry checks"
+        elif row.get("wait") is not None:
+            reason, until = row["wait"]["reason"], row["wait"]["until"]
+            if not word(reason) or not word(until):
+                raise ValueError("invalid wait")
+        elif scope is not None and any(r["ref"] == ref and r["state"] == "ended" for r in attempts):
+            reason, until = "already attempted in this drain", "a new authorized drain"
+        elif stop:
+            reason, until = stop, "reconciliation and a new drain"
+        elif reserved >= run["cap"]:
+            reason, until = "launch cap", "a new drain"
+        elif mutex:
+            reason, until = "mutex with " + mutex, "that worker releases the mutex"
+        else:
+            wait = pressure(run, row, active, now)
+            if not wait:
+                if not start:
+                    start, slots = ref, group(row)
+                continue
+            reason, until, wake = wait
+            if wake:
+                wakes.append(wake)
+        waiting.append(dict(ref=ref, reason=reason, until=until))
+    if now >= run["deadline"]:
+        wakes.clear()
+    if wakes:
+        wakes.append(run["deadline"])
+        if count(run.get("wakeAt")) and run["wakeAt"] > now:
+            wakes.append(run["wakeAt"])
+    return dict(start=start, slots=slots, waiting=waiting, wakeAt=minimum(*wakes),
+                action="start" if start else "wait" if wakes else "finish")
+
+
+def identifiers(row):
+    return row.get("workers", row.get("checks", []))
+
+
+def reserve(conn, record, row, request):
+    kind = "checks" if "checks" in request else "workers"
+    ids = request[kind]
+    stage = row["stage"]
+    if (("checks" in request and ("workers" in request or stage != "check"))
+        or not isinstance(ids, list) or not 1 <= len(ids) <= 1 + (stage in ("refine", "aux"))
+        or not all(map(word, ids)) or len(set(ids)) != len(ids)
+        or any(k in request for k in ("slots", "mode", "concurrency"))):
+        raise ValueError("invalid reservation")
+    row[kind] = ids
+    for key in ("needs", "pools"):
+        values = request.get(key, {})
+        if not isinstance(values, dict) or key == "pools" and not all(map(word, values.values())):
+            raise ValueError("invalid resource data")
+        row[key] = values
+    history = [r for r in all_rows(record).values()
+               if (r["stage"], r["item"]) == (stage, row["item"])]
+    if history and history[-1].get("outcome") in STOP_OUTCOMES:
+        retry = request.get("retry", {})
+        evidence = retry.get("evidence")
+        if (retry.get("id") != history[-1]["id"] or retry.get("authorized") is not True
+            or not word(evidence) or any(r.get("progress") == evidence or
+                any(p["proof"] == evidence for p in r.get("settlements", [])) for r in history)):
+            return {"state": "retryDenied"}
+        row["progress"] = evidence
+    elif "retry" in request:
+        return {"state": "retryDenied"}
+    active = []
+    # The write transaction spans the clone, including other tasks and linked trees.
+    for raw, in conn.execute("SELECT record FROM tasks"):
+        peer = json.loads(raw)
+        if peer["version"] != 1:
+            raise ValueError("unknown task version")
+        for prior in all_rows(peer).values():
+            if set(ids).intersection(identifiers(prior)):
+                raise ValueError("member ID already reserved")
+            if prior["finished"] or STAGES.get(prior["stage"]) in ("triageInbox", "mergeDeps"):
+                continue
+            if row["item"] == prior["item"]:
+                return {"state": "outstanding", "admission": prior}
+            if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
+                return {"state": "mutex", "admission": prior}
+            active.append(prior)
+    wait = pressure(request, row, active, int(time.time()))
+    if wait:
+        reason, until, wake = wait
+        return dict(state="capacity", reason=reason, until=until, wakeAt=wake)
+    ledger = record["admissions"] if stage in STAGES else record.setdefault("reservations", {})
+    ledger[row["id"]] = row
+    return {"state": "admitted" if stage in STAGES else "reserved", "admission": row}
+
+
+def auxiliary(conn, record, args):
+    ident, raw = args
+    request = json.loads(raw)
+    item = request["item"]
+    if not word(item):
+        raise ValueError("missing operation key")
+    stage = "check" if "checks" in request else "aux"
+    prior = all_rows(record).get(ident)
+    if prior:
+        if (prior["stage"], prior["item"], identifiers(prior)) != (stage, item, identifiers(request)):
+            raise ValueError("reservation ID already bound")
+        return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
+    return reserve(conn, record, dict(id=ident, stage=stage, item=item, finished=False,
+                                      mutex=words(json.dumps(request.get("mutex", [])))), request)
 
 
 def bounded_drain(record, args):
@@ -2470,11 +2673,11 @@ def bounded_drain(record, args):
     drains = record.setdefault("drains", {}).setdefault(stage, {})
     rows = drain_rows(record, stage, drain)
     binding = drains.get(drain)
-    if len(args) == 4:
+    if len(args) == 3:
         scope = words(args[2])
         if len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\s]+:[^\s]+", item) for item in scope):
             raise ValueError("bounded drain requires unique qualified items")
-        requested = {"scope": scope, "concurrency": positive(args[3])}
+        requested = {"scope": scope}
         if binding is None and not rows:
             drains[drain] = binding = requested
         elif binding != requested:
@@ -2487,32 +2690,29 @@ def bounded_drain(record, args):
             "remainingItems": [item for item in binding["scope"] if item not in attempted]}
 
 
-def admit(record, status, args, disabled):
+def admit(conn, record, status, args, disabled):
     ident, stage, item, revision, drain = args[:5]
     stage_key = STAGES.get(stage)
     if stage_key is None:
         raise ValueError("unknown admission stage")
     binding = record.get("drains", {}).get(stage, {}).get(drain)
-    weighted = len(args) >= 7
-    mutex_arg = args[5:-2] if weighted else args[5:]
-    workers = words(args[-1]) if weighted else []
-    if weighted and (stage_key != "work" or not 1 <= len(workers) <= 1 + (stage == "refine")
-                     or len(set(workers)) != len(workers) or any(not w.strip() for w in workers)):
-        raise ValueError("invalid worker IDs")
-    ceiling = positive(args[-2]) if weighted else None
-    if (binding is not None) != bool(mutex_arg):
-        raise ValueError("bound drain and mutex array must agree")
+    work = stage_key == "work"
+    if len(args) != (7 if work else 5):
+        raise ValueError("work requires mutexes and a resource reservation")
+    request = json.loads(args[6]) if work else None
     admissions = record["admissions"]
-    prior = admissions.get(ident)
+    prior = all_rows(record).get(ident)
     if prior:
-        same_drain = prior.get("mutex") is None or prior["drain"] == drain
+        same_drain = "drain" in prior and (binding is None and prior.get("mutex") is None or prior["drain"] == drain)
         if not same_drain or (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
             raise ValueError("admission ID has a different binding")
-        if weighted and prior.get("workers") != workers:
+        if work and prior.get("workers") != request.get("workers"):
             raise ValueError("worker ID binding changed")
         return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
     if stage_key in disabled:
         return {"state": "disabled", "stage": stage}
+    if binding and "concurrency" in binding:
+        raise ValueError("reconcile the legacy drain before starting a new one")
     if binding is not None and item not in binding["scope"]:
         return {"state": "outsideScope"}
     for row in status["outstanding"]:
@@ -2530,37 +2730,22 @@ def admit(record, status, args, disabled):
         return {"state": "drainLimit", "limit": drain_limit}
     admission = {"id": ident, "stage": stage, "item": item, "revision": revision,
                  "drain": drain, "finished": False}
-    if binding is not None:
-        if any(row["item"] == item for row in rows):
-            return {"state": "attempted"}
+    if binding is not None and any(row["item"] == item for row in rows):
+        return {"state": "attempted"}
+    if work:
         stop = stopping_attempt(rows)
         if stop:
             return {"state": "stopped", "admission": stop}
-    active = [row for row in status["outstanding"] if STAGES[row["stage"]] == "work"]
-    if binding is not None:
-        peers = [row for row in active if row["stage"] == stage]
-        if sum(weight(row, drain) for row in peers) + (len(workers) or 1) > binding["concurrency"]:
-            return {"state": "capacity"}
-        mutex = words(mutex_arg[0])
-        for row in peers:
-            if mutex and ("mutex" not in row or set(mutex).intersection(row["mutex"])):
-                return {"state": "mutex", "admission": row}
-        admission["mutex"] = mutex
-    if weighted:
-        if any(set(workers).intersection(row.get("workers", ())) for row in admissions.values()):
-            raise ValueError("worker ID already reserved")
-        occupied = sum(map(weight, active))
-        if occupied + len(workers) > ceiling:
-            return {"state": "capacity", "occupied": occupied, "limit": ceiling}
-        admission["workers"] = workers
+        admission["mutex"] = words(args[5])
+        return reserve(conn, record, admission, request)
     admissions[ident] = admission
     return {"state": "admitted", "admission": admission}
 
 
 def finish(record, args):
-    row = record["admissions"][args[0]]
-    binding = record.get("drains", {}).get(row["stage"], {}).get(row["drain"])
-    workers = row.get("workers")
+    row = all_rows(record)[args[0]]
+    binding = record.get("drains", {}).get(row["stage"], {}).get(row.get("drain"))
+    workers = identifiers(row)
     if workers:
         proof = json.loads(args.pop()) if len(args) > 1 else None
         if (not isinstance(proof, list) or len(proof) != len(workers)
@@ -2571,12 +2756,17 @@ def finish(record, args):
             raise ValueError("incomplete worker proofs")
         if not row["finished"]:
             row["settlements"] = proof
-    if binding is not None:
-        if (len(args) not in (2, 3) or args[1] in ("indeterminate", "working", "starting", "live")
-                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", args[1])):
-            raise ValueError("bounded admission needs a confirmed outcome")
+        elif row["settlements"] != proof:
+            raise ValueError("cannot replace member evidence")
+    if binding is not None or "needs" in row:
+        outcomes = STOP_OUTCOMES | {"complete", "skipped", "preview", "awaitingReview", "changesRequested",
+            "approved", "blocked", "escalated", "accepted", "recommendReady", "awaitingAnswers",
+            "awaitingWrite", "notWorthWorking"}
+        if (len(args) not in (2, 3) or args[1] not in outcomes or workers and args[1] not in STOP_OUTCOMES
+            and any(p["state"] == "noStart" for p in proof)):
+            raise ValueError("need a confirmed outcome consistent with all proofs")
         issue_local = len(args) == 3
-        if issue_local and (row["stage"] != "refine" or args[1:] != ["error", "issue-local"]):
+        if issue_local and (not binding or row["stage"] != "refine" or args[1:] != ["error", "issue-local"]):
             raise ValueError("issue-local requires a bounded refinement error")
         if row["finished"] and (row["outcome"], row.get("issueLocal", False)) != (args[1], issue_local):
             raise ValueError("cannot replace the recorded result")
@@ -2628,7 +2818,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6, 7, 8), "finish": (1, 2, 3, 4),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,), "finish": (1, 2, 3, 4),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
@@ -2665,7 +2855,9 @@ def run(directory, config, target, action, task, args):
         if action == "drain":
             result = {"drain": bounded_drain(record, args)}
         elif action == "admit":
-            result = admit(record, report(record), args, disabled)
+            result = admit(conn, record, report(record), args, disabled)
+        elif action == "reserve":
+            result = auxiliary(conn, record, args)
         elif action == "finish":
             finish(record, args)
         elif action == "reserve-merge":
@@ -2681,10 +2873,13 @@ def run(directory, config, target, action, task, args):
 
 
 try:
+    if sys.argv[4:] == ["preview"] and not sys.argv[1]:
+        print(json.dumps(preview(json.load(open(3)))))
+        sys.exit()
     if len(sys.argv) < 6:
         raise ValueError("task action and ID are required (see task help)")
     run(sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6:])
-except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
+except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
     print(f"task allowance: {error}", file=sys.stderr)
     sys.exit(1)
 PY
@@ -3035,7 +3230,7 @@ landing)
         manual_landing "GitHub landing destination could not be verified"
       fi
       exit $? ;;
-    enqueue) ;;
+    enqueue) config --check merge --check write ;;
     *) printf '%s\n' "$plan"; exit 0 ;;
   esac
 
@@ -3108,115 +3303,6 @@ landing)
           and (.message | type) == "string" and (.message | length) > 0)
       then .outcome = "refused" | .reason = $reply.errors[0].message
       else . end'
-  ;;
-
-admit)
-  [ "$#" -eq 0 ] || usage
-  jq -sec '
-    def word: type == "string" and length > 0;
-    def count: type == "number" and . >= 0 and floor == .;
-    def words: type == "array" and all(.[]; word);
-    def slots: .slots | if . == null then 1 else . end;
-    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words))
-      and (slots | IN(1, 2));
-    def occupied: .state | IN("starting", "live", "unresolved");
-    def unique_refs: (map(.ref) | unique | length) == length;
-    def valid:
-      type == "object" and has("scope") and (.scope == null or (.scope | words))
-      and (.cap | count) and (.concurrency | count and . > 0)
-      and ((.mode // "fixed") | IN("fixed", "adaptive"))
-      and (.mode != "adaptive" or (.now | count))
-      and (.stopped == null or (.stopped | word))
-      and (.candidates | type == "array" and unique_refs and all(.[];
-        row and (.wait == null or (.wait | (.reason | word) and (.until | word)))))
-      and (.attempts | type == "array" and all(.[];
-        row and (.state | IN("starting", "live", "unresolved", "ended", "noStart"))
-        and (.priorDrain == null or (.priorDrain == true and occupied)))
-        and (map(select(occupied)) | unique_refs));
-    def waiting($reason; $until): {reason: $reason, until: $until};
-    def mutex_with($candidate):
-      any(.mutex[]?; . as $group | ($candidate.mutex // []) | index($group) != null);
-    def amount: type == "number" and . >= 0;
-    def need($key): (.needs | objects | .[$key] | select(amount)) // null;
-    def pool($key): (.pools | objects | .[$key] | select(word)) // null;
-    def pressure($run; $pending; $occupied):
-      ($run.now + 15) as $wake
-      | if $run.reconciled != true then
-          waiting("occupancy unconfirmed"; "reconcile starts and leases") + {wakeAt: $wake}
-        else
-          . as $row
-          | [("cpu", "memory", "disk", "provider") as $key
-             | ($row | need($key)) as $need | select($need != 0)
-             | ($row | pool($key)) as $pool
-             | [$pending[] | select($pool == null or (pool($key) // $pool) == $pool)
-                | need($key)] as $peer
-             | ($run.telemetry | objects | .[$key] | objects
-                | if $pool then .[$pool] | objects else . end
-                | select((.available | amount) and (.observedAt | count) and (.expiresAt | count)
-                  and .observedAt <= $run.now and $run.now < .expiresAt)) // null
-             | if . and (.available == 0 or ($need != null and $need + ($peer | add // 0) > .available))
-               then {blocked: $key, retryAt}
-               elif $need == null or . == null or ($peer | index(null)) != null
-               then {unknown: $key} else empty end] as $limits
-          | [$limits[].blocked // empty] as $blocked
-          | [$limits[].unknown // empty] as $unknown
-          | if $blocked != [] then
-              waiting("insufficient " + ($blocked | join(", ")); "capacity release, refresh or reset")
-              + {wakeAt: ([$wake, ($limits[].retryAt | select(count and . > $run.now))] | min)}
-            elif $unknown != [] and ($occupied > 0 or slots > 1) then
-              waiting(($unknown | join(", ")) + " capacity unknown"; "fresh evidence or idle")
-              + {wakeAt: $wake}
-            else null end
-        end;
-    if length != 1 or (.[0] | valid | not) then error("invalid admission snapshot") else .[0] end
-    | . as $run
-    | [.attempts[] | select(occupied)] as $active
-    | ([$active[] | slots] | add // 0) as $occupied
-    | [$active[] | select(.state != "live")] as $pending
-    | ([.attempts[] | select(.state != "noStart" and .priorDrain != true)] | length) as $reserved
-    | (.stopped // (first(.attempts[] | select(.state == "noStart") | "launch failed for \(.ref)") // null)) as $stop
-    | [.candidates[] | . as $candidate
-      | (first($active[] | select(.ref == $candidate.ref)) // null) as $owner
-      | (first($active[] | select(mutex_with($candidate))) // null) as $mutex
-      | {ref, slots: slots, wait: (
-        if $run.scope != null and ($run.scope | index($candidate.ref)) == null
-        then waiting("outside this drain"; "a new authorized drain")
-        elif $owner then waiting("worker already owns \($owner.ref)"; "worker completion and retry checks")
-        elif .wait then .wait
-        elif $run.scope != null and any($run.attempts[]; .ref == $candidate.ref and .state == "ended")
-        then waiting("already attempted in this drain"; "a new authorized drain")
-        elif $stop then waiting($stop; "reconciliation and a new drain")
-        elif $reserved >= $run.cap then waiting("launch cap"; "a new drain")
-        elif $mutex then waiting("mutex with \($mutex.ref)"; "that worker releases the slot")
-        elif slots > $run.concurrency then waiting("worker group exceeds concurrency"; "a higher ceiling")
-        elif $occupied + slots > $run.concurrency then
-          if slots == 1 then waiting("all worker slots occupied"; "any worker releases a slot")
-          else waiting("worker group needs \(slots) slots"; "more slots become free") end
-        elif $run.mode == "adaptive" then pressure($run; $pending; $occupied)
-        else null end)}] as $queue
-    | (first($queue[] | select(.wait == null)) // null) as $start
-    | ([$queue[] | .wait.wakeAt // empty] | min) as $wake
-    | {start: $start.ref, waiting: [$queue[] | select(.wait != null) | {ref} + (.wait | del(.wakeAt))],
-       action: (if $start then "start" elif $occupied > 0 or $wake != null then "wait" else "finish" end)}
-      + (if $run.mode == "adaptive" then {slots: $start.slots, wakeAt: $wake}
-         else {} end)
-  '
-  ;;
-
-worker)
-  config
-  entry=$(printf '%s' "$resolved" | jq -c '.agents["implement-issue"] // null') || exit 1
-  [ "$entry" != null ] || { echo '{"start":"today"}'; exit 0; }
-  # Counted on every line, fenced or not: a fenced example may select hard, never hide an entry.
-  asked=$(tr -d '\r' | awk '
-    /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
-    END { print n + 0 }') || exit 1
-  printf '%s' "$entry" | jq -c --argjson n "$asked" '
-    if $n > 1 then {hold: "the approved brief carries \($n) Implement: hard entries"}
-    elif $n == 0 then {start: "run", worker: .run}
-    elif .hard then {start: "hard", worker: .hard}
-    else {hold: "the approved brief carries Implement: hard and agents.implement-issue names no hard worker"}
-    end'
   ;;
 
 issue-range)
@@ -3370,26 +3456,14 @@ open-issues)
   printf '%s\n' "$issues" | jq -c 'map({id, iid, title, description, web_url})'
   ;;
 
-limits)
-  config
-  limits=$(printf '%s' "$resolved" | jq -r '
-    (if (.work | type) == "object" then .work.review else null end // {})
-    | .maxRounds as $max | .hardCap as $cap
-    | if $max != null and $cap != null and $cap < $max
-      then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
-      else "\($max // "-") \(if $cap == null then "-" else [6, $cap] | min end)" end') || exit 1
-  case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
-  printf '%s\n' "$limits"
-  ;;
-
 tier)
   base_rev=${1-} head=${2-}
   [ -n "$base_rev" ] && [ -n "$head" ] || usage
-  config
+  config --check verify
   ci=null
   case ${3-} in
   --ci)
-    trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev") || exit 0
+    trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev" --committed-only --check verify) || exit 0
     ci=$(printf '%s' "$trusted" | jq -ce --argjson live "$resolved" '
       select(.work != false)
       | select(.verify | type == "string" and test("\\S"))
@@ -3565,7 +3639,7 @@ ci-proof)
 ready)
   pr=${1-} pr_repo=${2-} reviewed=${3-}
   [ -n "$pr" ] && [ -n "$pr_repo" ] && [ -n "$reviewed" ] || usage
-  config
+  config --check review --check write
   forge_context "" "$pr_repo" "" || exit 1
   # The flip says "this is finished" about the reviewed head and no other.
   if [ "$forge" = gitlab ]; then
@@ -3600,8 +3674,8 @@ ci)
   [ -n "$pr" ] && [ -n "$pr_repo" ] || usage
   shift 2
   expected=$(printf '%s\n' "$@")
-  config
-  timeout=$(printf '%s' "$resolved" | jq '(if (.work | type) == "object" then .work.review.timeout else null end) // 600') || exit 1
+  config --check review
+  timeout=600
   # The deadline counts from the latest of the un-draft, the head's own commit and its newest
   # pull-request run or check without one, where one was read: a round that flips nothing starts
   # with its push, which can come long after the commit. It bounds the wait and never decides
@@ -3765,19 +3839,13 @@ hint-route)
   kind=${1-}
   case $kind in hardening | style) ;; *) usage ;; esac
   resolver=$(dirname "$0")/resolve-config.sh
-  config
+  config --check review --check write
 # hint-route:begin
-# $resolver is the resolver, $resolved the resolved config, $kind is hardening or style.
-# Prints the route this run may write under for that kind: the effective value where the
-# committed config, resolved under the same profile, carries exactly the same one, else "list".
-# The profile comes from the same environment, and --repo keeps the clone's private layers.
-# A default profile HEAD does not define falls back to its base, so a HEAD that selects
-# another profile than the working config pins nothing.
+# Limit hint writes to committed routes on a published destination.
 held='{}'
 if revision=$(git rev-parse --verify HEAD 2>/dev/null) &&
   committed=$(sh "$resolver" --revision "$revision" --committed-only --with-provenance) &&
-  [ -n "$committed" ] && current=$(sh "$resolver" --explain) &&
-  [ "$(printf '%s' "$committed" | jq -c .profile)" = "$(printf '%s' "$current" | jq -c .profile)" ]; then
+  [ -n "$committed" ]; then
   held=$(printf '%s' "$committed" | jq -c .config) || held='{}'
 fi
 # `// "list"` would turn a configured false into "list"; has() keeps false as false.
@@ -3802,7 +3870,8 @@ same_target() {
         heads=$(origin_heads) &&
         on_published_branch "$revision" &&
         forge_resolve --revision "$revision" --committed-only --expect "$target_proof" --implicit-write >/dev/null ;;
-    *) return 0 ;;
+    linear|local) [ -n "$(git for-each-ref --contains "$revision" refs/remotes/origin)" ] ;;
+    *) return 1 ;;
   esac
 }
 if [ "$effective" = "$pinned" ] && same_target; then
@@ -3818,7 +3887,7 @@ hint-issue)
   id=${1-} n=${2-} sha=${3-} title=${4-}
   [ -n "$title" ] || usage
   hint_input
-  config
+  config --check review --check write --check labels
   tracker_context github || exit 1
 # hint-followup-issue:begin
 # Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
@@ -3872,7 +3941,7 @@ hint-collect)
 # reference; a read that failed for another reason says nothing about it. What is no issue
 # number (`#95`, a URL) never gets into the path, where it would address something else.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
-config
+config --check review --check write
 tracker_context github || exit 1
 log=$(mktemp) || exit 1
 state=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
@@ -3957,7 +4026,7 @@ mappings)
       printf '%s' "$resolved" | jq -c "$work_rules"'
         . as $c | (settings.tracker // .issue.tracker? // null) as $tracker
         | {tracker: $tracker, labels: ((states + markers) | with_entries(.key as $k
-          | .value = ($c | mapping($k)))), priority: ladder}
+          | .value = (if $tracker == "local" and $k == "reviewing" then false else ($c | mapping($k)) end))), priority: ladder}
         + ($c | if $tracker == "linear" then {linear: ((.issue.linear? // {}) * (settings.linear // {}))}
           elif $tracker == "local" then {local: {dir: (settings.local.dir // (.issue // {}).local.dir // ".agents/issues")}}
           else {} end)'
@@ -4015,7 +4084,7 @@ grant)
       elif $t == "linear" then {workspace: (.work.linear.workspace // (.issue // {}).linear.workspace),
         team: (.work.linear.team // (.issue // {}).linear.team), repo: .work.labels.repo}
       else {} end'
-  current=$(sh "$resolver" --grant-evidence) || exit $?
+  current=$(sh "$resolver" --check refine --check labels --grant-evidence) || exit $?
   [ -n "$current" ] || refuse "the working tree has no config"
   working=$(printf '%s' "$current" | jq -c .config) || unread "the working config"
   if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
@@ -4047,7 +4116,7 @@ grant)
   esac
   # The tree whose commit governs the destination: on local the main working tree, which
   # holds the store (`git worktree list` prints it first, from inside any worktree).
-  case $(printf '%s' "$want" | jq -r .tracker) in
+  case $tracker in
     local)
       gov=$(git worktree list --porcelain) || unread "no tree governs the write"
       [ "$(printf '%s\n' "$gov" | sed -n 2p)" != bare ] || refuse "a bare repository has no main working tree to hold the store"
@@ -4067,39 +4136,8 @@ grant)
       scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", store:$store}') || unread "the store"
       ;;
   esac
-  matching_scope() {
-    jq -cS --arg key "$key" --argjson bound "${scope_target:-null}" '
-      (.global | .work | objects | .refine | objects) as $refine
-      | (.config | .work | objects | .refine | objects) as $effective
-      | if $refine[$key] != true or $effective[$key] != true or
-          ($refine.scope | type) != "array" or ($effective.scope | type) != "array" or $bound == null
-        then []
-        else [$refine.scope[] | objects | . as $entry
-          | select(any($effective.scope[]; . == $entry)) | select(
-          if $bound.tracker == "github" or $bound.tracker == "gitlab" then
-            ((.host // "") | strings | ascii_downcase) == $bound.host
-              and (.tracker == $bound.tracker)
-            and (if has("project") then
-              keys == ["host", "project", "tracker"] and .project == $bound.project
-            else
-              keys == ["host", "namespace", "tracker"] and
-              .namespace == ($bound.project | split("/") | .[:-1] | join("/"))
-            end)
-          elif $bound.tracker == "linear" then
-            ($bound.team | strings | length > 0) and
-            . == ($bound | with_entries(select(.value != null)))
-          else $bound.store != "" and . == $bound
-          end)] | unique end'
-  }
-  scopes=$(printf '%s' "$current" | matching_scope) || unread "the global refinement scope"
-
-  # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
-  # local the fetched origin tip of pr.base, the branch the store is written on, whether or
-  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks.
-  # A store commit is not a grant and does not void one: unpushed single-parent commits that
-  # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
-  # grant is read at the first commit below them. Git matches the store as a pathspec, so
-  # `./x/` is `x` and a name Git would quote is matched as it is stored.
+  # Require a published HEAD, origin's store base for local and any tracked origin tip.
+  # Step past only unpublished, single-parent commits confined to the literal store path.
   head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
   store=$(printf '%s' "$want" | jq -r '.dir // empty')
   store=${store#./}; store=${store%/}
@@ -4124,7 +4162,7 @@ grant)
   [ -n "$head" ] || refuse "the tree that governs the write has no commit"
   pushed "$head" || refuse "$head is on no branch of origin"
   revs=$head
-  if [ "$(printf '%s' "$want" | jq -r .tracker)" = local ]; then
+  if [ "$tracker" = local ]; then
     # pr.base falls back to origin's default branch, as the store's own assert reads it.
     base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || base=
     [ -n "$base" ] || base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
@@ -4161,73 +4199,39 @@ grant)
       ;;
     esac
   fi
-  # A default profile a commit does not define falls back to its base, so each commit has to
-  # select the profile the working config selects, or its base grant answers for another one.
-  profile=$(printf '%s' "$current" | jq -c .profile) && [ -n "$profile" ] || unread "the selected profile"
-  source=repo
   seen=' '
   for rev in $revs; do
     case $seen in *" $rev "*) continue ;; esac
     seen="$seen$rev "
-    evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" --grant-evidence) ||
+    evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" --check refine --check labels --grant-evidence) ||
       case $? in
         11|12|13|14) refuse "no config resolves at $rev" ;;
         *) unread "the config at $rev" ;;
       esac
     [ -n "$evidence" ] || refuse "no config resolves at $rev"
-    [ "$(printf '%s' "$evidence" | jq -c .profile)" = "$profile" ] ||
-      refuse "another profile is selected at $rev"
     case $tracker in github|gitlab)
       forge_resolve --repo "$gov" --revision "$rev" --expect "$target_proof" --implicit-write >/dev/null ||
         refuse "the destination at $rev has not been reconciled" ;;
     esac
-    standing=$(printf '%s' "$evidence" | jq -r --arg key "$key" '
-      .committed | (.work // {}) as $work
-      | if (has("work") and (.work | type) != "object") or
-          ($work | type == "object" and has("refine") and (.refine | type) != "object")
-        then "refused"
-        else ($work.refine // {})
-          | if has($key) then if .[$key] == true then "true" else "refused" end else "absent" end
-        end') || unread "the committed refinement setting at $rev"
-    case $standing in
-      refused) refuse "work.refine.$key is not true at $rev (the repository refuses it)" ;;
-      true)
-        printf '%s' "$evidence" | jq -e --arg host "$host" --argjson want "$want" \
-          ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
-          refuse "the config at $rev names another destination"
-        ;;
-      absent) source=global ;;
-    esac
-    if [ "$standing" = absent ]; then
-      resolved=$(printf '%s' "$evidence" | jq -c .config) || unread "the config at $rev"
-      if [ -z "$scopes" ] || [ "$scopes" = '[]' ]; then
-        refuse "work.refine.$key is not true at $rev and no global scope matches"
-      fi
-      rev_scopes=$(printf '%s' "$evidence" | matching_scope) || unread "the global refinement scope at $rev"
-      [ "$scopes" = "$rev_scopes" ] || refuse "the global scope changed"
-      printf '%s' "$resolved" | jq -e --arg host "$host" --argjson want "$want" \
-        "($dest) == \$want" >/dev/null 2>&1 || refuse "the config at $rev names another destination"
-      if [ "$tracker" = local ]; then
-        rev_base=$(printf '%s' "$resolved" | jq -r '.pr.base // empty') || unread "pr.base at $rev"
-        [ -n "$rev_base" ] || rev_base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-        [ "$base" = "$rev_base" ] || refuse "pr.base at $rev names another store branch"
-      fi
+    printf '%s' "$evidence" | jq -e --arg key "$key" '.committed.work.refine?[$key]? == true' >/dev/null ||
+      refuse "work.refine.$key is not true at $rev (the repository refuses it)"
+    printf '%s' "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
+      refuse "the config at $rev names another destination"
+    if [ "$tracker" = local ]; then
+      rev_base=$(printf '%s' "$evidence" | jq -r '.config.pr.base? // empty') || unread "pr.base at $rev"
+      [ -n "$rev_base" ] || rev_base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+      [ "$base" = "$rev_base" ] || refuse "pr.base at $rev names another store branch"
     fi
   done
   [ -z "$native" ] || forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
     refuse "the effective origin destination changed while checking the grant"
   append_note authorized
   if [ -n "$append_request" ]; then echo false; exit 0; fi
-  if [ "$source" = global ]; then
-    echo "work-loop: work.refine.$key authorized by global scope" >&2
-  else
-    scopes=
-  fi
   if [ -n "$proof" ]; then
     artifact=$(printf '%s\n' "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
-    binding=$(printf '%s\n' "$key" "$source" "$profile" "$want" "$scope_target" "$artifact" "${base-}" "$scopes" |
+    binding=$(printf '%s\n' "$key" repo "$want" "$scope_target" "$artifact" "${base-}" |
       git hash-object --stdin) || unread "the grant binding"
-    jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
+    jq -cn --arg source repo --arg binding "$binding" '{source:$source,binding:$binding}'
   else
     echo true
   fi
@@ -4299,6 +4303,7 @@ append)
   f=${1-} read=${2-}
   [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$f" ] && [ -n "$read" ] || usage
   [ $# -eq 2 ] || [ -n "$3" ] || usage
+  config --check refine --check write --check labels
   tmp=$(mktemp -d) || { echo "work-loop: no scratch directory, nothing written" >&2; exit 1; }
   stop() {
     rm -rf "$tmp"
@@ -4361,6 +4366,7 @@ unedited)
 unclaim)
   main=${1-} f=${2-} after=${3-} msg=${4-}
   [ $# -eq 4 ] && [ -n "$main" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
+  config --repo "$main" --check refine --check labels --check write
   # Under the store lock, on pr.base, after the append and its read-back. $main is the tracker's
   # tree, $f the issue file, $after its raw hash right after the append's read-back
   # (`git hash-object --no-filters "$f"`), $msg the commit message.

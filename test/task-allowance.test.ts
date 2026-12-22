@@ -62,6 +62,25 @@ test('an absent allowance leaves ordinary tasks unbounded across drains', async 
 
 const script = join(ROOT, 'scripts/work-loop.sh');
 
+function reservation(workers: string[], available = 32) {
+  const now = Math.floor(Date.now() / 1000);
+  const signal = { available, observedAt: now, expiresAt: now + 60 };
+  return {
+    workers,
+    deadline: now + 60,
+    reconciled: true,
+    needs: {
+      cpu: workers.length,
+      memory: workers.length,
+      disk: workers.length,
+      provider: workers.length
+    },
+    telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
+  };
+}
+const proof = (id: string) =>
+  JSON.stringify([{ id, state: 'ended', proof: 'witnessed exit' }]);
+
 function task(dir: string, ...args: string[]) {
   return spawnSync('sh', [script, 'task', ...args], {
     cwd: dir,
@@ -70,6 +89,15 @@ function task(dir: string, ...args: string[]) {
 }
 
 function readTask(dir: string, ...args: string[]) {
+  const [action, , id, stage] = args;
+  if (
+    action === 'admit' &&
+    ['implement', 'refine', 'review'].includes(stage!) &&
+    args.length <= 8
+  ) {
+    if (args.length === 7) args.push('[]');
+    args.push(JSON.stringify(reservation([id!])));
+  }
   const result = task(dir, ...args);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
@@ -80,7 +108,7 @@ test('reserves an entire worker group with the task charge and restores its occu
     readTask(dir, 'begin', 'capacity', '2');
     const reserve = (
       id: string,
-      concurrency: number,
+      available: number,
       workers: string[],
       stage = 'refine'
     ) => [
@@ -93,8 +121,8 @@ test('reserves an entire worker group with the task charge and restores its occu
       `local:${id}`,
       'rev',
       'drain',
-      String(concurrency),
-      JSON.stringify(workers)
+      '[]',
+      JSON.stringify(reservation(workers, available))
     ];
     const run = (args: string[]) => readTask(dir, ...args.slice(2));
     const pair = reserve('pair', 2, ['first', 'second']);
@@ -131,6 +159,7 @@ test('reserves an entire worker group with the task charge and restores its occu
       'finish',
       'capacity',
       'pair',
+      'error',
       JSON.stringify([first, second])
     );
     const exec = promisify(execFile);
@@ -158,23 +187,14 @@ for (const issueLocal of [false, true]) {
         const invalid = task(
           dir,
           ...drain,
-          JSON.stringify(['github:acme/work tree#764']),
-          '2'
+          JSON.stringify(['github:acme/work tree#764'])
         );
         assert.equal(invalid.status, 1, invalid.stdout);
         assert.match(invalid.stderr, /requires unique qualified items/);
         assert.equal(readTask(dir, 'continue', 'weighted').used, 0);
       }
-      readTask(dir, ...drain, JSON.stringify([pair, next]), '2');
-      readTask(
-        dir,
-        'drain',
-        'weighted',
-        'refine',
-        'new',
-        '["local:peer"]',
-        '3'
-      );
+      readTask(dir, ...drain, JSON.stringify([pair, next]));
+      readTask(dir, 'drain', 'weighted', 'refine', 'new', '["local:peer"]');
       const start = readTask(
         dir,
         'admit',
@@ -185,8 +205,7 @@ for (const issueLocal of [false, true]) {
         'rev',
         'old',
         '["group:docs"]',
-        '3',
-        '["one","two"]'
+        JSON.stringify(reservation(['one', 'two'], 3))
       );
       assert.equal(start.state, 'admitted');
       const outstanding = readTask(dir, ...drain);
@@ -204,8 +223,7 @@ for (const issueLocal of [false, true]) {
           'rev',
           'new',
           '["group:docs"]',
-          '3',
-          '["three"]'
+          JSON.stringify(reservation(['three'], 3))
         );
       assert.equal(peer().state, 'mutex');
       assert.notEqual(
@@ -280,18 +298,19 @@ function admitImplementation(
     `local:${n}`,
     'rev',
     'd',
-    JSON.stringify(mutex)
+    JSON.stringify(mutex),
+    JSON.stringify(reservation([id], 2))
   );
 }
 
 const afterNineCompletions = preparedClone((dir) => {
   readTask(dir, 'begin', 't');
   assert.notEqual(task(dir, 'drain', ...implementation).status, 0);
-  readTask(dir, 'drain', ...implementation, JSON.stringify(backlog), '2');
+  readTask(dir, 'drain', ...implementation, JSON.stringify(backlog));
   assert.equal(admitImplementation(dir, 14).state, 'outsideScope');
   for (let n = 1; n <= 9; n++) {
     assert.equal(admitImplementation(dir, n).state, 'admitted');
-    readTask(dir, 'finish', 't', `p${n}`, 'complete');
+    readTask(dir, 'finish', 't', `p${n}`, 'complete', proof(`p${n}`));
   }
 });
 
@@ -304,18 +323,27 @@ test('only an explicitly bounded work drain can pass the ten-start default', asy
         dir,
         'admit',
         'ordinary',
-        `p${i}`,
+        `ordinary${i}`,
         'implement',
         item,
         'rev',
         'd'
       ).state;
       assert.equal(state, i < 10 ? 'admitted' : 'drainLimit');
+      if (i < 10)
+        readTask(
+          dir,
+          'finish',
+          'ordinary',
+          `ordinary${i}`,
+          'complete',
+          proof(`ordinary${i}`)
+        );
     }
 
     for (let n = 10; n <= backlog.length; n++) {
       assert.equal(admitImplementation(dir, n).state, 'admitted');
-      readTask(dir, 'finish', 't', `p${n}`, 'complete');
+      readTask(dir, 'finish', 't', `p${n}`, 'complete', proof(`p${n}`));
     }
     const completed = readTask(dir, 'drain', ...implementation);
     assert.equal(completed.stages.implement.used, backlog.length);
@@ -324,12 +352,12 @@ test('only an explicitly bounded work drain can pass the ten-start default', asy
 
     for (const stage of ['review', 'refine']) {
       const drain = ['t', stage, 'd'];
-      readTask(dir, 'drain', ...drain, JSON.stringify(items), '1');
+      readTask(dir, 'drain', ...drain, JSON.stringify(items));
       const admit = (item: string) =>
         readTask(dir, 'admit', 't', stage, stage, item, 'rev', 'd', '[]');
       assert.equal(admit('local:12').state, 'outsideScope');
       assert.equal(admit('local:1').state, 'admitted');
-      readTask(dir, 'finish', 't', stage, 'complete');
+      readTask(dir, 'finish', 't', stage, 'complete', proof(stage));
       const status = readTask(dir, 'drain', ...drain);
       assert.equal(status.stages[stage].used, 1);
       assert.deepEqual(status.drain.remainingItems, items.slice(1));
@@ -367,6 +395,9 @@ test('a resumed bounded drain retains slot and mutex reservations for an uncerta
       revision: 'rev',
       drain: 'd',
       finished: false,
+      workers: ['p11'],
+      needs: reservation(['p11']).needs,
+      pools: {},
       mutex: ['group:docs']
     });
     assert.equal(admit(11, 'replacement').state, 'outstanding');
@@ -376,16 +407,17 @@ test('a resumed bounded drain retains slot and mutex reservations for an uncerta
       0
     );
     assert.equal(admit(12).state, 'capacity');
-    readTask(dir, 'finish', 't', 'p10', 'complete');
+    readTask(dir, 'finish', 't', 'p10', 'complete', proof('p10'));
     assert.equal(admit(12, 'p12', ['group:docs']).state, 'mutex');
     assert.equal(admit(13).state, 'admitted');
     assert.equal(readTask(dir, 'drain', ...implementation).used, 12);
     assert.equal(lease('release'), 'released');
     assert.notEqual(
-      task(dir, 'finish', 't', 'p11', 'error', 'issue-local').status,
+      task(dir, 'finish', 't', 'p11', 'error', 'issue-local', proof('p11'))
+        .status,
       0
     );
-    readTask(dir, 'finish', 't', 'p11', 'error');
+    readTask(dir, 'finish', 't', 'p11', 'error', proof('p11'));
     assert.equal(admit(12).state, 'stopped');
   });
 });
@@ -394,7 +426,7 @@ test('a request limit of ten binds even with a larger authorized backlog', async
   await inClone((dir) => {
     const items = Array.from({ length: 11 }, (_, i) => `local:${i + 1}`);
     readTask(dir, 'begin', 't', '10');
-    readTask(dir, 'drain', 't', 'review', 'd', JSON.stringify(items), '11');
+    readTask(dir, 'drain', 't', 'review', 'd', JSON.stringify(items));
     for (const [i, item] of items.entries()) {
       const result = readTask(
         dir,
@@ -418,7 +450,7 @@ test('a request limit of ten binds even with a larger authorized backlog', async
 
 const afterRefinementStart = preparedClone((dir) => {
   readTask(dir, 'begin', 't');
-  readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]', '1');
+  readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]');
   assert.equal(
     readTask(dir, 'admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]')
       .state,
@@ -429,11 +461,25 @@ const afterRefinementStart = preparedClone((dir) => {
 test('a confirmed issue-local refinement error permits refill after same-ID resume', async () => {
   await afterRefinementStart((dir) => {
     const admit = (id: string, item: string) =>
-      readTask(dir, 'admit', 't', id, 'refine', item, 'rev', 'd', '[]');
+      readTask(
+        dir,
+        'admit',
+        't',
+        id,
+        'refine',
+        item,
+        'rev',
+        'd',
+        '[]',
+        JSON.stringify(reservation([id], 1))
+      );
     assert.equal(admit('b', 'local:2').state, 'capacity');
-    readTask(dir, 'finish', 't', 'a', 'error', 'issue-local');
-    readTask(dir, 'finish', 't', 'a', 'error', 'issue-local');
-    assert.notEqual(task(dir, 'finish', 't', 'a', 'error').status, 0);
+    readTask(dir, 'finish', 't', 'a', 'error', 'issue-local', proof('a'));
+    readTask(dir, 'finish', 't', 'a', 'error', 'issue-local', proof('a'));
+    assert.notEqual(
+      task(dir, 'finish', 't', 'a', 'error', proof('a')).status,
+      0
+    );
 
     readTask(dir, 'continue', 't');
     const resumed = readTask(dir, 'drain', 't', 'refine', 'd');
@@ -458,13 +504,15 @@ test('bounded refinement keeps hard errors, no-start and unavailable gates stopp
           't',
           'a',
           outcome,
-          outcome === 'error' ? 'unknown' : 'issue-local'
+          outcome === 'error' ? 'unknown' : 'issue-local',
+          proof('a')
         ).status,
         0
       );
-      readTask(dir, 'finish', 't', 'a', outcome);
+      readTask(dir, 'finish', 't', 'a', outcome, proof('a'));
       assert.notEqual(
-        task(dir, 'finish', 't', 'a', 'error', 'issue-local').status,
+        task(dir, 'finish', 't', 'a', 'error', 'issue-local', proof('a'))
+          .status,
         0
       );
       readTask(dir, 'continue', 't');
@@ -509,6 +557,7 @@ for (const [section, stage] of [
           [section]: { cap: 18 }
         })
       );
+      commitConfig(dir);
       readTask(dir, 'begin', 't');
       const admit = (n: number, drain: string) =>
         readTask(dir, 'admit', 't', `p${n}`, stage, `local:${n}`, 'rev', drain);
@@ -523,49 +572,37 @@ for (const [section, stage] of [
   });
 }
 
-test('limit-only overrides leave globally disabled stages off', async () => {
+test('private overrides cannot re-enable a disabled stage or change committed ceilings', async () => {
   await inClone((dir) => {
     const global = join(dir, 'global');
-    const env = {
-      ...process.env,
-      XDG_CONFIG_HOME: global,
-      CI: '',
-      TITUSKIRCH_SKILLS_PROFILE: 'narrow'
-    };
     mkdirSync(join(global, 'tituskirch-skills'), { recursive: true });
     writeFileSync(
       join(global, 'tituskirch-skills', 'config.json'),
-      JSON.stringify({ work: false, triageInbox: false, mergeDeps: false })
+      '{"work":{"cap":12},"triageInbox":false}'
     );
     writeFileSync(
       join(dir, '.tituskirch-skills.local.json'),
-      JSON.stringify({
-        work: { cap: 2 },
-        profiles: { narrow: { triageInbox: { cap: 2 } } }
-      })
+      '{"work":{"cap":2},"taskAllowance":10}'
     );
     writeFileSync(
       join(dir, '.tituskirch-skills.json'),
-      JSON.stringify({
-        profiles: { narrow: { mergeDeps: { cap: 2 } } }
-      })
+      '{"work":false,"taskAllowance":8,"triageInbox":{"cap":4}}'
     );
-    const result = spawnSync('sh', [resolver], {
+    commitConfig(dir);
+    assert.deepEqual(limits(dir, undefined, global), {
+      taskAllowance: 8,
+      work: null,
+      triageInbox: 4,
+      mergeDeps: null,
+      disabled: ['work']
+    });
+    const result = spawnSync('sh', [resolver, '--task-limits'], {
       cwd: dir,
-      env,
+      env: { ...process.env, TITUSKIRCH_SKILLS_PROFILE: 'narrow' },
       encoding: 'utf8'
     });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), {
-      work: false,
-      triageInbox: false,
-      mergeDeps: false
-    });
-    assert.deepEqual(limits(dir, 'narrow', global).disabled, [
-      'work',
-      'triageInbox',
-      'mergeDeps'
-    ]);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, '');
   });
 });
 
@@ -620,10 +657,14 @@ test('recovery of an interrupted admission keeps its charge and a smaller reques
       ['pass1']
     );
     assert.equal(
-      readTask(dir, 'admit', ...item, 'drain2').state,
+      readTask(dir, 'admit', ...item, 'drain1').state,
       'outstanding'
     );
-    assert.equal(readTask(dir, 'finish', 'task1', 'pass1').used, 1);
+    assert.equal(
+      readTask(dir, 'finish', 'task1', 'pass1', 'complete', proof('pass1'))
+        .used,
+      1
+    );
     assert.equal(
       readTask(
         dir,
@@ -641,64 +682,22 @@ test('recovery of an interrupted admission keeps its charge and a smaller reques
   });
 });
 
-test('base, global and active profile ceilings tighten independently', async () => {
+test('a tighter committed allowance survives later relaxation and restart', async () => {
   await inClone((dir) => {
-    writeFileSync(
-      join(dir, '.tituskirch-skills.yaml'),
-      `taskAllowance: 8
-work:
-  cap: 5
-  concurrency: 4
-mergeDeps:
-  cap: 7
-profiles:
-  narrow:
-    taskAllowance: 12
-    work:
-      cap: 2
-    triageInbox:
-      cap: 6
-  loose:
-    work:
-      cap: 18
-    mergeDeps:
-      cap: 11
-`
-    );
-    const global = join(dir, 'global');
-    mkdirSync(join(global, 'tituskirch-skills'), { recursive: true });
-    writeFileSync(
-      join(global, 'tituskirch-skills', 'config.json'),
-      JSON.stringify({
-        taskAllowance: 14,
-        work: { cap: 4 },
-        mergeDeps: { cap: 9 }
-      })
-    );
-    writeFileSync(
-      join(dir, '.tituskirch-skills.local.json'),
-      JSON.stringify({
-        taskAllowance: 9,
-        triageInbox: { cap: 3 },
-        profiles: { narrow: { work: { cap: 9 } } }
-      })
-    );
-    const base = limits(dir, undefined, global);
-    assert.deepEqual(base, {
-      taskAllowance: 8,
-      work: 4,
-      triageInbox: 3,
-      mergeDeps: 7,
-      disabled: []
-    });
-    assert.deepEqual(limits(dir, 'narrow', global), {
-      taskAllowance: 8,
-      work: 2,
-      triageInbox: 3,
-      mergeDeps: 7,
-      disabled: []
-    });
-    assert.deepEqual(limits(dir, 'loose', global), base);
+    for (const n of [8, 2, 11]) {
+      writeFileSync(
+        join(dir, '.tituskirch-skills.json'),
+        JSON.stringify({
+          taskAllowance: n,
+          work: { cap: n },
+          mergeDeps: { cap: n }
+        })
+      );
+      commitConfig(dir);
+      const result = readTask(dir, n === 8 ? 'begin' : 'continue', 't');
+      for (const key of ['taskAllowance', 'work', 'mergeDeps'])
+        assert.equal(result.limits[key], n === 8 ? 8 : 2);
+    }
   });
 });
 
@@ -712,13 +711,14 @@ test('scoped exhaustion preserves other stages and report-only assessments count
         triageInbox: { cap: 2, comment: false }
       })
     );
+    commitConfig(dir);
     readTask(dir, 'begin', 't', '100');
     assert.equal(
       readTask(dir, 'admit', 't', 'i1', 'implement', 'local:1', 'v1', 'd1')
         .state,
       'admitted'
     );
-    readTask(dir, 'finish', 't', 'i1');
+    readTask(dir, 'finish', 't', 'i1', 'complete', proof('i1'));
     assert.equal(
       readTask(dir, 'admit', 't', 'i2', 'implement', 'local:2', 'v1', 'd2')
         .limit,
@@ -757,7 +757,7 @@ test('scoped exhaustion preserves other stages and report-only assessments count
         cwd: dir,
         encoding: 'utf8'
       }),
-      '?? .tituskirch-skills.json\n'
+      ''
     );
   });
 });
@@ -798,7 +798,9 @@ test('parallel worktrees cannot both spend the final task admission', async () =
             index === 0 ? 'implement' : 'review',
             `local:${index}`,
             'rev',
-            `d${index}`
+            `d${index}`,
+            '[]',
+            JSON.stringify(reservation([`p${index}`]))
           ],
           { cwd }
         );
@@ -809,7 +811,10 @@ test('parallel worktrees cannot both spend the final task admission', async () =
     const saved = readTask(linked, 'continue', 't');
     assert.equal(saved.used, 1);
     const [owner] = saved.outstanding;
-    assert.equal(readTask(dir, 'finish', 't', owner.id).used, 1);
+    assert.equal(
+      readTask(dir, 'finish', 't', owner.id, 'complete', proof(owner.id)).used,
+      1
+    );
     assert.deepEqual(readTask(linked, 'continue', 't').outstanding, []);
     const next = readTask(
       dir,
@@ -843,7 +848,7 @@ for (const bounded of [false, true]) {
       const stages = ['implement', 'review'];
       if (bounded) {
         for (const [i, stage] of stages.entries()) {
-          readTask(dir, 'drain', 't', stage, `d${i}`, `["local:${i}"]`, '2');
+          readTask(dir, 'drain', 't', stage, `d${i}`, `["local:${i}"]`);
         }
       }
 
@@ -862,7 +867,8 @@ for (const bounded of [false, true]) {
               `local:${i}`,
               'rev',
               `d${i}`,
-              ...(bounded ? ['[]'] : [])
+              '[]',
+              JSON.stringify(reservation([`p${i}`]))
             ],
             { cwd: i === 0 ? dir : linked }
           );
@@ -874,7 +880,7 @@ for (const bounded of [false, true]) {
       const saved = readTask(linked, 'continue', 't');
       assert.equal(saved.used, 1);
       const [owner] = saved.outstanding;
-      const outcome = bounded ? ['complete'] : [];
+      const outcome = ['complete', proof(owner.id)];
       assert.equal(readTask(dir, 'finish', 't', owner.id, ...outcome).used, 1);
       assert.deepEqual(readTask(linked, 'continue', 't').outstanding, []);
       const next = readTask(
@@ -996,9 +1002,10 @@ test('tracker-held candidates leave the next admission available', async () => {
       join(dir, '.tituskirch-skills.json'),
       JSON.stringify({
         taskAllowance: 1,
-        work: { labels: { hold: 'ai: hold', changesRequested: false } }
+        work: { labels: { changesRequested: false } }
       })
     );
+    commitConfig(dir);
     const nodes = [
       {
         number: 1,
@@ -1018,6 +1025,7 @@ test('tracker-held candidates leave the next admission available', async () => {
       join(dir, 'gh'),
       `#!/bin/sh
 ${forgeIdentity('github', ['github.com/org/repo'])}
+case "$*" in *labels?per_page=100*) echo '{"name":"ai: hold"}'; exit ;; esac
 [ "$#" -gt 1 ] && [ "$1" = api ] && [ "$2" = graphql ] || exit 99
 cat <<'PAGE'
 ${page}
@@ -1054,5 +1062,240 @@ PAGE
     );
     assert.equal(ready.state, 'admitted');
     assert.equal(ready.remaining, 0);
+  });
+});
+
+test('two tasks race a check and a worker group for the same measured budget', async () => {
+  await inClone(async (dir) => {
+    for (const taskName of ['one', 'two']) readTask(dir, 'begin', taskName);
+    const check = {
+      ...reservation(['check'], 2),
+      workers: undefined,
+      checks: ['check'],
+      item: 'verify'
+    };
+    const run = promisify(execFile);
+    const results = await Promise.all(
+      [
+        [
+          'admit',
+          'one',
+          'group',
+          'refine',
+          'local:1',
+          'rev',
+          'drain',
+          '[]',
+          JSON.stringify(reservation(['a', 'b'], 2))
+        ],
+        ['reserve', 'two', 'gate', JSON.stringify(check)]
+      ].map(async (args) =>
+        JSON.parse(
+          (await run('sh', [script, 'task', ...args], { cwd: dir })).stdout
+        )
+      )
+    );
+    assert.equal(results.filter((r) => r.state === 'capacity').length, 1);
+    const won = results.find((r) => r.state !== 'capacity');
+    assert.ok(['admitted', 'reserved'].includes(won.state));
+    assert.equal(won.used, won.state === 'admitted' ? 1 : 0);
+    assert.equal(readTask(dir, 'continue', won.task).outstanding.length, 1);
+    assert.equal(
+      readTask(
+        dir,
+        'reserve',
+        'two',
+        'second',
+        JSON.stringify({
+          ...check,
+          item: 'next',
+          checks: ['another'],
+          telemetry: {}
+        })
+      ).state,
+      'capacity'
+    );
+  });
+});
+
+test('missing metrics require reconciled idle, whole pairs and a live deadline', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const req = {
+      item: 'first',
+      workers: ['a'],
+      deadline: 4102444800,
+      reconciled: true
+    };
+    const reserve = (data: object) =>
+      readTask(
+        dir,
+        'reserve',
+        't',
+        'first',
+        JSON.stringify({ ...req, ...data })
+      );
+    for (const data of [
+      { reconciled: false },
+      { deadline: 1 },
+      { workers: ['a', 'b'] }
+    ]) {
+      assert.equal(reserve(data).state, 'capacity');
+    }
+    assert.notEqual(
+      task(dir, 'admit', 't', 'bad', 'implement', 'local:1', 'rev', 'd').status,
+      0
+    );
+    assert.equal(reserve({}).state, 'reserved');
+    assert.equal(
+      readTask(
+        dir,
+        'reserve',
+        't',
+        'next',
+        JSON.stringify({ ...req, item: 'next', workers: ['other'] })
+      ).state,
+      'capacity'
+    );
+    assert.equal(readTask(dir, 'continue', 't').outstanding.length, 1);
+  });
+});
+
+test('only changed, authorized retries of a check can reserve after a failed exit', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const reserve = (id: string, retry?: object) =>
+      readTask(
+        dir,
+        'reserve',
+        't',
+        id,
+        JSON.stringify({
+          item: 'gate',
+          checks: [id],
+          reconciled: true,
+          deadline: 4102444800,
+          retry
+        })
+      );
+    assert.equal(reserve('a').state, 'reserved');
+    assert.notEqual(task(dir, 'finish', 't', 'a', 'complete', '[]').status, 0);
+    readTask(dir, 'finish', 't', 'a', 'error', proof('a'));
+    const retry = { id: 'a', authorized: true, evidence: 'new head' };
+    for (const stale of [
+      undefined,
+      { ...retry, authorized: false },
+      { ...retry, id: 'b' },
+      { ...retry, evidence: 'witnessed exit' }
+    ]) {
+      assert.equal(reserve('b', stale).state, 'retryDenied');
+    }
+    assert.equal(reserve('b', retry).state, 'reserved');
+    readTask(dir, 'finish', 't', 'b', 'error', proof('b'));
+    assert.equal(reserve('c', { ...retry, id: 'b' }).state, 'retryDenied');
+  });
+});
+
+test('legacy admissions keep their charge and hold capacity until reconciled', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't', '2');
+    // Simulate an interrupted pre-cutover drain with no resource measurements.
+    execFileSync(
+      'python3',
+      [
+        '-c',
+        `import sqlite3,json
+with sqlite3.connect(".git/tituskirch-skills/work/task-allowance.sqlite3") as db:
+    record=json.loads(db.execute("SELECT record FROM tasks").fetchone()[0])
+    record["drains"]={"implement":{"old":{"scope":["local:1","local:2"],"concurrency":1}}}
+    record["admissions"]={"prior":{"stage":"implement","drain":"old","item":"local:1","revision":"r","id":"prior","finished":False,"mutex":[]}}
+    db.execute("UPDATE tasks SET record=?",(json.dumps(record),))`
+      ],
+      { cwd: dir }
+    );
+    const old = readTask(dir, 'drain', 't', 'implement', 'old');
+    assert.equal(old.remaining, 1);
+    assert.deepEqual(old.drain.remainingItems, ['local:2']);
+    const next = (drain: string) => [
+      'admit',
+      't',
+      'next',
+      'implement',
+      'local:2',
+      'r',
+      drain,
+      '[]',
+      JSON.stringify(reservation(['worker']))
+    ];
+    assert.notEqual(task(dir, ...next('old')).status, 0);
+    assert.equal(readTask(dir, ...next('new')).state, 'capacity');
+    readTask(dir, 'finish', 't', 'prior', 'complete');
+    assert.equal(readTask(dir, ...next('new')).remaining, 0);
+    assert.equal(readTask(dir, 'continue', 't').used, 2);
+  });
+});
+
+test('unreconciled review bounds block only affected starts before charging', async () => {
+  await inClone((dir) => {
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      '{"work":{"review":{"maxRounds":2}}}'
+    );
+    commitConfig(dir);
+    readTask(dir, 'begin', 't', '1');
+    const blocked = task(
+      dir,
+      'admit',
+      't',
+      'review',
+      'review',
+      'local:1',
+      'head',
+      'd',
+      '[]',
+      JSON.stringify(reservation(['reviewer']))
+    );
+    assert.equal(blocked.status, 14, blocked.stderr);
+    assert.equal(readTask(dir, 'continue', 't').used, 0);
+    assert.equal(
+      readTask(dir, 'admit', 't', 'other', 'implement', 'local:2', 'head', 'd')
+        .state,
+      'admitted'
+    );
+  });
+});
+
+test('a retired launcher holds direct and auxiliary workers but allows an independent check', async () => {
+  await inClone((dir) => {
+    writeFileSync(join(dir, '.tituskirch-skills.json'), '{"agents":{}}');
+    commitConfig(dir);
+    readTask(dir, 'begin', 't');
+    const worker = JSON.stringify({ ...reservation(['worker']), item: 'aux' });
+    for (const args of [
+      ['admit', 't', 'impl', 'implement', 'local:1', 'head', 'd', '[]', worker],
+      ['reserve', 't', 'aux', worker]
+    ]) {
+      const blocked = task(dir, ...args);
+      assert.equal(blocked.status, 14, blocked.stderr);
+      assert.match(blocked.stderr, /agents/);
+    }
+    const check = readTask(
+      dir,
+      'reserve',
+      't',
+      'verify',
+      JSON.stringify({
+        item: 'gate',
+        checks: ['gate'],
+        reconciled: true,
+        deadline: Math.floor(Date.now() / 1000) + 60
+      })
+    );
+    assert.equal(check.state, 'reserved');
+    assert.equal(check.used, 0);
+    assert.deepEqual(
+      check.outstanding.map((r: { id: string }) => r.id),
+      ['verify']
+    );
   });
 });

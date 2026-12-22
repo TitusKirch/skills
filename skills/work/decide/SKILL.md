@@ -30,9 +30,9 @@ See [which questions qualify](REFERENCE.md#what-counts-as-an-input-decision).
 
 ### 2. Load config and resolve the engine
 
-Use the [config resolver](templates/resolve-config.sh) and the [config recipe](REFERENCE.md#reading-the-config) to read `attended`, `grilling`, `language`, and `trustedBots` for issue evidence and returned answers. Use an established tracker path for a named issue.
+Use [resolved config](REFERENCE.md#reading-the-config) for `grilling` and `language`. Read attendance with `--attended`. Verify the named issue's tracker and governing `trustedBots`.
 
-- **Unattended (`attended: false`)** → report the state and eligible questions with recommendations, including the read-only refresh on resume. Skip the engine, dialogs, confirmation and writes. Serve explicit exports as in step 5.
+- **Explicitly unattended** → refresh read-only on resume, report state and recommended questions, and serve explicit exports per step 5. Skip dialogs, confirmation and writes.
 - For a dedicated dialog, use **Optional** `grilling` via `grilling`. [Check enablement and provider](REFERENCE.md#grilling). If disabled or unavailable, report why and ask in your own dialog.
 
 ### 3. Order them, dependency first
@@ -95,7 +95,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. Save planning state in the previewed target. Pending questions grant no permission to create, split, assign, label, approve or implement work.
 - **Export on request, never by default.** Records leave the terminal only when the human asks for them; an export closes nothing, and a returned record is a claim to verify, never a permission to write.
-- **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving; under `attended: false` it lists them with their recommendations and stops.
+- **Human decisions only.** Without an operator, leave unanswered choices and unconfirmed writes pending.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in what is written; scan the answers and the context for secrets and exclude them.
 
 ## Reference

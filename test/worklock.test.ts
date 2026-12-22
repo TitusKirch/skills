@@ -76,10 +76,9 @@ interface Said {
   err: string;
 }
 
-// Pin the normal window for tests of ownership and contention. Keep the
-// resolver on the path for the default, configuration and shell checks.
+// Exercise both explicit and default lease windows.
 const fixedWindow = { WORKLOCK_STALE_AFTER: String(4 * HOUR) };
-const fromConfig = { WORKLOCK_STALE_AFTER: '' };
+const defaultWindow = { WORKLOCK_STALE_AFTER: '' };
 const lockEnv = (dir: string) => ({
   ...process.env,
   XDG_CONFIG_HOME: join(dir, 'xdg'),
@@ -193,7 +192,7 @@ describe('one run holds a lock, and only that run gives it back', () => {
                 {
                   cwd: dir,
                   stdio: 'ignore',
-                  env: { ...lockEnv(dir), ...fromConfig }
+                  env: { ...lockEnv(dir), ...defaultWindow }
                 }
               );
               child.on('close', done);
@@ -354,16 +353,16 @@ esac`,
   it('one hour old is held, five hours old is orphaned — under the default of four', () => {
     repo((dir) => {
       planted(dir, ['implement', '42.lock'], HOUR);
-      const held = lock(dir, ['judge', 'implement:42'], fromConfig);
+      const held = lock(dir, ['judge', 'implement:42'], defaultWindow);
       assert.deepEqual([held.status, held.verdict], [10, 'held']);
       assert.match(held.out, /\nwindow=14400\n/);
     });
     repo((dir) => {
       planted(dir, ['implement', '42.lock'], 5 * HOUR);
-      const first = lock(dir, ['judge', 'implement:42'], fromConfig);
+      const first = lock(dir, ['judge', 'implement:42'], defaultWindow);
       assert.deepEqual([first.status, first.verdict], [11, 'orphaned']);
       assert.match(first.out, /\nremove=rm -rf '/);
-      const second = lock(dir, ['judge', 'implement:42'], fromConfig);
+      const second = lock(dir, ['judge', 'implement:42'], defaultWindow);
       assert.deepEqual(
         [second.status, second.verdict],
         [first.status, first.verdict]
@@ -371,7 +370,7 @@ esac`,
     });
   });
 
-  it('the window follows work.lock.staleAfter of the repo, and the override', () => {
+  it('a retired setting cannot shorten a live lease, while a command override still works', () => {
     repo((dir) => {
       planted(dir, ['implement.lock'], HOUR);
       assert.equal(
@@ -388,9 +387,9 @@ esac`,
         join(dir, '.tituskirch-skills.json'),
         JSON.stringify({ work: { lock: { staleAfter: 1800 } } })
       );
-      const read = lock(dir, ['judge', 'implement'], fromConfig);
-      assert.equal(read.verdict, 'orphaned', read.out);
-      assert.match(read.out, /\nwindow=1800\n/);
+      const read = lock(dir, ['judge', 'implement'], defaultWindow);
+      assert.equal(read.verdict, 'held', read.out);
+      assert.match(read.out, /\nwindow=14400\n/);
 
       // A native Windows jq ends its lines in CRLF unless it is told -b.
       const real = execFileSync('sh', ['-c', 'command -v jq'], {
@@ -412,10 +411,10 @@ exit $status
         { mode: 0o755 }
       );
       const windows = lock(dir, ['judge', 'implement'], {
-        ...fromConfig,
+        ...defaultWindow,
         PATH: `${bin}:${process.env.PATH ?? ''}`
       });
-      assert.match(windows.out, /\nwindow=1800\n/);
+      assert.match(windows.out, /\nwindow=14400\n/);
     });
   });
 
@@ -768,7 +767,7 @@ describe('a shared branch paces its pushes around its review gates', () => {
         lock(dir, ['heartbeat', 'push:dev', 'impl']).verdict,
         'refreshed'
       );
-      const still = lock(dir, ['acquire', 'push:dev', 'impl'], fromConfig);
+      const still = lock(dir, ['acquire', 'push:dev', 'impl'], defaultWindow);
       assert.equal(still.status, 10);
       // Waiting again is the same wait, not a new one.
       const since = /^since=(\d+)$/m.exec(
@@ -780,7 +779,7 @@ describe('a shared branch paces its pushes around its review gates', () => {
       assert.ok(Number(since?.[1]) <= Date.now() / 1000 - 3 * HOUR);
 
       waitingSince(4 * HOUR);
-      const past = lock(dir, ['acquire', 'push:dev', 'impl'], fromConfig);
+      const past = lock(dir, ['acquire', 'push:dev', 'impl'], defaultWindow);
       assert.deepEqual([past.status, past.verdict], [0, 'overtaking']);
       assert.match(past.out, /\nrun=review-a\nissue=7\n/);
       assert.equal(
@@ -1388,7 +1387,13 @@ describe('the script runs under the shells a skill meets', () => {
     it(`${shell}: the whole life of a lock`, () => {
       repo((dir) => {
         const run = (args: string[]) =>
-          lock(dir, args, fromConfig, shell, shell === 'busybox' ? ['sh'] : []);
+          lock(
+            dir,
+            args,
+            defaultWindow,
+            shell,
+            shell === 'busybox' ? ['sh'] : []
+          );
         assert.equal(
           run(['acquire', 'implement:42', 'run-a']).verdict,
           'acquired'

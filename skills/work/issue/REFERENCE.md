@@ -4,30 +4,18 @@ Use the tracker recipe and [verify native destinations](#the-forge-and-its-host)
 
 ## Config
 
-`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. The `issue.*` section is this skill's. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. An _absent config file_ is what triggers setup; a resolver that stops is not, and never degrades to GitHub detection. Resolution per setting: **config → native → built-in default**.
+[Resolve the optional committed file](#reading-the-config). Show sources and prefer explicit settings to verified project conventions and defaults. Missing or empty config needs no setup. A resolver error stops dependent work.
 
 ```json
 {
-  "language": "de",
-  "grilling": true,
-  "issue": {
-    "tracker": "github",
-    "language": { "title": "en", "body": "de" },
-    "title": { "convention": "plain" },
-    "linear": {
-      "team": "ENG",
-      "project": null,
-      "priority": null,
-      "defaultState": null
-    },
-    "template": ".github/ISSUE_TEMPLATE/bug_report.yml"
-  }
+  "issue": { "language": "de" },
+  "pr": { "base": "dev" }
 }
 ```
 
 | Key                                   | Effect                                                                                                                                                                                                                     |
 | :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue.tracker`                       | `github`, `gitlab`, `linear` or `local` — the active tracker (set by setup, never guessed silently)                                                                                                                        |
+| `issue.tracker`                       | `github`, `gitlab`, `linear` or `local` — active tracker, otherwise verify the provider of origin                                                                                                                          |
 | `issue.local.dir`                     | `local` issue directory — repo-relative, default `.agents/issues` (`trackers/local.md`); the only key that tracker takes, and it has a default                                                                             |
 | `issue.language`                      | title/body language — scalar (a code/name or `match`) or `{ title, body }`; falls back to root `language`                                                                                                                  |
 | `issue.title.convention`              | `plain` (default — most trackers) or `conventional` (`type: subject`)                                                                                                                                                      |
@@ -39,13 +27,7 @@ Use the tracker recipe and [verify native destinations](#the-forge-and-its-host)
 | `issue.labels.exclude`                | glob patterns (e.g. `stack:*`, `autorelease:*`, `dependencies`) for catalog labels the agent must never apply                                                                                                              |
 | `grilling` (**root**)                 | enables [grilling](#sharpening-the-request-grilling) for attended runs, default true                                                                                                                                       |
 
-`issue.template` sits at the `issue.*` level, not under `issue.github`, because the templates it points at are read on **both** trackers ([Issue templates](#issue-templates)). `issue.github.template` is the older location and is still read as a fallback when `issue.template` is **absent**, so an existing config keeps working; it is deprecated, GitHub-only by its nesting, and setup writes the new key.
-
-**An explicit `null` is not the same as absent, and it is terminal.** `"template": null` means _no forced template_ — the skill chooses per issue by reading the templates — and it **ends the lookup**: it does not fall through to `issue.github.template`. Only an **absent** `issue.template` reaches that fallback. A profile can therefore clear a forced template the base config sets, and clearing it must not resurrect the deprecated key it was migrated away from.
-
-`language` and `grilling` are shared root keys; `issue.*` is this skill's section (`commit.*`/`pr.*` belong to the other skills). `issue.instructions` mirrors `commit.instructions` / `pr.instructions` — additive wording guidance that never overrides the tracker rules, template, or guardrails. On Linear it also reads the cross-skill key `work.labels.repo` to pin a repo-scope tag on create. Full schema: the repo-root `tituskirch-skills.schema.json`.
-
-The `null`-versus-absent distinction above has to survive the read, and `// empty` destroys it — that collapses both into the same empty string. **Ask whether the key is there before reading its value:**
+Read `issue.github.template` only if `issue.template` is absent. An explicit `null` ends lookup and leaves selection to the skill. Check presence before reading the value.
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -67,9 +49,7 @@ else
 fi
 ```
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh label list`, `gh project list` and `gh repo view "$qualified"`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view "$webUrl"`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the relation recipes drive writes through them (`--method POST`, GraphQL mutations), and a prefix rule cannot tell those from a read.
-
-**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes.
+When `$tracker` is empty use the verified `provider` from `--forge --remote origin`. Ask on ambiguity or report it unattended. `work.tracker` overrides only work. Verify `trustedBots` against pushed project policy. Neither detection nor an allowed read authorizes a write. Check permissions separately for API requests and mutations.
 
 <skills-config>
 
@@ -209,40 +189,23 @@ Enumerable tracker data, fetched once and reused so the agent can pick labels/st
 
 **One team's catalog on Linear, the repo's on GitHub — `team` is what says which.** GitHub labels are repo-local, so a flat list is the whole truth and `team` stays `null`. Linear's are not: workspace labels are shared by every team, team labels belong to one, and **a label carries no team of its own** — the only thing that says which team a label is usable on is the query it came from. `list_issue_labels` takes an optional `team` and `list_issue_statuses` **requires** one, so fetch both **for the team `issue.linear.team` resolves to** and record that team in `team`. A workspace-wide listing caches labels this team's create call would be unable to apply, and — the more misleading direction — makes a label the team really does have look absent. **The label fetch must also read past the tool's result cap.** `list_issue_labels` defaults to `limit: 50` (max 250) and pages by `cursor`, so pass `limit: 250` **and** follow `cursor` pages until the list is exhausted; a team past 50 labels otherwise silently caches only the first page, and — the default sort is `updatedAt`, so which labels fall off is unrelated to which ones a template names — every real label past the cutoff then reads as absent when a template's `labels:` are checked against it. This is the completeness the GitHub sibling already guarantees with `--limit 1000` / `--paginate`; `list_issue_statuses` takes no limit and needs no paging. `teams` is the one array that stays workspace-wide; it is what resolves the team in the first place.
 
-Purpose: **read the catalog and choose contextually** — labels are deliberately not pinned in the config; the agent only skips whatever `issue.labels.exclude` lists.
+Use the catalog for contextual choices subject to exclusions and workflow rules.
 
 ### Labels that start something
 
-Use the lifecycle keys `approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `blocked`, `accepted`, `refining` and `awaitingApproval` under `work.labels.*`. Their default labels are `ai: ` followed by the key in lowercase words. `ai: approved` lets the next implement drain pick up the issue without further approval.
+Lifecycle labels are `ai: ` followed by lowercase words for `approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `blocked`, `accepted`, `refining` and `awaitingApproval`. Before label decisions and label writes recheck `--check labels` against checkout and pushed governing policy. Hold affected changes until old mappings, opt-outs and leases are reconciled. Preserve unrelated labels and comments. Never modify PR lifecycle labels.
 
 - **A general request** ("create an issue for …", "file a ticket") → no lifecycle label, whatever the catalog offers.
-- **A request that names the hand-off** ("… and mark it ready for the agent", "label it `ai: approved`") → that one label, and the plan carries it on a line of its own that says what it sets off:
-
-  ```text
-  labels  : bug                   (from template)
-          > ai: approved             (asked for — the implement loop will pick this issue up unreviewed)
-  ```
-
+- **Explicit approval request** — verify the authorized requester and preview `ai: approved` separately. It allows pickup by the implement queue subject to authority, revision, dependencies, holds and launch checks. Withhold it on `work: false`, `work.labels.approved: false`, local state, or a target outside the work tracker's verified scope. Never substitute another trigger. For Linear with approval disabled, explain the effect of startable `work.linear.statuses` before filing. Require explicit hand-off intent for any state that would trigger pickup. Recheck all [relations](#relations) first. Revalidate approval against the target and current revision and read back the result.
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** requires an explicit request and confirmation, even if a template lists it. Give it its own plan line with its effect. Use `work.tracker`, then `issue.tracker`. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use the configured name or a catalogued `ai: hold` when unset. A failed catalog lookup is a read error. GitLab ignores the hold. Local requires a configured frontmatter label. For [local holds](trackers/local.md#set-or-clear-a-hold), check **Optional** `implement-issue` with `--optional implement-issue` and use the bound helpers. On failure, report the diagnostic and stop the hold change.
-  A hold defers new work while leases finish. Clearing it restores eligibility. Explain if the hold is off or the target is outside the work tracker's scope. Confirm edits to an inactive label as ordinary label changes.
+- **The hold** requires an explicit request and confirmation, even if a template lists it. Give it its own plan line with its effect. Use `work.tracker`, then `issue.tracker`. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use catalogued `ai: hold`. A failed lookup is a read error. GitLab ignores the hold. Local uses `ai: hold` in frontmatter by default. For [local holds](trackers/local.md#set-or-clear-a-hold), check **Optional** `implement-issue` with `--optional implement-issue` and use the bound helpers. On failure, report the diagnostic and stop the hold change.
+  A hold defers new work while leases finish. Clearing it restores eligibility. Explain if the hold is off or the target is outside the work tracker's scope. Leave disabled triggers alone.
 
-The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
+Require explicit intent and confirmation for every automation trigger, including template defaults. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 
-## Setup flow (first run / `/issue setup`)
+## Setup
 
-Triggered when the config is missing/incomplete or the user runs `/issue setup`. Guided through the essentials only; everything else stays an editable config key.
-
-1. **Pick the tracker — always ask, never set silently.**
-   - Origin verifies via the bundled resolver with `--forge --remote origin --provider github` → ask "GitHub or Linear?", **default GitHub**.
-   - No GitHub remote → ask "which tracker?", **no default**.
-   - Write the answer to `issue.tracker`; from then on the config wins and the skill never re-guesses.
-2. **Language rules** — title and body (any language, or `match`).
-3. **Tracker defaults (only what's needed):**
-   - **Linear** — check the MCP is authenticated **first** (if not, send the user to authenticate, then continue). List teams from the catalog and have the user **pick `team`** (the one required field). `project`/`priority`/`defaultState` stay optional config keys — not asked here.
-   - **GitHub** — nothing required; the tracker needs no defaults of its own.
-4. **Issue template (optional, either tracker)** — the repo may **force** one template via `issue.template`, given as a path under `.github/ISSUE_TEMPLATE/`. Ask only when the repo ships templates, and leave it unset in the normal case: the skill then picks per issue by reading the templates' own descriptions. Not a GitHub question — the same files are used on Linear.
-5. **Write the config** and **populate the cache** initially.
+For `/issue setup`, show resolved choices and sources. Ask only about unresolved choices, including the team for Linear. Verify access before listing teams. Offer a minimal project diff for requested overrides such as `issue.language`, `issue.tracker` or `issue.template`. Preserve explicit opt-outs. Require confirmation before saving. Without an operator report the proposal only.
 
 ## Sharpening the request (grilling)
 
@@ -258,14 +221,13 @@ Drafting from **thin or ambiguous** input means guessing a scope the confirmatio
 - **`--grill` / "grill me first" forces it** even on a request that looks complete.
 - **Always skippable.** The human may decline the offered pass or cut it short and let the skill draft from what it has. Grilling never blocks a draft.
 
-Check `attended` first. The root `grilling` control defaults to true.
+Use invocation attendance from [the resolver](#reading-the-config). Root `grilling` defaults to true.
 
 ```sh
-# $resolved is the resolved root config.
-engine=$(printf '%s' "$resolved" | jq -sr '(.[0] // {}) | select(.attended != false and .grilling != false) | "grilling"') || exit
+engine=$(printf '%s' "$resolved" | jq -r --arg attended "$attended" 'select($attended == "true" and .grilling != false) | "grilling"') || exit
 ```
 
-With a nonempty result, check the exact provider with `--optional grilling` using the active registry scopes and recheck its binding before invocation. Report a disabled, missing, ambiguous, unusable or manual-only provider and draft from available information, flagging open choices. Skip discovery and interviews unattended, even with `--grill`.
+With a nonempty result, check `--check refine` for retired integration settings and check the exact provider with `--optional grilling` using the active registry scopes and recheck its binding before invocation. Report a disabled, missing, ambiguous, unusable or manual-only provider and draft from available information, flagging open choices. Skip discovery and interviews unattended, even with `--grill`.
 
 ## Drafting — the full rules
 
@@ -273,8 +235,8 @@ Follow the drafting order in `SKILL.md` step 4. [Issue templates](#issue-templat
 
 - **Title** — apply issue rules and keep the template's literal `title:` prefix once. Use compatible guidance or `issue.title.convention` for the rest, defaulting to plain. Skip history and title samples. Report conflicts and stop if no title complies. Translate for the chosen language, keeping proper nouns and literal names. Confirm ambiguous terms.
 - **Body** — apply `issue.instructions` to wording within the drafting rules. Read code for a cheap, specific need such as a duplicate check or a filename, or when the user asks for an implementation plan. Preview tracker fields in the plan header and send them on the create call.
-- **Labels / state / team** — resolve template labels and assignees against the catalog. Show unresolved names in the plan and write the resolved ones. `issue.labels.exclude` (glob patterns with `*`) filters contextual additions. On Linear, resolve `issue.linear.team` by name or key in the cache and pin `work.labels.repo` on every create when configured as a string.
-- **Priority** — on Linear, seed the native field from `issue.linear.priority` and map it to a number using the tracker recipe. Change it only for requested urgency. On GitHub, choose `priority: …` from the catalog. `work.priorityLabels` orders the GitHub queue. Leave GitHub priority labels out of Linear drafts and previews.
+- **Labels / state / team** — resolve template labels and assignees against the catalog. Show unresolved names in the plan and write the resolved ones. `issue.labels.exclude` (glob patterns with `*`) filters template and contextual labels. On Linear, resolve `issue.linear.team` by name or key in the cache and pin `work.labels.repo` on every create when configured as a string.
+- **Priority** — on Linear, seed the native field from `issue.linear.priority` and map it to a number using the tracker recipe. Change it only for requested urgency. Elsewhere use `urgent`, `high`, `medium`, `low` in that order. Both bare and `priority: `-prefixed ranks count. Use the local frontmatter `priority` field or GitHub and GitLab labels. Preserve existing spelling, use catalog entries on forges and never rename or duplicate ranks. Keep priority labels out of Linear drafts and previews.
 
 ## Splitting into verifiable increments
 
@@ -331,7 +293,7 @@ Use the repo's `.github/ISSUE_TEMPLATE/` on GitHub and Linear. Compose the body 
 
 For Markdown, drop frontmatter and fill the existing sections. For forms, use each field's `label` as an `##` heading, answer required fields and skip `type: markdown` instructions.
 
-Treat declared `labels`, `assignees` and `title` as fields. Resolve labels and assignees against the repo or team catalog and list skipped names in the plan. GitHub rejects the whole write on an unknown label or assignee. Use the title prefix verbatim and apply the configured convention to the drafted part. Add only labels the template leaves uncovered and apply `issue.labels.exclude` to additions. Name the chosen template and why in the plan.
+Treat declared `labels`, `assignees` and `title` as fields. Resolve labels and assignees against the repo or team catalog and list skipped names in the plan. GitHub rejects the whole write on an unknown label or assignee. Use the title prefix verbatim and apply the configured convention to the drafted part. Add only labels the template leaves uncovered and apply `issue.labels.exclude` to all proposed labels. Name the chosen template and why in the plan.
 
 ## Default body structure
 

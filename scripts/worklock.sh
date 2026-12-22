@@ -190,20 +190,8 @@ esac
 owner="$lock/owner"
 field() { sed -n "s/^$1=//p" "$owner" 2>/dev/null | head -n 1; }
 
-# The window: WORKLOCK_STALE_AFTER, else `work.lock.staleAfter` of the resolved config (the
-# resolver ships beside this script), else four hours. Seconds.
+# Command-scoped override, otherwise four hours.
 window=${WORKLOCK_STALE_AFTER-}
-if [ -z "$window" ]; then
-  resolver="$(dirname "$0")/resolve-config.sh"
-  if [ -f "$resolver" ]; then
-    window=$(sh "$resolver" --get work.lock.staleAfter 2>/dev/null)
-  # region dispatch
-  elif [ -n "${TITUSKIRCH_RUNTIME_CHECKER-}" ]; then
-    echo 'worklock: unavailable — the validated resolver is missing' >&2
-    exit 1
-  # endregion dispatch
-  fi
-fi
 case $window in '' | *[!0-9]*) window=14400 ;; esac
 
 holder() { sed -n 's/^run=//p' "$owner" 2>/dev/null | head -n 1; }

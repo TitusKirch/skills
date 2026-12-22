@@ -2,7 +2,7 @@
 
 The **GitHub** branch of `triage-inbox` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
-- **Inbox** — `inbox_page` below, walked by `walk_inbox` (**The inbox** in `REFERENCE.md`): every open issue, 100 to a page, newest first, by GraphQL cursor, with the lifecycle exclusion applied locally over the **resolved** `work.labels.*` strings (`$lifecycle`, a JSON array). A GraphQL cursor names a position in the order, not an offset, so a page resumed in a later run starts where the earlier one stopped even after new issues arrived. Never `gh issue list --repo "$qualified" --search`, which the search API stops at 1000 results, and never one listing with a limit in front of the inbox.
+- **Inbox** — `inbox_page` below, walked by `walk_inbox` (**The inbox** in `REFERENCE.md`): every open issue, 100 to a page, newest first, by GraphQL cursor, with the lifecycle exclusion applied locally over the enabled lifecycle labels (`$lifecycle`, a JSON array). A GraphQL cursor names a position in the order, not an offset, so a page resumed in a later run starts where the earlier one stopped even after new issues arrived. Never `gh issue list --repo "$qualified" --search`, which the search API stops at 1000 results, and never one listing with a limit in front of the inbox.
 
   ```bash
   # inbox-page:begin

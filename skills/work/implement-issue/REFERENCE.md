@@ -36,12 +36,10 @@ catalog. An absent optional default leaves its mechanic off. Missing required or
 resources, ambiguous mappings and incomplete reads stop the affected operation. Preserve the last
 confirmed state and read back any uncertain write before recovery.
 
-- Use `work.tracker` or fall back to `issue.tracker`. See [Branch strategy](#branch-strategy) for
-  `work.branch`, `work.parallel` and `pr.base`, [Cap and concurrency](#cap-and-concurrency) for
-  `work.cap` and `work.concurrency`, and [Queue state](#queue-state) for `work.loop`.
+- `issue.tracker` also selects work unless `work.tracker` overrides it. See [Branch strategy](#branch-strategy) for `work.branch` and `pr.base`, [Cap and concurrency](#cap-and-concurrency) for `work.cap` and [Queue state](#queue-state) for waits.
 - `work.feedback` follows [the branch strategy](#feedback-destination). The integrations for
   [merge conflicts](#rebase-conflicts) and [diagnosis](#diagnosis-discipline) default to enabled.
-  `work.lock.staleAfter` defaults to 14400 seconds. The root `language` covers shared output.
+  The heartbeat window is 14400 seconds. The root `language` covers shared output.
 - See **Config** in `review-issue`'s REFERENCE for review limits, blocking findings and hints.
 - Rank urgent, high, medium and low in that order. GitHub and GitLab labels and the local
   priority field accept each bare name or its `priority: ` spelling. Keep existing labels.
@@ -72,7 +70,7 @@ Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bu
 
 ### Cap and concurrency
 
-Ordinary drains cap at 10. Explicit `work.cap` caps each loop across the task and `taskAllowance` caps all stages together. A finite authorized backlog can continue in one drain. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
+Ordinary drains cap at 10. Explicit `work.cap` caps each loop across the task and `taskAllowance` caps all stages together. A finite authorized backlog can continue in one drain. Additional starts need current capacity and atomic reservations. See [rolling admission](#rolling-admission).
 
 ### Linear transitions
 
@@ -642,7 +640,7 @@ Use follows the issue across heads and drains. Report plan, checks, reviewer, li
 
 Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Reserve initial consensus together with the first ID as `coordinator`. Only the refine coordinator reserves further starts. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`.
 
-Pass authorized `limits` (starts, attempts, rounds) and exact `models`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. Use `baseline: {counts,evidence}` only with complete history; an unknown under a hard limit stops work. Fresh authorization with `renewal: {id,limits?,models?}` changes named limits once per ID; `models: null` clears the restriction. Use `retry` for authorized failed IDs.
+Pass authorized `limits` (starts, attempts, rounds) and exact `models`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. Use `baseline: {counts,evidence}` only with complete history; an unknown under a hard limit stops work. Fresh authorization with `renewal: {id,limits?,models?}` changes named limits once per ID; `models: null` clears the restriction. On the reserve request, pair `retry` for authorized failed IDs with `progress` explaining the fresh evidence. A new timestamp alone never counts.
 
 Finish is complete, failed, indeterminate or proved noStart with nonsecret proof. Failed and indeterminate stay charged. The launcher settles queued starts. On refusal or failed write retain uncertainty. Implement returns or blocks, review escalates, and refine retains any eligible pending write and returns. At handoff report attempts, outstanding work, known costs in their own units, unknowns, checks owed, findings, unpublished work and resumption conditions. Never price work from tokens. Revalidate kept evidence against its revision and assumptions.
 
@@ -1192,7 +1190,7 @@ Read the **counterpart's** lock: its drain lock (`review` for the implement loop
 
 | Counterpart lock                                       | Tracker                                                                  | Verdict                                       | Action                                                                  |
 | :----------------------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------- | :---------------------------------------------------------------------- |
-| **readable**, `refreshed` advancing                    | —                                                                        | backpressure, **local**                       | **wait**, however long it takes                                         |
+| **readable**, `refreshed` advancing                    | —                                                                        | backpressure, **local**                       | **wait** within the deadline                                            |
 | **readable**, `refreshed` frozen past the stale window | —                                                                        | the counterpart **crashed**                   | **stop** and report the probably orphaned lock with its removal command |
 | **absent**                                             | issues in the waited-on states, `updatedAt` fresh                        | backpressure — **restart gap or other clone** | **wait**                                                                |
 | **absent**                                             | issues in the waited-on states, `updatedAt` frozen past the stale window | **orphaned**                                  | **stop** and report how many sit unattended                             |
@@ -1200,48 +1198,28 @@ Read the **counterpart's** lock: its drain lock (`review` for the implement loop
 
 **An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A counterpart that hit its cap releases its lock before its driver restarts it, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window, in hours, because a long implementation writes nothing to the tracker.
 
-### How long to wait — `work.loop.mode`
+### How long to wait
 
-The table above decides **whether** to wait; the mode only how long.
-
-| `work.loop.mode`   | Waits                                                                                                                                                         |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `fixed`            | always `work.loop.wait`                                                                                                                                       |
-| `adaptive`         | starts at `work.loop.wait`; after each wait, a **hit** resets it to that floor and an **empty** check multiplies it by **1.5**, capped at `work.loop.maxWait` |
-| `auto` _(default)_ | until the counterpart's **heartbeat** moves, where its lock is readable; else as `adaptive`                                                                   |
-
-The empty query right after a finished issue never counts as an empty check for the backoff.
-
-**`auto` blocks in one call**:
-
-```sh
-sh "$skill/templates/worklock.sh" watch review <work.loop.maxWait>   # the COUNTERPART: its drain and issue locks
-```
-
-`moved` and `released` → query the tracker. `quiet` → `maxWait` is over: query, and decide by the table again. `absent`, and `unreadable` (a lock without a stamp) → wait as `adaptive` does.
+Recheck on an event or the nearest progress, heartbeat, capacity or operator deadline.
+Unlock between drains. Bound each observation by the remaining time. For a counterpart
+use `sh "$skill/templates/worklock.sh" watch review <seconds>` (or `implement`).
+On `moved`, `released` or `quiet`, query again. On `absent` or `unreadable` check the
+tracker and recheck with bounded backoff. Report what can wake the run. Stop on expiry.
 
 ### The wait interval is not the stale window
 
-The stale window detects a crash, in hours; these two pace polling.
-
-| Key                 |   Default | Role, by [mode](#how-long-to-wait--workloopmode)                                                                                                                                                                        |
-| :------------------ | --------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.loop.wait`    | **120** s | the whole wait under `fixed`; the floor and start under `adaptive`; the fallback under `auto` where no lock or stamp is readable                                                                                        |
-| `work.loop.maxWait` | **600** s | the ceiling on a **single** wait, not on their sum; unused under `fixed`. Claude Code truncates a `Bash` call there. Under `auto` it is also the minimum wake rate, since a human approving an issue moves no heartbeat |
+Short checks keep the drain responsive. The four-hour stale window only diagnoses
+a frozen lock. Never reclaim automatically.
 
 ## Branch strategy
 
-Two **independent** knobs — `work.branch` (where work lands) × `work.parallel` (how it runs):
-
-| `branch` \ `parallel` | `false` (sequential)                      | `true` (parallel)                                           |
-| :-------------------- | :---------------------------------------- | :---------------------------------------------------------- |
-| **`worktree`**        | own branch + PR per issue, one tree, hops | own branch + PR per issue, **each in its own git worktree** |
-| **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
+`work.branch` chooses the destination. Use isolated worktrees for parallel work.
+With `branch:<name>` integrate serially. Admission and locks apply to either strategy.
 
 - **`worktree`** cuts `ai/<ref>-<slug>` with `--no-track` from fetched `origin/<pr.base>` or the verified [native stack predecessor SHA](#native-stack-layers). Use local `pr.base` for `tracker: local` or without that remote.
 - **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
 - **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](#the-shared-branch-gate-lock).
-- **Each new tree installs from the lockfile before verification** ([recipe](#running-the-repos-checks)). `work.concurrency` bounds simultaneous installs. Sharing dependencies is the repo's decision.
+- **Each new tree installs from the lockfile before verification** ([recipe](#running-the-repos-checks)). Include the install in the resource estimate. Sharing dependencies is the repo's decision.
 
 ### Cleaning up worktrees
 
@@ -1356,11 +1334,11 @@ Apply symmetric mutexes in parallel implementation under either branch strategy.
 
 ## Rolling admission
 
-1. **Scope.** Bind an authorized finite backlog before admission with `task drain TASK STAGE DRAIN SCOPE_JSON CONCURRENCY`. Include ordered qualified refs and deferred dependencies. Use concurrency 1 for sequential. Resume with the same IDs and no scope arguments. Ordinary drains default to ten starts. Only authorized continuous drains admit arrivals and returns inside the original filters.
-2. **Refill.** On startup, handoff, exit or wake, handle failures and recheck authority, eligibility, holds, contradictions, dependencies, leases, decision stops, retry exclusions and mutexes. Prioritize late CI. Pipe JSON to `templates/work-loop.sh admit` with `cap`, `concurrency`, `scope`, ordered `candidates` and `attempts`. For bounded drains use scope length and qualified refs. Otherwise pass the cap and initial refs, or null for filtered continuous intake. Rows use `ref`, optional `mutex` and `slots` (one or two). Candidates may carry `wait: {reason, until}`. Attempts use `starting`, `live`, `unresolved`, `ended` or `noStart`. Isolated preparation may overlap. Refill until nothing fits.
-3. **Pressure.** Resolve `work.admission` per parallel drain. Default to fixed. Adaptive adds `mode: "adaptive"`, epoch `now` and `reconciled: true` only after verifying occupancy. Supply summed `needs` per candidate or pending attempt. Match `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` by `cpu` (core headroom), `memory` (bytes under limit), `disk` (checkout/install free bytes) and `provider` (start quota). Name separate pools in row `pools`, keyed by resource; key signals by pool under that resource. Use current host/provider evidence. Omit unsupported values; zero need exempts a resource. Mark starts live once measured. Unknown capacity allows one start only from reconciled idle occupancy within known constraints.
-4. **Account.** Require coordinated grants where applicable. Bound starts pass launch mutexes to `task admit`. Pass ceiling and worker IDs for weighted starts. Reserve both consensus places before either launch; charge once. Keep weighted reservations across restarts, mode changes and handoffs. Launch once on `admitted` after effort reservation. `task finish` follows witnessed exit or proved no-start, read-back and cleanup. Bound rows need the confirmed outcome and weighted rows need all `{id,state,proof}` entries (`ended` or `noStart`). Uncertainty retains capacity and charge. Report use, outstanding work and limits.
-5. **Restart and wait.** Restore bound attempts and stops from `task drain`. Reconcile with launcher, locks and tracker claims. Keep launch mutexes and add current relations. Mark another drain's still occupied rows `priorDrain: true` for their weight and mutexes outside this drain's cap. Preserve charges and work. Stop affected dispatch on missing ownership or mutex evidence, lost authority, failed launch, hard error or unavailable gate. Report waits, clearing events and eligible remainder. Heartbeat and wait for an individual event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Under `hc` call `"$hc" wait --children any --json --timeout "$seconds" "$parent"` and observe pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep exit evidence. Sleep to the wake when idle. Batch-only hosts stop admissions. Refresh even on unchanged intake. Follow [queue state](#queue-state) and unlock before between-drain waits.
+1. **Scope.** In the coordinating clone run `task begin TASK` once. Bind a finite authorized backlog with `task drain TASK STAGE DRAIN SCOPE_JSON` before admitting work. Include ordered qualified refs and deferred dependencies. Resume with the same IDs and no scope arguments. Ordinary drains default to ten starts. Only authorized continuous drains take arrivals and returns inside the original filters.
+2. **Refill.** On startup, handoff, exit or wake, handle failures and recheck authority, eligibility, holds, contradictions, dependencies, leases, decision stops, retry exclusions and mutexes. Prioritize late CI. Preview by piping JSON to `templates/work-loop.sh admit` with `cap`, `scope`, ordered `candidates`, `attempts`, epoch seconds `now` and a finite absolute `deadline`. For bounded drains use scope length and qualified refs. Otherwise pass the cap and initial refs, or null for filtered continuous intake. Rows use `ref`, optional `mutex` and `slots` (one member or an indivisible pair). Candidates may carry `wait: {reason, until}`. Attempts use `starting`, `live`, `unresolved`, `ended` or `noStart`. A preview never authorizes a start. Refill while work fits.
+3. **Pressure.** Set `reconciled: true` only after checking all local reservations, claims, locks and outside load. Supply summed `needs` per group. Match `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` by `cpu` (cores), `memory` and `disk` (bytes) and `provider` (start quota). Use total allocatable budgets after unrelated load. The helper subtracts live reservations. Name separate pools in row `pools` and key the corresponding signals by pool. Omit unknowns, use zero only for an unused resource. With missing data allow one single start from reconciled idle within known constraints. Keep runner isolation, resource limits, spending bounds and required checks.
+4. **Account.** Use `task admit TASK ID STAGE ITEM REVISION DRAIN MUTEX_JSON RESERVATION_JSON` for a worker start, direct or queued. Only `admitted` charges the item and permits dispatch once. Use `task reserve TASK ID RESERVATION_JSON` for parallel checks or auxiliary groups. Only `reserved` permits one start, with no second item charge. Supply `workers` (unique launch IDs, one or both members of a pair) or `checks` (one check ID for reserve), `deadline`, `reconciled`, `needs`, `pools` if applicable, and `telemetry` as above. Include a stable `item` on reserve. Require grants and effort reservations as well. Reserve both consensus members before either starts. Settle after exit or proven no-start, readback and cleanup with `task finish TASK ID OUTCOME [issue-local] PROOFS_JSON`. Include every `{id,state,proof}` with state `ended` or `noStart`. Use `error` for failure. Uncertainty retains capacity and charge. Retry only with `retry: {id,authorized:true,evidence}` naming the failed reservation and fresh progress or changed conditions.
+5. **Restart and wait.** Read `task continue TASK` and restore attempts and stops from `task drain`. Reconcile with Herdr, locks and tracker claims. Keep launch mutexes and add current relations. Mark another drain's occupied rows `priorDrain: true` for their weight and mutexes outside this drain's cap. Preserve work and charges. Stop affected dispatch on missing ownership or mutex evidence, lost authority, failed launch, hard error or unavailable gate. Report outstanding work, limits, waits and clearing events. Heartbeat and wait for an individual event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Call `"$hc" wait --children any --json --timeout "$seconds" "$parent"` and observe pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`. Keep exit evidence. Batch-only hosts stop admissions. Follow [queue state](#queue-state) and unlock before between-drain waits.
 
 ## Setup
 

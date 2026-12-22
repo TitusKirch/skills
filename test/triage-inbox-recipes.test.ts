@@ -451,10 +451,9 @@ describe('posting is approved by the committed config only', () => {
     );
     return { ...r, path: `${bin}:${process.env.PATH}` };
   };
-  const RESOLVED = (file: string) =>
-    `sh "$1/templates/resolve-config.sh" ${file}`;
-  const post = `destination=$(sh "$1/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
-post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD "$destination"`;
+  const post = `resolved=$(sh "$1/templates/resolve-config.sh") || exit
+destination=$(sh "$1/templates/resolve-config.sh" --forge --remote origin --provider github) || exit
+post_approval "$1" "$resolved" "$2" "$destination"`;
   it('retains the selected web endpoint when approving a post', () => {
     const r = repo();
     const bin = join(r.dir, '.git', 'test-bin');
@@ -494,140 +493,136 @@ post_approval "$1" "$resolved" HEAD "$destination" "$target"`,
     assert.equal(out.stdout.trim(), 'true');
   });
   const approval = (
-    committed: object | null,
-    working: object,
-    env: Record<string, string> = {},
-    global?: object
+    governing: object | null,
+    head: object,
+    options: {
+      dirty?: object;
+      personal?: object;
+      env?: Record<string, string>;
+    } = {}
   ) => {
     const r = withForge();
     const cfg = join(r.dir, '.tituskirch-skills.json');
-    if (committed) writeFileSync(cfg, JSON.stringify(committed));
-    r.commit('chore: config');
-    writeFileSync(cfg, JSON.stringify(working));
-    if (global) {
+    if (governing) writeFileSync(cfg, JSON.stringify(governing));
+    r.commit('chore: governing policy');
+    const tip = r.git('rev-parse', 'HEAD').stdout.trim();
+    writeFileSync(cfg, JSON.stringify(head));
+    if (head !== governing) r.commit('chore: checkout policy');
+    if (options.dirty) writeFileSync(cfg, JSON.stringify(options.dirty));
+    if (options.personal) {
       const dir = join(r.dir, '.config', 'tituskirch-skills');
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, 'config.json'), JSON.stringify(global));
+      const privateConfig = JSON.stringify(options.personal);
+      writeFileSync(join(dir, 'config.json'), privateConfig);
+      writeFileSync(
+        join(r.dir, '.tituskirch-skills.local.json'),
+        privateConfig
+      );
     }
     const out = r.run(
       [recipe('REFERENCE.md', 'post-approval')],
       post,
-      [SKILL],
-      { PATH: r.path, ...env }
+      [SKILL, tip],
+      { PATH: r.path, ...options.env }
     );
     assert.equal(out.status, 0, out.stderr);
     return out.stdout.trim();
   };
   const on = { issue: { tracker: 'github' }, triageInbox: { comment: true } };
-  const off = { issue: { tracker: 'github' }, triageInbox: { comment: false } };
+  const off = { ...on, triageInbox: { comment: false } };
 
-  it('refuses an uncommitted opt-in', () => {
-    assert.equal(approval(off, on), 'false');
+  it('requires the opt-in at the governing tip and in the current checkout', () => {
+    assert.equal(approval(off, off, { dirty: on }), 'false');
     assert.equal(approval(null, on), 'false');
-  });
-
-  it('grants a committed opt-in', () => {
-    assert.equal(approval(on, on), 'true');
-  });
-
-  it('refuses a global opt-in or a global destination', () => {
-    const target = { issue: { tracker: 'github' } };
-    assert.equal(
-      approval(target, target, {}, { triageInbox: on.triageInbox }),
-      'false'
-    );
-    assert.equal(
-      approval(on, on, {}, { forgeHost: 'git.example.com' }),
-      'false'
-    );
-  });
-
-  it('lets an uncommitted opt-out withdraw it', () => {
+    assert.equal(approval(off, on), 'false');
     assert.equal(approval(on, off), 'false');
-    assert.equal(approval(on, { ...on, triageInbox: false }), 'false');
+    assert.equal(approval(on, on, { dirty: off }), 'false');
+    assert.equal(
+      approval(on, on, { dirty: { ...on, triageInbox: false } }),
+      'false'
+    );
+    assert.equal(approval(on, on), 'true');
+    const byOrigin = { triageInbox: on.triageInbox };
+    assert.equal(approval(byOrigin, byOrigin), 'true');
   });
 
-  it('refuses when the working tree points the run at another target', () => {
+  it('ignores personal files for both grants and destination changes', () => {
+    const target = { issue: on.issue };
+    assert.equal(approval(target, target, { personal: on }), 'false');
+    assert.equal(
+      approval(on, on, {
+        personal: {
+          ...off,
+          forgeHost: 'git.example.com',
+          defaultProfile: 'laptop'
+        }
+      }),
+      'true'
+    );
+  });
+
+  it('holds retired policy even with an explicit unattended invocation', () => {
+    const env = { TITUSKIRCH_SKILLS_UNATTENDED: '1' };
+    for (const legacy of [
+      { attended: false },
+      { profiles: { laptop: { triageInbox: off.triageInbox } } },
+      { work: { labels: { approved: 'ready' } } }
+    ]) {
+      assert.equal(approval({ ...on, ...legacy }, on, { env }), 'false');
+    }
+    assert.equal(approval(on, on, { env }), 'true');
+    const r = withForge();
+    const out = r.run([], post, [SKILL, 'HEAD'], {
+      PATH: r.path,
+      TITUSKIRCH_SKILLS_PROFILE: 'laptop'
+    });
+    assert.equal(out.status, 11);
+    assert.match(out.stderr, /TITUSKIRCH_SKILLS_PROFILE/);
+  });
+
+  it('refuses another tracker, local store or unconfirmed forge destination', () => {
     assert.equal(
       approval(on, { ...on, issue: { tracker: 'gitlab' } }),
       'false'
     );
     assert.equal(
-      approval(on, { ...on, forgeHost: 'git.example.com' }),
+      approval(on, on, { dirty: { ...on, forgeHost: 'git.example.com' } }),
       'false'
     );
-    // A team key is unique only inside its workspace, which either section may name.
-    const linear = (section: 'issue' | 'work', workspace: string) => ({
-      ...on,
-      issue: { tracker: 'linear', linear: { team: 'ENG' } },
-      [section]: { tracker: 'linear', linear: { team: 'ENG', workspace } }
-    });
-    for (const section of ['issue', 'work'] as const) {
-      const alpha = linear(section, 'alpha');
-      assert.equal(approval(alpha, alpha), 'true');
-      assert.equal(approval(alpha, linear(section, 'beta')), 'false');
-    }
-    const unused = { ...on, work: { linear: { workspace: 'beta' } } };
-    assert.equal(approval(on, unused), 'true');
-  });
-
-  it('resolves the committed file under the same profile', () => {
-    const profiled = {
-      ...off,
-      profiles: { unattended: { triageInbox: { comment: true } } }
-    };
+    const local = { ...on, issue: { tracker: 'local' } };
+    assert.equal(approval(local, local), 'true');
     assert.equal(
-      approval(profiled, profiled, { TITUSKIRCH_SKILLS_PROFILE: 'unattended' }),
+      approval(local, { ...local, work: { local: { dir: 'elsewhere' } } }),
+      'false'
+    );
+    assert.equal(
+      approval(on, { ...on, work: { linear: { workspace: 'beta' } } }),
       'true'
     );
-    assert.equal(approval(profiled, profiled), 'false');
   });
 
-  it('resolves the committed file under the profile the clone’s local file selects', () => {
-    const r = withForge();
-    const profiled = {
-      ...off,
-      profiles: { laptop: { triageInbox: { comment: true } } }
+  it('binds Linear workspace, team and repo across independent fallbacks', () => {
+    const issue = {
+      tracker: 'linear',
+      linear: { team: 'ENG', workspace: 'alpha' }
     };
-    writeFileSync(join(r.dir, '.gitignore'), '.tituskirch-skills.local.json\n');
-    writeFileSync(
-      join(r.dir, '.tituskirch-skills.json'),
-      JSON.stringify(profiled)
-    );
-    r.commit('chore: config');
-    writeFileSync(
-      join(r.dir, '.tituskirch-skills.local.json'),
-      JSON.stringify({ defaultProfile: 'laptop' })
-    );
-    const out = r.run(
-      [recipe('REFERENCE.md', 'post-approval')],
-      post,
-      [SKILL],
-      { PATH: r.path, XDG_CONFIG_HOME: join(r.dir, '.xdg') }
-    );
-    assert.equal(out.status, 0, out.stderr);
-    assert.equal(out.stdout.trim(), 'true');
-  });
-
-  it('refuses where the committed file lacks the profile the working config selects', () => {
-    const r = repo();
-    const cfg = join(r.dir, '.tituskirch-skills.json');
-    writeFileSync(join(r.dir, '.gitignore'), '.tituskirch-skills.local.json\n');
-    writeFileSync(cfg, JSON.stringify(on));
-    r.commit('chore: config');
-    writeFileSync(cfg, JSON.stringify({ ...on, profiles: { laptop: {} } }));
-    writeFileSync(
-      join(r.dir, '.tituskirch-skills.local.json'),
-      JSON.stringify({ defaultProfile: 'laptop' })
-    );
-    const out = r.run(
-      [recipe('REFERENCE.md', 'post-approval')],
-      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD`,
-      [SKILL],
-      { XDG_CONFIG_HOME: join(r.dir, '.xdg') }
-    );
-    assert.equal(out.status, 0, out.stderr);
-    assert.equal(out.stdout.trim(), 'false');
+    const labels = { repo: 'project' };
+    const linear = { ...on, issue, work: { labels } };
+    const scoped = (fields: object) => ({
+      ...linear,
+      work: { labels, ...fields }
+    });
+    assert.equal(approval(linear, scoped({ linear: { team: 'ENG' } })), 'true');
+    for (const change of [
+      { linear: { workspace: 'beta' } },
+      { linear: { team: 'OPS' } },
+      { labels: { repo: false } },
+      { labels: { repo: 'different' } }
+    ])
+      assert.equal(approval(linear, scoped(change)), 'false');
+    const single = scoped({ labels: { repo: false } });
+    assert.equal(approval(single, single), 'true');
+    assert.equal(approval(single, scoped({ labels: {} })), 'false');
   });
 });
 
@@ -912,6 +907,36 @@ walk_inbox github 10`
 });
 
 describe('the GitHub inbox page carries the cursor, the lifecycle filter and the anchor', () => {
+  it('excludes enabled lifecycle states only, even when approval is disabled', () => {
+    const r = repo();
+    writeFileSync(
+      join(r.dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        issue: { tracker: 'github' },
+        work: { labels: { approved: false, repo: 'project' } }
+      })
+    );
+    r.commit('chore: disable approval');
+    const out = r.run(
+      [],
+      `skill=$1
+${recipe('REFERENCE.md', 'inbox-config')}
+printf '%s' "$lifecycle"`,
+      [SKILL]
+    );
+    assert.equal(out.status, 0, out.stderr);
+    const labels: string[] = JSON.parse(out.stdout);
+    assert.ok(labels.includes('ai: implementing'));
+    for (const name of [
+      'ai: approved',
+      'needs triage',
+      'ai: hold',
+      'project'
+    ]) {
+      assert.ok(!labels.includes(name));
+    }
+  });
+
   // A stand-in for gh: records its arguments and prints what --jq would have left.
   const GH = `gh() { printf '%s\\n' "$@" > gh-args; cat page.json; }`;
   const page = (

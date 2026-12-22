@@ -415,3 +415,28 @@ test('tracker round evidence blocks a new hand-off while allowing review of the 
     assert.equal(review.remaining.rounds, 0);
   });
 });
+
+test('retry IDs alone cannot replay a failed attempt or reuse evidence after restart', () => {
+  inClone((dir) => {
+    const fail = (id: string) =>
+      effort(dir, 'finish', { id, state: 'failed', proof: 'red gate' });
+    const retry = (id: string, prior: string, progress?: string) =>
+      effort(dir, 'reserve', {
+        actions: [start(id)],
+        retry: [prior],
+        progress
+      });
+    effort(dir, 'reserve', { actions: [start(first)] });
+    fail(first);
+    for (const evidence of [undefined, ' ', 'red gate']) {
+      assert.equal(retry(second, first, evidence).decision, 'stop');
+    }
+    assert.equal(retry(second, first, 'fixed lockfile').decision, 'reserved');
+    fail(second);
+    assert.equal(retry(third, second, 'fixed lockfile').decision, 'stop');
+    assert.equal(
+      retry(third, second, 'restored missing input').decision,
+      'reserved'
+    );
+  });
+});

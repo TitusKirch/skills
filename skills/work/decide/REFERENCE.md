@@ -4,11 +4,11 @@ Mechanics for [`decide`](SKILL.md). The session supplies the questions, or an ex
 
 ## Config
 
-Use the shared root keys `attended`, `grilling`, `language`, and `trustedBots`. Write prose in the configured language. Check [author authority](#author-authority) when using tracker evidence.
+Use the resolved language and verify [author authority](#author-authority) against pushed project policy. For issue evidence follow `issue.tracker`, using an explicit `work.tracker` exception for work targets. Without a selection, verify a unique native origin with `--forge --remote origin`. Show the source and hold ambiguous targets. Recheck `--check write` and destination before saving. An answer cannot authorize worker starts or change private operator restrictions.
 
 ### Grilling
 
-In an attended dialog, check root `grilling` (default true). Before calling the enabled integration, use `--optional grilling` with the active registry scopes and recheck the binding. If disabled, missing, ambiguous, unusable or manual-only, report why and use your own dialogs for the given list. Exports and unattended runs skip the integration.
+In an attended dialog, check root `grilling` (default true). Before calling the enabled integration, check `--check refine` for retired integration settings and use `--optional grilling` with the active registry scopes and recheck the binding. If disabled, missing, ambiguous, unusable or manual-only, report why and use your own dialogs for the given list. Exports and unattended runs skip the integration.
 
 <skills-config>
 

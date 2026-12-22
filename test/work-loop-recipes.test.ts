@@ -296,7 +296,7 @@ describe('hc queue worker results', () => {
     if (mode !== 'legacy') args.push(`--${mode}`, 'test-drain');
     args.push(address, 'review', issue, '42', JSON.stringify(previous ?? null));
     const observed = workLoop(
-      { work: { lock: { staleAfter: 60 } } },
+      {},
       args,
       '',
       {
@@ -336,9 +336,8 @@ esac
       },
       (dir, env) => {
         env.HC_TERMINAL_ID = '';
-        // Acquiring the fixture locks needs no lookup. The worker's actual
-        // judgments still resolve the configured 60-second window.
-        const setup = { ...env, WORKLOCK_STALE_AFTER: '60' };
+        env.WORKLOCK_STALE_AFTER = '60';
+        const setup = env;
         writeFileSync(join(dir, 'clock'), String(lockSince) + '\n');
         const lock = spawnSync(
           'sh',
@@ -704,9 +703,13 @@ esac
             complete,
             how: 'history'
           };
-    return workLoop({ work: { lock: { staleAfter: 60 } } }, args, '', {
-      date: `#!/bin/sh\necho ${now}\n`,
-      hc: `#!/bin/sh
+    return workLoop(
+      {},
+      args,
+      '',
+      {
+        date: `#!/bin/sh\necho ${now}\n`,
+        hc: `#!/bin/sh
 case "$*" in
   'wait --json --timeout 15 t7')
     ${waitFails ? 'exit 9' : ':'}
@@ -731,7 +734,11 @@ READ
   *) exit 99 ;;
 esac
 `
-    });
+      },
+      (_, env) => {
+        env.WORKLOCK_STALE_AFTER = '60';
+      }
+    );
   }
 
   it('takes the last result from the completed response, ignoring the echoed prompt', () => {
@@ -1630,7 +1637,7 @@ describe('review-issue reads CI against what was expected, never the first green
     near(left(ago(90000), ago(200)), 400); // a re-work round flips nothing
     near(left('', ago(200)), 400); // never was a draft
     near(left(ago(100), null), 500);
-    near(left(ago(100), null, { work: { review: { timeout: 1800 } } }), 1700);
+    near(left(ago(599), null), 1);
     assert.equal(left(ago(90000), ago(90000)), 0);
     assert.equal(left('', null), null); // no base is no deadline, and no zero
   });
@@ -1851,7 +1858,7 @@ describe('review-issue marks ready only the head it reviewed', () => {
 });
 
 describe('on GitLab the merge request is marked ready and its pipeline is the CI', () => {
-  const config = { work: { review: { timeout: 600 } } };
+  const config = {};
   const at = 'gitlab.example.invalid/group/sub/app';
   const path = 'api projects/group%2Fsub%2Fapp';
   const host = '--hostname gitlab.example.invalid';
@@ -5214,6 +5221,7 @@ describe('read-only lifecycle mapping preview', () => {
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
     };
+    assert.equal(read({ issue: { tracker: 'local' } }).labels.reviewing, false);
     const linear = read({ issue, work });
     assert.equal(linear.tracker, 'linear');
     assert.deepEqual(linear.linear, { ...issue.linear, ...work.linear });
@@ -5386,6 +5394,13 @@ describe('read-only lifecycle mapping preview', () => {
       compare('github', [], input(), custom).proposed.diagnostics.join(' '),
       /noncanonical/
     );
+    const ignored = input({ work: { labels: { reviewing: false } } });
+    const stillLeased = compare(
+      'github',
+      [issue(3, ['ai: reviewing'])],
+      ignored
+    );
+    assert.deepEqual(stillLeased.proposed.diagnostics, ['lease on 3']);
     const off = input({ work: { labels: { approved: false } } });
     assert.deepEqual(
       compare('github', [issue(1, []), issue(2, ['ai: reviewing'])], off)
@@ -5771,8 +5786,6 @@ describe('read-only lifecycle mapping preview', () => {
 });
 
 describe('the implement loop selects what its labels say, in working order', () => {
-  const gate = {};
-  const off = {};
   const row = (number: number, ...labels: string[]) => ({
     number,
     createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
@@ -5803,7 +5816,7 @@ describe('the implement loop selects what its labels say, in working order', () 
   it('GitHub: label objects, the contradictory rows withheld', () => {
     assert.deepEqual(
       numbers(
-        split({ ...gate, ...off }, [
+        split({}, [
           row(1, 'ai: approved', 'ai: awaiting approval'),
           row(2, 'ai: approved'),
           row(3, 'ai: changes requested', 'needs triage'),
@@ -5819,7 +5832,7 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.deepEqual(
       numbers(
         split(
-          { ...gate, ...off },
+          {},
           [
             mr(1, 'ai: approved', 'ai: awaiting approval'),
             mr(2, 'ai: approved')
@@ -5851,7 +5864,7 @@ describe('the implement loop selects what its labels say, in working order', () 
   it('priority first, then age, and an issue already worked or blocked is out', () => {
     assert.deepEqual(
       numbers(
-        split({ ...gate, ...off }, [
+        split({}, [
           row(1, 'ai: approved'),
           row(2, 'ai: approved', 'low'),
           row(5, 'ai: changes requested', 'high'),
@@ -5871,20 +5884,20 @@ describe('the implement loop selects what its labels say, in working order', () 
       row(3, 'ai: changes requested', 'Parked'),
       row(4, 'ai: approved', 'needs triage', 'parked')
     ];
-    assert.deepEqual(numbers(select({ ...gate, ...off }, rows)), {
+    assert.deepEqual(numbers(select({}, rows)), {
       withheld: [4],
       held: [1],
       queue: [2, 3]
     });
-    assert.deepEqual(numbers(select(gate, rows.slice(0, 2))), {
+    assert.deepEqual(numbers(select({}, rows.slice(0, 2))), {
       withheld: [],
       held: [1],
       queue: [2]
     });
-    assert.deepEqual(
-      numbers(select({ ...gate, hold: false }, rows.slice(0, 2))),
-      { withheld: [], queue: [1, 2] }
-    );
+    assert.deepEqual(numbers(select({ hold: false }, rows.slice(0, 2))), {
+      withheld: [],
+      queue: [1, 2]
+    });
   });
 
   it('a read that failed leaves the queue unread, never empty', () => {
@@ -5929,10 +5942,10 @@ describe('the implement loop selects what its labels say, in working order', () 
 
   it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
     const rows = [row(1, 'ai: approved', 'ai: hold'), row(2, 'ai: approved')];
-    const missing = select(gate, rows, '');
+    const missing = select({}, rows, '');
     assert.deepEqual(numbers(missing), { withheld: [], queue: [1, 2] });
     assert.match(missing.stderr, /no label "ai: hold".*work\.labels\.hold/);
-    const unread = select(gate, rows, null);
+    const unread = select({}, rows, null);
     assert.notEqual(unread.status, 0);
     assert.equal(unread.stdout, '');
   });
@@ -5942,7 +5955,7 @@ describe('the implement loop selects what its labels say, in working order', () 
       { iid: 1, labels: ['ai: approved', 'ai: hold'] },
       { iid: 2, labels: ['ai: approved', 'parked'] }
     ];
-    for (const labels of [gate, { ...gate, hold: false }]) {
+    for (const labels of [{}, { hold: false }]) {
       const done = split(labels, rows);
       assert.equal(done.status, 0, done.stderr);
       assert.deepEqual(JSON.parse(done.stdout), { withheld: [], queue: rows });
@@ -5956,16 +5969,14 @@ describe('the implement loop selects what its labels say, in working order', () 
       row(3, 'ai: approved', 'ai: changes requested'),
       row(4, 'bug')
     ];
-    const both = select({ ...gate, ...off }, rows);
+    const both = select({}, rows);
     assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2, 3] });
-    const one = select({ ...gate, changesRequested: false }, rows);
+    const one = select({ changesRequested: false }, rows);
     assert.deepEqual(numbers(one), { withheld: [], queue: [1, 3] });
   });
 
   it('with the approval gate off, what is in flight, in refinement, in review or with a human is excluded', () => {
     const labels = {
-      ...gate,
-      ...off,
       approved: false as const
     };
     const rows = [
@@ -5994,7 +6005,7 @@ describe('the implement loop selects what its labels say, in working order', () 
 
   it('with the gate on, the label that opens an issue decides alone', () => {
     const rows = [row(1, 'ai: approved', 'ai: escalated')];
-    assert.deepEqual(numbers(split({ ...gate, ...off }, rows)), {
+    assert.deepEqual(numbers(split({}, rows)), {
       withheld: [],
       queue: [1]
     });
@@ -6008,7 +6019,7 @@ describe('the implement loop selects what its labels say, in working order', () 
       row(4, 'AI: APPROVED', 'AI: Implementing'),
       row(5, 'Prêt')
     ];
-    assert.deepEqual(numbers(select({ ...gate, ...off }, rows.slice(0, 4))), {
+    assert.deepEqual(numbers(select({}, rows.slice(0, 4))), {
       withheld: [3],
       queue: [2, 1]
     });
@@ -6213,7 +6224,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     "run=r1 worker=w1 text=brief base=dev remote=origin resolved='{}' kind=style lock=review maxWait=1 " +
     "address=t7 station=implement issue='github:o/r#7' ref=7 " +
     'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
-    'admission=\'{"cap":2,"concurrency":2,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
+    'admission=\'{"cap":2,"now":0,"deadline":60,"reconciled":true,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
     'evidence=\'{"start":1,"end":2,"populationComplete":true,"issues":[],"events":[]}\'';
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
@@ -6243,7 +6254,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<sha>': sha,
     '<title>': 'Terse errors',
     '<tracker>': 'github',
-    '<work.loop.maxWait>': '1'
+    '<seconds>': '1'
   };
 
   /** A forge with nothing on it but what the commands themselves write. */
@@ -6400,8 +6411,8 @@ trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EX
             ? `task=t handoffTask=t implementationAdmission=i ref=7 taskActive=yes reviewInScope=yes
 lifecycle=awaitingReview held=no head=$read_commit publishedHead=$read_commit verdictCoversHandoff=no
 sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
-sh "$skill/templates/work-loop.sh" task drain "$task" implement impl '["local:0007-a"]' 1 >/dev/null
-sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief impl '[]' >/dev/null
+sh "$skill/templates/work-loop.sh" task drain "$task" implement impl '["local:0007-a"]' >/dev/null
+sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief impl '[]' '{"workers":["w"],"reconciled":true,"deadline":4102444800}' >/dev/null
 `
             : '';
           const done = spawnSync(
@@ -6694,71 +6705,6 @@ for (const [what, args, path] of [
     });
   });
 
-describe('the two round limits', () => {
-  const limits = (review?: unknown, profile?: unknown) =>
-    workLoop(
-      review === undefined
-        ? undefined
-        : {
-            work: { review },
-            ...(profile
-              ? {
-                  profiles: { ci: { work: { review: profile } } }
-                }
-              : {})
-          },
-      ['limits'],
-      '',
-      {},
-      (_, env) => {
-        if (profile) env.TITUSKIRCH_SKILLS_PROFILE = 'ci';
-      }
-    );
-
-  it('leaves both ceilings unset by default', () => {
-    for (const [review, want] of [
-      [undefined, '- -'],
-      [{}, '- -']
-    ] as const) {
-      const done = limits(review);
-      assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout.trim(), want);
-    }
-  });
-
-  it('applies each explicit ceiling independently and clamps entry ceilings to six', () => {
-    for (const [review, want] of [
-      [{ maxRounds: 2 }, '2 -'],
-      [{ hardCap: 2 }, '- 2'],
-      [{ hardCap: 9 }, '- 6'],
-      [{ maxRounds: 6 }, '6 -'],
-      [{ maxRounds: 8, hardCap: 9 }, '8 6']
-    ] as const) {
-      const done = limits(review);
-      assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout.trim(), want);
-    }
-  });
-
-  it('applies the selected profile before comparing the two ceilings', () => {
-    const done = limits({ maxRounds: 2, hardCap: 9 }, { hardCap: 4 });
-    assert.equal(done.status, 0, done.stderr);
-    assert.equal(done.stdout.trim(), '2 4');
-  });
-
-  it('rejects an explicit incompatible pair before applying the internal bound', () => {
-    const base = { maxRounds: 8, hardCap: 9 };
-    for (const done of [
-      limits({ maxRounds: 8, hardCap: 7 }),
-      limits(base, { hardCap: 7 })
-    ]) {
-      assert.equal(done.status, 3);
-      assert.equal(done.stdout, '');
-      assert.match(done.stderr, /hardCap 7 is below work\.review\.maxRounds 8/);
-    }
-  });
-});
-
 describe('a label the tracker may not have yet', () => {
   const DEFAULTS = {
     needsTriage: 'needs triage',
@@ -6814,7 +6760,10 @@ describe('a label the tracker may not have yet', () => {
 
   it('local uses canonical names and GitLab has no hold', () => {
     for (const [key, name] of Object.entries(DEFAULTS)) {
-      assert.equal(ask('local', key, {}).stdout.trim(), name);
+      assert.equal(
+        ask('local', key, {}).stdout.trim(),
+        key === 'reviewing' ? 'false' : name
+      );
       assert.equal(ask('local', key, { [key]: false }).stdout.trim(), 'false');
     }
     assert.equal(ask('gitlab', 'hold', {}).stdout.trim(), 'false');
@@ -7565,6 +7514,22 @@ esac
   const set = '2026-11-20T09:01:00Z';
   const taken = '2026-11-20T10:00:00Z';
 
+  it('stops before reading a legacy approval or acting on retired priorities', () => {
+    for (const work of [
+      { labels: { approved: 'go' } },
+      { priorityLabels: ['hot'] }
+    ]) {
+      const done = workLoop(
+        { work },
+        ['approved', 'github', '7', 'approved'],
+        '',
+        forge([labelled(set, 'maintainer', 'labeled', 'go')])
+      );
+      assert.equal(done.status, 14, done.stderr);
+      assert.equal(done.stdout, '');
+    }
+  });
+
   it('only a standing canonical label approves', () => {
     assert.equal(
       ask('approved', [labelled(set, 'maintainer')]).approved,
@@ -7696,7 +7661,7 @@ describe('only the approved revision needs bash', () => {
       git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
       const pushed = git('rev-parse', 'HEAD');
       git('commit', '-qm', 'feat: two\n\nRefs #88', '--allow-empty');
-      configured(dir, { work: {} });
+
       mkdirSync(join(dir, 'bin'));
       // The scaffolding is no work a run left uncommitted.
       writeFileSync(
@@ -7749,15 +7714,13 @@ esac
     assert.equal(keep.kept, keep.pushed);
   });
 
-  it('the config reads, the worker choice, the split and the review’s reads run in POSIX sh', () => {
+  it('the config reads, the split and the review’s reads run in POSIX sh', () => {
     for (const [args, input] of [
       [['skill', 'diagnosing-bugs'], ''],
       [['grant'], ''],
       [['candidates', 'github'], ''],
       [['feedback'], ''],
-      [['worker'], 'the brief'],
       [['partition'], '[]'],
-      [['limits'], ''],
       [['hint-route', 'style'], ''],
       [['rounds', 'github', '88'], ''],
       [['ready', '96', 'github.com/o/r', 'aaa'], ''],
@@ -7780,6 +7743,8 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['append', '0001-a.md'],
     ['unclaim', '.', '0001-a.md', 'f'.repeat(40)], // no message
     ['stale-brief', '.'],
+    ['worker'],
+    ['limits'],
     ['approved', 'github'],
     ['approved', 'github', '7', 'ready'],
     ['approved', 'linear', 'ENG-7', 'approved'],
@@ -7804,8 +7769,11 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     });
 });
 
-describe('review-issue routes a hint only where the committed config agrees under the same profile', () => {
-  const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
+describe('review-issue binds hint routes to a published commit', () => {
+  const on = {
+    issue: { tracker: 'local' },
+    work: { review: { hints: { followUp: { style: 'issue' } } } }
+  };
 
   /** The route for `style`, with `committed` at HEAD and `implementing` on disk. */
   function routed(
@@ -7837,6 +7805,7 @@ describe('review-issue routes a hint only where the committed config agrees unde
       writeFileSync(cfg, JSON.stringify(committed));
       git('add', '-A');
       git('commit', '-qm', 'chore: config');
+      git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
       writeFileSync(cfg, JSON.stringify(working));
       if (local)
         writeFileSync(
@@ -7868,9 +7837,9 @@ describe('review-issue routes a hint only where the committed config agrees unde
     assert.equal(routed({}, on), '"list"');
   });
 
-  it('lists a committed route when a global value supplies its tracker destination', () => {
+  it('ignores personal destinations and refuses an unverified forge', () => {
     const github = { ...on, issue: { tracker: 'github' } };
-    assert.equal(routed(on, on, null, { issue: github.issue }), '"list"');
+    assert.equal(routed(on, on, null, { issue: github.issue }), '"issue"');
     assert.equal(
       routed(github, github, null, { forgeHost: 'git.example.com' }),
       '"list"'
@@ -7879,28 +7848,16 @@ describe('review-issue routes a hint only where the committed config agrees unde
 
   it('keeps a committed false and a collection as they are', () => {
     for (const style of [false, { collect: 95 }, 'collect']) {
-      const config = { work: { review: { hints: { followUp: { style } } } } };
+      const config = {
+        issue: on.issue,
+        work: { review: { hints: { followUp: { style } } } }
+      };
       assert.equal(routed(config, config), JSON.stringify(style));
     }
   });
 
-  it('routes under the profile the clone’s local file selects', () => {
-    const profiled = { profiles: { laptop: on } };
-    assert.equal(
-      routed(profiled, profiled, { defaultProfile: 'laptop' }),
-      '"issue"'
-    );
-  });
-
-  it('lists where the committed config lacks the profile the working one selects', () => {
-    assert.equal(
-      routed(
-        on,
-        { ...on, profiles: { laptop: {} } },
-        { defaultProfile: 'laptop' }
-      ),
-      '"list"'
-    );
+  it('ignores a local profile selector', () => {
+    assert.equal(routed(on, on, { defaultProfile: 'laptop' }), '"issue"');
   });
 });
 
@@ -7915,33 +7872,24 @@ describe('work-loop integration lookup', () => {
       provider === 'grilling' ? { [key]: value } : { work: { [key]: value } };
 
     it(`${provider} is the fixed default and honours explicit refusals`, () => {
-      for (const config of [
-        undefined,
-        {},
-        setting(legacy, provider),
-        setting(control, true)
-      ]) {
+      for (const config of [undefined, {}, setting(control, true)]) {
         const done = run(config);
         assert.equal(done.status, 0, done.stderr);
         assert.equal(done.stdout.trim(), provider);
       }
-      for (const config of [
-        setting(control, false),
-        setting(legacy, false),
-        setting(legacy, null)
-      ]) {
+      for (const config of [setting(control, false)]) {
         const done = run(config);
         assert.equal(done.status, 0, done.stderr);
         assert.equal(done.stdout, '');
       }
     });
 
-    it(`${provider} never substitutes for an unsupported legacy name`, () => {
-      const done = run(setting(legacy, 'custom-provider'));
-      assert.equal(done.status, 14, done.stderr);
-      assert.equal(done.stdout, '');
-      assert.ok(done.stderr.includes(control));
-      assert.ok(done.stderr.includes(provider));
+    it(`${provider} refuses unresolved legacy decisions`, () => {
+      for (const value of [false, null, 'custom-provider']) {
+        const done = run(setting(legacy, value));
+        assert.notEqual(done.status, 0);
+        assert.equal(done.stdout, '');
+      }
     });
   }
 
@@ -7952,179 +7900,6 @@ describe('work-loop integration lookup', () => {
     const unreadable = workLoop('{not json', ['skill', 'diagnosing-bugs']);
     assert.notEqual(unreadable.status, 0);
     assert.equal(unreadable.stdout, '');
-  });
-});
-
-describe('the implement queue starts the worker the approved brief asks for', () => {
-  const worker = (config: unknown, text: string) =>
-    workLoop(config, ['worker'], text);
-
-  /** The verdict the pick printed, its exit status checked. */
-  function verdict(config: unknown, text: string): Record<string, string> {
-    const done = worker(config, text);
-    assert.equal(done.status, 0, done.stderr);
-    return JSON.parse(done.stdout);
-  }
-
-  const hard = 'claude:claude-fable-5-2@high';
-  const run = 'claude:opus@high';
-  const both = { agents: { 'implement-issue': { run, hard } } };
-  const runOnly = { agents: { 'implement-issue': { run } } };
-  const block = (entries: string[], header = 'autonomous refine-issue pass') =>
-    [`Decided (${header}, 2026-12-03, agent-decided):`, '', ...entries].join(
-      '\n'
-    );
-  const asked =
-    '- **agent-decided: Implement: hard.** The change spans the lock and the reconcile.';
-  const brief = (...blocks: string[]) =>
-    ['### Problem', '', 'Something to build.', '', ...blocks].join('\n\n');
-
-  it('uses the inherited implement assignment, with no fall-through from an exception', () => {
-    const text = brief(block([asked]));
-    const roles = { implement: { run, hard } };
-    assert.deepEqual(verdict({ launcher: 'hc', agents: { roles } }, text), {
-      start: 'hard',
-      worker: hard
-    });
-    assert.match(
-      verdict({ agents: { roles, 'implement-issue': { run } } }, text).hold ??
-        '',
-      /names no hard worker/
-    );
-    assert.deepEqual(
-      verdict(
-        { launcher: 'builtin', agents: { roles, 'implement-issue': false } },
-        text
-      ),
-      {
-        start: 'today'
-      }
-    );
-  });
-
-  it('no entry starts the worker as today, whatever the brief says', () => {
-    for (const config of [{}, { agents: { 'review-issue': { run } } }]) {
-      assert.deepEqual(verdict(config, brief(block([asked]))), {
-        start: 'today'
-      });
-    }
-  });
-
-  it('a brief without the entry gets the run worker', () => {
-    const text = brief(
-      block(['- **agent-decided: Writes go through the store.** A rule.'])
-    );
-    assert.deepEqual(verdict(both, text), { start: 'run', worker: run });
-    assert.deepEqual(verdict(runOnly, text), { start: 'run', worker: run });
-  });
-
-  it('the entry in an agent-decided block gets the hard worker', () => {
-    assert.deepEqual(verdict(both, brief(block([asked]))), {
-      start: 'hard',
-      worker: hard
-    });
-    assert.deepEqual(
-      verdict(both, brief(block([asked], 'consensus refine-issue pass'))),
-      { start: 'hard', worker: hard }
-    );
-  });
-
-  it('the entry with no hard worker configured holds the issue', () => {
-    const got = verdict(runOnly, brief(block([asked])));
-    assert.ok(got.hold, JSON.stringify(got));
-    assert.equal(got.start, undefined);
-  });
-
-  it('more than one entry holds the issue, a hard worker configured or not', () => {
-    for (const text of [
-      brief(block([asked, asked])),
-      brief(block([asked]), block([asked], 'consensus refine-issue pass'))
-    ]) {
-      const got = verdict(both, text);
-      assert.ok(got.hold, JSON.stringify(got));
-      assert.equal(got.start, undefined);
-    }
-  });
-
-  it('the anchored entry counts anywhere in the body', () => {
-    const human = [
-      'Decided (maintainer, 2026-12-04):',
-      '',
-      '- **agent-decided: Implement: hard.** Pasted by hand.'
-    ].join('\n');
-    const after = [
-      block(['- **agent-decided: Writes go through the store.** A rule.']),
-      '',
-      'Open questions (autonomous refine-issue pass, 2026-12-03):',
-      '',
-      asked
-    ].join('\n');
-    for (const text of [brief(human), brief(after), brief(asked)]) {
-      assert.deepEqual(
-        verdict(both, text),
-        { start: 'hard', worker: hard },
-        text
-      );
-    }
-  });
-
-  it('a line that does not start with the entry is not one', () => {
-    for (const text of [
-      brief(block([`  ${asked}`])),
-      brief(block([`> ${asked}`])),
-      brief(`See ${asked}`)
-    ]) {
-      assert.deepEqual(
-        verdict(both, text),
-        { start: 'run', worker: run },
-        text
-      );
-    }
-  });
-
-  it('an entry inside a code fence counts, whatever the fence', () => {
-    for (const fenced of [
-      ['```markdown', block([asked]), '```'],
-      ['~~~markdown', block([asked]), '~~~'],
-      ['````markdown', '```', block([asked]), '```', '````'],
-      ['   ```', block([asked]), '   ```'],
-      ['````markdown', '```', block([asked])]
-    ]) {
-      const text = brief(fenced.join('\n'));
-      assert.deepEqual(
-        verdict(both, text),
-        { start: 'hard', worker: hard },
-        text
-      );
-      assert.ok(verdict(runOnly, text).hold, text);
-    }
-  });
-
-  it('a fenced example in a list item never hides the entry after it', () => {
-    const example = ['- ```sh', '  echo example', '  ```'].join('\n');
-    const text = brief(example, block([asked]));
-    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
-    const held = verdict(runOnly, text);
-    assert.ok(held.hold, JSON.stringify(held));
-    assert.equal(held.start, undefined);
-  });
-
-  it('a fenced example beside the approved entry is a second entry', () => {
-    const example = ['```markdown', block([asked]), '```'].join('\n');
-    const got = verdict(both, brief(example, block([asked])));
-    assert.ok(got.hold, JSON.stringify(got));
-    assert.equal(got.start, undefined);
-  });
-
-  it('a body with CRLF line ends reads the same', () => {
-    const text = brief(block([asked])).replaceAll('\n', '\r\n');
-    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
-  });
-
-  it('a config it cannot read is a failed read, never a worker', () => {
-    const done = worker('{not json', brief(block([asked])));
-    assert.notEqual(done.status, 0);
-    assert.equal(done.stdout, '');
   });
 });
 

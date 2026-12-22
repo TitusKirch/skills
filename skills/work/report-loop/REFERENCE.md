@@ -1,7 +1,5 @@
 # report-loop — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitLab `glab` / Linear MCP / local files), chosen by config, one recipe each under `trackers/`. It reads what the work loop — `implement-issue` and `review-issue` with their queues — records, and writes nothing.
-
 ## Principle
 
 > **Count what was recorded, say what was not.** A report that fills its gaps with estimates, current labels or a reading of prose looks complete and measures nothing. Every number here rests on a tracker event, the findings record or a finding line the review wrote in its fixed form, a git object or a run record — and every metric says how much of the period it could be read from.
@@ -10,29 +8,9 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 
 Bind native reads with `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}`. Use the verified identity for counts, drill-downs and permission reads.
 
-Read [resolved config](#reading-the-config) for tracker selection and report language.
+[Resolve config](#reading-the-config) and stop on `work: false`. Use `sh "$skill/templates/work-loop.sh" mappings resolved` for the tracker, enabled lifecycle labels and Linear or local settings. Prefer `work.tracker` over `issue.tracker`. If neither is set, take the provider of one verified origin (`--forge --remote origin`). Ask on ambiguity or report the gap unattended. Keep `pr.base` for request binding, root language for the report and the governing pushed `trustedBots` for authority.
 
-| Key                  | Effect                                                                                                                                                                                   |
-| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work`               | `false` turns the work loop off for the repo — stop and say there is no loop to report on; absent is not off                                                                             |
-| `work.tracker`       | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                   |
-| `work.labels.*`      | the lifecycle strings the events are matched on, by config key — the report names each state by its **key**, never by the repo's own string ([Aggregates](#what-the-default-leaves-out)) |
-| `pr.base` (root)     | the base a bound pull or merge request targets, beside the head of a queue request into it ([Where verdicts are read](#where-verdicts-are-read))                                         |
-| `work.review`        | report current ceilings beside historical rounds via `templates/work-loop.sh limits`. Flag unreadable or rejected limits.                                                                |
-| `work.linear.*`      | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
-| `work.local.dir`     | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
-| `language` (root)    | the language the report is written in                                                                                                                                                    |
-| `trustedBots` (root) | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
-
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-off=$(printf '%s' "$resolved" | jq -r 'if .work == false then "off" else empty end' 2>/dev/null)
-[ -z "$off" ] || { echo 'the work loop is turned off in .tituskirch-skills.json — nothing to report'; exit 0; }
-tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker? // empty' 2>/dev/null) || tracker=
-[ -n "$tracker" ] || tracker=github
-```
-
-A lifecycle key that resolves to `false` is a mechanic the repo switched off: its events do not exist, and the metric that rests on them is reported as **not recorded in this repo**, not as zero.
+For hosted timelines take only string values in `.labels` after dropping `repo`, `hold` and `needsTriage`. Report states by key. A disabled label has no events to count. Use documented fallbacks or show the metric as unrecorded. Local state events remain distinct from hosted labels. Flag migration holds and gaps across mapping changes. Never guess historical spellings or repair labels. Show current `work.cap` and `taskAllowance` from `task limits` separately from historical rounds. Flag unreadable limits.
 
 <skills-config>
 
@@ -209,7 +187,7 @@ An `escalated` that followed `approved` or `changesRequested` is the implement l
 
 ### Where verdicts are read
 
-Read verdicts from both the issue and its bound request across the whole period. `work.feedback` can change between rounds.
+Read verdicts from both the issue and its bound request across the whole period. Preserve existing sync ownership, comments and unrelated labels. Drift reports never change counts or trigger repair. `work.feedback` can change between rounds.
 
 - **A bound request** is one the work loop’s own binding accepts (**Binding the pushed artifact** in `implement-issue`’s REFERENCE): in this repository, on the issue’s branch `ai/<ref>-…` with the ref delimited, and against `pr.base`. Check the base before counting matches. Two or more that pass every check are **ambiguous**: that issue’s verdicts are unreadable. With no matches, use the issue’s comments alone.
 - **Merge copies before filtering by time.** Match authorized records for the same review within an issue by author identity and identical body across the issue and bound request. Use the original comment's time when the record identifies it, including a formal review copied from a comment. A standalone formal review uses `submitted_at`. Where competing records leave identity or order ambiguous, mark the affected comparison uncovered.

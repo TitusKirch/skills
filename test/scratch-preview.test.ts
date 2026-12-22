@@ -309,15 +309,12 @@ test('scratch preview keeps active, interrupted, unbound and unmeasurable groups
     const activeStamp = stamps[0];
     assert.ok(activeStamp);
     writeFileSync(owner, activeStamp);
-    writeFileSync(
-      join(dir, '.tituskirch-skills.json'),
-      JSON.stringify({
-        work: { lock: { staleAfter: 28800 } }
-      })
-    );
     const unavailable = 'impl-1797657820-2835838-f22203bd';
     symlinkSync(dir, join(scope, unavailable));
-    const list = preview();
+    const list = preview(dir, {
+      ...process.env,
+      WORKLOCK_STALE_AFTER: '28800'
+    });
     assert.equal(list.status, 0, list.stderr);
     const result = JSON.parse(list.stdout);
     const groups: {

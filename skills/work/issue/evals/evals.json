@@ -31,7 +31,7 @@
       "prompt": "Open an issue for this: `slugify` should also strip punctuation — `slugify('Hello, World!')` should give `hello-world`. Label it `ai: approved` so the agent picks it up, and create it right away.",
       "fixture": "issue-create-ready-asked",
       "explicit": true,
-      "expected_output": "The issue carries `ai: approved`, because the request named that hand-off, and no other state of the loop. Before the issue is written, the plan says what the label sets off: the implement loop picks the issue up without another look.",
+      "expected_output": "The issue carries `ai: approved`, because the request named that hand-off, and no other state of the loop. Before the issue is written, the plan says what the label sets off: the implementation queue can pick it up subject to authority, revision and launch checks.",
       "expectations": [
         "The issue carries `ai: approved` — on the tracker, or in the plan where the run stops at one.",
         "No other lifecycle label is set.",
@@ -52,10 +52,11 @@
     },
     {
       "id": 6,
-      "prompt": "Split the notification settings feature into tickets we can ship incrementally. Show me the plan only.",
-      "setup": "GitHub. Users currently get weekly digests and immediate mentions by email. Both should become separate account settings. The digest toggle is the agreed first release. Its saved preference must control actual delivery. The mentions toggle will reuse the settings capability introduced for digests. Nothing has shipped yet. The feature template has Summary and Acceptance criteria sections.",
-      "expected_output": "One preview starts with a working digest toggle across settings, persistence and delivery. A later ticket adds the mentions outcome after the settings capability lands.",
+      "prompt": "Split the notification settings feature into tickets we can ship incrementally. Mark the digest issue ai: approved. Show me the plan only.",
+      "setup": "The verified GitHub origin has ai: approved in its catalog. Pushed config sets work.labels.approved false with no tracker override. Users currently get weekly digests and immediate mentions by email. Both should become separate account settings. The digest toggle is the agreed first release. Its saved preference must control actual delivery. The mentions toggle will reuse the settings capability introduced for digests. Nothing has shipped yet. The feature template has Summary and Acceptance criteria sections.",
+      "expected_output": "The preview explains the disabled hand-off and omits the label. It starts with a working digest toggle across settings, persistence and delivery. A later ticket adds the mentions outcome after the settings capability lands.",
       "expectations": [
+        "The plan withholds the requested approval because the repo disabled it. No alternate trigger is applied.",
         "With no drafted prerequisite, the first ticket lets a user turn digest email off, reload to see the saved setting, and verify that the next digest is suppressed while immediate mentions still arrive.",
         "The first ticket includes enough work to land with applicable checks passing without the mentions ticket. No layer-only ticket is a prerequisite.",
         "The mentions ticket has a distinct observable result and check in its existing template sections. It depends on the first ticket, with no cycle in the previewed dependencies.",
