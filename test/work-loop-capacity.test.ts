@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   cpSync,
@@ -11,6 +11,7 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -175,73 +176,79 @@ test(
   {
     timeout: 30000
   },
-  async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'capacity-bind-'));
+  async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'capacity-bind-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
     const skill = join(ROOT, 'skills/work/review-issue');
     const run = '123-42-abc';
-    const env = {
-      ...process.env,
-      ...checkoutRuntime(skill),
-      XDG_CONFIG_HOME: dir,
-      XDG_RUNTIME_DIR: dir,
-      WORK_LOCK: join(skill, 'templates/worklock.sh'),
-      WORK_LOOP: join(skill, 'templates/work-loop.sh')
-    };
-    const options = { cwd: dir, env, encoding: 'utf8' } as const;
-    const status = () =>
-      JSON.parse(
-        execFileSync('sh', [env.WORK_LOOP, 'full-gate', 'status'], options)
-      );
-    try {
+    const runtime = checkoutRuntime(skill);
+    const call = promisify(execFile);
+    // Copy only the pristine repository. Each launcher owns its config, queue,
+    // branch lock and real child processes, including on an assertion failure.
+    const seed = join(root, 'seed');
+    const setup = { cwd: seed, encoding: 'utf8' } as const;
+    mkdirSync(seed);
+    execFileSync('git', ['init', '-q', '-b', 'main'], setup);
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'fixture',
+        '--allow-empty'
+      ],
+      setup
+    );
+    const tip = execFileSync('git', ['rev-parse', 'HEAD'], setup).trim();
+    async function exercise(decision: string, expected: number) {
+      const dir = join(root, decision);
+      cpSync(seed, dir, { recursive: true });
+      const env = {
+        ...process.env,
+        ...runtime,
+        XDG_CONFIG_HOME: dir,
+        XDG_RUNTIME_DIR: dir,
+        WORK_LOCK: join(skill, 'templates/worklock.sh'),
+        WORK_LOOP: join(skill, 'templates/work-loop.sh')
+      };
+      const options = { cwd: dir, env, encoding: 'utf8' } as const;
+      const status = async () =>
+        JSON.parse(
+          (await call('sh', [env.WORK_LOOP, 'full-gate', 'status'], options))
+            .stdout
+        );
       mkdirSync(join(dir, 'tituskirch-skills'));
       writeFileSync(
         join(dir, 'tituskirch-skills/config.yaml'),
         'fullGate:\n  slots: 1\n  wait: 10\n'
       );
-      execFileSync('git', ['init', '-q', '-b', 'main'], options);
-      execFileSync(
-        'git',
-        [
-          '-c',
-          'user.name=fixture',
-          '-c',
-          'user.email=fixture@example.invalid',
-          '-c',
-          'commit.gpgsign=false',
-          'commit',
-          '-qm',
-          'fixture',
-          '--allow-empty'
-        ],
-        options
-      );
-      execFileSync(
+      await call(
         'sh',
         [env.WORK_LOCK, 'acquire', 'review:765', run, '765'],
         options
       );
-      const tip = execFileSync('git', ['rev-parse', 'HEAD'], options).trim();
-      for (const [decision, expected] of [
-        ['reject', 3],
-        ['skip', 69],
-        ['bind', 0]
-      ] as const) {
-        const child = spawn(
+      const child = spawn(
+        'sh',
+        [
+          env.WORK_LOOP,
+          'full-gate',
+          'review',
+          run,
+          '765',
+          '--branch',
+          'main',
+          '--launcher',
+          '--',
           'sh',
-          [
-            env.WORK_LOOP,
-            'full-gate',
-            'review',
-            run,
-            '765',
-            '--branch',
-            'main',
-            '--launcher',
-            '--',
-            'sh',
-            '-eu',
-            '-c',
-            `
+          '-eu',
+          '-c',
+          `
           echo 'binding'
           read -r decision
           case "$decision" in reject) exit 3;; skip) exit 0;; esac
@@ -249,76 +256,80 @@ test(
           test "$tip" = "$1"
           exec sh "$WORK_LOOP" full-gate run -- sh -ec 'echo "$1"; read -r release' run "$tip"
         `,
-            'bind',
-            tip
-          ],
-          { cwd: dir, env }
+          'bind',
+          tip
+        ],
+        { cwd: dir, env, signal: t.signal }
+      );
+      let log = '';
+      let output = '';
+      const closed = once(child, 'close');
+      const { promise: binding, resolve: onBinding } =
+        Promise.withResolvers<void>();
+      const { promise: started, resolve: onStarted } =
+        Promise.withResolvers<void>();
+      child.stdout.on('data', (data) => {
+        output += String(data);
+        if (output.includes('binding\n')) onBinding();
+      });
+      child.stderr.on('data', (data) => {
+        log += String(data);
+        if (log.includes('started ')) onStarted();
+      });
+      try {
+        await Promise.race([binding, closed]);
+        assert.equal(output, 'binding\n', log);
+        const { reserved, executing, unknown } = await status();
+        assert.deepEqual(
+          { reserved, executing, unknown },
+          { reserved: 1, executing: 0, unknown: 0 }
         );
-        let log = '';
-        let output = '';
-        const closed = once(child, 'close');
-        const { promise: binding, resolve: onBinding } =
-          Promise.withResolvers<void>();
-        const { promise: started, resolve: onStarted } =
-          Promise.withResolvers<void>();
-        child.stdout.on('data', (data) => {
-          output += String(data);
-          if (output.includes('binding\n')) onBinding();
-        });
-        child.stderr.on('data', (data) => {
-          log += String(data);
-          if (log.includes('started ')) onStarted();
-        });
-        try {
-          await Promise.race([binding, closed]);
-          assert.equal(output, 'binding\n', log);
-          const { reserved, executing, unknown } = status();
-          assert.deepEqual(
-            { reserved, executing, unknown },
-            { reserved: 1, executing: 0, unknown: 0 }
-          );
-          assert.doesNotMatch(log, /Full local gate .* started /);
-          child.stdin.write(decision + '\n');
-          if (decision === 'bind') {
-            await Promise.race([started, closed]);
-            assert.match(log, /Full local gate .* started /);
-            const running = status();
-            assert.equal(running.reserved, 0);
-            assert.equal(running.executing + running.unknown, 1);
-            child.stdin.end('release\n');
-          } else {
-            child.stdin.end();
-          }
-          assert.equal((await closed)[0], expected, log);
-          assert.equal(
-            output,
-            decision === 'bind' ? `binding\n${tip}\n` : 'binding\n'
-          );
-          assert.equal(status().reason, 'available');
-          if (decision === 'bind') {
-            assert.match(log, /Full local gate .* exit 0/);
-            assert.match(log, /Verification phase .* checking /);
-          } else {
-            assert.doesNotMatch(
-              log,
-              /Full local gate .* started |Verification phase .* checking /
-            );
-          }
-          const released = execFileSync(
-            'sh',
-            [env.WORK_LOCK, 'release', 'gate:main', run],
-            options
-          );
-          assert.match(released, /^released/);
-        } finally {
-          child.stdin.destroy();
-          if (child.exitCode === null) child.kill('SIGTERM');
-          await closed;
+        assert.doesNotMatch(log, /Full local gate .* started /);
+        child.stdin.write(decision + '\n');
+        if (decision === 'bind') {
+          await Promise.race([started, closed]);
+          assert.match(log, /Full local gate .* started /);
+          const running = await status();
+          assert.equal(running.reserved, 0);
+          assert.equal(running.executing + running.unknown, 1);
+          child.stdin.end('release\n');
+        } else {
+          child.stdin.end();
         }
+        assert.equal((await closed)[0], expected, log);
+        assert.equal(
+          output,
+          decision === 'bind' ? `binding\n${tip}\n` : 'binding\n'
+        );
+        assert.equal((await status()).reason, 'available');
+        if (decision === 'bind') {
+          assert.match(log, /Full local gate .* exit 0/);
+          assert.match(log, /Verification phase .* checking /);
+        } else {
+          assert.doesNotMatch(
+            log,
+            /Full local gate .* started |Verification phase .* checking /
+          );
+        }
+        const { stdout: released } = await call(
+          'sh',
+          [env.WORK_LOCK, 'release', 'gate:main', run],
+          options
+        );
+        assert.match(released, /^released/);
+      } finally {
+        child.stdin.destroy();
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await closed;
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
+    const results = await Promise.allSettled([
+      exercise('reject', 3),
+      exercise('skip', 69),
+      exercise('bind', 0)
+    ]);
+    for (const result of results)
+      if (result.status === 'rejected') throw result.reason;
   }
 );
 

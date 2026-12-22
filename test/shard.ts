@@ -32,6 +32,8 @@ export function partitionTests() {
     body: (context: TestContext) => void | Promise<void>
   ) => {
     const index = position++;
-    if (!shard || index % shard.total === shard.index) it(name, body);
+    if (shard && index % shard.total !== shard.index) return false;
+    it(name, body);
+    return true;
   };
 }
