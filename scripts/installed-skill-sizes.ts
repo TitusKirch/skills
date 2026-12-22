@@ -52,8 +52,27 @@ export function installedFiles(root: string, omitEvals = false): Files {
 export const totalBytes = (files: Files) =>
   [...files.values()].reduce((sum, bytes) => sum + bytes, 0);
 
-function unit(folder: string, name: string) {
+// Before dependency manifests, the regular catalog was the only distribution.
+export function legacySuites(paths: Paths, skills: Skill[]) {
+  for (const marker of [
+    'cores',
+    'scripts/shared-work-helpers.ts',
+    'scripts/shared-config-pilot.ts',
+    'scripts/shared-guidance.ts'
+  ])
+    if (existsSync(join(paths.root, marker)))
+      throw new Error('incomplete distribution metadata');
+  const standalone = suite(paths, skills, { legacy: true });
+  return { standalone, shared: standalone };
+}
+
+function unit(folder: string, name: string, legacy = false) {
   const files = installedFiles(folder, true);
+  if (legacy) {
+    if (!files.has('SKILL.md') || files.has('dependencies.tsv'))
+      throw new Error(`${name}: inconsistent legacy catalog`);
+    return { files, required: [] as string[] };
+  }
   if (!files.has('SKILL.md') || !files.has('dependencies.tsv'))
     throw new Error(`${name}: missing SKILL.md or dependencies.tsv`);
   const declaration = readFileSync(join(folder, 'dependencies.tsv'), 'utf8');
@@ -77,6 +96,7 @@ function suite(
   paths: Paths,
   skills: Skill[],
   options: {
+    legacy?: boolean;
     standalone?: string;
     pilot?: string;
     preview?: string;
@@ -95,7 +115,8 @@ function suite(
           : overlay && exported.delete(name)
             ? join(overlay, name)
             : join(paths.skills, path),
-        name
+        name,
+        options.legacy
       )
     ])
   );
@@ -269,6 +290,11 @@ export function installedSuites(
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+export function regularInstallation(paths: Paths, skills: Skill[]) {
+  const cores = join(paths.root, 'cores');
+  return suite(paths, skills, { cores: existsSync(cores) ? cores : undefined });
 }
 
 export function fromRevision<T>(

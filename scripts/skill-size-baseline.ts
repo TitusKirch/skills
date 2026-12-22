@@ -82,9 +82,99 @@ function verifyBranch(root: string, branch: string, revision: string) {
     );
 }
 
-interface Baseline {
+export interface SizeTarget {
   ledger: Sizes;
   revision: string;
+  preManifest: boolean;
+}
+
+interface Baseline extends SizeTarget {
+  installations?: SizeTarget[];
+}
+
+function readTarget(root: string, revision: string): SizeTarget {
+  const ledger = parseSizes(git(root, 'show', `${revision}:${LEDGER}`));
+  const total = sumSizes(ledger);
+  if (ledger.total !== undefined && ledger.total !== total)
+    throw new Error(
+      `legacy total ${ledger.total} disagrees with recorded sum ${total}`
+    );
+  const ceilings = Object.entries(ledger.skills).filter(
+    ([, { skillMd }]) => skillMd >= SKILL_MD_LIMIT
+  );
+  if (
+    ceilings.length !== Object.keys(ledger.aboveLimit).length ||
+    ceilings.some(([path, { skillMd }]) => ledger.aboveLimit[path] !== skillMd)
+  )
+    throw new Error('inconsistent aboveLimit entries');
+  const preManifest =
+    ledger.total !== undefined &&
+    !git(
+      root,
+      'ls-tree',
+      '--name-only',
+      revision,
+      'scripts/skill-dependencies.ts'
+    );
+  return { ledger, revision, preManifest };
+}
+
+// The last single-catalog release predates the two exports. Bound them by
+// both the input to the first installed-size check and the last incorporated
+// dev state before this change. Neither can be the submitted head.
+function installedTargets(root: string, release: string, head: string) {
+  const common = git(
+    root,
+    'merge-base',
+    '--all',
+    'refs/remotes/origin/dev',
+    head
+  );
+  if (!isSha(common))
+    throw new Error('ambiguous dev history for size migration');
+  // CI passes the dev parent. Local verification may be on that commit
+  // or on the same two-parent merge that CI checks.
+  const submitted =
+    common === head ||
+    git(root, 'show', '-s', '--format=%P', head) === `${release} ${common}`;
+  const prior = submitted ? git(root, 'rev-parse', common + '^1') : common;
+  const activation = git(
+    root,
+    'log',
+    '--first-parent',
+    '--format=%H',
+    '--diff-filter=A',
+    `${release}..${prior}`,
+    '--',
+    'scripts/installed-skill-sizes.ts'
+  );
+  if (!isSha(activation))
+    throw new Error(
+      'missing or ambiguous introduction of installed size checks'
+    );
+  const first = git(root, 'rev-parse', activation + '^1');
+  if (!contains(root, release, first))
+    throw new Error('installed size history does not descend from the release');
+  const checkpoints = [readTarget(root, first), readTarget(root, prior)];
+  // Working edits on a published tip must also keep any savings from that
+  // tip. Local files can only tighten the comparison, never replace a limit.
+  if (
+    common === head &&
+    git(
+      root,
+      'status',
+      '--porcelain',
+      '--',
+      'skills',
+      'cores',
+      'scripts',
+      '.claude-plugin/plugin.json'
+    )
+  )
+    checkpoints.push(readTarget(root, common));
+  if (checkpoints.some(({ preManifest }) => preManifest))
+    throw new Error('installed size checkpoint predates dependency manifests');
+  return checkpoints;
 }
 
 export function sizeBaseline(root: string, env: Env): Baseline {
@@ -95,7 +185,10 @@ export function sizeBaseline(root: string, env: Env): Baseline {
     if (!['dev', 'main'].includes(target))
       throw new Error('SKILL_SIZE_TARGET must be dev or main');
 
+    let toMain = target === 'main';
+    let promotion = candidate;
     if (env.GITHUB_ACTIONS === 'true') {
+      toMain = false;
       expected = `GitHub ${env.GITHUB_EVENT_NAME ?? 'event'} baseline`;
       if (!env.GITHUB_EVENT_PATH) throw new Error('missing event payload');
       if (!isSha(env.GITHUB_SHA) || candidate !== env.GITHUB_SHA)
@@ -136,6 +229,16 @@ export function sizeBaseline(root: string, env: Env): Baseline {
           throw new Error(
             'pull request event base is not in the target parent history'
           );
+        toMain = (trunk ?? base).ref === 'main';
+        promotion =
+          !trunk &&
+          base.ref === 'main' &&
+          head.ref === 'dev' &&
+          Number.isSafeInteger(base.repo?.id) &&
+          base.repo.id > 0 &&
+          base.repo.id === head.repo?.id
+            ? head.sha
+            : '';
         if (trunk) {
           verifyBranch(root, trunk.ref, trunk.sha);
           if (trunk.ref !== base.ref) {
@@ -187,23 +290,19 @@ export function sizeBaseline(root: string, env: Env): Baseline {
         'candidate does not contain the integration target or pre-push commit'
       );
 
-    const ledger = parseSizes(git(root, 'show', `${revision}:${LEDGER}`));
-    const total = sumSizes(ledger);
-    if (ledger.total !== undefined && ledger.total !== total)
-      throw new Error(
-        `legacy total ${ledger.total} disagrees with recorded sum ${total}`
-      );
-    const ceilings = Object.entries(ledger.skills).filter(
-      ([, { skillMd }]) => skillMd >= SKILL_MD_LIMIT
-    );
-    if (
-      ceilings.length !== Object.keys(ledger.aboveLimit).length ||
-      ceilings.some(
-        ([path, { skillMd }]) => ledger.aboveLimit[path] !== skillMd
-      )
-    )
-      throw new Error('inconsistent aboveLimit entries');
-    return { ledger, revision };
+    const baseline = readTarget(root, revision);
+    if (toMain && baseline.preManifest) {
+      if (!promotion)
+        throw new Error(
+          'an old main catalog requires a same-repository dev promotion'
+        );
+      if (env.GITHUB_ACTIONS === 'true') verifyBranch(root, 'dev', promotion);
+      return {
+        ...baseline,
+        installations: installedTargets(root, revision, promotion)
+      };
+    }
+    return baseline;
   } catch (error) {
     throw new Error(
       `Cannot verify skill size baseline at ${expected}: ${(error as Error).message}\n` +

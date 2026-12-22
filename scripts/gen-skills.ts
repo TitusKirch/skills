@@ -47,6 +47,8 @@ import {
   parseSizes,
   sizeApprovals,
   sizeBaseline,
+  sumSizes,
+  type SizeTarget,
   type Sizes
 } from './skill-size-baseline.ts';
 
@@ -55,6 +57,8 @@ import {
   exportTrusted,
   fromRevision,
   installedSuites,
+  legacySuites,
+  regularInstallation,
   sizeReport,
   suites
 } from './installed-skill-sizes.ts';
@@ -690,7 +694,7 @@ function variant(tag: string, body: string) {
   return { open: `<skills-${tag}>`, end: `</skills-${tag}>`, body };
 }
 
-function contracts(p: Paths, read = readText): Contract[] {
+function contracts(p: Paths, read = readText, legacy = false): Contract[] {
   const [full, reduced] = sections(
     p.authorityBlock,
     ['authority:full', 'authority:reduced'],
@@ -753,23 +757,29 @@ function contracts(p: Paths, read = readText): Contract[] {
         ['records', p.recordsBlock],
         ['docs-url', p.docsUrlBlock]
       ] as const
-    ).map(([label, file]) => ({
-      label,
-      variants: [
-        variant(label, sections(file, [`${label}:body`], read)[0] as string)
-      ]
-    }))
+    )
+      .filter(
+        ([label]) =>
+          !legacy ||
+          !['journey', 'outcome', 'records', 'docs-url'].includes(label)
+      )
+      .map(([label, file]) => ({
+        label,
+        variants: [
+          variant(label, sections(file, [`${label}:body`], read)[0] as string)
+        ]
+      }))
   ];
 }
 
-export function instructionMirrors(p: Paths, read = readText) {
+export function instructionMirrors(p: Paths, read = readText, legacy = false) {
   return [
     {
       open: CONFIG_OPEN_RE,
       end: CONFIG_END,
       body: sections(p.configBlock, ['config:body'], read)[0]!
     },
-    ...contracts(p, read).flatMap(({ variants }) => variants)
+    ...contracts(p, read, legacy).flatMap(({ variants }) => variants)
   ];
 }
 
@@ -1124,9 +1134,10 @@ export function instructionSizes(p: Paths) {
 function measure(
   p: Paths,
   skills: Skill[],
-  documents: Documents
+  documents: Documents,
+  legacy = false
 ): Pick<Sizes, 'blocks' | 'skills'> {
-  const tags = instructionMirrors(p);
+  const tags = instructionMirrors(p, readText, legacy);
   const counted = (file: string, name: string) =>
     countMarkdown(name, documents.read(file) as string, tags);
   const scripts = dirname(p.sizes);
@@ -1155,6 +1166,90 @@ function measure(
   };
 }
 
+function measuredTarget(root: string, baseline: SizeTarget) {
+  return fromRevision(root, baseline.revision, (snapshot) => {
+    const source = paths(snapshot);
+    const documents = new Documents();
+    const catalog = readCatalog(source, documents, 'baseline');
+    const measured = measure(source, catalog, documents, baseline.preManifest);
+    const entries = (ledger: Pick<Sizes, 'blocks' | 'skills'>) =>
+      JSON.stringify([
+        Object.entries(ledger.blocks).sort(),
+        Object.entries(ledger.skills).sort()
+      ]);
+    if (entries(measured) !== entries(baseline.ledger))
+      throw new Error('trusted source measurements disagree with the ledger');
+    const declared = JSON.parse(readText(source.plugin)).skills;
+    if (
+      JSON.stringify(declared) !==
+      JSON.stringify(catalog.map(({ path }) => `./skills/${path}`))
+    )
+      throw new Error('trusted plugin skill catalog disagrees with the source');
+    return baseline.preManifest
+      ? legacySuites(source, catalog)
+      : installedSuites(source, catalog, exportTrusted);
+  });
+}
+
+function installationBudgets(
+  root: string,
+  p: Paths,
+  skills: Skill[],
+  baseline: ReturnType<typeof sizeBaseline>,
+  recorded: Sizes,
+  problems: string[]
+) {
+  const target = measuredTarget(root, baseline);
+  if (!baseline.installations)
+    return {
+      budgets: target,
+      references: { standalone: baseline.revision, shared: baseline.revision }
+    };
+
+  // Keep the original release's two comparable measurements. Its single
+  // catalog includes the provider once in today's regular installation.
+  const before = target.standalone.total;
+  const after = regularInstallation(p, skills).total;
+  if (after > before)
+    problems.push(
+      `regular installation is ${after - before} bytes over ${before} at ${baseline.revision}`
+    );
+  const source = sumSizes(recorded);
+  const limit = sumSizes(baseline.ledger);
+  if (source > limit)
+    problems.push(
+      `source measurements are ${source - limit} bytes over ${limit} at ${baseline.revision}`
+    );
+
+  const checkpoints = baseline.installations.map((item) => ({
+    revision: item.revision,
+    suites: measuredTarget(root, item)
+  }));
+  const strictest = (variant: (typeof suites)[number]) =>
+    checkpoints.reduce((a, b) =>
+      a.suites[variant].total <= b.suites[variant].total ? a : b
+    );
+  const standalone = strictest('standalone');
+  const shared = strictest('shared');
+  const references = {
+    standalone: standalone.revision,
+    shared: shared.revision
+  };
+  return {
+    budgets: {
+      standalone: standalone.suites.standalone,
+      shared: shared.suites.shared
+    },
+    references,
+    migration: {
+      regular: { before, after, delta: after - before },
+      source: { before: limit, after: source },
+      revisions: checkpoints.map((item) => item.revision),
+      references
+    }
+  };
+}
+
 function syncSizes(
   p: Paths,
   skills: Skill[],
@@ -1165,14 +1260,17 @@ function syncSizes(
   const actual = measure(p, skills, new Documents());
   const problems: string[] = [];
   const aboveLimit: Sizes['aboveLimit'] = {};
+  const targets = baseline ? [baseline, ...(baseline.installations ?? [])] : [];
   for (const [path, { skillMd }] of Object.entries(actual.skills)) {
     if (skillMd < SKILL_MD_LIMIT) continue;
     aboveLimit[path] = skillMd;
-    const ceiling = baseline?.ledger.aboveLimit[path];
-    if (baseline && (ceiling === undefined || skillMd > ceiling))
+    const ceiling = Math.min(
+      ...targets.map(({ ledger }) => ledger.aboveLimit[path] ?? 0)
+    );
+    if (baseline && skillMd > ceiling)
       problems.push(
         `skills/${path}/SKILL.md is ${skillMd} counted bytes — ${
-          ceiling === undefined
+          ceiling === 0
             ? `a SKILL.md stays under ${SKILL_MD_LIMIT}`
             : `over ${SKILL_MD_LIMIT} it may only shrink, from ${ceiling}`
         }`
@@ -1330,42 +1428,26 @@ export function main(
   let reportOutput: string | undefined;
   if (check && baseline && !stale.length && !sizes.problems.length) {
     try {
-      const target = fromRevision(root, baseline.revision, (snapshot) => {
-        const source = paths(snapshot);
-        const documents = new Documents();
-        const catalog = readCatalog(source, documents, 'baseline');
-        const measured = measure(source, catalog, documents);
-        const entries = (ledger: Pick<Sizes, 'blocks' | 'skills'>) =>
-          JSON.stringify([
-            Object.entries(ledger.blocks).sort(),
-            Object.entries(ledger.skills).sort()
-          ]);
-        if (entries(measured) !== entries(baseline.ledger))
-          throw new Error(
-            'trusted source measurements disagree with the ledger'
-          );
-        const declared = JSON.parse(readText(source.plugin)).skills;
-        if (
-          JSON.stringify(declared) !==
-          JSON.stringify(catalog.map(({ path }) => `./skills/${path}`))
-        )
-          throw new Error(
-            'trusted plugin skill catalog disagrees with the source'
-          );
-        return installedSuites(source, catalog, exportTrusted);
-      });
       const candidate = installedSuites(p, skills, exportCandidate);
+      const { budgets, references, migration } = installationBudgets(
+        root,
+        p,
+        skills,
+        baseline,
+        recorded,
+        sizes.problems
+      );
       const grants = sizeApprovals(
         root,
         baseline.revision,
         env.SKILL_SIZE_EVIDENCE
       );
       for (const variant of suites) {
-        const was = target[variant].total;
+        const was = budgets[variant].total;
         const now = candidate[variant].total;
         if (now > was && now - was !== grants.get(variant))
           sizes.problems.push(
-            `${variant} suite installs ${now} bytes, ${now - was} bytes over ${was} at ${baseline.revision}`
+            `${variant} suite installs ${now} bytes, ${now - was} bytes over ${was} at ${references[variant]}`
           );
       }
       if (report)
@@ -1373,7 +1455,8 @@ export function main(
           JSON.stringify(
             {
               target: baseline.revision,
-              suites: sizeReport(target, candidate)
+              migration,
+              suites: sizeReport(budgets, candidate)
             },
             null,
             2

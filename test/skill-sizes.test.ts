@@ -74,7 +74,67 @@ const settled = () => {
   };
 };
 
+function beforeManifests(padding = 0) {
+  const box = settled();
+  for (const path of Object.keys(box.sizes().skills))
+    box.drop('skills/' + path);
+  const folder = 'skills/repo/tiny';
+  const skill = '---\nname: tiny\ndescription: Fixture skill.\n---\n';
+  box.put(folder + '/SKILL.md', skill);
+  box.put(folder + '/templates/data.txt', 'ü—');
+  box.put(folder + '/evals/case.md', 'excluded');
+  assert.equal(box.sync().code, 0);
+  box.land();
+  const current = box.git('rev-parse', 'HEAD');
+  const old = box.sizes();
+  for (const name of ['journey', 'outcome', 'docs-url', 'records']) {
+    box.drop(`scripts/${name}-block.md`);
+    delete old.blocks[`${name}-block.md`];
+  }
+  for (const name of [
+    'skill-dependencies',
+    'shared-config-pilot',
+    'shared-work-helpers'
+  ])
+    box.drop(`scripts/${name}.ts`);
+  box.drop(folder + '/dependencies.tsv');
+  if (padding) {
+    box.put(folder + '/REFERENCE.md', 'x'.repeat(padding));
+    old.skills['repo/tiny']!.markdown += padding;
+  }
+  box.put(
+    'scripts/skill-sizes.json',
+    JSON.stringify({ ...old, total: totalOf(old) })
+  );
+  box.land();
+  const legacy = box.git('rev-parse', 'HEAD');
+  const restoreCurrent = () =>
+    box.git('restore', '--source=' + current, '--staged', '--worktree', '.');
+  restoreCurrent();
+  return { box, folder, skill, legacy, restoreCurrent };
+}
+
 describe('installed suite bytes drive aggregate enforcement', () => {
+  test('a pre-manifest catalog charges its whole payload in both comparisons', () => {
+    const { box, folder, skill, legacy, restoreCurrent } = beforeManifests();
+    const report = main(['--size-report'], box.root);
+    assert.match(report.stderr, /standalone suite installs/);
+    const { standalone, shared } = JSON.parse(report.stdout).suites;
+    for (const suite of [standalone, shared]) {
+      assert.equal(suite.before, Buffer.byteLength(skill) + 5);
+      assert.equal(suite.single.before.tiny, suite.before);
+      assert.ok(suite.after > suite.before);
+    }
+    assert.equal(report.code, 1);
+
+    // Incomplete newer layouts must not silently revert to raw files.
+    box.git('restore', '--source=' + legacy, '--staged', '--worktree', '.');
+    box.put(folder + '/dependencies.tsv', 'skill\ttiny\n');
+    box.land();
+    restoreCurrent();
+    assert.match(box.check().stderr, /inconsistent legacy catalog/);
+  });
+
   test('the suite budget charges text moved into a shipped runtime file', () => {
     const box = settled();
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(100));
@@ -381,6 +441,118 @@ describe('the integration candidate is measured against its trusted predecessor'
       GITHUB_SHA: head
     });
   };
+
+  test('promotion keeps both original limits and requires unambiguous export history', () => {
+    const { box, legacy } = beforeManifests();
+    setTarget(box, 'main', legacy);
+    box.land();
+    const check = () =>
+      main(['--check'], box.root, { SKILL_SIZE_TARGET: 'main' });
+    const marker = 'scripts/installed-skill-sizes.ts';
+    assert.match(check().stderr, /missing or ambiguous introduction/);
+
+    box.put(marker, '// Introduce the two installed budgets.\n');
+    box.land();
+    box.put('extra.txt', 'No installation changes.');
+    box.land();
+    const result = check();
+    assert.match(result.stderr, /regular installation is 11 bytes over/);
+    assert.match(result.stderr, /source measurements are \d+ bytes over/);
+
+    box.drop(marker);
+    box.land();
+    box.put(marker, '// Introduce the budgets a second time.\n');
+    box.land();
+    box.put('extra.txt', 'A new candidate.');
+    box.land();
+    assert.match(check().stderr, /missing or ambiguous introduction/);
+  });
+
+  test('the first promotion charges the regular catalog and both subsequent exports separately', () => {
+    const { box, folder, legacy } = beforeManifests(1000);
+    setTarget(box, 'main', legacy);
+    const asset = folder + '/templates/data.txt';
+    box.put(asset, 'a'.repeat(50));
+    box.land();
+    const first = box.git('rev-parse', 'HEAD');
+    box.put(
+      'scripts/installed-skill-sizes.ts',
+      '// Introduce the two installed budgets.\n'
+    );
+    box.land();
+    const activation = box.git('rev-parse', 'HEAD');
+    box.put(asset, 'a'.repeat(40));
+    box.land();
+    const prior = box.git('rev-parse', 'HEAD');
+    box.put(asset, 'a'.repeat(39));
+    const smaller = main(['--check'], box.root, { SKILL_SIZE_TARGET: 'main' });
+    assert.equal(smaller.code, 0, smaller.stderr);
+    box.put(asset, 'a'.repeat(41));
+    const report = main(['--size-report'], box.root, {
+      SKILL_SIZE_TARGET: 'main'
+    });
+    assert.match(report.stderr, /standalone.*1 bytes over/);
+    assert.match(report.stderr, /shared.*1 bytes over/);
+    const { target, migration } = JSON.parse(report.stdout);
+    assert.equal(target, legacy);
+    // The 1,000-byte guide and 5-byte asset give way to a 41-byte asset
+    // and an 11-byte "skill\ttiny\n" declaration.
+    assert.equal(migration.regular.delta, -953);
+    assert.deepEqual(migration.revisions, [first, activation, prior]);
+
+    // Publishing the new head must not turn it into its own allowance.
+    box.land();
+    const head = box.git('rev-parse', 'HEAD');
+    const local = () =>
+      main(['--check'], box.root, { SKILL_SIZE_TARGET: 'main' });
+    const clean = local();
+    assert.match(clean.stderr, /standalone.*1 bytes over/);
+    box.put('notes.txt', 'Local notes outside the installation.');
+    const withNotes = local();
+    box.drop('notes.txt');
+    box.put('scripts/notes.txt', 'New file beside the checker.');
+    assert.deepEqual(local(), clean);
+    box.drop('scripts/notes.txt');
+    box.git('switch', '--detach', '-q', legacy);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    const repo = { id: 42 };
+    const event = {
+      pull_request: {
+        base: { ref: 'main', sha: legacy, repo },
+        head: { ref: 'dev', sha: head, repo }
+      }
+    };
+    const ci = eventCheck(box, 'pull_request', event);
+    assert.match(ci.stderr, /standalone.*1 bytes over/);
+    assert.match(ci.stderr, /shared.*1 bytes over/);
+    assert.deepEqual(local(), ci);
+    assert.deepEqual(withNotes, clean);
+    event.pull_request.head.repo = { id: 43 };
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /requires a same-repository dev promotion/
+    );
+    event.pull_request.head.repo = repo;
+    setTarget(box, 'dev', prior);
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /not in the fetched history/
+    );
+  });
+
+  test('a larger dev predecessor cannot loosen the initial export limit', () => {
+    const { box, folder, legacy } = beforeManifests(1000);
+    setTarget(box, 'main', legacy);
+    box.land();
+    box.put('scripts/installed-skill-sizes.ts', '// Installed sizes.\n');
+    box.land();
+    box.put(folder + '/templates/data.txt', 'a'.repeat(100));
+    box.land();
+    box.put(folder + '/templates/data.txt', 'a'.repeat(6));
+    const result = main(['--check'], box.root, { SKILL_SIZE_TARGET: 'main' });
+    assert.match(result.stderr, /standalone.*1 bytes over/);
+    assert.match(result.stderr, /shared.*1 bytes over/);
+  });
 
   test('two individually green edits can overrun the budget on the merge group', () => {
     const { box, predecessor, topics } = competingCuts();
