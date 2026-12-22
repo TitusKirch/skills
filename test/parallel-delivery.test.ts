@@ -5,20 +5,24 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { fixture, pinned } from './fixtures/parallel-delivery/world.ts';
-
-const events = {
-  first: 2,
-  wake: 4,
-  second: 5,
-  integration: [3, 1],
-  gate: 2,
-  feedback: 1,
-  decision: 15,
-  baseChangeAfter: 1,
-  capacity: 4,
-  limit: 6,
-  starts: [6, 2]
-} as const;
+import {
+  state,
+  proofFor,
+  a,
+  admission,
+  b,
+  batch,
+  budget,
+  events,
+  history,
+  left,
+  needs,
+  owner,
+  reservation,
+  right,
+  worker,
+  type Worker
+} from './fixtures/parallel-delivery/scenario.ts';
 
 const captured = {
   firstEligible: 12,
@@ -27,79 +31,11 @@ const captured = {
   redundantSeconds: 2
 };
 
-const a = 'github:acme/shop#1',
-  b = 'github:acme/shop#2';
 function trackerRef(issue: string) {
   const ref = issue.split('#')[1]!;
   assert.match(ref, /^[1-9]\d*$/);
   return ref;
 }
-const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
-function budget(now: number) {
-  const signal = {
-    available: events.capacity,
-    observedAt: now,
-    expiresAt: now + 120
-  };
-  return {
-    reconciled: true,
-    deadline: now + 120,
-    telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
-  };
-}
-
-// Only freshness uses the wall clock. The same capacities cover workers
-// and actual gates, including the gates requested by reviewers.
-function reservation(
-  ids: string[],
-  item?: string,
-  kind: 'workers' | 'checks' = 'workers'
-) {
-  return JSON.stringify({
-    ...budget(Math.floor(Date.now() / 1000)),
-    item,
-    mutex: [],
-    needs: Object.fromEntries(
-      Object.keys(needs).map((key) => [key, ids.length])
-    ),
-    [kind]: ids
-  });
-}
-
-function worker(n: number, station = 'implement', question?: string) {
-  return {
-    id: '1767225600-' + n + '-00000000',
-    station,
-    kind: 'start',
-    worker: 'codex:fixture-' + station + '@high',
-    ...(question ? { extra: true, question } : {})
-  };
-}
-type Worker = ReturnType<typeof worker>;
-const owner = worker(1);
-const left = worker(2, 'implement', 'Does the first field survive generation?');
-const right = worker(3, 'implement', 'Can the consumer read the second field?');
-const batch = [owner, left, right];
-const history = {
-  baseline: {
-    counts: { starts: 0, attempts: 0 },
-    evidence: 'new fixture issue'
-  },
-  models: ['codex:fixture-implement@high', 'codex:fixture-review@high']
-};
-
-function admission(run: Worker, issue: string, revision: string) {
-  return [
-    run.id,
-    run.station,
-    issue,
-    revision,
-    'drain',
-    '[]',
-    reservation([run.id])
-  ];
-}
-
 function replay(root: string, baseline = false) {
   using repo = mkdtempDisposableSync(join(tmpdir(), 'delivery-'));
   const cwd = repo.path;
@@ -197,7 +133,15 @@ function replay(root: string, baseline = false) {
       assert.equal(group.used, admitted.used);
       parts.forEach(checkStart);
     }
-    return { ...run, issue, ref, key, location };
+    // The fixture never heartbeats the issue lock. Pin the actual stamp
+    // judged at acquisition and require it unchanged until release.
+    const stamp = join(work, run.station, ref + '.lock', 'owner');
+    const original = readFileSync(stamp, 'utf8');
+    assert.equal(/^run=(.+)$/m.exec(original)?.[1], run.id);
+    function assertClaim() {
+      assert.equal(readFileSync(stamp, 'utf8'), original);
+    }
+    return { ...run, issue, ref, key, location, assertClaim };
   }
   type Stage = ReturnType<typeof startStage>;
   function settle(issue: string, id: string, proof: string) {
@@ -207,7 +151,7 @@ function replay(root: string, baseline = false) {
   }
   function finishStage(stage: Stage, outcome: string, sha: string) {
     const { issue, id, key } = stage;
-    assert.equal(holder(key), id);
+    stage.assertClaim();
     if (outcome === 'changesRequested') {
       const fresh = effort(issue, 'check', {
         ...stage,
@@ -294,7 +238,8 @@ function replay(root: string, baseline = false) {
   }
   function settlePart(receipt: Receipt) {
     validate(receipt);
-    assert.equal(holder(implementing.key), receipt.owner);
+    implementing.assertClaim();
+    assert.equal(implementing.id, receipt.owner);
     return settle(a, receipt.id, JSON.stringify(receipt));
   }
   const firstReturn = receive(0, events.first, 'v');
@@ -313,14 +258,7 @@ function replay(root: string, baseline = false) {
     ready: true,
     driftFree: false
   };
-  const state = {
-    active: false,
-    phase: null,
-    returned: false,
-    integrated: false,
-    reviewable: false,
-    wait: null
-  };
+
   function status(evidence: object, expected: string) {
     if (!baseline)
       assert.equal(
@@ -328,31 +266,7 @@ function replay(root: string, baseline = false) {
         expected
       );
   }
-  status({ active: true }, 'unknown');
-  status({ active: true, phase: 'work' }, 'executing');
-  status({ returned: true, reviewable: true }, 'unknown');
-  status({ active: 'yes', reviewable: true }, 'unknown');
-  status({ wait: { cause: 'capacity' } }, 'unknown');
-  status({ reviewable: true }, 'reviewable');
-  status({ wait: { cause: 'decision', clears: 'owner reply' } }, 'waiting');
   status({ returned: true }, 'awaiting integration');
-  if (!baseline) {
-    assert.equal(
-      recipe('contribution-next', { ...pending, owner: left.id }).action,
-      'hold'
-    );
-    assert.equal(
-      recipe('contribution-next', { ...pending, ready: false }).action,
-      'wait'
-    );
-    for (const key of Object.keys(pending)) {
-      assert.equal(
-        recipe('contribution-next', { ...pending, [key]: undefined }).action,
-        'hold',
-        key
-      );
-    }
-  }
   // The earlier workflow has no within-issue integration recipe. Model a missed
   // result until the next wake, which still precedes the second contribution.
   const action = baseline
@@ -475,36 +389,7 @@ function replay(root: string, baseline = false) {
         progress: [[start, now]]
       }).seconds;
   status({ active: true, phase: 'check' }, 'executing');
-  if (!baseline) {
-    // Repeated observers overlap. Another issue's progress cannot fill this gap.
-    const spans = {
-      eligible: [
-        [2, 7],
-        [4, 9]
-      ],
-      free: [[1, 8]],
-      waiting: [[4, 5]],
-      progress: [[5, 7]]
-    };
-    assert.equal(recipe('eligible-idle', spans).seconds, 3);
-    assert.equal(
-      recipe('eligible-idle', { ...spans, free: null }).seconds,
-      null
-    );
-  }
-
-  const binding = (head: string, stage: Stage) => ({
-    head,
-    tree: git('rev-parse', head + '^{tree}'),
-    base: git('rev-parse', 'dev'),
-    generated: git('rev-parse', head + ':consumer'),
-    command: 'verify',
-    dependencies: 'lock-v1',
-    toolchain: 'v1',
-    refs: 'dev',
-    isolation: 'disposable',
-    authority: stage.id
-  });
+  const binding = (head: string, stage: Stage) => proofFor(git, head, stage.id);
   type Proof = ReturnType<typeof binding>;
   const checks: Proof[] = [];
   let redundantSeconds = 0;
@@ -561,45 +446,10 @@ function replay(root: string, baseline = false) {
   restored.returned.forEach(validate);
   restored.incorporated = commits.map((commit) => ({ commit, snapshot: head }));
   writeFileSync(record, JSON.stringify(restored));
-  if (!baseline) {
-    const same = {
-      proof: initial,
-      need: initial,
-      allowed: true,
-      refresh: null
-    };
-    assert.equal(
-      recipe('check-reuse', { ...same, allowed: false }).action,
-      'hold'
-    );
-    assert.equal(
-      recipe('check-reuse', { ...same, refresh: 'landing', need: {} }).action,
-      'hold'
-    );
-    assert.equal(
-      recipe('check-reuse', { ...same, proof: undefined }).action,
-      'run'
-    );
-    for (const field of Object.keys(initial)) {
-      const partial = { ...initial, [field]: undefined };
-      assert.equal(
-        recipe('check-reuse', { ...same, need: partial, proof: partial })
-          .action,
-        'hold',
-        field
-      );
-      const stale = { ...initial, [field]: 'changed' };
-      assert.equal(
-        recipe('check-reuse', { ...same, proof: stale }).action,
-        'run',
-        field
-      );
-    }
-  }
   check(binding(head, implementing), 'vab', initial);
   function handoff(stage: Stage, sha: string) {
     assert.equal(stage.station, 'implement');
-    assert.equal(holder(stage.key), stage.id);
+    stage.assertClaim();
     assert.equal(holder('tree', stage.location), stage.id);
     const branch = 'ai/' + stage.ref + '-change';
     git('update-ref', 'refs/heads/' + branch, sha);
@@ -759,45 +609,4 @@ test('parallel delivery from returned commits through protected landing preview'
     redundantChecks: 0,
     redundantSeconds: 0
   });
-});
-
-// A ceiling that only fits the owner and one part must refuse the whole
-// batch. Separately, a two-item task may not silently start rework.
-test('parallel delivery respects separate effort and task ceilings', () => {
-  using repo = mkdtempDisposableSync(join(tmpdir(), 'delivery-limits-'));
-  const { task, effort, holder, base } = fixture(
-    resolve(import.meta.dirname, '..'),
-    repo.path,
-    false
-  );
-  task('begin', '2');
-  const short = effort(a, 'reserve', {
-    ...history,
-    actions: batch,
-    limits: { starts: 2, attempts: 6 }
-  });
-  assert.equal(short.decision, 'stop');
-  assert.match(short.reason, /starts.*exhausted/);
-  assert.deepEqual(short.entries, []);
-  assert.equal(short.remaining.starts, 2);
-  assert.equal(task('continue').used, 0);
-  assert.equal(holder('implement:1'), null);
-
-  // Isolate the task ledger. Even a proven no-start retains its item charge.
-  for (const run of [owner, worker(4, 'review')]) {
-    assert.equal(task('admit', ...admission(run, b, base)).state, 'admitted');
-    task(
-      'finish',
-      run.id,
-      'noStart',
-      JSON.stringify([
-        { id: run.id, state: 'noStart', proof: 'no fixture launch' }
-      ])
-    );
-  }
-  const third = task('admit', ...admission(worker(5), b, base));
-  assert.equal(third.state, 'exhausted');
-  assert.equal(third.limit, 'request');
-  assert.equal(third.used, 2);
-  assert.deepEqual(third.outstanding, []);
 });

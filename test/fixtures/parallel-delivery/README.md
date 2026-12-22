@@ -1,8 +1,10 @@
 # Parallel delivery replay
 
-Run `test/parallel-delivery.test.ts` with the Node test runner from a local
-snapshot. The default compares the current recipes with the recorded model
-result. It needs no history. For a live pair, set
+Run `node --test test/parallel-delivery*.test.ts` from a local snapshot.
+The replay follows both issues in one repository. A second file checks
+malformed inputs and task and effort limits independently. Both run in
+the ordinary suite. The default comparison uses the recorded model result
+and needs no history. For a live pair, set
 `PARALLEL_DELIVERY_BASELINE` to the root of a separate local export of
 `c2d8341836fbd6c2d14187c4ade9e684d4a129e4`. The test checks the digest of
 the four baseline inputs before executing either side. An incorrect export
@@ -110,5 +112,7 @@ and receipt times. Contributors supply no ordinary issue outcome.
 
 Git history, conflicts and the two ledgers are real in a disposable repository.
 Restart reloads private records and checks the surviving locks and charges.
+The fixture reads immutable blobs by full commit ID once. It rereads mutable
+refs and lock stamps, including the shared claim after the interruption.
 Helper timestamps use real time. All measured intervals use the fixture clock.
 No model or hosted job runs and no merge is submitted.

@@ -22,6 +22,7 @@ export function fixture(root: string, cwd: string, baseline: boolean) {
       implementation,
       report,
       'test/fixtures/parallel-delivery/world.ts',
+      'test/fixtures/parallel-delivery/scenario.ts',
       'test/parallel-delivery.test.ts'
     );
   for (const file of files) digest.update(readFileSync(join(root, file)));
@@ -172,9 +173,22 @@ esac
   }
   const base = snapshot(cwd, 'v', 'v');
   git('update-ref', 'refs/heads/dev', base);
-  const read = (id: string, file = 'helper') => git('show', id + ':' + file);
-  const drift = (id: string) =>
-    git('rev-parse', id + ':helper') !== git('rev-parse', id + ':consumer');
+  // A commit is immutable. Recheck live heads and claims even on repeated returns.
+  const blobs = new Map<string, string>();
+  function read(id: string, file = 'helper') {
+    assert.match(id, /^[a-f0-9]{40}$/);
+    const key = id + ':' + file;
+    if (!blobs.has(key)) blobs.set(key, git('show', key));
+    return blobs.get(key)!;
+  }
+  function drift(id: string) {
+    const [source, copy] = git(
+      'rev-parse',
+      id + ':helper',
+      id + ':consumer'
+    ).split('\n');
+    return source !== copy;
+  }
   // A local process stands in for a contributor. Its exit and detached HEAD
   // are observable independently of the commit it reports on stdout.
   function contribute(
