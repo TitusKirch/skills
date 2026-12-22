@@ -4,7 +4,9 @@ updates:
     commit-message:
       prefix: 'fix(deps)'
       prefix-development: 'chore(deps-dev)'
-    directory: '/'
+    directories:
+      - '/'
+      - '/apps/www'
     # Open PRs against the dev branch (the integration branch), not main.
     target-branch: 'dev'
     schedule:
@@ -60,7 +62,9 @@ updates:
   # ---------------------------------------------------------------------------
 
   - package-ecosystem: 'npm'
-    directory: '/'
+    directories:
+      - '/'
+      - '/apps/www'
     schedule:
       interval: 'weekly'
     open-pull-requests-limit: 0
