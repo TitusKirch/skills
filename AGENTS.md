@@ -25,7 +25,7 @@ This repo publishes [agent skills](https://agentskills.io/specification). Start 
 - **Use only the pnpm pinned in each `package.json`.** Put settings in its `pnpm-workspace.yaml`. pnpm ignores most non-registry settings in `.npmrc`. Respect `minimumReleaseAge` even when taze reports “up to date”. Use `taze -l` for exact `oxlint` and `oxfmt` pins. Never install `latest`.
 - **Read the OpenCode pin from `scripts/toolchain-versions.json`.** Avoid duplicating it.
 - **Keep TypeScript erasable.** Node strips types directly. Enums fail `pnpm typecheck`.
-- **Keep both hooks enabled.** Lint-staged formats Markdown, JSON and YAML too. Commitlint checks Conventional Commits. Never pass `--no-verify`. Scope commits to the skill. Use `feat`, `fix` or a breaking change for user-visible changes so release-please includes them on `main`.
+- **Keep both hooks enabled.** Lint-staged formats Markdown, JSON and YAML too. Commitlint checks Conventional Commits. Never pass `--no-verify`. Scope commits to the skill. Use `feat`, `fix` or a breaking change for user-visible changes so bumpthis includes them on `main`.
 
 ## CI traps
 

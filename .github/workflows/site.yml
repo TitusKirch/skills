@@ -19,7 +19,10 @@ on:
       - '.github/workflows/site.yml'
   workflow_call:
     secrets:
-      BWS_ACCESS_TOKEN:
+      CLOUDFLARE_API_TOKEN:
+        description: Required by the main-only Publish job. Group builds use no token.
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
         description: Required by the main-only Publish job. Group builds use no token.
         required: false
   # After a rotated token, or to bring a docs change on `main` online again.
@@ -153,18 +156,10 @@ jobs:
           name: site
           path: apps/www/.output/public
 
-      - name: Read the Cloudflare token
-        id: token
-        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
-        with:
-          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
-          cloud_region: eu
-          set_env: false
-          secrets: |
-            ac15089f-877b-4eb8-abed-b51d00627027 > CLOUDFLARE_API_TOKEN
-
       - name: Upload to Cloudflare
         working-directory: apps/www
         env:
-          CLOUDFLARE_API_TOKEN: ${{ steps.token.outputs.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # The token cannot look the account up.
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm run deploy

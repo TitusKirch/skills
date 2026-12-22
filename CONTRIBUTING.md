@@ -43,6 +43,6 @@ A new test has to answer one question: which realistic failure gets through with
 - **Branch off `dev`, target `dev`.** `main` only takes the `dev → main` rollup PR.
 - **Conventional Commits**, scoped by skill (`fix(write-readme): …`); breaking changes as `feat!:` or a `BREAKING CHANGE:` footer. Husky runs commitlint and formats staged files — never `--no-verify`.
 - **One concern per PR.** Use the [PR template](.github/pull_request_template.md) to record the commands you ran and any checks you skipped. Give the PR a Conventional Commit title. `dev` requires signed commits and a green `CI / Gate` on the ready PR.
-- **release-please** turns `feat:`/`fix:` into the version bump and CHANGELOG once the rollup reaches `main`. After a release, merge `main` back into `dev`: [Branches and releases](https://tituskirch-skills.duxt.page/contributing/releases).
+- **bumpthis** turns `feat:`/`fix:` into the version bump and CHANGELOG once the rollup reaches `main`. After a release, merge `main` back into `dev`: [Branches and releases](https://tituskirch-skills.duxt.page/contributing/releases).
 
 By contributing, you agree your contributions are licensed under the [MIT License](LICENSE).

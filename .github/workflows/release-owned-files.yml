@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
-# Refuses pull requests into `dev` that edit what release-please writes on
-# `main` — the version, the manifest, the changelog. The file list comes from
-# this repo's own release-please config; nothing is listed here.
+# Refuses pull requests into `dev` that edit what bumpthis writes on
+# `main` — the version and the changelog. The file list comes from
+# this repo's own bumpthis.toml; nothing is listed here.
 name: Release-owned files
 
 on:
