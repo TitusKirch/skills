@@ -614,7 +614,7 @@ ${recipes}`,
   });
 });
 
-describe('every forge read names the repository the remote fetches from', () => {
+describe('forge reads use the verified host and project', () => {
   type Urls = [http: string, ssh: string];
   /** What the recipe asks the forge for, and whether each endpoint is one the forge lists. */
   const asked = (forge: string, from: string, to: string, listed: Urls) => {
@@ -693,18 +693,37 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
     );
   });
 
-  it('no printed read leaves the repository to the CLI', () => {
-    const reads = reference.match(
-      /\b(?:gh|glab) (?:(?:pr|mr) list|repo view|api) [^\n`]*/g
+  function checkReads(text: string) {
+    const reads =
+      text.match(/\b(?:gh|glab) (?:(?:pr|mr) list|repo view|api) [^\n`]*/g) ??
+      [];
+    const actor = 'gh api --hostname "$host" user) || exit 1';
+    assert.equal(reads.filter((read) => read === actor).length, 1);
+    const scoped = reads.filter(
+      (read) => read !== actor && read !== 'gh api … --method DELETE'
     );
-    const named = (reads ?? []).filter((read) => read.includes(' --'));
-    assert.ok(named.length >= 10, `only ${named.length} reads found`);
-    for (const read of named)
-      if (!read.startsWith('gh api … --method'))
-        assert.match(
-          read,
-          /(?:--repo|repo view) "\$(?:qualified|webUrl)"|--hostname "\$host".*"(?:repos\/\$repository|projects\/\$project)\//,
-          read
-        );
+    assert.ok(
+      scoped.length >= 10,
+      `only ${scoped.length} repository reads found`
+    );
+    for (const read of scoped)
+      assert.match(
+        read,
+        /(?:--repo|repo view) "\$(?:qualified|webUrl)"|--hostname "\$host"(?: --paginate)? "(?:repos\/\$repository|projects\/\$project)(?:\/|")/,
+        read
+      );
+  }
+
+  it('pins the account read to its host and every repository read to its project', () => {
+    checkReads(reference);
+    for (const [command, unbound] of [
+      ['gh api --hostname "$host" user', 'gh api user'],
+      ['gh api --hostname "$host" user', 'gh api --hostname "$other" user'],
+      ['"repos/$repository"', '"repos/$repository-other"'],
+      ['gh pr list --repo "$qualified"', 'gh pr list']
+    ] as const)
+      assert.throws(() => checkReads(reference.replace(command, unbound)), {
+        name: 'AssertionError'
+      });
   });
 });
