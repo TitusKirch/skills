@@ -92,26 +92,39 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   commit(root);
   const run = assess(root, planPath);
   assert.equal(run.status, 0, run.stderr);
-  const missing = JSON.parse(run.stdout).paths.find(
-    (path: { entry: string }) => path.entry === 'work/review-issue'
-  );
-  assert.equal(missing?.status, 'missing coverage');
-  assert.deepEqual(missing.through, [file]);
   const readers = [
+    'repo/maintain-repo',
     'work/implement-issue-queue',
     'work/review-issue',
     'work/review-issue-queue',
     'work/supervise-repo'
   ];
-  for (const entry of readers)
+  const implicit = JSON.parse(run.stdout).paths;
+  for (const entry of readers) {
+    const missing = implicit.find(
+      (path: { entry: string }) => path.entry === entry
+    );
+    assert.equal(missing?.status, 'missing coverage', entry);
+    assert.deepEqual(missing.through, [file], entry);
+    assert.equal(
+      missing.gap,
+      'No dependent path declared for this reader and file',
+      entry
+    );
     declared.paths.push({ ...declared.paths[0]!, id: entry, entry });
+  }
   writeFileSync(join(root, planPath), JSON.stringify(declared));
   commit(root);
   const explicit = assess(root, planPath);
   assert.equal(explicit.status, 0, explicit.stderr);
-  for (const path of JSON.parse(explicit.stdout).paths) {
-    assert.equal(path.status, 'missing coverage');
-    assert.equal(path.gap, 'No matched case for a hold.');
+  const paths = JSON.parse(explicit.stdout).paths;
+  assert.deepEqual(
+    paths.map((path: { entry: string }) => path.entry).sort(),
+    declared.paths.map((path) => path.entry).sort()
+  );
+  for (const path of paths) {
+    assert.equal(path.status, 'missing coverage', path.entry);
+    assert.equal(path.gap, 'No matched case for a hold.', path.entry);
   }
 });
 
