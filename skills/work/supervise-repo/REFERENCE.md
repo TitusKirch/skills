@@ -425,7 +425,7 @@ An authorized merge reconciled as accepted proves ordinary acceptance. For nativ
 
 ## Progress updates
 
-Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status.
+Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status. Apply **Delivery status** in the implementer's REFERENCE on every request. Lead with the next blocker. Give each issue's elapsed time, owner, next step and clearing event. Separate execution, returned commits awaiting integration, waits and reviewable handoffs. Count eligible idle per step as in report-loop. Without helpers or evidence, report only proven facts and mark gaps unknown.
 
 ## The report
 

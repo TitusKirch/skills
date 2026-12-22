@@ -34,12 +34,13 @@ The test prints the input digest with its results. Times use the fixture clock.
 
 ## What is measured
 
-The clock starts at admission. Four resource units and six task starts are
-available. The first issue has an owner and two isolated contributions.
-The other issue waits for a decision at second 15. Both change the same
-helper and its generated consumer. The fixture generator copies the helper
-byte for byte. Drift compares Git blobs. A full fixture check also requires
-the combined content expected for that revision.
+The clock starts at admission. Both runs have four resource units, six task
+admissions and the same issue effort limits. The first issue has an owner
+and two isolated contributions. The other issue waits for a decision at
+second 15. Both change the same helper and its generated consumer. The
+fixture generator copies the helper byte for byte. Drift compares Git blobs.
+A full fixture check also requires the combined content expected for that
+revision.
 
 Contributions arrive at seconds 2 and 5. Incorporation takes 3 and 1 seconds.
 A restart after the first incorporation replays both results. A stale copy
@@ -62,14 +63,42 @@ need fresh evidence. The first issue advances the base one second into the
 other issue's check. Git detects a conflict before the second owner integrates
 the tip. The replay rejects stale base, verdict and missing CI evidence.
 
+## Accounting
+
+The first issue spends four task admissions on implementation, review,
+rework and fresh review. The second spends two on implementation and review
+after the decision. Each handoff uses the current implementation admission
+and published head. Each stage holds its own issue lock.
+
+The first issue has six effort starts and attempts, including the two
+contributors, and two review entries. The second has two starts and attempts
+and one review entry. Before claiming, reserve the first owner and both
+contributors in one effort request. Each has a separate launch ID. Reserve
+the pair's capacity together under one auxiliary item. Check each start and
+settle it on its own evidence. The auxiliary reservation ends only with both
+exit proofs. Each executed full check reserves and releases capacity under
+its own ID. Reuse starts no check. The model executes eight checks and the
+candidate executes seven.
+
+A separate probe caps effort at two starts and rejects the whole batch.
+The task ledger independently rejects a third admission under a two-item
+ceiling, even when both prior admissions ended in proven no-starts.
+
 ## Evidence boundary
 
-Both sides run the supervisor selection and handoff fragments against their
-runtime sources, including task accounting, lock judgments, CI and landing
-preview. Only the candidate has the contribution, reuse, delivery state and
-idle fragments. The test executes them from the references. Git commits,
-ancestry and conflicts are real in a disposable repository. Forge responses,
-authority, lifecycle, review decisions, launches, recovery records and
-landing effects are fixture inputs. The ledger uses real time for reservation
-freshness only. The replay makes no submission and measures no hosted job,
-model or production throughput.
+Both sides run their own supervisor selection, handoff, task, effort, lock,
+CI and landing preview helpers. Only the candidate has the contribution,
+reuse, delivery state and idle fragments. The test executes them from the
+references. The paired fixture models the split, control flow, authorization,
+worker selection, tracker and launch history, verdicts and remote effects.
+It supplies a hypothetical green result and verdict to isolate stale-base
+refusal before the second issue's actual handoff.
+
+Local contributor processes return commits from separate detached Git
+worktrees. Their private records bind assignment, observed exit, checkout,
+base, commit, receipt time and component checks. They supply no ordinary
+issue outcome. Git history, conflicts and the two ledgers are real in a
+disposable repository. Restart reloads private records and checks the
+surviving lock and charges. Helper timestamps use real time. All measured
+intervals use the fixture clock. No model or hosted job runs and no merge
+is submitted.

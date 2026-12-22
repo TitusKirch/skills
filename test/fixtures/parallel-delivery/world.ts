@@ -86,6 +86,24 @@ esac
   const task = (action: string, ...args: string[]) =>
     shell([loop, 'task', action, 'delivery', ...args]);
 
+  const effort = (issue: string, action: string, request: object = {}) =>
+    shell([loop, 'effort', action, issue], request);
+  const worklock = join(scripts, 'worklock.sh');
+  const lock = (action: 'acquire' | 'release', name: string, run: string) =>
+    execFileSync('sh', [worklock, action, name, run], { cwd, env });
+  function holder(name: string) {
+    const result = spawnSync('sh', [worklock, 'judge', name], {
+      cwd,
+      env,
+      encoding: 'utf8'
+    });
+    if (result.status === 0) return null;
+    assert.equal(result.status, 10, result.stderr);
+    const owner = /^run=(.+)$/m.exec(result.stdout);
+    assert.ok(owner);
+    return owner[1];
+  }
+
   function recipe(
     name: string,
     input: object,
@@ -128,14 +146,35 @@ esac
   const read = (id: string, file = 'helper') => git('show', id + ':' + file);
   const drift = (id: string) =>
     git('rev-parse', id + ':helper') !== git('rev-parse', id + ':consumer');
+  // A local process stands in for a contributor. Its exit and detached HEAD
+  // are observable independently of the commit it reports on stdout.
+  function contribute(location: string, source: string, copy: string) {
+    git('worktree', 'add', '-q', '--detach', location, base);
+    const result = spawnSync(
+      'sh',
+      [
+        '-ec',
+        `printf %s "$1" >helper
+         printf %s "$2" >consumer
+         git commit -qam "$1"
+         git rev-parse HEAD`,
+        'part',
+        source,
+        copy
+      ],
+      { cwd: location, env, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return { exit: result.status, commit: result.stdout.trim() };
+  }
+
   const ci = new Set<string>();
   function verifyCI(issue: number, sha: string) {
-    git('update-ref', 'refs/heads/ai/' + issue + '-change', sha);
     const poll = shell(
       [loop, 'ci', String(issue + 10), 'github.com/acme/shop', 'verify'],
       {},
       {
-        tip: git('rev-parse', 'ai/' + issue + '-change'),
+        tip: sha,
         run: String(ci.size + 1)
       }
     );
@@ -193,6 +232,10 @@ esac
     inputs,
     git,
     task,
+    effort,
+    lock,
+    holder,
+    contribute,
     recipe,
     snapshot,
     base,

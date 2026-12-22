@@ -96,7 +96,7 @@ In this order:
 
 Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open with only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
-Apply [Task effort](REFERENCE.md#task-effort) before the lease and recheck before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
+Plan any split under [Integrating contributions](REFERENCE.md#integrating-contributions) before [Task effort](REFERENCE.md#task-effort) and the lease. Verify reservations before starting and before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
 ### 5. Prepare the branch
 
@@ -109,7 +109,7 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 
 ### 6. Implement
 
-**Recover and check the [approved plan](REFERENCE.md#approved-plan-and-base)** before editing. Before splitting work follow [Integrating contributions](REFERENCE.md#integrating-contributions). The claim owner verifies the common snapshot and delivers one PR.
+**Recover and check the [approved plan](REFERENCE.md#approved-plan-and-base)** before editing. The claim owner verifies the combined snapshot. Deliver one PR in worktree mode or use step 8 for a shared branch.
 
 - The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
 - Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
