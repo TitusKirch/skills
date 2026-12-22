@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
+  mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
   statSync,
@@ -161,12 +163,18 @@ describe('worker restrictions', () => {
       effortSupported: true
     };
     const ids = [run, issue, task[3]!, 'attempt'];
-    function check(ok: boolean, change = {}, scope = ids, purpose = use) {
+    function check(
+      ok: boolean,
+      change = {},
+      scope = ids,
+      purpose = use,
+      script = guard
+    ) {
       const result = spawnSync(
         'python3',
         [
           '-I',
-          guard,
+          script,
           'preflight',
           ...scope,
           r.cwd,
@@ -202,6 +210,37 @@ describe('worker restrictions', () => {
     check(true);
     check(true, {}, [run, issue, run, 'retry']);
     check(true, { billing: 'local' });
+
+    // A current caller list cannot vouch for a different recipe beside the guard.
+    // Check both sides of an entry-linked installation, including a renamed guard.
+    const source = join(r.cwd, 'source');
+    const link = join(r.cwd, 'link');
+    mkdirSync(join(source, 'templates'), { recursive: true });
+    mkdirSync(link);
+    symlinkSync(join(source, 'templates'), join(link, 'templates'));
+    const alias = join(link, 'templates', 'alias.py');
+    copyFileSync(guard, alias);
+    const local = join(link, 'REFERENCE.md');
+    const resolved = join(source, 'REFERENCE.md');
+    for (const path of [local, resolved]) copyFileSync(reference, path);
+    function linked(ok: boolean) {
+      check(ok, {}, ids, use, alias);
+      const result = spawnSync('python3', ['-I', alias, 'check', ...task], {
+        cwd: r.cwd,
+        encoding: 'utf8'
+      });
+      assert.equal(result.status, ok ? 0 : 1, result.stderr);
+      if (!ok) assert.match(result.stderr, /^Hold:/);
+    }
+    linked(true);
+    writeFileSync(
+      local,
+      '<!-- worker-preflight: task-v1 -->\n' + readFileSync(reference, 'utf8')
+    );
+    linked(false);
+    copyFileSync(reference, local);
+    unlinkSync(resolved);
+    linked(false);
 
     // A readable relative path would otherwise silently bind to the checkout.
     const queue = join(r.cwd, 'SKILL.md');

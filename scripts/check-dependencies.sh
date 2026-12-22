@@ -439,7 +439,7 @@ normalize_plan() {
   # region worker
   ($1=="skill" && $2~/^(implement|review|refine)-issue-queue$/) ||
   ($1=="file" && ($3~/\/worker-guard\.py$/ ||
-    ($3~/\/REFERENCE\.md$/ && $2~/^(implement-issue|refine-issue|supervise-repo|maintain-repo|design-brand)$/))) {
+    ($3~/\/REFERENCE\.md$/ && $2~/^((implement|review|refine)-issue|supervise-repo|maintain-repo|design-brand)$/))) {
     marker = $3~/\.py$/ ? "# worker-preflight: task-v2" : "<!-- worker-preflight: task-v2 -->"
     current=0
     while ((ok=getline line < $3)>0) {

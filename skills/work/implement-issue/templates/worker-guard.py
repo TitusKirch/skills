@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # worker-preflight: task-v2
-"""Deny new worker starts for this clone. Nothing here authorizes a launch."""
+"""Clone restrictions. Never grants permission."""
 import datetime as dt
 import fcntl
 import json
@@ -85,6 +85,10 @@ def apply(common, folder, cmd, args):
     if cmd == "preflight":
         cmd = "check"
         args, runs, until = preflight(args)
+    if cmd == "check":
+        # Legacy callers skip preflight.
+        for path in {__file__, os.path.realpath(__file__)}:
+            check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "REFERENCE.md"))
     fcntl.flock(folder, fcntl.LOCK_EX)
     now = int(time.time())
     rules = [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]
@@ -119,15 +123,22 @@ def covers(scope, value):
     return isinstance(scope, list) and value in scope and "-" not in scope and all(map(token, scope))
 
 
+def check_recipe(path):
+    require(type(path) is str and os.path.isabs(path) and os.path.isfile(path))
+    with open(path, "rb") as src:
+        prefixes = (b"<!-- worker-preflight:", b"# worker-preflight:")
+        marker = next((s for s in src if s.startswith(prefixes)), b"")
+        if marker.rstrip(b"\r\n") != b"<!-- worker-preflight: task-v2 -->":
+            sys.exit("Hold: incompatible worker recipe.")
+
+
 def preflight(args):
-    # Only the coordinator supplies fresh, private proof.
+    # Private proof from coordinator.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
     callers = p["callers"]
     require(type(callers) is list and callers)
     for path in callers:
-        require(type(path) is str and os.path.isabs(path) and os.path.isfile(path))
-        with open(path, "rb") as recipe:
-            require(any(line.rstrip(b"\r\n") == b"<!-- worker-preflight: task-v2 -->" for line in recipe))
+        check_recipe(path)
     task, issue, run, attempt, cwd, hc, use, *argv = args
     require(attempt not in (task, run))
     require(all(token(s) and s != "-" for s in (task, issue, run, attempt, use)))

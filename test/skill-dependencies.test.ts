@@ -38,6 +38,39 @@ function linkEntries(install: string, name: string, source: string) {
   return path;
 }
 
+test('a guard-only upgrade holds the legacy design fallback without help from the checker', (t) => {
+  const install = installation(t);
+  const skill = copy(install, 'docs', 'design-brand');
+  assert.equal(existsSync(join(install, 'implement-issue')), false);
+  const cwd = join(install, 'clone');
+  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
+  const guard = join(skill, 'templates/worker-guard.py');
+  const call = (...args: string[]) =>
+    spawnSync('python3', ['-I', guard, ...args], { cwd, encoding: 'utf8' });
+  const target = ['codex', 'model', 'issue'];
+  const reference = join(skill, 'REFERENCE.md');
+  const current = readFileSync(reference, 'utf8');
+  // The old checker accepts the binding and the fallback checks only run and attempt.
+  writeFileSync(reference, '# Legacy fallback\n');
+  const rule = call('restrict', ...target, 'task', '-', '--operator');
+  assert.equal(rule.status, 0, rule.stderr);
+  assert.deepEqual(JSON.parse(call('status').stdout).rules, [
+    JSON.parse(rule.stdout)
+  ]);
+  for (const id of ['run', 'attempt']) {
+    const held = call('check', ...target, id);
+    assert.equal(held.status, 1, id);
+    assert.match(held.stderr, /^Hold:/);
+    assert.equal(held.stdout, '');
+  }
+  assert.equal(
+    call('revoke', JSON.parse(rule.stdout).id, '--operator').status,
+    0
+  );
+  writeFileSync(reference, current);
+  assert.equal(call('check', ...target, 'run').status, 0);
+});
+
 test('design fallback needs a matching local recipe even without implement-issue', (t) => {
   const skill = copy(installation(t), 'docs', 'design-brand');
   assert.equal(existsSync(join(skill, '../implement-issue')), false);
@@ -79,6 +112,7 @@ for (const variant of ['standalone', 'shared'] as const) {
   for (const [category, caller, requiredWorker] of [
     ['work', 'implement-issue-queue', 'implement-issue'],
     ['work', 'review-issue-queue', 'implement-issue'],
+    ['work', 'review-issue', 'implement-issue'],
     ['work', 'refine-issue-queue', 'refine-issue'],
     ['work', 'refine-issue'],
     ['work', 'supervise-repo'],
@@ -120,6 +154,19 @@ for (const variant of ['standalone', 'shared'] as const) {
       assert.equal(ready.status, 0, ready.stderr);
       for (const file of [join(provider, 'REFERENCE.md'), guard]) {
         assert.ok(ready.stdout.includes(`\t${realpathSync(file)}\t`));
+      }
+      if (caller === 'review-issue') {
+        const guide = join(consumer, 'REFERENCE.md');
+        const live = readFileSync(guide, 'utf8');
+        assert.ok(ready.stdout.includes('\t' + realpathSync(guide) + '\t'));
+        writeFileSync(
+          guide,
+          live.replace(/^<!-- worker-preflight: task-v2 -->\n/m, '')
+        );
+        const stale = preflight(consumer);
+        assert.equal(stale.status, 1);
+        assert.match(stale.stderr, /incompatible worker guard/);
+        writeFileSync(guide, live);
       }
       const recheck = [...args, '--recheck', ready.stdout.trimEnd()];
       assert.equal(preflight(consumer, ...recheck).status, 0);

@@ -776,7 +776,10 @@ describe('the Herdr launch in implement-issue', () => {
   it('reuses one task across arrivals, nested retries, consensus and resumed reviews on either included client', () => {
     const callers: Record<string, string[]> = {
       implement: ['work/implement-issue-queue/SKILL.md'],
-      review: ['work/review-issue-queue/SKILL.md'],
+      review: [
+        'work/review-issue-queue/SKILL.md',
+        'work/review-issue/REFERENCE.md'
+      ],
       refine: [
         'work/refine-issue-queue/SKILL.md',
         'work/refine-issue/REFERENCE.md'
@@ -830,7 +833,10 @@ describe('the Herdr launch in implement-issue', () => {
             name: group + '-' + issue + '-' + id,
             dispatch
           },
-          callers[use]!.map((path) => join(ROOT, 'skills', path))
+          (group === 'review'
+            ? ['work/review-issue/REFERENCE.md']
+            : callers[use]!
+          ).map((path) => join(ROOT, 'skills', path))
         );
         pass(result);
         const child = JSON.parse(result.stdout);

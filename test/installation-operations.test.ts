@@ -1032,7 +1032,10 @@ for (const change of ['upgrade', 'downgrade']) {
     const replacement = join(root, 'replacement');
     copyStandalone('work/' + worker, join(replacement, worker));
     const older = change === 'upgrade' ? source : replacement;
-    if (older === source) beforeTaskPreflight(join(source, queue, 'SKILL.md'));
+    if (older === source) {
+      beforeTaskPreflight(join(source, queue, 'SKILL.md'));
+      beforeTaskPreflight(join(source, 'review-issue', 'REFERENCE.md'));
+    }
     beforeTaskPreflight(join(older, worker, 'REFERENCE.md'));
     beforeTaskPreflight(join(older, worker, 'templates/worker-guard.py'));
 
@@ -1044,7 +1047,7 @@ for (const change of ['upgrade', 'downgrade']) {
     const report = status(1, ...install, worker, '--source', replacement);
     assert.match(
       report,
-      /review-issue-queue -> implement-issue.*incompatible worker guard/
+      /review-issue -> implement-issue.*incompatible worker guard/
     );
     assert.equal(readlinkSync(join(scope, worker)), active);
     assert.equal(status(0, ...doctor), healthy);

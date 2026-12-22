@@ -1,5 +1,7 @@
 # review-issue / review-issue-queue — Reference
 
+<!-- worker-preflight: task-v2 -->
+
 Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same config, tracker recipes and [verified destination](#the-forge-and-its-host) as implementation. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
@@ -32,7 +34,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 - Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
 - `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
 
-Require a fresh, independent read-only reviewer. Follow **Worker effort** and **Launching a worker** in `implement-issue` for delegated reviews, including retries.
+Require a fresh independent read-only reviewer. For delegation follow **Worker effort** and **Launching a worker** in `implement-issue`. Bind this reference for direct, queued and retried starts. Require `task-v2` throughout.
 
 <skills-config>
 
