@@ -68,13 +68,13 @@ Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry.
 
 ## Rounds
 
-**Reconcile before dispatch.** On startup, restart, worker events or bounded waits, `task continue` the original ID. Read queue and issue locks, starts, tracker states, decisions and exact PR heads. Match signals to the issue, run and revision. Refresh stale, repeated or lost signals without a new charge. Keep uncertain starts reserved. Defer affected work if evidence is incomplete.
+**Reconcile before dispatch.** On startup, restart, worker events or wakes, `task continue` the original ID. Match locks, starts, tracker state, decisions and exact PR heads to issue, run and revision. Reread stale, repeated or lost signals without charging. Keep uncertain starts reserved and defer incomplete evidence.
 
-**Apply live eligibility.** Recheck holds, filters, decisions and actual dependencies with the queue recipes. A tracking-only parent gets no implementation. Approved children can start independently of the parent. Outstanding prerequisites require confirmed landing or verified native stack eligibility. Skip refinement awaiting a write or answer until the title or body changes. A confirmed PR handoff can feed review immediately. A changes-requested verdict feeds ordinary rework and fresh independent review within the same limits. Acceptance ends review. With explicit merge-through-dev authority, forward the accepted revision to the authorized protected landing workflow as it becomes eligible. Keep review and merge waits distinct and stop at earlier endpoints when requested.
+**Apply live eligibility.** Recheck holds, filters, decisions and dependencies via the queue recipes. Withhold tracking-only parents. Approved children can start independently. Require prerequisite landing or verified native stack eligibility. Pause refinement awaiting a write or answer until the brief changes. Current handoffs feed review. Changes requested feed rework and independent review within the same limits. Acceptance ends review and feeds protected landing only under explicit authority. Keep review and merge waits separate and honor earlier endpoints.
 
-**Grant starts in priority order.** With `work.parallel: true`, coordinate one owner per queue. Use Herdr if configured and grants and individual completions are supported. Queues keep eligibility, caps, claims, trees, gates and worker selection. Reserve shared places before grants, including survivors and check waits. Use one task admission per pass and relay handoffs promptly.
+**Grant starts in priority order.** In parallel, coordinate one owner per queue. Use Herdr if configured with grants and individual completions. Queues keep eligibility, caps, claims, trees, gates and worker selection. Reserve shared places including survivors and check waits, charge once per pass and relay handoffs promptly.
 
-Follow **Rolling admission** in implement's REFERENCE. Use qualified refs, one row per active issue, and `stage` on candidates. Use `slots: 2` for consensus. Recover grant weight and worker IDs through restart and cleanup. Suspend grants on uncertain occupancy. Filter authorized work, set `scope: null` and set `cap` to counted attempts plus one only if another start is allowed. Pass the shared ceiling, queue waits and stop reason.
+Follow **Rolling admission** in implement's REFERENCE. Use qualified refs, one row per active issue, candidate `stage` and `slots: 2` for consensus. Recover weights and worker IDs through restart and cleanup. Suspend grants on uncertain occupancy. Filter authorized work, set `scope: null` and set `cap` to counted attempts plus one only if another start is allowed. Pass the ceiling, waits and stop reason.
 
 ```sh
 # coordinate-next:begin
@@ -85,9 +85,32 @@ printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
 # coordinate-next:end
 ```
 
-**Serial mode.** With parallel off, one slot or no safe overlap, run drains in review, implement, refine order. Defer a consensus pass if two slots cannot fit. Another round needs reachable work and progress (a changed state or first visit at its station). Refine in the first round and while it reports `work remaining`.
+**Serial mode.** With parallel off, one slot or unsafe overlap, run review, implement, refine in order. Consensus needs two slots. Repeat only with reachable work and a state change or first station visit. Refine in round one, then on `work remaining`.
 
-**Refill or stop.** A completion or handoff prompts fresh selection. Wait for a worker or bounded capacity wake when no grant fits. `work remaining` permits another drain with the same task. Follow `backpressure` to its counterpart, or treat it as quiet when nobody feeds it. `quiescent`, preview and refusal yield no starts. `exhausted` ends that stage, or all stages for a shared ceiling. End when no eligible dispatch or active work remains. Report each wait and what releases it. On a user stop or whole-run failure, stop grants, propagate the stop to active queues and reconcile in-flight actions before reporting. Preserve uncertain ownership and evidence for restart. Keep closing and upkeep behind the queue phase and skip them on a whole-run stop.
+**Refill or stop.** Reselect on completion or handoff. Wait for a worker or bounded capacity wake when no grant fits. Repeat on `work remaining`. Follow `backpressure` to its counterpart, or treat it as quiet without a feeder. Quiet, preview and refusal yield no starts. Exhaustion stops its stage, or all stages for a shared ceiling. End when eligible and active work are gone. Report waits and clearing events. On a user stop or whole-run failure, stop grants, notify active queues and reconcile actions before reporting. Preserve uncertain ownership and restart evidence. Close and run upkeep only after queues settle and skip both on whole-run stops.
+
+### Review after a handoff
+
+Before quiet, after handoff and on authorized resume, reread tracker state and heads. Require the active task, its review scope and a confirmed handoff from its implementation admission. Check its tracker transition and live head against the owner's evidence. Report missing authority, reuse active reviewers and defer uncertain ownership. Compare the latest verdict with the handoff so later same-head handoffs can reopen review. Check effort.
+
+```sh
+# review-handoff:begin
+[ "$taskActive" = yes ] && [ "$reviewInScope" = yes ] &&
+  [ "$handoffTask" = "$task" ] && [ -n "$implementationAdmission" ] &&
+  [ "$lifecycle" = awaitingReview ] && [ "$held" = no ] &&
+  [ "$head" = "$publishedHead" ] && [ "$verdictCoversHandoff" = no ] || exit 3
+for lock in review "review:$ref"; do
+  sh "$skill/templates/worklock.sh" judge "$lock" >&2 || exit
+done
+ledger=$(sh "$skill/templates/work-loop.sh" task continue "$task") || exit
+printf '%s\n' "$ledger" | jq -ce --arg issue "$issue" '
+  .state = (if any(.outstanding[]; .stage == "review" and .item == $issue) then "outstanding"
+    elif .remaining == 0 or .stages.review.remaining == 0 then "exhausted"
+    else "eligible" end)'
+# review-handoff:end
+```
+
+On `eligible`, schedule the normal review queue with the same task, limits and exact handoffs. Use Rolling admission for capacity, charge and settlement. End quiet drains normally. A later handoff or authorized resume can start a fresh review drain without persistent clients or an optional launcher. Record handoff, first eligible scheduling and start times per head. Mark unknowns.
 
 ### Pending decisions
 
@@ -97,7 +120,7 @@ Use the existing handoff to carry the decision record, including the ID, options
 
 ### A loop another session holds
 
-A held drain lock, or held tree lock in sequential implementation, returns control at once. Run other loops first. Wait only when that lock is all that remains, one blocking call per turn using `work.loop.maxWait`:
+Run other loops before waiting on a held drain lock or sequential implementation tree lock. Use one blocking call per turn with `work.loop.maxWait`.
 
 ```sh
 # loop-wait:begin
@@ -118,7 +141,7 @@ printf '%s\n' "$said"
 
 - **Released** → start a round.
 - **Still held** → its holder is alive: call again, however long it takes.
-- **Orphaned** → nobody re-stamped it for `work.lock.staleAfter`. The loop is left out of this run, and the report carries the lock's path, owner, age and the removal command the script printed. Removing it is a person's call.
+- **Orphaned** → skip the loop. Report the lock path, owner, age and removal command. A person decides whether to remove it.
 
 ### The upkeep holds the tree lock
 

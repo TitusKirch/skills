@@ -70,7 +70,7 @@ With shared parallel capacity and individual completion events, call the queues 
 
 For a named decision, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
 
-Settle active work before closing or upkeep. On a user stop or whole-run failure, follow the stop through the [report](REFERENCE.md#the-report).
+Reconcile [review handoffs](REFERENCE.md#review-after-a-handoff). Settle active work before closing or upkeep. On a user stop or whole-run failure, follow the stop through the [report](REFERENCE.md#the-report).
 
 ### 4. Close accepted issues — only where the repo says so
 
