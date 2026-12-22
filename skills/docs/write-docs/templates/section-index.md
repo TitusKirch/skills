@@ -3,6 +3,8 @@ title: '{Section title}'
 description: '{One line — what this section covers.}'
 ---
 
+<!-- Portable section index. Use verified site navigation for Duxt. -->
+
 # {Section title}
 
 {One short paragraph framing the section.}
