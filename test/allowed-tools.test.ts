@@ -568,6 +568,7 @@ const READ_ONLY = [
   'repo/verify-behavior',
   'work/report-loop',
   'work/supervise-repo',
+  'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox'
 ];

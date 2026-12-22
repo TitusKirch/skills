@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempDisposableSync,
+  realpathSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ROOT } from '../helpers.ts';
+
+export const program = join(
+  ROOT,
+  'skills/work/supervise-workspace/templates/workspace.py'
+);
+export const used = { starts: 0, seconds: 0, upkeep: 0 };
+export const limits = { starts: 10, seconds: 14400 };
+export function world(names = ['work']) {
+  const tmp = mkdtempDisposableSync(join(tmpdir(), 'workspace '));
+  const home = realpathSync(tmp.path),
+    cwd = join(home, 'roots'),
+    bin = join(home, 'bin');
+  mkdirSync(cwd);
+  mkdirSync(bin);
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_STATE_HOME: join(home, 'state'),
+    PATH: bin + ':' + process.env.PATH,
+    GIT_CONFIG_NOSYSTEM: '1'
+  };
+  const rows = names.map((repo) => {
+    const localPath = join(cwd, repo);
+    mkdirSync(localPath);
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: localPath, env });
+    git('init', '-qb', 'dev');
+    git('remote', 'add', 'origin', `git@github.com:team/${repo}.git`);
+    return { forge: 'github', owner: 'team', repo, localPath };
+  });
+  const provider = join(home, 'SKILL.md');
+  writeFileSync(
+    provider,
+    '---\nname: forgemap\ndescription: Find repositories.\n---\nUse the CLI.\n'
+  );
+  writeFileSync(
+    join(bin, 'forgemap'),
+    '#!/bin/sh\nprintf "%s\\n" "$ROWS"\nexit "$CODE"\n',
+    { mode: 0o700 }
+  );
+  function list(code = 0) {
+    const r = spawnSync('forgemap', ['list', '--format', 'json'], {
+      encoding: 'utf8',
+      cwd,
+      env: { ...env, ROWS: JSON.stringify(rows), CODE: String(code) }
+    });
+    return {
+      status: r.status,
+      complete: r.status === 0,
+      rows: JSON.parse(r.stdout)
+    };
+  }
+  const source = {
+    plan: `external\tforgemap\t${provider}\tchecked\tsupervise-workspace -> forgemap\t-`,
+    config: 'verified configuration',
+    hosts: { github: ['github.com'] },
+    listing: list(),
+    tags: Object.fromEntries(
+      rows.map(({ localPath: path }) => [
+        path,
+        { status: 0, path, frozen: false }
+      ])
+    )
+  };
+  const until = Math.floor(Date.now() / 1000) + 3600;
+  const pre = rows.map(({ repo }) => ({
+    v: 1,
+    repo: 'github:team/' + repo,
+    destination: 'd'.repeat(64),
+    binding: 'b'.repeat(64),
+    tracker: 'local',
+    participates: true,
+    limits,
+    used,
+    sources: { review: 0, implement: 1, refine: 0, handoffs: 0, pending: 0 },
+    approvals: 0,
+    blockers: [],
+    evidence: ['live'],
+    outcome: 'start',
+    reason: 'work waiting',
+    next: 'implement'
+  }));
+  const client = {
+    provider: 'codex',
+    model: 'included',
+    effort: 'medium',
+    billing: 'subscription'
+  };
+  const choices = rows.map(({ localPath }, i) => ({
+    path: localPath,
+    selection: 'include',
+    actions: ['implement'],
+    clients: [client],
+    merges: [],
+    pre: pre[i]
+  }));
+  const preview = { source, choices, until, core: 'core1' };
+  function call(cmd: string, input: unknown, expected = true, dir = cwd) {
+    const r = spawnSync('python3', ['-I', program, cmd], {
+      env,
+      cwd: dir,
+      input: JSON.stringify(input),
+      encoding: 'utf8'
+    });
+    if (!expected) {
+      assert.notEqual(r.status, 0, cmd + ' ' + r.stdout);
+      assert.equal(r.stdout, '');
+      return r.stderr;
+    }
+    assert.equal(r.status, 0, cmd + ' ' + r.stderr);
+    return JSON.parse(r.stdout);
+  }
+  function confirm() {
+    const { token } = call('preview', preview);
+    const { run } = call('confirm', {
+      ...preview,
+      token,
+      operator: true,
+      authority: 'approved scope'
+    });
+    return { run, core: 'core1', authority: 'approved scope' };
+  }
+  function dispatch(auth: object, i = 0) {
+    return {
+      ...auth,
+      source,
+      pre: pre[i],
+      repo: pre[i]!.repo,
+      launcher: 't1',
+      reconciled: true,
+      client
+    };
+  }
+  return {
+    cwd,
+    home,
+    env,
+    bin,
+    provider,
+    rows,
+    source,
+    list,
+    pre,
+    choices,
+    preview,
+    call,
+    confirm,
+    dispatch,
+    client,
+    [Symbol.dispose]() {
+      tmp[Symbol.dispose]();
+    }
+  };
+}
+
+export type Visit = {
+  workspace: string;
+  repo: string;
+  task: string;
+  supervisor: string;
+  path: string;
+  launcher: string;
+  deadline: number;
+  started: number;
+  kind: string;
+  name: string;
+  used: typeof used;
+};
+export function terminal(e: Visit) {
+  const persistent = e.kind === 'supervisor';
+  const receipt = {
+    core: 'core1',
+    run: e.supervisor,
+    name: e.name,
+    issue: e.task,
+    address: 't23',
+    created_ms: e.started * 1000 + 120,
+    launcher: e.launcher,
+    persistent
+  };
+  const terminal = {
+    address: receipt.address,
+    created_ms: receipt.created_ms,
+    labels: { issue: e.task, run: e.supervisor },
+    parent: e.launcher,
+    cwd: e.path,
+    name: e.name,
+    state: 'finished',
+    die_with_parent: !persistent,
+    finished_ms: receipt.created_ms + 500
+  };
+  return { receipt, terminal };
+}
+export function completion(e: Visit, over: object = {}) {
+  const { terminal: ended } = terminal(e);
+  const { repo, workspace, supervisor, task } = e;
+  const result = {
+    repo,
+    workspace,
+    supervisor,
+    task,
+    v: 1,
+    complete: true,
+    outcome: 'quiet',
+    reason: 'complete',
+    decisions: [],
+    evidence: ['receipt'],
+    remaining: [],
+    active: [],
+    unresolved: [],
+    accepted: [],
+    merged: [],
+    queued: [],
+    unpublished: [],
+    approvals: 0,
+    used: { ...e.used, starts: e.used.starts + 1, seconds: e.used.seconds + 1 },
+    ...over
+  };
+  return {
+    terminal: ended,
+    supervisor: e.supervisor,
+    reconciled: true,
+    workers: [],
+    locks: [],
+    charges: [],
+    result
+  };
+}

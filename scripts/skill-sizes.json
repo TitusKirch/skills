@@ -155,8 +155,12 @@
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 7111,
-      "markdown": 36248
+      "skillMd": 7541,
+      "markdown": 41233
+    },
+    "work/supervise-workspace": {
+      "skillMd": 2716,
+      "markdown": 18008
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -211,12 +215,12 @@
       "markdown": 8777
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 6072,
-      "markdown": 45709
+      "skillMd": 6178,
+      "markdown": 45983
     },
     "meta/validate-skills": {
-      "skillMd": 17239,
-      "markdown": 52773
+      "skillMd": 16983,
+      "markdown": 51628
     }
   }
 }

@@ -115,6 +115,37 @@ describe('a run reports, writes, and then has nothing left to do', () => {
     );
   });
 
+  test('only workspace discovery can require a named external skill', () => {
+    const { root } = open();
+    const workspace = join(root, 'skills/work/supervise-workspace');
+    mkdirSync(workspace);
+    const entry = join(workspace, 'SKILL.md');
+    const header =
+      '---\nname: supervise-workspace\ndescription: Check a workspace.\n---\n';
+    const required = '**Required** `forgemap`';
+    writeFileSync(entry, header + required);
+    assert.equal(main(['--write'], root).code, 0);
+    const manifest = readFileSync(join(workspace, 'dependencies.tsv'), 'utf8');
+    assert.match(manifest, /^required-external\tforgemap$/m);
+    assert.doesNotMatch(manifest, /^required\t/m);
+    assert.ok(existsSync(join(workspace, 'templates/check-dependencies.sh')));
+
+    for (const invalid of ['**Required** `another`', required + ' via `key`']) {
+      writeFileSync(entry, header + invalid);
+      assert.throws(
+        () => main(['--check-tree'], root),
+        /invalid required skill/
+      );
+    }
+    writeFileSync(entry, header + required);
+    const other = join(root, 'skills/repo/beta/SKILL.md');
+    writeFileSync(other, readFileSync(other, 'utf8') + '\n' + required);
+    assert.throws(
+      () => main(['--check-tree'], root),
+      /beta: invalid required skill forgemap/
+    );
+  });
+
   test('--write fixes them and says which', () => {
     const { root } = open();
     const run = main(['--write'], root);

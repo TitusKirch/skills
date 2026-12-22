@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# workspace-visit: 1
 """Private local tracker. Only the coordinating clone supplies Git identity."""
 import fcntl
 import hashlib
@@ -266,6 +267,7 @@ class Project:
         head = seal([pin, obj])
         mark = decode(read(self.pin, True)) if present(self.pin) else {"head": seal([pin, None])}
         if "next" in mark:
+            need(not os.getenv("TITUSKIRCH_PROJECT_READ_ONLY"), "reconcile pending binding switch")
             # The switch was durable. Only finish from its exact predecessor
             # or verified replacement, even if a revocation was interrupted.
             need((not hasattr(self, "head") or mark == switch) and

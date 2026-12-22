@@ -56,6 +56,8 @@ const SLOW: Record<string, string> = {
   'work-loop-landing': 'lands work across real remotes',
   'work-loop-recipes': 'runs every work-loop command in fresh shells',
   worklock: 'waits for locks to be contended and to expire',
+  'workspace-mixed':
+    'replays five repository preflights, real supervisor locks and four task visits',
   'worktree-cleanup': 'removes linked worktrees in every state'
 };
 

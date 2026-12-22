@@ -16,6 +16,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[review-issue-queue](./review-issue-queue/SKILL.md)** — Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.
 - **[solve-problem](./solve-problem/SKILL.md)** — Explore alternatives, execute a plan and verify the whole outcome.
 - **[supervise-repo](./supervise-repo/SKILL.md)** — Runs the work queues, any authorized dev delivery and due upkeep.
+- **[supervise-workspace](./supervise-workspace/SKILL.md)** — Gives selected repositories one turn each, then resumes unfinished work in order.
 - **[tldr](./tldr/SKILL.md)** — Summarises the last answer, the task just finished, or the whole session into a fixed section order.
 - **[triage-inbox](./triage-inbox/SKILL.md)** — Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.
 

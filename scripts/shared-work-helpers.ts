@@ -20,25 +20,52 @@ export type Helper = keyof typeof helperSources;
 
 // Bind launch protocols in standalone and shared checkers alike, including
 // optional providers. The installer inspects every skill in the selected scope.
-export function checksWorkers(manifest: string) {
-  return /^(?:skill|required|optional|candidate)\t(?:[^\t\n]+\t)?(?:(?:implement|review|refine)-issue(?:-queue)?|maintain-repo|supervise-repo|design-brand|tituskirch-skills-setup)(?:\t|$)/m.test(
-    manifest
-  );
+export function checkerRuntime(
+  source: string,
+  manifest: string,
+  dispatch: boolean
+) {
+  const worker =
+    /^(?:skill|required|optional|candidate)\t(?:[^\t\n]+\t)?(?:(?:implement|review|refine)-issue(?:-queue)?|maintain-repo|supervise-(?:repo|workspace)|design-brand|tituskirch-skills-setup)(?:\t|$)/m.test(
+      manifest
+    );
+  const installer = /^skill\ttituskirch-skills-setup$/m.test(manifest);
+  const optional = /^optional\t/m.test(manifest);
+  // A leaf rejects call rows in its manifest. Its one visit cannot bind
+  // competing providers, and it has no sibling graph to walk or normalize.
+  const closure =
+    worker || optional || /^required(?:-external)?\t/m.test(manifest);
+  return selectRuntime(source, {
+    dispatch,
+    cleanup: /^core\tworklock\t/m.test(manifest),
+    guard: /^core\t(work-loop|worklock)\t/m.test(manifest),
+    installer,
+    visit: installer || /^skill\tsupervise-(?:repo|workspace)$/m.test(manifest),
+    closure,
+    worker,
+    external: installer || /^required-external\t/m.test(manifest),
+    optional
+  });
 }
 
 export function selectRuntime(
   source: string,
   sections: {
     dispatch: boolean;
+    cleanup?: boolean;
+    guard?: boolean;
     installer?: boolean;
+    visit?: boolean;
+    closure?: boolean;
+    external?: boolean;
     worker?: boolean;
     optional?: boolean;
   }
-) {
+): string {
   const runtime = source.replace(
-    /^[ \t]*# region (dispatch|installer|worker|optional)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
+    /^[ \t]*# region (dispatch|installer|worker|optional|external|cleanup|guard|closure|visit)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
     (_, section: keyof typeof sections, body: string) =>
-      sections[section] ? body : ''
+      sections[section] ? selectRuntime(body, sections) : ''
   );
   if (/^[ \t]*# (?:end)?region /m.test(runtime))
     throw new Error('Unmatched installed runtime section');
@@ -96,13 +123,10 @@ export function copyStandaloneSkill(
     writeFileSync(join(target, 'dependencies.tsv'), rows);
     writeFileSync(
       join(target, 'templates/check-dependencies.sh'),
-      selectRuntime(
+      checkerRuntime(
         readFileSync(join(paths.root, 'scripts/check-dependencies.sh'), 'utf8'),
-        {
-          dispatch: false,
-          worker: checksWorkers(rows),
-          optional: /^optional\t/m.test(rows)
-        }
+        rows,
+        false
       )
     );
   }

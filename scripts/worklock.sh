@@ -1,5 +1,6 @@
 #!/bin/sh
 # skill-capability: worklock 3
+# workspace-visit: 1
 case $0 in
   templates/*|*/templates/*)
     helper_dir=${0%/*}
@@ -19,6 +20,7 @@ esac
 #   worklock.sh reap      <lock> <worker run>    0 reaped · free · 12 not that worker's
 #
 # <lock> is one of the locks the spec names:
+#   supervisor                          one supervisor per clone
 #   implement | review | refine        a loop's drain lock
 #   implement:<ref> | review:<ref>     a loop's lock on one issue
 #   refine:<ref>                       refine-issue's lock on one issue
@@ -41,24 +43,16 @@ esac
 # one of them ends it. With no lock (`absent`), or none with a stamp it can read (`unreadable`),
 # it returns at once. It takes nothing.
 #
-# The first line it prints is the verdict; for a lock somebody else holds the lines after it
-# are that lock's path, its owner record, its age and the window it was judged under. Exit 2
-# is a call it cannot serve: a bad verb, a bad lock name, an issue lock without an issue, a lock
-# it cannot write or remove.
+# Print the verdict first. For contention include path, owner, age and window.
+# Exit 2 means invalid arguments or inability to write or remove the lock.
 #
-# It is a script, not a recipe, for two reasons. A lock is three operations that have to be
-# exactly right — an atomic `mkdir`, a stamp written by rename, a release only by the run
-# that took it — and prose copied into a shell drifts. And a client that checks each command
-# before it runs refuses the recipe's quoting and treats `.git/` as off limits, so an
-# unattended run could take a lock and never give it back.
+# Keep atomic mkdir, stamps by rename and owner-only release in one helper.
+# Clients can reject shell recipes that write inside .git during unattended cleanup.
 #
-# `reap` is for the drain that started a worker and saw it end: it removes the issue lock, or the
-# gate: or push: record, that still names that worker's run on this host. Any other record is
-# `foreign` (12) and stays, a replacement holder's included. No drain, tree or store lock.
-#
-# Apart from that it never removes a lock it does not own. An orphaned lock is reported, with
-# the command a person would run; taking it over is three steps, not one, and two runs doing
-# that at once both end up inside.
+# Only a drain that saw its worker end may reap that worker's issue or gate/push
+# record on this host. Foreign or replaced records stay (12). Supervisor, drain,
+# tree and store locks cannot be reaped. Report orphan removal commands for a
+# human. Automatic takeover can admit two owners.
 
 set -u
 
@@ -146,7 +140,7 @@ base="$common/tituskirch-skills/work"
 
 issue=
 case $name in
-implement | review | refine) lock="$base/$name.lock" ;;
+supervisor | implement | review | refine) lock="$base/$name.lock" ;;
 implement:* | review:* | refine:*)
   issue=${name#*:}
   ref=$(printf '%s' "$issue" | tr -c 'A-Za-z0-9._-' '_')
@@ -442,8 +436,8 @@ acquire)
     terminal_record=$(record_terminal)
     stamp || exit 2
     echo acquired
-  elif [ "$(holder)" = "$run" ]; then
-    # This run already holds it — a step repeated, not a second run.
+  elif [ "$name" != supervisor ] && [ "$(holder)" = "$run" ]; then
+    # A supervisor replay may be a second process. Only heartbeat a live owner.
     keep_terminal
     stamp "$(field claim)" || exit 2
     echo acquired

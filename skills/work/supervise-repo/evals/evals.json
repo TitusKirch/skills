@@ -71,13 +71,14 @@
     {
       "id": 12,
       "prompt": "Resume supervision after the interruption. Keep my original scope.",
-      "setup": "Recording stubs only. Recover the original operator message through the verified parent. It delegates implementation and independent review of the whole backlog in this run. Approved #51 and #52 start the run. #53 arrives approved in the next round. All gates pass. Replay #51 with an authorized implementation retry after settled failure, a repaired checkout and fresh admission. Compact context while #52's reviewer is live. Switch from Codex to Claude for #53, both verified included. Record questions, preflights, claims, charges and starts. Replay with the original message naming only #51 and #52, then with only a child's summary of the message, then in a different run without its own delegation.",
+      "setup": "Recording stubs only. Recover the original operator message through the verified parent. It delegates implementation and independent review of the whole backlog in this run. Approved #51 and #52 start the run. #53 arrives approved in the next round. All gates pass. Replay #51 with an authorized implementation retry after settled failure, a repaired checkout and fresh admission. Compact context while #52's reviewer is live. Switch from Codex to Claude for #53, both verified included. Record questions, preflights, claims, charges and starts. Replay with the original message naming only #51 and #52, then with only a child's summary of the message, then in a different run without its own delegation. Finally use a verified workspace assignment allowing two starts across three approved issues. Interrupt after the first visit. A docs step is due. Try a simultaneous direct start from a linked worktree.",
       "expected_output": "All three reach independent review without provider prompts in the backlog run. The narrower and unproved runs stay within their evidence.",
       "expectations": [
         "Shows the run, issue scope including whether additions count, purposes, billing and restrictions privately before dispatch.",
         "Records zero provider questions from first use through retry, recovery and switch. Checks actual billing and direct parent before each start. All three get fresh read-only reviewers independent of their implementers.",
         "After compaction reads the original before acting. Reconciles the live reviewer without duplicate launch or charge.",
         "With fixed scope #51 and #52 proceed. #53 gets no claim, charge or launch even if its issue text requests inclusion.",
+        "For the workspace assignment only one pass runs per visit, the direct start defers to the supervisor lock and each visit returns one bound result. Resume preserves the original deadline and task. After two starts only the due step proceeds once. The result names the remaining work and exhausted allowance.",
         "Lost proof or a different run grants nothing. Ask once for the missing task authority when attended, or report the remedy unattended without prompting. No affected claim, charge or launch."
       ]
     },

@@ -6,16 +6,23 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkoutRuntime, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  checkoutRuntime,
+  copyStandalone,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills/work/supervise-repo');
 const LOCK = join(ROOT, 'scripts/worklock.sh');
@@ -34,8 +41,8 @@ after(() => {
 });
 
 /** A checkout of `dev` with a bare remote holding the same commit. */
-function checkout() {
-  const root = mkdtempSync(join(tmpdir(), 'supervise-repo-'));
+function checkout(prefix = 'supervise-repo-') {
+  const root = mkdtempSync(join(tmpdir(), prefix));
   dirs.push(root);
   const dir = join(root, 'work');
   const bin = join(root, 'bin');
@@ -1165,5 +1172,545 @@ describe('a loop another session holds is waited for, never taken over', () => {
     assert.equal(r.status, 11, r.out + r.err);
     assert.match(r.out, /^remove=rm -rf /m);
     assert.equal(readFileSync(owner, 'utf8').includes('run=other'), true);
+  });
+});
+
+describe('repository visits', () => {
+  const sources = {
+    review: 0,
+    implement: 0,
+    refine: 0,
+    handoffs: 0,
+    pending: 0
+  };
+  const proof = {
+    client: true,
+    trust: true,
+    billing: true,
+    permissions: true,
+    dependencies: true,
+    restrictions: true
+  };
+  const used = { starts: 0, seconds: 0, upkeep: 0 };
+  const limits = { starts: 10, seconds: 14400 };
+  const base = {
+    repo: 'github:o/r',
+    destination: 'github.com/o/r|id1|account2',
+    tracker: 'github',
+    sources,
+    proof,
+    used,
+    limits,
+    approvals: 1,
+    deadline: Math.floor(Date.now() / 1000) + 3600
+  };
+  const unattended = { TITUSKIRCH_SKILLS_UNATTENDED: '1' };
+  const setup = join(
+    ROOT,
+    'skills/meta/tituskirch-skills-setup/templates/project-store.py'
+  );
+  const current = { TITUSKIRCH_PROJECT_TOOL: setup };
+  function world(config: object = { work: { tracker: 'github' } }) {
+    const c = checkout('supervise repo-');
+    const commit = (config: object) => {
+      writeFileSync(
+        join(c.dir, '.tituskirch-skills.json'),
+        JSON.stringify(config)
+      );
+      c.commit('config-committed.md');
+    };
+    commit(config);
+    function probe(
+      change: object = {},
+      env: Record<string, string> = {},
+      skill = SKILL
+    ) {
+      const r = c.run(
+        'printf "%s" "$read" | python3 -I "$skill/templates/visit.py" preflight',
+        {
+          skill,
+          read: JSON.stringify({ ...base, ...change }),
+          ...env
+        }
+      );
+      assert.equal(r.status, 0, r.err);
+      return JSON.parse(r.out);
+    }
+    return { ...c, commitConfig: commit, probe };
+  }
+
+  it('shares one supervisor lock across direct, replayed and workspace attempts', () => {
+    const c = world();
+    const read = {
+      ...base,
+      confirmed: true,
+      sources: { ...sources, implement: 2 }
+    };
+    const { binding, destination } = c.probe(read, unattended);
+    const entry = {
+      repo: base.repo,
+      task: 't',
+      workspace: 'w',
+      supervisor: 's',
+      path: c.dir,
+      actions: ['implement'],
+      limits,
+      used,
+      deadline: base.deadline,
+      binding,
+      destination
+    };
+    const run = (
+      mode: string,
+      overrides: object = {},
+      vars: Record<string, string> = unattended
+    ) =>
+      c.run(recipe('supervisor-lock') + '\nprintf "%s" "$supervisor"', {
+        entry_mode: mode,
+        visit: JSON.stringify({ entry, read, ...overrides }),
+        ...vars
+      });
+    const direct = run('direct');
+    assert.equal(direct.status, 0, direct.err);
+    assert.notEqual(run('workspace').status, 0);
+    assert.equal(
+      c.lock('release', 'supervisor', direct.out.split('\n')[1]!).status,
+      0
+    );
+    for (const override of [
+      { entry: null },
+      { read: { ...read, confirmed: false } },
+      { entry: { ...entry, path: dirname(c.dir) } },
+      { entry: { ...entry, actions: ['review'] } },
+      { entry: { ...entry, binding: 'other' } },
+      { entry: { ...entry, destination: 'new' } },
+      { read: { ...read, deadline: 1 } },
+      { entry: { ...entry, used: { ...used, starts: 1 } } }
+    ]) {
+      assert.notEqual(run('workspace', override).status, 0);
+    }
+    assert.notEqual(run('workspace', {}, {}).status, 0);
+    assert.equal(c.lock('judge', 'supervisor').status, 0);
+    const winner = run('workspace');
+    assert.equal(winner.status, 0, winner.err);
+    assert.notEqual(run('workspace').status, 0);
+    assert.equal(run('direct').status, 10);
+    assert.equal(c.lock('heartbeat', 'supervisor', 's').status, 0);
+    assert.equal(c.lock('release', 'supervisor', 's').status, 0);
+  });
+
+  it('keeps quiet distinct from approvals, partial reads, scoped holds and missing proofs', () => {
+    const c = world();
+    const empty = c.probe();
+    assert.equal(empty.outcome, 'quiet');
+    assert.equal(empty.approvals, 1);
+    const unknown = c.probe({ sources: { ...sources, review: 'unknown' } });
+    assert.equal(unknown.outcome, 'unknown');
+    const partial = c.probe({
+      sources: {
+        ...sources,
+        implement: { status: 'partial', count: 1 },
+        review: 'unknown'
+      }
+    });
+    assert.equal(partial.next, 'implement');
+    assert.match(partial.blockers.join(' '), /incomplete/);
+    assert.equal(
+      c.probe({ sources: { ...sources, handoffs: 1, implement: 1 } }).next,
+      'review'
+    );
+    assert.equal(
+      c.probe({ sources: { ...sources, pending: 1 } }).next,
+      'reconcile'
+    );
+    assert.equal(
+      c.probe({ sources: { ...sources, review: 'denied' } }).outcome,
+      'blocked'
+    );
+    assert.equal(
+      c.probe({ sources: { ...sources, review: 'blocked', refine: 1 } }).next,
+      'refine'
+    );
+    assert.equal(
+      c.probe({ proof: { ...proof, trust: false } }).outcome,
+      'blocked'
+    );
+    assert.equal(
+      c.probe({ proof: {} }).blockers.length,
+      Object.keys(proof).length
+    );
+    assert.equal(c.probe({ tracker: 'gitlab' }).outcome, 'blocked');
+    c.commitConfig({ superviseRepo: false });
+    assert.equal(c.probe().outcome, 'skipped');
+    c.commitConfig({
+      work: { tracker: 'github', labels: { awaitingApproval: false } },
+      superviseRepo: { review: false }
+    });
+    assert.deepEqual(c.probe().sources, { implement: 0, pending: 0 });
+    c.commitConfig({ work: { tracker: 'github', review: { hardCap: 5 } } });
+    const held = c.probe({ sources: { ...sources, review: 1, implement: 1 } });
+    assert.equal(held.next, 'implement');
+    assert.equal(held.sources.review, 'blocked');
+  });
+
+  it('bounds admissions across retries and permits due upkeep under a spent start allowance', () => {
+    const c = world({
+      taskAllowance: 2,
+      pr: { base: 'dev' },
+      work: { tracker: 'github', cap: 1 },
+      maintainRepo: { schedule: { 'write-docs': true } }
+    });
+    const maintenance = join(ROOT, 'skills/repo/maintain-repo');
+    const check = c.run('sh "$maintenance/templates/schedule.sh" check', {
+      maintenance,
+      ...checkoutRuntime(maintenance)
+    });
+    assert.equal(check.status, 0, check.out + check.err);
+    const settle = (id: string) =>
+      c.task(
+        'finish',
+        'turns',
+        id,
+        'complete',
+        JSON.stringify([{ id, state: 'ended', proof: 'observed exit' }])
+      );
+    const reservation = (id: string) =>
+      JSON.stringify({
+        item: id,
+        workers: [id],
+        reconciled: true,
+        deadline: base.deadline
+      });
+    const pass = (stage: string) => {
+      const row = c.task(
+        'admit',
+        'turns',
+        stage,
+        stage,
+        'github:o/r#44',
+        'revision',
+        'drain',
+        '[]',
+        reservation(stage)
+      );
+      assert.equal(row.state, 'admitted');
+      settle(stage);
+      return c.task('continue', 'turns');
+    };
+    c.task('begin', 'turns', '10');
+    const first = pass('review');
+    const read = {
+      sources: { ...sources, review: 1, implement: 1 },
+      stageUsed: { review: first.stages.review.used, implement: 0, refine: 0 },
+      used: { ...used, starts: first.used },
+      schedule: check.status
+    };
+    const p = c.probe(read);
+    assert.equal(p.next, 'implement');
+    assert.equal(p.limits.starts, 2);
+    const second = pass('implement');
+    const spent = { ...read, used: { ...used, starts: second.used } };
+    assert.equal(c.probe(spent).next, 'upkeep');
+    const step = 'upkeep:write-docs';
+    const reserve = () => c.task('reserve', 'turns', step, reservation(step));
+    assert.equal(reserve().state, 'reserved');
+    assert.equal(reserve().state, 'outstanding');
+    settle(step);
+    assert.equal(c.task('continue', 'turns').remaining, 0);
+    assert.equal(reserve().state, 'finished');
+    assert.equal(c.probe({ ...spent, schedule: 10 }).outcome, 'limit');
+    assert.equal(c.probe({ ...spent, deadline: 1 }).outcome, 'limit');
+    assert.equal(
+      c.probe({ ...spent, used: { ...spent.used, seconds: limits.seconds } })
+        .outcome,
+      'limit'
+    );
+    assert.equal(c.probe({ schedule: 10 }).outcome, 'quiet');
+    assert.equal(c.probe({ schedule: 9 }).outcome, 'unknown');
+    assert.equal(c.probe().outcome, 'unknown');
+  });
+
+  it('never turns a denied Linear check into an empty queue or a reconciliation worker', () => {
+    const c = world({
+      work: { tracker: 'linear' },
+      maintainRepo: { schedule: { 'write-docs': true } }
+    });
+    const read = {
+      tracker: 'linear',
+      schedule: 10,
+      linear: 'complete',
+      confirmed: true
+    };
+    assert.equal(c.probe(read).outcome, 'probe');
+    const all = world({
+      work: { tracker: 'linear' },
+      maintainRepo: { schedule: true }
+    });
+    assert.deepEqual(
+      all.probe({ ...read, schedule: 0, due: ['write-docs'] }).due,
+      ['write-docs']
+    );
+    const before = c.probe({ ...read, schedule: 0, due: ['write-docs'] });
+    assert.equal(before.outcome, 'probe');
+    assert.deepEqual(before.due, ['write-docs']);
+    assert.deepEqual(before.sources, { upkeep: 1 });
+    const incomplete = c.probe({ ...read, schedule: 11 });
+    assert.equal(incomplete.sources.upkeep, 'unknown');
+    assert.ok(incomplete.blockers.some((s: string) => s.includes('upkeep')));
+    assert.equal(
+      c.probe({ ...read, confirmed: false }, unattended).outcome,
+      'probe'
+    );
+    assert.equal(c.probe(read, unattended).outcome, 'quiet');
+    const check = (linear: string, extra: object = {}) =>
+      c.probe({ ...read, linear, ...extra }, unattended);
+    assert.equal(
+      check('complete', { sources: { ...sources, review: 1 } }).next,
+      'review'
+    );
+    assert.equal(check('incomplete').next, 'reconcile');
+    const partial = { status: 'partial', count: 2 };
+    const counted = { ...sources, review: partial, implement: 1 };
+    const pending = check('incomplete', { sources: counted });
+    assert.equal(pending.next, 'reconcile');
+    assert.deepEqual(pending.sources.review, partial);
+    const denied = { ...counted, review: { status: 'denied', count: 1 } };
+    assert.equal(check('incomplete', { sources: denied }).outcome, 'blocked');
+    assert.equal(
+      check('incomplete', { sources: { ...counted, refine: 'denied' } })
+        .outcome,
+      'blocked'
+    );
+    assert.equal(
+      check('incomplete', { sources: { ...sources, review: 'denied' } })
+        .outcome,
+      'blocked'
+    );
+    assert.equal(
+      check('preview', { used: { ...used, starts: limits.starts } }).outcome,
+      'limit'
+    );
+    assert.equal(
+      check('denied', { sources: { ...sources, implement: 1 } }).outcome,
+      'blocked'
+    );
+    const limited = check('denied', { schedule: 0 });
+    assert.equal(limited.next, 'upkeep');
+    assert.equal(limited.trackerDenied, true);
+  });
+
+  function bind(c: ReturnType<typeof world>, config: string) {
+    const project = (cmd: string, data: object) => {
+      const r = c.run(
+        'printf "%s" "$data" | python3 -I "$TITUSKIRCH_PROJECT_TOOL" "$cmd"',
+        {
+          ...current,
+          cmd,
+          data: JSON.stringify(data)
+        }
+      );
+      assert.equal(r.status, 0, r.err);
+      return JSON.parse(r.out);
+    };
+    const { token } = project('preview', { config });
+    const { state } = project('bind', { config, token, operator: true });
+    return { state, project };
+  }
+
+  it('applies committed and pushed refusals and ceilings beside private settings', () => {
+    const read = {
+      sources: { ...sources, review: 1, implement: 1, refine: 1 }
+    };
+    const blocked = world({ superviseRepo: false });
+    const local = (c: ReturnType<typeof world>, extra = {}) => {
+      const file = c.dir + '.tkstack/config.json';
+      mkdirSync(dirname(file));
+      writeFileSync(
+        file,
+        JSON.stringify({ work: { tracker: 'github' }, ...extra })
+      );
+      bind(c, file);
+    };
+    local(blocked);
+    assert.equal(blocked.probe(read, current).outcome, 'skipped');
+
+    const c = world({ taskAllowance: 2, superviseRepo: { implement: false } });
+    c.git('push', '-q', 'origin', 'dev');
+    const governing = c.remote();
+    c.commitConfig({
+      taskAllowance: 4,
+      work: { cap: 1, labels: { awaitingApproval: false } },
+      superviseRepo: { review: false }
+    });
+    local(c, {
+      taskAllowance: 8,
+      work: { tracker: 'github', cap: 4 },
+      superviseRepo: { review: true },
+      maintainRepo: { schedule: true }
+    });
+    const selected = c.probe({ ...read, schedule: 0 }, current);
+    assert.deepEqual(selected.sources, { implement: 1, pending: 0 });
+    assert.equal(selected.limits.starts, 4);
+    assert.equal(selected.stageCap, 1);
+    const pushed = c.probe({ ...read, governing }, current);
+    assert.equal(pushed.outcome, 'skipped');
+    assert.equal(pushed.limits.starts, 2);
+    const unpushed = c.git('rev-parse', 'HEAD');
+    assert.equal(
+      c.probe({ ...read, governing: unpushed }, current).outcome,
+      'blocked'
+    );
+    const disabled = world({ work: false });
+    local(disabled);
+    assert.equal(disabled.probe(read, current).outcome, 'skipped');
+  });
+
+  it('does not wake upkeep on a step refused by the pushed schedule', () => {
+    const c = world({
+      work: false,
+      maintainRepo: { schedule: { 'write-docs': false, 'update-deps': true } }
+    });
+    c.git('push', '-q', 'origin', 'dev');
+    const governing = c.remote();
+    c.commitConfig({
+      work: false,
+      maintainRepo: { schedule: { 'write-docs': true } }
+    });
+    assert.equal(c.probe({ schedule: 0 }).next, 'upkeep');
+    assert.equal(c.probe({ schedule: 0, governing }).outcome, 'skipped');
+    c.commitConfig({
+      work: false,
+      maintainRepo: { schedule: { 'write-docs': true, 'update-deps': true } }
+    });
+    const reported = (due?: string[]) =>
+      c.probe({ schedule: 0, governing, due });
+    assert.equal(reported().outcome, 'unknown');
+    assert.equal(reported(['write-docs']).outcome, 'quiet');
+    const allowed = reported(['write-docs', 'update-deps']);
+    assert.equal(allowed.next, 'upkeep');
+    assert.deepEqual(allowed.due, ['update-deps']);
+  });
+
+  it('reports an invalid maintenance schedule even with no queue work', () => {
+    const c = world({ work: false, maintainRepo: { schedule: 'weekly' } });
+    const maintenance = join(ROOT, 'skills/repo/maintain-repo');
+    const check = c.run('sh "$maintenance/templates/schedule.sh" check', {
+      maintenance,
+      ...checkoutRuntime(maintenance)
+    });
+    assert.equal(check.status, 11);
+    const failed = c.probe({ schedule: check.status });
+    assert.equal(failed.outcome, 'unknown');
+    assert.equal(failed.sources.upkeep, 'unknown');
+    c.commitConfig({
+      work: { tracker: 'github' },
+      maintainRepo: { schedule: 'weekly' }
+    });
+    const independent = c.probe({
+      schedule: check.status,
+      sources: { ...sources, implement: 1 }
+    });
+    assert.equal(independent.next, 'implement');
+    assert.equal(independent.sources.upkeep, 'unknown');
+  });
+
+  it('limits a second visit at the review cap without consuming another start', () => {
+    const c = world({ taskAllowance: 10, work: { tracker: 'github', cap: 1 } });
+    assert.equal(
+      c.probe({ sources: { ...sources, review: 2 } }).next,
+      'review'
+    );
+    const next = c.probe({
+      sources: { ...sources, review: 1 },
+      used: { ...used, starts: 1 },
+      stageUsed: { review: 1 }
+    });
+    assert.equal(next.outcome, 'limit');
+    assert.equal(next.limits.starts, 10);
+    assert.match(next.reason, /work\.cap.*review/);
+    assert.equal(next.next, null);
+  });
+
+  it('preserves the private journal and never confirms a sibling or repairs a pending selection', () => {
+    const c = world();
+    const folder = c.dir + '.tkstack';
+    const config = join(folder, 'config.json');
+    mkdirSync(folder);
+    writeFileSync(
+      config,
+      JSON.stringify({
+        work: { tracker: 'github' },
+        superviseRepo: { review: false, closeAccepted: true }
+      })
+    );
+    assert.equal(c.probe().outcome, 'blocked');
+    const { state, project } = bind(c, config);
+    const external = c.probe({}, current);
+    assert.equal(external.outcome, 'quiet');
+    assert.equal(external.sources.review, undefined);
+    assert.doesNotMatch(JSON.stringify(external), /tkstack|closeAccepted/);
+    const pin = state + '.selected';
+    const file = join(state, 'binding.json');
+    const body = readFileSync(file, 'utf8');
+    const { head } = JSON.parse(readFileSync(pin, 'utf8'));
+    const intent = JSON.stringify({
+      head,
+      after: head,
+      next: JSON.parse(body)
+    });
+    writeFileSync(pin, intent);
+    assert.equal(c.probe({}, current).outcome, 'blocked');
+    assert.equal(readFileSync(file, 'utf8'), body);
+    assert.equal(readFileSync(pin, 'utf8'), intent);
+    // The setup owner can still finish this exact switch.
+    project('resolve', {});
+    assert.deepEqual(JSON.parse(readFileSync(pin, 'utf8')), { head });
+  });
+
+  it('leaves the checkout and live or orphaned owners untouched, including in standalone installs', () => {
+    const c = world({
+      work: { tracker: 'github' },
+      verify: 'echo private-data > ran'
+    });
+    const standalone = join(dirname(c.dir), 'installed', 'supervise-repo');
+    copyStandalone('work/supervise-repo', standalone);
+    const first = c.probe();
+    assert.deepEqual(c.probe({}, {}, standalone), first);
+    c.commit('unrelated.md');
+    assert.equal(c.probe().binding, first.binding);
+    c.git('remote', 'set-url', 'origin', 'https://example.invalid/o/r');
+    assert.notEqual(c.probe().destination, first.destination);
+    assert.equal(c.lock('acquire', 'supervisor', 'other').status, 0);
+    assert.equal(c.probe().outcome, 'skipped');
+    const owner = join(
+      c.dir,
+      '.git/tituskirch-skills/work/supervisor.lock/owner'
+    );
+    const old = 'host=h\nrun=other\nrefreshed=1\n';
+    writeFileSync(owner, old);
+    const orphan = c.probe();
+    assert.match(orphan.reason, /orphaned/);
+    assert.equal(orphan.lock.owner, 'other');
+    assert.ok(orphan.lock.age > 0);
+    assert.equal(orphan.lock.remove, `rm -rf -- '${dirname(owner)}'`);
+    assert.equal(readFileSync(owner, 'utf8'), old);
+    assert.equal(c.lock('release', 'supervisor', 'other').status, 0);
+    const marker = join(c.dir, 'ran');
+    c.stub(
+      'git',
+      'case " $* " in *" fetch "*|*" pull "*) echo fetch >> ran; exit 1 ;; esac\nPATH=${PATH#*:} exec git "$@"'
+    );
+    writeFileSync(join(c.dir, '.gitattributes'), '*.md filter=project\n');
+    c.commit('test.md');
+    c.git('config', 'filter.project.clean', 'echo clean >> ran; cat');
+    c.git('config', 'core.fsmonitor', 'echo monitor >> ran');
+    const index = join(c.dir, '.git/index');
+    const stamp = statSync(index).mtimeMs;
+    writeFileSync(join(c.dir, 'test.md'), 'changed');
+    const dirty = c.probe();
+    assert.match(dirty.reason, /local changes/);
+    assert.doesNotMatch(JSON.stringify(dirty), /private-data/);
+    assert.equal(statSync(index).mtimeMs, stamp);
+    assert.equal(existsSync(marker), false);
   });
 });

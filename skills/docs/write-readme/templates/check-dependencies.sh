@@ -14,12 +14,13 @@ fail() {
   exit "${3-1}"
 }
 
+lines() { printf '%s\n' "$@"; }
 real_path() { command -p readlink -f "$1"; }
 scopes=${consumer%/*}
 [ "$scopes" != "$consumer" ] || scopes=.
 scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
-core_only= optional= candidate= explicit= previous= inventory=
+core_only= optional= previous=
 while [ "$#" -gt 0 ]; do
   case $1 in
     --core-only | --core-only=4)
@@ -32,14 +33,13 @@ while [ "$#" -gt 0 ]; do
     --scope) scopes="$scopes
 $2" ;;
     --optional) optional=$2 ;;
-    --candidate) candidate=$2; explicit=1 ;;
     --recheck) previous=$2 ;;
     *) usage ;;
   esac
   shift 2
 done
-[ -z "$explicit" ] || [ -n "$optional" ] || usage
 
+full() { [ -z "$core_only" ]; }
 present() { [ -e "$1" ] || [ -L "$1" ]; }
 reject() { fail "$chain" "$1"; }
 physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
@@ -55,54 +55,50 @@ entry_name() {
     /^---$/ { closed=1; exit }
     sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
-      gsub(/^["\047]|["\047]$/, "")
-      name=$0; count++
+      name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
+      count++
     }
     END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
-  ' "$1/SKILL.md" 2>/dev/null
+  ' "$dir/SKILL.md" 2>/dev/null
 }
 
 skill_entry() {
-  skill_file=$(provider_file "$1" SKILL.md) && [ "$(entry_name "$1")" = "$2" ] ||
+  skill_file=$(payload SKILL.md) && [ "$(entry_name)" = "$1" ] ||
     reject 'SKILL.md is missing, malformed or names another skill'
 }
 
 provider_file() (
   file=$1/$2
   [ -f "$file" ] && [ -r "$file" ] || exit 1
-  parent=$(physical_dir "${file%/*}") || exit 1
-  if [ "$parent" != "${file%/*}" ] || [ -L "$file" ]; then
+  if [ -L "$file" ] || [ "$(physical_dir "${file%/*}")" != "${file%/*}" ]; then
     source=$(real_path "$1/${3:-SKILL.md}") || exit 1
     file=$(real_path "$file") || exit 1
     [ "$file" = "${source%/*}/$2" ] || exit 1
   fi
-  printf '%s\n' "$file"
+  lines "$file"
 )
 
+payload() { provider_file "$dir" "$@"; }
+
 record() {
-  [ -z "$core_only$inventory" ] || return 0
+  full || return 0
   case $3 in *"$tab"* | *'
 '*) fail "$4" 'tab or newline in provider path' ;; esac
   checksum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$checksum" "$4" "${5--}"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$checksum" "$4" "${5--}" || exit
 }
 
 manifest() {
-  awk -F '\t' -v name="$2" "$schema"'
+  awk -F '\t' -v name="$1" "$schema"'
     NR == 1 { if ($0 != "skill" FS name) exit 1; print; next }
     seen[$1 FS $2]++ { exit 1 }
-    $1 ~ /^(required|candidate)$/ && NF == 2 && skill($2) ||
     $1 == "file" && NF == 2 && file($2) ||
-    $1 == "optional" && NF == 4 && $2 ~ /^[A-Za-z][A-Za-z0-9.-]*$/ &&
-      skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
       (($4 == "standalone" && file($5)) || ($4 == "shared" && skill($5))) { print; next }
     { exit 1 }
     END { if (!NR) exit 1 }
-  ' "$1/dependencies.tsv" 2>/dev/null
+  ' "$dir/dependencies.tsv" 2>/dev/null
 }
-
-index_file() { provider_file "$dir" capabilities.tsv capabilities.tsv; }
 
 capability() (
   index=
@@ -112,9 +108,8 @@ capability() (
   if [ "$binding" = shared ]; then
     wanted="$wanted from $entry"
     dir=$(provider "$entry" "$chain ($wanted)") || exit
-  fi
-  if [ "$binding" != standalone ]; then
-    index=$(index_file) && entry=$(awk -F '\t' -v name="$key" "$schema"'
+    index=$(payload capabilities.tsv capabilities.tsv) &&
+    entry=$(awk -F '\t' -v name="$key" "$schema"'
       $1 == name {
         if (NF != 2 || !file($2)) exit 1
         print $2; count++
@@ -126,9 +121,9 @@ capability() (
         [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
           reject 'shared helpers must adjoin the resolver' ;;
     esac
-    record file "$key" "$index" "$chain" || exit
+    record file "$key" "$index" "$chain"
   fi
-  file=$(provider_file "$dir" "$entry" "${index:+capabilities.tsv}") ||
+  file=$(payload "$entry" "${index:+capabilities.tsv}") ||
     mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
@@ -157,9 +152,8 @@ capability() (
 
 same_entries() (
   for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
-    present "$file" || continue
     entry=${file##*/}
-    [ "$entry" != evals ] || continue
+    [ "$entry" != evals ] && present "$file" || continue
     [ -e "$2/$entry" ] || exit 1
     source=$(real_path "$file") && target=$(real_path "$2/$entry") &&
       [ "$source" = "$target" ] || exit 1
@@ -182,19 +176,18 @@ provider() (
 $scopes
 EOF
   [ -n "$found" ] || reject 'provider is missing'
-  printf '%s\n' "$found"
+  lines "$found"
 )
 
 visit() (
   dir=$1
   expected=$2
   chain=$3
-  case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
-  skill_entry "$dir" "$expected"
-  declaration=$(provider_file "$dir" dependencies.tsv) &&
-    rows=$(manifest "$dir" "$expected") || reject 'dependency declaration is missing or malformed'
+  skill_entry "$expected"
+  declaration=$(payload dependencies.tsv) &&
+    rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
   # Pilot reads the core directly.
-  entries=$(printf '%s\n' "$rows" | awk -F '\t' '
+  entries=$(lines "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
     $4 == "standalone" { bundled[$2] = $5 }
     $1 == "file" { files[$2] = 1 }
@@ -226,8 +219,8 @@ visit() (
   done << EOF
 $entries
 EOF
-  record skill "$expected" "$skill_file" "$chain" || exit
-  record file "$expected" "$declaration" "$chain" || exit
+  record skill "$expected" "$skill_file" "$chain"
+  record file "$expected" "$declaration" "$chain"
   need_resolver=$core_only
   while IFS="$tab" read -r kind key version binding entry; do
     case $kind/$core_only in
@@ -236,21 +229,16 @@ EOF
           resolve-config) current=4; need_resolver= ;;
           work-loop | worklock) current=3 ;;
           verify-run) current=1 ;;
-          *) [ -z "$core_only" ] || continue; current=$version ;;
+          *) full || continue; current=$version ;;
         esac
-        [ -z "$core_only" ] || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
+        full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
           incompatible 'bundled capability binding'
         capability "$chain" || exit
         ;;
       file/)
-        file=$(provider_file "$dir" "$key") ||
+        file=$(payload "$key") ||
           reject "incomplete installation, $key is missing"
-        record file "$expected" "$file" "$chain" || exit
-        ;;
-      required/)
-        next="$chain -> $key"
-        target=$(provider "$key" "$next") || exit
-        visit "$target" "$key" "$next" "$4$expected|" || exit
+        record file "$expected" "$file" "$chain"
         ;;
     esac
   done << EOF
@@ -260,38 +248,16 @@ EOF
 )
 
 optional_branch() (
-  undeclared() { fail "$name" 'optional binding is undeclared'; }
-  undeclared
+  fail "$name" 'optional binding is undeclared'
 )
 
-consumer=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
-runtime=current
-name=$(entry_name "$consumer") || fail 'consumer' 'SKILL.md is missing or malformed'
-required=$(visit "$consumer" "$name" "$name" '|') || exit
-[ -z "$core_only" ] || exit 0
+dir=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
+name=$(entry_name) || fail 'consumer' 'SKILL.md is missing or malformed'
+plan=$(visit "$dir" "$name" "$name" '|') || exit
+full || exit 0
 extra=
-if [ -n "$optional" ]; then
-  LC_ALL=C printf '%s\n' "$optional" | grep -Eq '^[A-Za-z][A-Za-z0-9.-]*$' ||
-    fail "$name" 'optional binding is malformed'
-  extra=$(optional_branch) || exit
-fi
-normalize_plan() {
-  printf '%s\n' "$@" | awk -F '\t' -v mode="$runtime" '
-  $1 == "shared" {
-    if ($2 in provider && provider[$2] != $3) {
-      print chain[$2], "and", $5 ": conflicting bindings for", $2, "interfaces", version[$2], "and", $6
-      exit 1
-    }
-    provider[$2]=$3
-    chain[$2]=$5
-    version[$2]=$6
-  }
-  NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
-  '
-}
-plan=$(normalize_plan "$required" "$extra") ||
-  fail "$(printf '%s\n' "$plan" | tail -n 1)" 'incompatible bindings'
+[ -z "$optional" ] || extra=$(optional_branch) || exit
 if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
     fail "$name" 'a validated provider changed during the run'
 fi
-printf '%s\n' "$plan"
+lines "$plan"

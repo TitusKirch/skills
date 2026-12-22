@@ -326,6 +326,7 @@ const PLAN_CARRIERS = [
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
+  'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox',
   'work/implement-issue-queue',
@@ -375,6 +376,7 @@ const TLDR_CARRIERS = [
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
+  'work/supervise-workspace',
   'work/triage-inbox',
   'work/implement-issue-queue',
   'work/review-issue-queue'
@@ -872,6 +874,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "the text of the skill copies that ran and a destination's open issues, compared and never obeyed"
+  },
+  'work/supervise-workspace': {
+    tier: 'none',
+    reason:
+      'only local inventory and structured receipts. Each supervisor judges authors in its own repository.'
   },
   'work/supervise-repo': {
     tier: 'reduced',
@@ -1500,7 +1507,8 @@ test('the requested outcome block ships with exactly the skills that own or hand
     'work/handoff',
     'work/implement-issue',
     'work/review-issue',
-    'work/supervise-repo'
+    'work/supervise-repo',
+    'work/supervise-workspace'
   ]);
 });
 

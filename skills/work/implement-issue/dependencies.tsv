@@ -57,6 +57,7 @@ candidate	review-issue
 candidate	review-issue-queue
 candidate	solve-problem
 candidate	supervise-repo
+candidate	supervise-workspace
 candidate	sync-manifest-links
 candidate	sync-template
 candidate	tituskirch-skills-setup

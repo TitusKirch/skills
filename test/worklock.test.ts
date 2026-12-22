@@ -178,41 +178,48 @@ describe('one run holds a lock, and only that run gives it back', () => {
     });
   });
 
-  it('of eight runs that reach for one lock at once, exactly one gets it', async () => {
-    const dir = makeRepo();
-    try {
-      const codes = await Promise.all(
-        Array.from(
-          { length: 8 },
-          (_, n) =>
-            new Promise<number | null>((done) => {
-              const child = spawn(
-                'sh',
-                [SCRIPT, 'acquire', 'review:7', `run-${n}`],
-                {
-                  cwd: dir,
-                  stdio: 'ignore',
-                  env: { ...lockEnv(dir), ...defaultWindow }
-                }
-              );
-              child.on('close', done);
-            })
-        )
-      );
-      assert.equal(
-        codes.filter((code) => code === 0).length,
-        1,
-        JSON.stringify(codes)
-      );
-      assert.equal(
-        codes.filter((code) => code === 10).length,
-        7,
-        JSON.stringify(codes)
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  for (const name of ['review:7', 'supervisor']) {
+    it(`of eight starts contesting ${name}, exactly one wins`, async () => {
+      const dir = makeRepo();
+      try {
+        const codes = await Promise.all(
+          Array.from(
+            { length: 8 },
+            (_, n) =>
+              new Promise<number | null>((done) => {
+                const child = spawn(
+                  'sh',
+                  [
+                    SCRIPT,
+                    'acquire',
+                    name,
+                    name === 'supervisor' ? `run-${n % 2}` : `run-${n}`
+                  ],
+                  {
+                    cwd: dir,
+                    stdio: 'ignore',
+                    env: { ...lockEnv(dir), ...defaultWindow }
+                  }
+                );
+                child.on('close', done);
+              })
+          )
+        );
+        assert.equal(
+          codes.filter((code) => code === 0).length,
+          1,
+          JSON.stringify(codes)
+        );
+        assert.equal(
+          codes.filter((code) => code === 10).length,
+          7,
+          JSON.stringify(codes)
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('a silent uutils mkdir success leaves the lock with the run that created it', () => {
     repo((dir) => {
@@ -617,6 +624,16 @@ describe('a lock is named, and the name decides where it lives', () => {
           lock(second, ['acquire', 'implement:42', 'run-b']).verdict,
           'held'
         );
+        assert.equal(lock(dir, ['acquire', 'supervisor', 'direct']).status, 0);
+        assert.equal(
+          lock(second, ['acquire', 'supervisor', 'workspace']).status,
+          10
+        );
+        assert.equal(
+          lock(second, ['release', 'supervisor', 'workspace']).status,
+          12
+        );
+        assert.equal(lock(dir, ['release', 'supervisor', 'direct']).status, 0);
         assert.equal(
           lock(second, ['acquire', 'store', 'run-b']).verdict,
           'acquired'
@@ -1194,7 +1211,14 @@ exec /bin/rm "$@"
 
   it('a drain, tree or store lock is never reaped: those keep the window', () => {
     repo((dir) => {
-      for (const name of ['implement', 'review', 'refine', 'tree', 'store']) {
+      for (const name of [
+        'implement',
+        'review',
+        'refine',
+        'tree',
+        'store',
+        'supervisor'
+      ]) {
         lock(dir, ['acquire', name, 'worker-1']);
         const tried = lock(dir, ['reap', name, 'worker-1']);
         assert.equal(tried.status, 2, name);

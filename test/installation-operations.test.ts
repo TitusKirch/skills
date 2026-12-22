@@ -400,10 +400,62 @@ test('the release installer activates the shared closure and can replace it with
   assert.match(returned, /verify-run.*standalone/);
 });
 
+test('install and doctor use only registered Forgemap providers and leave them unmanaged', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const user = join(root, 'other active skills');
+  const local = join(user, 'forgemap/SKILL.md');
+  write(
+    local,
+    '---\nname: forgemap\ndescription: Find repositories.\n---\nList repositories.\n'
+  );
+  const workflow = ['--scope', scope, '--skill', 'supervise-workspace'];
+  const install = ['install', ...workflow, ...releaseSources, '--apply'];
+  const doctor = ['doctor', ...workflow];
+  const visible = ['--additional-scope', user];
+  const missing = /supervise-workspace -> forgemap.*missing/;
+  assert.match(status(1, ...install), missing);
+  assert.equal(existsSync(scope), false);
+  assert.match(
+    status(0, ...install, ...visible),
+    /forgemap.*required external skill/
+  );
+  assert.deepEqual(readdirSync(scope).sort(), [
+    'supervise-repo',
+    'supervise-workspace',
+    'tituskirch-core'
+  ]);
+  assert.match(status(1, ...doctor), missing);
+  assert.match(
+    status(0, ...doctor, ...visible),
+    /forgemap.*required external skill/
+  );
+  const duplicate = join(scope, 'forgemap');
+  symlinkSync(join(user, 'forgemap'), duplicate, 'dir');
+  assert.match(status(0, ...install, ...visible), /No changes/);
+  rmSync(duplicate);
+  cpSync(join(user, 'forgemap'), duplicate, { recursive: true });
+  assert.match(status(1, ...doctor, ...visible), /forgemap.*ambiguous/);
+  assert.match(status(1, ...install, ...visible), /forgemap.*ambiguous/);
+  assert.deepEqual(readdirSync(join(user, 'forgemap')), ['SKILL.md']);
+});
+
 test('the installed suite agrees with the exported standalone roster after core removal', (t) => {
   const root = fixture(t);
   const scope = join(root, 'suite');
-  const install = ['install', '--all', '--scope', scope];
+  const user = join(root, 'user');
+  write(
+    join(user, 'forgemap/SKILL.md'),
+    '---\nname: forgemap\ndescription: Find repositories.\n---\nList repositories.\n'
+  );
+  const install = [
+    'install',
+    '--all',
+    '--scope',
+    scope,
+    '--additional-scope',
+    user
+  ];
   const config = '{"work":{"tracker":"local"},"pr":{"base":"dev"}}\n';
   write(join(root, '.tituskirch-skills.json'), config);
   const git = (...args: string[]) => {
