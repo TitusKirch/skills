@@ -313,6 +313,80 @@ serial('apply', () => {
     );
   });
 
+  // The Duxt menu is a TypeScript string, outside Markdown and the docs tree.
+  test('the logical ADR route in Duxt navigation blocks a prefixed move', () => {
+    const source = 'docs/99.adr/0004-feature-d.md';
+    const menu = 'app/app.config.ts';
+    const dir = repo({
+      [source]: '# D\n',
+      'README.md':
+        '[Data](https://book.invalid/sdk/v2/adr/0004-feature-d?view=full)\n',
+      [menu]:
+        "export default defineAppConfig({ duxt: { navigation: [{ label: 'Data', to: '/adr/0004-feature-d' }] } })\n"
+    });
+    const map = '0004\tmove\t/sdk/v2/concepts/d\tData\n';
+    const flags = ['--route=/sdk/v2/adr/', '--site-url=https://book.invalid/'];
+    for (const mode of ['--diff', '--apply']) {
+      const out = run(dir, map, ...flags, mode);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.ok(out.stdout.includes(menu + ':1:'));
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+    rmSync(join(dir, source));
+    writeFileSync(
+      join(dir, 'README.md'),
+      '[Data](https://book.invalid/sdk/v2/concepts/d?view=full)\n'
+    );
+    const check = run(dir, map, ...flags, '--check');
+    assert.equal(check.status, 1, check.stdout + check.stderr);
+    assert.ok(check.stdout.includes(menu + ':1:'));
+  });
+
+  // Renumber builds its own map. All three actions can strand a site link even
+  // if the move-specific checks pass, and the original id can then be reused.
+  for (const action of ['drop', 'merge', 'renumber'])
+    test('a logical ADR route blocks ' + action + ' before writes', () => {
+      const page = 'docs/1.guides/test.md';
+      const dir = repo({
+        'docs/99.adr/0001-a.md': '# ADR-0001 — A\n',
+        'docs/99.adr/0004-feature-d.md': '# ADR-0004 — Data\n',
+        [page]:
+          '[Data](/adr/0004-feature-d?view=full)\n[Other version](/v3/sdk/v2/adr/0004-feature-d)\n'
+      });
+      const map = action === 'merge' ? '0004\tmerge\t0001\n' : '0004\tdrop\n';
+      for (const mode of ['--diff', '--apply']) {
+        const flags = ['--route=/sdk/v2/adr/', mode];
+        const out =
+          action === 'renumber'
+            ? renumber(dir, {}, ...flags)
+            : run(dir, map, ...flags);
+        assert.equal(out.status, 1, out.stdout + out.stderr);
+        assert.ok(out.stdout.includes(page + ':1:'));
+        assert.ok(out.stdout.includes(page + ':2:'));
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+    });
+
+  test('an unrelated house route keeps its destination when a custom log loses the same id', () => {
+    const menu = "export default { to: '/adr/0004-house' }\n";
+    const dir = repo({
+      'docs/99.adr/0004-house.md': '# House\n',
+      'billing/adr/0004-invoices.md': '# Invoices\n',
+      'app/app.config.ts': menu
+    });
+    const out = run(
+      dir,
+      '0004\tdrop\n',
+      '--log=billing/adr',
+      '--route=/billing/adr/',
+      '--apply'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(read(dir, 'app/app.config.ts'), menu);
+    assert.equal(read(dir, 'docs/99.adr/0004-house.md'), '# House\n');
+    assert.ok(!existsSync(join(dir, 'billing/adr/0004-invoices.md')));
+  });
+
   test('refuses an unverified prefix or a conflicting target suffix without writes', () => {
     const dir = repo({
       'docs/99.adr/0004-feature-d.md': '# D\n',
@@ -2098,6 +2172,50 @@ describe('the file name of a removed record in a form no rewrite knows', () => {
     const out = run(dir, ROWS[1], '--apply');
     assert.equal(out.status, 0, out.stdout + out.stderr);
     assert.ok(noted(out).endsWith(`:\ndocs/99.adr/0002-new.md:3:${line}\n`));
+  });
+});
+
+// An ordinary Duxt page renders the frontmatter title. Its introduction
+// can be new, but a second H1 or a new claim under a section cannot slip by.
+describe('a new Duxt page checked for rewording', () => {
+  const title = '---\ntitle: Cache\ndescription: Caching rules.\n---\n\n';
+  const intro = 'These rules govern the cache.\n\n';
+  const check = (body: string) => {
+    const dir = repo({
+      'docs/99.adr/0001-cache.md':
+        '# ADR-0001 — Cache\n\nOnly read cached responses online.\n'
+    });
+    mkdirSync(join(dir, 'docs/1.guides'));
+    writeFileSync(join(dir, 'docs/1.guides/1.cache.md'), body);
+    return run(
+      dir,
+      '0001\tmove\tdocs/1.guides/1.cache.md\tCache\n',
+      '--reworded'
+    );
+  };
+
+  test('uses the rendered title for the introduction', () => {
+    const out = check(
+      title + intro + '## Details\n\nOnly read cached responses online.\n'
+    );
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+  });
+
+  test('cannot use a body H1 instead of or alongside the title', () => {
+    for (const prefix of ['', title]) {
+      const out = check(prefix + '# Cache\n\n' + intro);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /1\.cache\.md: # Cache/);
+    }
+  });
+
+  test('limits the introduction exception to one paragraph', () => {
+    for (const prefix of [intro, '## Details\n\n', '- ']) {
+      const out = check(title + prefix + 'Always serve offline responses.\n');
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /Always serve offline responses/);
+      assert.doesNotMatch(out.stdout, /These rules govern the cache/);
+    }
   });
 });
 

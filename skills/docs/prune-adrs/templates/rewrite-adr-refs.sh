@@ -418,13 +418,18 @@ function resolve_route(r,   loc, rest, here, there) {
   if (MODE != "rewrite" || (here && !there)) return "route"
   return here && housed(CI) == CI "-" CS ? "route" : "either" # moved under its old name
 }
-function unclear_route(r,   p) {
+function unclear_route(r,   p, path) {
+  # Menu entries and prose may omit or change the published route prefix.
   p = index(r, ROUTE)
-  if (p > 1 && seg(substr(r, p + length(ROUTE))) && ACT[CI] == "move") return "unmappedroute"
-  # A docs link may omit the published prefix. Never guess its local replacement.
-  if (!p && DOC && index(FILE, "docs/") == 1 && (p = index(r, LEAF)) &&
-      seg(substr(r, p + length(LEAF))) && ACT[CI] == "move") return "unmappedroute"
-  return "none"
+  if (p == 1) return "none"
+  if (p) path = substr(r, p + length(ROUTE))
+  else if (p = index(r, LEAF)) path = substr(r, p + length(LEAF))
+  if (!seg(path) || !(CI in REWRITE)) return "none"
+  if (!((CI, CS) in HERE)) {
+    if ((CI, CS) in OWN) return "none"
+    if (LOG != "docs/99.adr" && r == "/adr/" CI "-" CS && ("docs/99.adr/" CI "-" CS ".md" in LANDED)) return "house"
+  }
+  return "unmappedroute"
 }
 function classify(path,   r) {
   ROOTED = 0; URLPREFIX = ""; r = classify_(path)
@@ -521,7 +526,7 @@ function handle(h,   frag, path, p, qs, ts, k, pre, target) {
   if (k == "none" || k == "house") return h
   if (k == "unmappedroute") {
     if (MODE == "apart") ev("apart", CI)
-    if (MODE == "rewrite") ev("movedest", CI)
+    if (MODE == "rewrite") ev(ACT[CI] == "move" ? "movedest" : "unsupported", CI)
     if (MODE == "check") ev("remains", CI)
     KNOWN = 1; return h
   }
@@ -641,7 +646,7 @@ BEGIN {
     b = substr(l, 6, n - 6); sub(/\/?99\.adr$/, "", b); HOUSE[b, CI, CS] = 1; SHARED = 1
   }
   while ((getline l < RECORDS) > 0) {
-    split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3]
+    split(l, a, "\t"); REC[a[4] SUBSEP a[2]] = a[1]; RSLUG[a[4] SUBSEP a[2]] = a[3]; HERE[a[2], a[3]] = 1
     if (a[4] != "") LOCALES[a[4]] = 1
   }
   while ((getline l < ANCHORS) > 0) { split(l, a, "\t"); ANCH[a[1] SUBSEP a[2]] = 1 }
@@ -887,12 +892,16 @@ function item(line, fresh,   at) { # does a list item start here? COL: where the
   if (!fresh && at >= COL && substr(line, at + 1) !~ /^([-*+]|1[.)])/) return 0
   COL = RLENGTH; return 1
 }
-function body(file, P,   line, got, n, st, np, cur, fence) {
+function body(file, P,   line, got, n, st, np, cur, fence, title) {
   n = 0; st = 0; np = 0; cur = ""
   while ((got = (getline line < file)) > 0) {
     n++; sub(/\r$/, "", line)
     if (n == 1 && line == "---") { st = 1; continue }
-    if (st == 1) { if (line == "---") st = 2; continue }
+    if (st == 1) {
+      if (line == "---") { st = 2; P["title"] = title }
+      else if (line ~ /^title:[ \t]+[^ \t#]/) title = 1
+      continue
+    }
     if (line ~ /^(```|~~~)/) { fence = !fence; continue }
     if (fence) continue
     if (line ~ /^[ \t]*$/ || line ~ /^#/) { if (cur != "") P[++np] = cur; cur = ""; if (line ~ /^#/) P[++np] = line; continue }
@@ -906,11 +915,18 @@ function body(file, P,   line, got, n, st, np, cur, fence) {
   close(file); return np
 }
 function sentences(P, np, S, X, isnew,   k, n, cur, h1, done, head, R, nr, r) {
-  n = 0; h1 = 0; done = 0
+  n = 0; h1 = isnew && SITE && P["title"]; done = 0
   for (k = 1; k <= np; k++) {
     head = 0
-    if (P[k] ~ /^#/) { if (h1) done = 1; if (P[k] ~ /^# /) h1 = k; S[++n] = P[k]; X[n] = isnew; continue }
-    if (isnew && h1 && !done && !pointer(P[k])) { head = 1; done = 1 }
+    if (P[k] ~ /^#/) {
+      if (h1) done = 1
+      if (P[k] ~ /^#([ \t]|$)/) {
+        if (isnew && SITE) printf "H\t%s: %s\n", PAGE, P[k]
+        else h1 = k
+      }
+      S[++n] = P[k]; X[n] = isnew; continue
+    }
+    if (isnew && h1 && !done && !pointer(P[k])) { head = !SITE || !index(P[k], "\n"); done = 1 }
     nr = split(P[k], R, "\n")
     for (r = 1; r <= nr; r++) {
       cur = R[r]
@@ -999,7 +1015,8 @@ AWK
     while IFS= read -r s; do
       i=$((i + 1)); git show "$base:$s" > "$work/src.$i"; set -- "$@" "$work/src.$i"
     done < "$work/srcs"
-    awk -v ISNEW="$isnew" -v PAGE="$t" -v SUBS="$work/subs" -f "$work/reworded.awk" "$t" "$@" >> "$work/found" || { echo "could not compare $t" >&2; exit 2; }
+    case ${t#./} in "$log"/*|*/99.adr/*|*/DESIGN.md) site=0 ;; docs/*.md) site=$isnew ;; *) site=0 ;; esac
+    awk -v ISNEW="$isnew" -v SITE="$site" -v PAGE="$t" -v SUBS="$work/subs" -f "$work/reworded.awk" "$t" "$@" >> "$work/found" || { echo "could not compare $t" >&2; exit 2; }
   done < "$work/pages"
   echo "compared $pages pages against their committed text at $base"
   tab=$(printf '\t')
@@ -1007,6 +1024,7 @@ AWK
   if grep -q '^L' "$work/found"; then echo "sentences that only point at a link — review them as pointers:"; listed L; fi
   if grep -q '^N' "$work/found"; then echo "deletions that dropped a negation — review the meaning:"; listed N; fi
   open=0
+  if grep -q '^H' "$work/found"; then echo "new docs pages use the frontmatter title as their sole H1:"; listed H; open=1; fi
   if grep -q '^C' "$work/found"; then
     # A link does not turn new prose into a pointer. These say something the committed text
     # did not, so the run is not clean until each is cut back to a pointer or to a deletion.
