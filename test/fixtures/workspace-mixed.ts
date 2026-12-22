@@ -33,7 +33,7 @@ export function install(w: World) {
   const path = (name: Name) => join(w.cwd, name);
   function run(
     name: Name,
-    command: string,
+    command: 'git' | 'python3' | 'sh',
     args: string[],
     input?: object,
     extra: NodeJS.ProcessEnv = {}
@@ -54,16 +54,18 @@ export function install(w: World) {
       );
       run(name, 'git', ['add', file]);
     }
-    run(name, 'git', [
-      '-c',
-      'user.name=Synthetic',
-      '-c',
-      'user.email=test@example.invalid',
-      'commit',
-      '--allow-empty',
-      '-qm',
-      'Initial fixture'
-    ]);
+    run(
+      name,
+      'git',
+      ['commit', '--allow-empty', '-qm', 'Initial fixture'],
+      undefined,
+      {
+        GIT_AUTHOR_NAME: 'Synthetic',
+        GIT_AUTHOR_EMAIL: 'test@example.invalid',
+        GIT_COMMITTER_NAME: 'Synthetic',
+        GIT_COMMITTER_EMAIL: 'test@example.invalid'
+      }
+    );
   }
 
   // This is a separate, prior setup decision in the fixture user's private state.
