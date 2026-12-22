@@ -162,9 +162,7 @@ it('resumes one confirmed pass across five repositories without replaying a char
     // The launcher disappears after the first admission. Its persistent child
     // and charge survive. A fresh coordinator must observe both before advancing.
     const interrupted = name === work && !resume;
-    const proof = interrupted
-      ? { launcherEnded: true, confirmed: address }
-      : {};
+    const proof = interrupted ? { launcherEnded: true } : {};
     if (interrupted) {
       hc.observe(address, { ...hc.get(address), parent: null });
       const recovered = w.call('status', auth);
@@ -178,6 +176,7 @@ it('resumes one confirmed pass across five repositories without replaying a char
         terminal: live,
         receipt: recovered.receipt
       });
+      w.call('entry', { ...auth, supervisor }, false);
       assert.match(
         w.call('begin', { ...dispatch, launcher: 't2' }, false),
         /unresolved launch/

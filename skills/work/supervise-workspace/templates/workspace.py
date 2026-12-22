@@ -238,7 +238,7 @@ def entry(r, q):
     current(r)
     e, c = r["intent"], r["queue"][0]
     deadline = min(c["deadline"], r["until"])
-    need(not e.get("stop") and q["supervisor"] == e["supervisor"] and now < deadline and c["actions"] and c["clients"])
+    need(not e.get("observeOnly") and not e.get("stop") and q["supervisor"] == e["supervisor"] and now < deadline and c["actions"] and c["clients"])
     if e["kind"] == "probe":
         need("probe" in c["actions"])
         return dict(e, deadline=deadline)
@@ -266,6 +266,9 @@ def begin(r, q):
 
     if not any(all(row[k] == c[k] for k in row) for row in observed["candidates"]):
         return park("missing, moved, frozen or replaced repository")
+    if "preError" in q:
+        need("pre" not in q and word(q["preError"]))
+        return park(q["preError"], "unknown")
     p = q["pre"]
     need(p["repo"] == c["repo"] and count(p["v"]) and p["v"] == 1)
     need(p["used"] == before["used"] and word(p["reason"]) and count(p["approvals"]))
@@ -274,7 +277,12 @@ def begin(r, q):
         return park("verify binding and destination again")
     probe = p["outcome"] == "probe"
     seen = c.get("probeResult", {}).get("status")
-    denied = seen == "denied" or (before["outcome"] == "probe" and not seen and not probe)
+    if p["tracker"] == "linear" and (seen == "denied" or p.get("trackerDenied")
+            or before.get("trackerDenied") or c.get("probe", {}).get("access") != "verified"):
+        c["denied"] = True
+    denied = c.get("denied") or (before["outcome"] == "probe" and not seen and not probe)
+    if denied and probe:
+        return park("verify Linear access")
     if denied or seen == "incomplete":
         need(not probe and p["outcome"] != "quiet")
         if p["outcome"] == "start":
@@ -288,8 +296,6 @@ def begin(r, q):
         return park("action or client outside the remaining scope")
     if probe:
         need(not seen and p["tracker"] == "linear" and q["client"] == c["probe"]["client"])
-        if c["probe"]["access"] != "verified":
-            return park("verify Linear access")
     else:
         need(q["client"] in c["clients"], "client outside confirmation")
     if not covered(q["client"]):
@@ -308,7 +314,7 @@ def begin(r, q):
     ticket = dict(repo=p["repo"], core=r["core"], constraints=c.get("constraints", []),
                   workspace=r["run"], task=c["task"], path=c["path"],
                   supervisor=sid, name="w" + sid, kind="supervisor", launcher=q["launcher"],
-                  binding=p["binding"], destination=p["destination"], deadline=deadline,
+                  binding=p["binding"], destination=p["destination"], due=p.get("due"), deadline=deadline,
                   used=used, limits=limits, started=now, actions=c["actions"], client=q["client"],
                   clients=list(filter(covered, c["clients"])), merges=c["merges"], delivery=c.get("delivery"))
     if denied:
@@ -329,8 +335,9 @@ def terminal(r, q, first):
          a != e["launcher"] and t["cwd"] == e["path"] and t["name"] == e["name"] and
          t["labels"]["run"] == e["supervisor"] and t["labels"]["issue"] == e["task"] and
          t["die_with_parent"] is (not persistent) and t["state"] in ("live", "finished"))
-    need(t["parent"] == e["launcher"] or (t["parent"] is None and persistent
-         and q.get("confirmed") == a and q.get("launcherEnded") is True))
+    if t["parent"] != e["launcher"]:
+        need(t["parent"] is None and persistent and q.get("launcherEnded") is True)
+        e["observeOnly"] = True
     if first:
         need(q["receipt"] == receipt and r.get("receipt", receipt) == receipt)
         r["receipt"] = receipt
@@ -435,6 +442,8 @@ def report(r):
             row.update(outcome="unreached" if not history else "unfinished", reason="no further turn")
         else:
             row.update(history[-1])
+            if row["outcome"] == "quiet":
+                row["remaining"] = []
         for k in keys:
             row[k] = list(dict.fromkeys(i for h in history for i in h.get(k, [])))
         row["queued"] = [i for i in row["queued"] if i not in row["merged"]]

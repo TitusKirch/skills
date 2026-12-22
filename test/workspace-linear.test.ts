@@ -189,6 +189,52 @@ test('denied access cannot authorize issue work but permits independently due ma
     /no tracker permission/
   );
 });
+test('an existing tracker denial limits every turn to independent upkeep', () => {
+  using m = linear();
+  const { w, pre, call } = m;
+  const item = {
+    ...pre,
+    outcome: 'start',
+    next: 'upkeep',
+    reason: 'eligible upkeep',
+    sources: {
+      review: 'blocked',
+      implement: 'blocked',
+      refine: 'blocked',
+      pending: 'blocked',
+      handoffs: 'blocked',
+      upkeep: 1
+    },
+    blockers: ['resolve review permission, dependency or binding']
+  };
+  const auth = m.confirm({
+    pre: item,
+    probe: { ...m.probe, access: 'denied' }
+  });
+  const first = call('begin', { ...w.dispatch(auth), pre: item });
+  assert.deepEqual(first.actions, ['upkeep']);
+  const access = { ...auth, supervisor: first.supervisor };
+  assert.deepEqual(call('entry', access).actions, ['upkeep']);
+  call('receipt', { ...auth, ...terminal(first) });
+  call('settle', {
+    ...auth,
+    ...completion(first, {
+      outcome: 'yield',
+      complete: false,
+      remaining: ['another step'],
+      used: { ...first.used, upkeep: 1 }
+    })
+  });
+  const used = call('status', auth).queue[0].pre.used;
+  call(
+    'begin',
+    { ...w.dispatch(auth), pre: { ...item, used, next: 'implement' } },
+    false
+  );
+  const next = call('begin', { ...w.dispatch(auth), pre: { ...item, used } });
+  assert.equal(next.task, first.task);
+  assert.deepEqual(next.actions, ['upkeep']);
+});
 test('no probe for an unavailable route, uncovered billing, or missing access', () => {
   for (const access of ['denied', 'unknown', 'unfunded']) {
     using m = linear();

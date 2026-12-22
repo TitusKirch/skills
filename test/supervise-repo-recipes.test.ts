@@ -1479,7 +1479,9 @@ describe('repository visits', () => {
       check('denied', { sources: { ...sources, implement: 1 } }).outcome,
       'blocked'
     );
-    assert.equal(check('denied', { schedule: 0 }).next, 'upkeep');
+    const limited = check('denied', { schedule: 0 });
+    assert.equal(limited.next, 'upkeep');
+    assert.equal(limited.trackerDenied, true);
   });
 
   function bind(c: ReturnType<typeof world>, config: string) {
@@ -1561,6 +1563,17 @@ describe('repository visits', () => {
     });
     assert.equal(c.probe({ schedule: 0 }).next, 'upkeep');
     assert.equal(c.probe({ schedule: 0, governing }).outcome, 'skipped');
+    c.commitConfig({
+      work: false,
+      maintainRepo: { schedule: { 'write-docs': true, 'update-deps': true } }
+    });
+    const reported = (due?: string[]) =>
+      c.probe({ schedule: 0, governing, due });
+    assert.equal(reported().outcome, 'unknown');
+    assert.equal(reported(['write-docs']).outcome, 'quiet');
+    const allowed = reported(['write-docs', 'update-deps']);
+    assert.equal(allowed.next, 'upkeep');
+    assert.deepEqual(allowed.due, ['update-deps']);
   });
 
   it('reports an invalid maintenance schedule even with no queue work', () => {

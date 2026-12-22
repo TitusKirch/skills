@@ -60,6 +60,19 @@ test('a missing checkout after confirmation can be parked without fabricating a 
     w.pre[1]!.repo
   );
 });
+test('a failed local preflight never starts that visit or holds up an unrelated checkout', () => {
+  using w = world(['local-error', 'other']);
+  const auth = w.confirm(),
+    q = { ...auth, repo: w.pre[0]!.repo, source: w.source, reconciled: true };
+  w.call('begin', { ...q, preError: '' }, false);
+  w.call('begin', { ...q, preError: 'broken lock', pre: w.pre[0] }, false);
+  w.call('begin', { ...q, preError: 'broken lock', reconciled: false }, false);
+  const error = w.call('begin', { ...q, preError: 'broken lock' });
+  assert.equal(error.outcome, 'unknown');
+  assert.equal(error.reason, 'broken lock');
+  assert.equal(w.call('status', auth).intent, null);
+  assert.equal(w.call('begin', w.dispatch(auth, 1)).repo, w.pre[1]!.repo);
+});
 test('one smaller grant changes a live ticket and expiry survives settlement', () => {
   using w = world(['one', 'two']);
   const { call, choices, preview, pre } = w;

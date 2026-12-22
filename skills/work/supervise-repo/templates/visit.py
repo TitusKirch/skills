@@ -250,6 +250,8 @@ def preflight(d):
             return finish("probe", "after confirmation check Linear read access and work")
         else:
             need(linear in ("complete", "incomplete"))
+    if denied and tracker == "linear":
+        report["trackerDenied"] = True
     ready, unknown, capped = [], [], ["Linear"] if probe and linear == "exhausted" else []
     if stages and count(d.get("approvals")):
         report["approvals"] = d["approvals"]
@@ -281,6 +283,14 @@ def preflight(d):
         ready.append("reconcile")
     if upkeep or "maintenance" in holds:
         status = None if malformed else d.get("schedule")
+        if status == 0 and steps is not None:
+            due = d.get("due")
+            if isinstance(due, list) and due and all(map(word, due)) and len(due) == len(set(due)):
+                report["due"] = [s for s in due if s in steps]
+                if not report["due"]:
+                    status = 10
+            elif schedule is True or {k for k in schedule if schedule[k] is True} != steps:
+                status = None
         if "maintenance" in holds:
             blockers.append("resolve maintenance config")
             sources["upkeep"] = "blocked"
@@ -330,7 +340,7 @@ def main():
     p = preflight(d["read"])
     need(os.getenv("TITUSKIRCH_SKILLS_UNATTENDED") == "1" and p["outcome"] == "start")
     need(all(p[key] == e[key] for key in ("repo", "binding", "destination", "limits", "used")))
-    need(e["deadline"] == p["deadline"] and p["next"] in e["actions"])
+    need(e["deadline"] == p["deadline"] and p["next"] in e["actions"] and e.get("due") == p.get("due"))
     return e["supervisor"]
 
 

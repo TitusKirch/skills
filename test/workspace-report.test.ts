@@ -122,6 +122,36 @@ test('missing results and unstarted visits remain visible and do not replay', ()
   );
 });
 
+test('a completed fresh read retires the prior turn’s remaining work without losing its charge', () => {
+  using w = world();
+  const { call } = w,
+    auth = w.confirm(),
+    d = w.dispatch(auth);
+  const e = call('begin', d);
+  call('receipt', { ...auth, ...terminal(e) });
+  call('settle', {
+    ...auth,
+    ...completion(e, { outcome: 'yield', remaining: ['#2'], approvals: 4 })
+  });
+  const used = call('status', auth).queue[0].pre.used;
+  call('begin', {
+    ...d,
+    pre: {
+      ...d.pre,
+      used,
+      next: null,
+      outcome: 'quiet',
+      sources: { review: 0, implement: 0, refine: 0, handoffs: 0, pending: 0 },
+      reason: 'no work'
+    }
+  });
+  const row = call('finish', { ...auth, ...clean }).repositories[0];
+  assert.equal(row.outcome, 'quiet');
+  assert.deepEqual(row.remaining, []);
+  assert.equal(row.used.starts, 1);
+  assert.deepEqual(row.evidence, ['receipt']);
+  assert.equal(row.approvals, 0);
+});
 test('a cancelled continuation retains the last charged turn in the report', () => {
   using w = world(['first', 'second']);
   const { call } = w,

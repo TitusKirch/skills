@@ -180,11 +180,8 @@ test('one unknown observation is enough to prevent an empty-queue claim after an
   const { receipt, terminal: live } = terminal(first);
   const observed = { ...auth, receipt, terminal: { ...live, parent: null } };
   w.call('receipt', observed, false);
-  w.call('receipt', {
-    ...observed,
-    confirmed: receipt.address,
-    launcherEnded: true
-  });
+  w.call('receipt', { ...observed, launcherEnded: true });
+  w.call('entry', { ...auth, supervisor: first.supervisor }, false);
   w.call(
     'settle',
     { ...auth, ...completion(first), terminal: { ...live, parent: 't23' } },
@@ -194,7 +191,6 @@ test('one unknown observation is enough to prevent an empty-queue claim after an
     ...auth,
     ...completion(first),
     terminal: observed.terminal,
-    confirmed: receipt.address,
     launcherEnded: true
   });
 });

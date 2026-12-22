@@ -7294,6 +7294,11 @@ esac
 trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
 `
             : '';
+          const supervisor = filled.includes('# supervisor-lock:begin')
+            ? `entry_mode=direct
+trap 'sh "$skill/templates/worklock.sh" release supervisor "$supervisor" >/dev/null' EXIT
+`
+            : '';
           const triage = filled.includes('# triage admission')
             ? `task=t attempt=assessment item=$issue revision=$read drain=walk
 sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
@@ -7320,7 +7325,7 @@ governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a tracker=local fingerprint=$read append=hint.txt
 after=$read
-set -e -- ready\n${drain}${handoff}${triage}${filled}`,
+set -e -- ready\n${drain}${handoff}${triage}${supervisor}${filled}`,
               'sh',
               join(skills, skill),
               dir,
