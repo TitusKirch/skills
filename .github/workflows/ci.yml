@@ -27,14 +27,15 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      # pnpm/action-setup installs an older pnpm first and takes 8 seconds for it.
-      - name: Install the pnpm that package.json pins
-        run: npm install --global --ignore-scripts --no-audit --no-fund "$(jq -er .packageManager package.json)"
+      # No pnpm action and no store cache: on a cold runner both cost more than they save.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          package-manager-cache: false
+      - name: Install the pinned pnpm and the dependencies
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund "$(jq -er .packageManager package.json)"
+          pnpm install --frozen-lockfile
       - name: Verify the merge candidate
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}

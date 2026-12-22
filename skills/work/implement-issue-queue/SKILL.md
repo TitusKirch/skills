@@ -79,8 +79,6 @@ For each admitted issue, start a **fresh worker** that runs `implement-issue` on
 
 At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 
-On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
-
 **Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Under `hc`, use `worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and verified-claim reconciliation. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Every worker takes its own issue lock** before its lease, and in its own worktree its own tree lock (`parallel: true`). A worker that finds the issue lock held — a direct run got there first — returns `skipped`, and the drain takes the next issue. **Heartbeat the drain lock each iteration** (and the tree lock with it, sequential): re-stamping `refreshed` keeps a live drain, which no single shell spans, from reading as crashed. Release it **explicitly** at step 6, never by a shell-lifetime trap.
