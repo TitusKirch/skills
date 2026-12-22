@@ -14,6 +14,8 @@ disallowed-tools:
 
 # refine-issue-queue
 
+<!-- worker-preflight: task-v2 -->
+
 Delegate each eligible issue to a fresh autonomous `refine-issue` worker. The brief and open
 questions go to `awaitingApproval` for a human. Report issues that could not be recorded.
 A repeating driver can run this drain alongside implementation and review.
@@ -36,7 +38,7 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 - For unset `work.refine.append` report the opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
-- Before locking run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s REFERENCE, including singles. Before each charge, claim and launch (also recovery, refill, retry and resume) recheck provider and use consent, separate billing approval if paid or unknown, trust, live Herdr proof and private restrictions. Pause affected work on failure.
+- Require `task-v2` and run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s REFERENCE for singles and pairs before locking, charging, claiming or launching. Revalidate the original task and billing on every hop, refill, recovery, retry and resume. Hold only affected work.
 - Use [`templates/worklock.sh`](templates/worklock.sh) `id` once for `$run` and `acquire refine "$run"`. On `10` (held) or `11` (orphaned), stop and report the holder and any age, path, reason and human removal command. Workers and direct passes use the refine issue lock. See **The single-flight lock** in `refine-issue`'s REFERENCE.
 
 ### Dispatch preflight

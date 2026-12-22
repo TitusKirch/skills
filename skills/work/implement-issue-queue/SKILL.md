@@ -14,6 +14,8 @@ disallowed-tools:
 
 # implement-issue-queue
 
+<!-- worker-preflight: task-v2 -->
+
 Drain approved and changes-requested issues through fresh `implement-issue` workers and hand them to `review-issue-queue` in `awaitingReview`. Use a repeating driver for continuous operation.
 
 **Scratch preview.** On an explicit request to preview reclaimable scratch, first run `sh "$skill/templates/work-loop.sh" scratch-preview` from any worktree. Summarize its advisory total, per-run sizes, exclusions and coverage, then stop. This uses Python 3 and local reads before queue setup, tracker access, locks or workers. The estimate needs readable mount identity, run-bound completion evidence and a private runner snapshot matching a locally reachable commit.
@@ -33,12 +35,11 @@ For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agen
 - Resolve [config](templates/resolve-config.sh) per the unit’s **Reading the config**. Use `work.tracker`, then `issue.tracker`. Verify native repositories. Carry explicit targets across reads and launches.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - Report applicable unset `verifyCi` once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
-- With `work.labels.approved: false`, preview only unless the request explicitly names issues to implement. Work only those named. This approval never authorizes a provider.
+- With `work.labels.approved: false`, preview only unless the request explicitly names issues to implement. Work only those named. Issue approval alone grants no delegation.
 - Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the implement drain would do and how to request it.
 - Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- For delegation follow **Launching a worker** in implement's REFERENCE before locks, claims, charges and every start, retry or resume. Recheck operator authorization for provider and use, explicit paid or unknown billing approval, client capability, exact checkout trust, argv, assignment, live hc, direct parent proof and private restrictions. Choose and explain client, model and effort by risk, complexity and verified availability. Never inherit consent. Hold affected work on failure, report the remedy and continue independent work. No fallback.
-- From the coordinating clone use the checked `implement-issue` template `worker-guard.py` as `$guard`. Show `python3 "$guard" status` privately. Recheck `python3 "$guard" check "$provider" "$model" "$issue" "$run"` with canonical issue and drain ID. Block affected starts on denial or unreadable state. Only direct operator instructions permit changes. Keep records out of receipts and publications.
+- Require `task-v2` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `implement` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
 - Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE for heartbeats, scope and release.
 
 ### 2. Reconcile — reclaim crashed implementations
@@ -72,7 +73,7 @@ Preview with `task limits`. Announce limits and begin or continue the authorized
 
 Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
 
-Use implement’s guarded `hc run --bg --parent "$parent"` with a fresh `$worker_run` per worker. Verify the immediate parent on readback. Uncertainty freezes dispatch and retains charges, locks and work. The drain reconciles and settles with `task finish` and every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
+Use `hc_start` with a fresh `$worker_run`. Verify the direct parent on readback. On uncertainty freeze dispatch and retain charges, locks and work. Reconcile before `task finish` with every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
