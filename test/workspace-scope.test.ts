@@ -120,6 +120,64 @@ test('partial recovery consumes its evidence and reports the remaining prerequis
   assert.ok(ticket.deadline <= deadline);
 });
 
+test('only a material change to parked prerequisites consumes a fresh reference', () => {
+  using w = world();
+  const { call } = w,
+    auth = w.confirm(),
+    d = w.dispatch(auth),
+    deadline = w.preview.until - 120;
+  const blocked = (gaps: string[], evidence: string[]) => ({
+    ...d.pre,
+    outcome: 'blocked',
+    reason: gaps[0],
+    blockers: gaps,
+    evidence,
+    next: null,
+    deadline
+  });
+  const trust = 'verify trust',
+    billing = 'verify billing',
+    permissions = 'verify permissions';
+  const first = blocked([trust, billing], ['client', 'permissions']);
+  const parked = call('begin', { ...d, pre: first });
+  const check = (change: string, pre: object, ok = true) =>
+    call(
+      'recheck',
+      { ...d, workers: [], locks: [], charges: [], change, pre },
+      ok
+    );
+
+  check(
+    'reordered',
+    blocked([billing, trust], ['permissions', 'client']),
+    false
+  );
+  const added = blocked([trust, billing, permissions], ['client']);
+  added.limits = { starts: 1, seconds: 600 };
+  assert.equal(check('permission lost', added).task, parked.task);
+  const partial = blocked([trust, permissions], ['client', 'billing']);
+  check('permission lost', partial, false);
+  assert.equal(check('billing confirmed', partial).task, parked.task);
+  check('same proofs', partial, false);
+  const remaining = blocked([permissions], ['client', 'billing', 'trust']);
+  check('trust confirmed', remaining);
+  assert.deepEqual(call('report', auth).repositories[0].pre.blockers, [
+    permissions
+  ]);
+  assert.equal(call('status', auth).intent, null);
+  const clear = { ...d.pre, evidence: [...remaining.evidence, 'permissions'] };
+  for (const prior of [
+    'permission lost',
+    'billing confirmed',
+    'trust confirmed'
+  ])
+    check(prior, clear, false);
+  const ticket = check('permission restored', clear);
+  assert.equal(ticket.task, parked.task);
+  assert.deepEqual(ticket.limits, added.limits);
+  assert.ok(ticket.deadline <= deadline);
+});
+
 test('changes to one destination, frozen state or binding hold only the affected visit', () => {
   using w = world(['a', 'b', 'c', 'd', 'empty', 'live']);
   const auth = w.confirm(),

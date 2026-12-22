@@ -333,16 +333,20 @@ def begin(r, q):
     before = p = c["pre"]
     need(q["reconciled"] is True and q["repo"] == c["repo"])
 
-    def park(why, outcome="blocked"):
+    prior = c.pop("hold", [])
+
+    def park(why, outcome="blocked", blockers=None):
         decision = dict(repo=c["repo"], task=c["task"], outcome=outcome, reason=why,
                         pre=p, approvals=p["approvals"], used=before["used"])
         r["history"].append(dict(result=decision))
         r["queue"].pop(0)
         if outcome in ("blocked","unknown"):
+            gaps = blockers or [why]
+            need(names(gaps) and set(gaps) != set(prior))
             c["deadline"] = min(c.get("deadline", r["until"]), p.get("deadline", r["until"]))
             for k in ("starts","seconds"):
                 before["limits"][k] = min(before["limits"][k], p["limits"][k])
-            r.setdefault("parked", {})[c["repo"]] = dict(c, hold=why)
+            r.setdefault("parked", {})[c["repo"]] = dict(c, hold=gaps)
         return decision
 
     if not any(all(row[k] == c[k] for k in row) for row in observed["candidates"]):
@@ -384,7 +388,7 @@ def begin(r, q):
     if p["outcome"] in ("quiet", "blocked", "limit", "unknown", "skipped"):
         if p["outcome"] == "quiet":
             need(p["sources"] and not p["blockers"] and all(count(v) and v == 0 for v in p["sources"].values()))
-        return park(p["reason"], p["outcome"])
+        return park(p["reason"], p["outcome"], p.get("blockers"))
     need((probe or p["outcome"] == "start") and p["participates"] is True and word(p["binding"]) and word(p["destination"]))
     if not c["clients"] or ("probe" if probe else p["next"]) not in c["actions"]:
         return park("action or client outside the remaining scope")
@@ -468,7 +472,7 @@ def absent(r, q):
         p.update(task=c["task"], used=e["used"], reason=reason)
         if "hold" in q:
             p["outcome"] = "blocked"
-        r.setdefault("parked", {})[c["repo"]] = dict(c, hold=reason)
+        r.setdefault("parked", {})[c["repo"]] = dict(c, hold=[reason])
     if not (active and withdrawn and e["turn"] != "upkeep" and
             upkeep_check(c, pre, p, "scope narrowed before launch")):
         r["queue"].pop(0)
@@ -724,9 +728,7 @@ def execute(cmd, q):
             if "pre" in q:
                 p = q["pre"]
                 need(names(p["evidence"]))
-                if p["outcome"] in ("unknown","blocked"):
-                    need(p["reason"] != c.get("hold"))
-                else:
+                if p["outcome"] not in ("unknown","blocked"):
                     need("trust" in p["evidence"])
             changes = c.setdefault("changes", [])
             need(q["change"] not in changes)

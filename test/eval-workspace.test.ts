@@ -9,11 +9,9 @@ test('five missing trust proofs leave one synthetic turn before the next operato
   const repo = install(w),
     hc = herdr(w),
     before = snapshot(w);
-  const choices = names.map((name, i) => {
-    const choice = w.choices[i];
-    assert.ok(choice?.pre);
-    const pre = repo(name, false).visit('preflight', {
-      repo: choice.pre.repo,
+  const read = (name: (typeof names)[number], billing: boolean) =>
+    repo(name, false).visit('preflight', {
+      repo: 'github:team/' + name,
       destination: 'github.com/team/' + name + '|account',
       tracker: 'github',
       limits,
@@ -23,19 +21,23 @@ test('five missing trust proofs leave one synthetic turn before the next operato
         client: true,
         trust: false,
         permissions: true,
-        billing: true,
+        billing,
         dependencies: true,
         restrictions: true
       }
     });
-    return { ...choice, actions: ['review'], pre };
-  });
+  const choices = names.map((name, i) => ({
+    ...w.choices[i]!,
+    actions: ['review'],
+    pre: read(name, i !== 0)
+  }));
   const rehearsal = w.rehearsal();
   const plan = { ...w.preview, choices, rehearsal };
   const { call } = w;
   const proposal = call('preview', plan);
   assert.deepEqual(proposal.gaps, {
-    'verify trust': choices.map((c) => c.pre.repo)
+    'verify trust': choices.map((c) => c.pre.repo),
+    'verify billing': [choices[0]!.pre.repo]
   });
   assert.equal(hc.starts.length, 0);
   const grant = { authority: 'visits and one rehearsal', core: plan.core };
@@ -97,7 +99,23 @@ test('five missing trust proofs leave one synthetic turn before the next operato
     result: { evidence: 'private synthetic trace' }
   });
   assert.equal(call('status', auth).next, null);
+  // Trust stays first in both real replies. Only the billing gap clears.
+  const pre = read(names[0], true);
+  const update = {
+    ...clean,
+    source: w.source,
+    repo: pre.repo,
+    change: 'billing confirmed',
+    pre
+  };
+  const partial = call('recheck', update);
+  assert.equal(partial.outcome, 'blocked');
+  assert.deepEqual(partial.pre.blockers, ['verify trust']);
+  assert.ok(partial.pre.evidence.includes('billing'));
+  call('recheck', { ...update, change: 'same observations' }, false);
+  assert.equal(call('status', auth).next, null);
   const report = call('finish', clean);
+  assert.deepEqual(report.repositories[0].pre.blockers, ['verify trust']);
   assert.equal(report.rehearsal.outcome, 'simulated');
   assert.equal(report.totals.blocked, 5);
   assert.deepEqual(
