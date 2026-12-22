@@ -3959,42 +3959,51 @@ hint-collect)
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
 tracker_context github || exit 1
-log=$(mktemp) || exit 1
-state=$(GH_DEBUG= gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if (.pull_request | type) == "object" then "a pull request" elif .pull_request == null and (.state == "closed" or .state == "open") then .state else "unknown" end' 2>"$log") || {
-  echo "collection #$c unreadable" >&2
-  sh "$forge_resolver" --gh-error <"$log" >&2
+collection() {
+  log=$(mktemp) || return 1
+  data=$(GH_DEBUG= gh api "repos/$repo/issues/$c" --hostname "$host" 2>"$log") || {
+    echo "collection #$c unreadable" >&2
+    sh "$forge_resolver" --gh-error <"$log" >&2
+    rm -f "$log"
+    return 1
+  }
   rm -f "$log"
-  exit 1
+  printf '%s' "$data" | jq -ecs --arg c "$c" --arg url "$web_url" '
+    select(length==1) | .[] |
+    select(.number==($c|tonumber) and (.state=="open" or .state=="closed")) |
+    if .pull_request==null then select(.html_url==$url+"/issues/"+$c and has("body"))
+    else select(.html_url==$url+"/pull/"+$c and .pull_request.html_url==.html_url)
+      | .state="a pull request" end | {state,body}' 2>/dev/null ||
+    { echo "collection #$c unknown state, verify the reply" >&2; return 1; }
 }
-rm -f "$log"
+item=$(collection) || exit 1
+state=$(printf '%s' "$item" | jq -er .state) || exit 1
 case $state in
 open) ;;
 closed | 'a pull request') echo "collection #$c unusable: $state" >&2; exit 3 ;;
-*) echo "collection #$c unknown state, verify the reply" >&2; exit 1 ;;
+*) exit 1 ;;
 esac
 # The entry exactly as Where hints go shows it.
 entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")
-# Every ENTRY on the collection carrying this id, one JSON object per line: where it is and
-# whether it is ticked. An entry is a checkbox line, not the place holding it, so a description or
-# a comment with two such lines yields two entries. The description comes first, its entries as
-# "description line <k>", then each comment, oldest first, over every page. Each read's status is
-# checked before its output is used.
+# Require all pages of comments for the bound issue, including an explicit empty page.
 holding() {
-  desc=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq '.body // ""') || return 1
-  raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate \
-    --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
-  printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
+  desc=$(printf '%s' "$item" | jq -er 'select(.state=="open")|if .body==null then "" else .body|strings end') || return 1
+  raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate) || return 1
+  printf '%s\n' "$raw" | jq -sc --arg id "$id" --arg desc "$desc" --arg url "$web_url/issues/$c" '
     def entries: split("\n") | map(rtrimstr("\r")) | to_entries
       | map(select(.value as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
                                   | any(. as $h | $l | startswith($h)))
             | {line: (.key + 1), checked: (.value | startswith("- [ ]") | not)});
+    if length==0 or any(.[];type!="array") then error("missing pages") else add end |
+    if length==(unique_by(.id)|length) and all(.[];
+      (.id|type)=="number" and .id>0 and .html_url==$url+"#issuecomment-"+(.id|tostring) and
+      (.created_at|type)=="string" and (.body|type)=="string")
+    then . else error("verify collection comments") end |
     ($desc | entries | map({where: "description", line, checked}))
     + (sort_by(.created_at, .id)
        | map(.id as $cid | .body | entries | map({where: "comment", id: $cid, line, checked})) | add // [])
     | .[]'
 }
-# Each entry's place and state: "description line <k>" or "comment <id>" (with "line <k>" where
-# that comment holds more than one), then checked or unchecked.
 places() {
   printf '%s\n' "$found" | jq -s -r '. as $all | map(. as $e
     | (if .where == "description" then "description line \(.line)"
@@ -4019,6 +4028,7 @@ esac
 forge_write "comment on issue #$c" || exit 1
 url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
+item=$(collection) || exit 1
 # A concurrent review may have added the same id meanwhile. A second look that failed, or that
 # does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
 found=$(holding) || exit 1

@@ -133,6 +133,19 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
 });
 
 const project = `gh api repos/${repo} --hostname ${host}`;
+test('successful resolution keeps CLI warnings out of project JSON and diagnostics', (t) => {
+  const { box, env, stub, log } = fixture(t);
+  stub(
+    'gh',
+    `echo "PRIVATE warning" >&2\n${forgeIdentity('github', [qualified])}`
+  );
+  const run = resolve(box, env, resolver, [...target, 'github']);
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stdout + run.stderr, /PRIVATE/);
+  assert.equal(JSON.parse(run.stdout).qualified, qualified);
+  assert.deepEqual(log(), [project]);
+});
+
 const actor = `gh api --hostname ${host} user`;
 const check = `gh api --hostname ${host} repos/${repo}`;
 test('manifest discovery uses the GitHub identity approved by the caller', (t) => {

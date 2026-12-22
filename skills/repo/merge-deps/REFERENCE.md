@@ -557,26 +557,44 @@ gh pr view --repo "$qualified" "$n" --json state,mergedAt,mergeCommit,mergeState
 # Unattended and MERGED only: is the source branch still the head this run assessed? Only
 # `standing` earns a deletion command in the report; every other answer is reported without one.
 # branch-cleanup-github:begin
+# Keep stderr private to the verified operator. Only a ref 404 warrants a source check.
+cleanup_read() (
+  set +x
+  unset GH_DEBUG DEBUG
+  command -v gh >/dev/null || { echo 'Install missing gh' >&2; exit 1; }
+  { error=$(gh api --hostname "$host" "$@" 2>&1 >&3) && exit 0; } 3>&1
+  case $1 in
+    repos/*/git/ref/heads/*)
+      case $error in
+        *"(HTTP "*")"*"(HTTP "*) ;;
+        *"gh: "*" (HTTP 404)") exit 44 ;;
+      esac ;;
+  esac
+  [ -n "${skill-}" ] && printf '%s\n' "$error" | sh "$skill/templates/resolve-config.sh" --gh-error >&2 2>/dev/null ||
+    echo 'gh CLI: unknown state, check network' >&2
+  exit 1
+)
 # The request's own head repository is the source: the read-back and the deletion both go there.
-pr=$(gh api --hostname "$host" "repos/$repository/pulls/$n") || pr=
+pr=$(cleanup_read "repos/$repository/pulls/$n") || pr=
 branch=$(printf '%s' "$pr" | jq -r '.head.ref // empty' 2>/dev/null)
 src=$(printf '%s' "$pr" | jq -r '.head.repo.full_name // empty' 2>/dev/null)
 url=$(printf '%s' "$pr" | jq -r '.head.repo.clone_url // empty' 2>/dev/null)
-command=
-if [ -z "$branch" ] || [ -z "$src" ] || [ -z "$url" ]; then
-  cleanup=unreadable
-elif now=$(gh api --hostname "$host" "repos/$src/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
-  if [ "$now" = "$assessed_head" ]; then cleanup=standing; else cleanup="moved to $now"; fi
-else
-  cleanup=unreadable
-  case $now in
-    *"(HTTP 404)"*)
-      if source=$(gh api --hostname "$host" "repos/$src") &&
-         printf '%s\n' "$source" | jq -es --argjson pr "$pr" '
-           $pr.head.repo as $r | length==1 and ($r.id|type)=="number" and
-           (.[0] | .id==$r.id and .full_name==$r.full_name and .clone_url==$r.clone_url)' >/dev/null
-      then cleanup=gone; fi ;;
-  esac
+command= cleanup=unreadable
+if [ -n "$branch" ] && [ -n "$src" ] && [ -n "$url" ]; then
+  if now=$(cleanup_read "repos/$src/git/ref/heads/$branch" --jq '.object.sha'); then
+    if ! printf '%s' "$now" | jq -Rse 'length == 40 and test("^[0-9a-f]{40}$")' >/dev/null 2>&1; then
+      echo 'Invalid ref, verify head' >&2
+    elif [ "$now" = "$assessed_head" ]; then cleanup=standing
+    else cleanup="moved to $now"; fi
+  elif [ "$?" = 44 ]; then
+    if source=$(cleanup_read "repos/$src"); then
+      if printf '%s\n' "$source" | jq -es --argjson pr "$pr" '
+         $pr.head.repo as $r | length==1 and ($r.id|type)=="number" and
+         (.[0] | .id==$r.id and .full_name==$r.full_name and .clone_url==$r.clone_url)' >/dev/null 2>&1
+      then cleanup=gone
+      else echo '404 absent or hidden, check path and access' >&2; fi
+    fi
+  fi
 fi
 # standing → the report's command: a deletion pushed to the source repository under a lease on
 # the assessed SHA. Git refuses it ("stale info") once the branch points anywhere else.
@@ -604,6 +622,7 @@ Only `triage-security` can refresh its consolidated count. Keep `snapshot` from 
 ```bash
 # advisories:begin
 advisories=$(
+  set +x
   set -o pipefail
   unset GH_DEBUG DEBUG
   count=
@@ -622,8 +641,16 @@ advisories=$(
       | {reused: .dependabot, no_pr, no_fix}' 2>/dev/null
     then exit 0; fi
   fi
-  gh api --hostname "$host" --method GET --paginate --slurp \
-    "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>/dev/null |
+  # Reserve stderr for private remedies. Only the response goes to jq.
+  command -v gh >/dev/null || { echo 'Install missing gh' >&2; exit 1; }
+  {
+    error=$(gh api --hostname "$host" --method GET --paginate --slurp \
+      "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>&1 >&3) || {
+      [ -n "${skill-}" ] && printf '%s\n' "$error" | sh "$skill/templates/resolve-config.sh" --gh-error >&2 2>/dev/null ||
+        echo 'gh CLI: unknown state, check network' >&2
+      exit 1
+    }
+  } 3>&1 |
     jq -sce --arg count "$count" '
       select(length == 1) | .[0] |
       select(type == "array" and length > 0 and all(.[]; type == "array")

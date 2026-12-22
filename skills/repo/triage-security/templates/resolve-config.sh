@@ -1,7 +1,6 @@
 #!/bin/sh
 # skill-capability: resolve-config 3
-# Effective settings come only from the selected commit. Detection is
-# advisory. Raw file decoding is reserved for setup and migration.
+# Detection is advisory. Raw decoding is setup-only.
 set -e
 
 REPO_STEM=.tituskirch-skills
@@ -772,10 +771,13 @@ else
           github)
             case ${path#*/} in */*) continue ;; esac
             command -v gh >/dev/null || { echo '"Install missing gh"'; continue; }
-            data=$(GH_DEBUG= gh api "repos/$path" --hostname "$host" 2>&1) || {
-              printf '%s' "$data" | gh_error
+            err=$(command -p mktemp) || exit 1
+            if ! data=$(GH_DEBUG= gh api "repos/$path" --hostname "$host" 2>"$err"); then
+              gh_error <"$err"
+              command -p rm -f "$err"
               continue
-            } ;;
+            fi
+            command -p rm -f "$err" ;;
           gitlab)
             glab auth status --hostname "$host" >/dev/null 2>&1 &&
               data=$(glab api "projects/$project" --hostname "$host" 2>/dev/null) || continue ;;

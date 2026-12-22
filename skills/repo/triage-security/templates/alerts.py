@@ -5,11 +5,13 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 UNKNOWN = "unknown"
 SOURCES = ("dependabot", "code-scanning", "secret-scanning")
+private_diagnostics = False
 
 
 class Unavailable(Exception):
@@ -26,8 +28,9 @@ def run(*cmd):
                GH_NO_EXTENSION_UPDATE_NOTIFIER="1", NO_COLOR="1")
     for key in ("GH_DEBUG", "DEBUG", "GH_FORCE_TTY", "GIT_TRACE", "GIT_TRACE2"):
         env.pop(key, None)
+    capture = private_diagnostics and cmd[0] == "gh"
     return subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, timeout=60)
+                          stderr=subprocess.PIPE if capture else subprocess.DEVNULL, timeout=60)
 
 
 def remote_path(remote, host):
@@ -42,9 +45,32 @@ def remote_path(remote, host):
     return match[2]
 
 
+def diagnose(error=b""):
+    if not private_diagnostics:
+        return
+    resolver = os.path.join(os.path.dirname(__file__), "resolve-config.sh")
+    try:
+        message = subprocess.check_output(["sh", resolver, "--gh-error"], input=error,
+                                          stderr=subprocess.DEVNULL, timeout=10).decode().strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        message = "gh CLI: unknown state, check network"
+    print(message, file=sys.stderr)
+
+
 def get(host, path):
-    result = run("gh", "api", "--hostname", host, "--method", "GET", "--include", path)
+    try:
+        result = run("gh", "api", "--hostname", host, "--method", "GET", "--include", path)
+    except FileNotFoundError:
+        if private_diagnostics:
+            print("Install missing gh", file=sys.stderr)
+        raise
+    except (OSError, subprocess.TimeoutExpired):
+        diagnose()
+        raise
     header, sep, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
+    http = sep and header.startswith(b"HTTP/")
+    if not http:
+        diagnose(result.stderr)
     lines = header.decode().splitlines()
     status = int(lines[0].split()[1])
     headers = {}
@@ -52,8 +78,16 @@ def get(host, path):
         key, colon, value = line.partition(":")
         require(colon)
         headers.setdefault(key.lower(), []).append(value.strip())
-    if status in (401, 403, 404, 410, 451) and "retry-after" not in headers and \
-            "0" not in headers.get("x-ratelimit-remaining", []):
+    limited = "retry-after" in headers or "0" in headers.get("x-ratelimit-remaining", [])
+    if private_diagnostics and http and (status != 200 or result.returncode):
+        evidence = [f"HTTP {status}"]
+        if status == 403 and limited:
+            evidence.append("rate limited")
+        reset = headers.get("x-ratelimit-reset", [])
+        if len(reset) == 1:
+            evidence.append("x-ratelimit-reset: " + reset[0])
+        diagnose("\n".join(evidence).encode() + b"\n" + result.stderr)
+    if status in (401, 403, 404, 410, 451) and not limited:
         raise Unavailable()
     require(sep and not result.returncode and status == 200 and
             headers.get("age", ["0"]) == ["0"] and "warning" not in headers)
@@ -248,7 +282,9 @@ if __name__ == "__main__":
     parser.add_argument("remote")
     parser.add_argument("host")
     parser.add_argument("--protected", action="store_true")
+    parser.add_argument("--private-diagnostics", action="store_true")
     args = parser.parse_args()
+    private_diagnostics = args.private_diagnostics
     try:
         output = inventory(args)
     except Exception as error:

@@ -4937,6 +4937,7 @@ function routeHint(
   forge: {
     state?: string;
     lookup?: string;
+    collection?: object;
     issues?: unknown[];
     afterIssues?: unknown[];
     description?: string;
@@ -4954,10 +4955,15 @@ function routeHint(
     const put = (file: string, body: unknown) =>
       writeFileSync(join(dir, file), JSON.stringify(body));
     put('issues.json', forge.issues ?? []);
-    put('desc.json', {
-      state: forge.state ?? 'open',
-      body: forge.description ?? ''
-    });
+    put(
+      'desc.json',
+      forge.collection ?? {
+        number: 95,
+        html_url: 'https://github.com/o/r/issues/95',
+        state: forge.state ?? 'open',
+        body: forge.description ?? ''
+      }
+    );
     initRepo(dir);
     configured(dir, {});
     put(
@@ -4994,7 +5000,7 @@ case "$2" in
   */comments*) f=comments ;;
   *) f=desc; ${forge.lookup ?? ':'} ;;
 esac
-jq -r "$q" "$d/$f.json"
+jq -r "\${q:-.}" "$d/$f.json"
 `
     );
     const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
@@ -5035,6 +5041,7 @@ const carrying = (number: number) => ({
 const entry = (ticked: boolean, note = 'terse') =>
   `- [${ticked ? 'x' : ' '}] \`docs/terse-errors\` — style · low — ${note} · from #42 at abc`;
 const comment = (id: number, at: string, body: string) => ({
+  html_url: `https://github.com/o/r/issues/95#issuecomment-${id}`,
   id,
   created_at: at,
   body
@@ -5133,7 +5140,17 @@ describe('a hint whose destination holds it more than once is routed, never held
     const down = `echo 'HTTP 502' >&2; exit 1`;
     for (const [forge, status] of [
       [{ state: 'closed' }, 3],
-      [{ lookup: `echo 'a pull request'; exit 0` }, 3],
+      [
+        {
+          collection: {
+            number: 95,
+            state: 'open',
+            html_url: 'https://github.com/o/r/pull/95',
+            pull_request: { html_url: 'https://github.com/o/r/pull/95' }
+          }
+        },
+        3
+      ],
       [{ lookup: gone }, 1],
       [{ lookup: down }, 1]
     ] as const) {
@@ -5186,6 +5203,44 @@ describe('a hint whose destination holds it more than once is routed, never held
       assert.doesNotMatch(r.diagnostic + r.said, /PRIVATE/);
       assert.doesNotMatch(r.calls, /issue comment/);
     }
+  });
+
+  it('refuses redirected or incomplete collection identities on either read', () => {
+    const link = 'https://github.com/o/r/issues/95';
+    const issue = { number: 95, state: 'open', html_url: link, body: null };
+    const url = 'https://github.com/o/r/pull/95';
+    for (const change of [
+      { number: 113, state: 'closed' },
+      { html_url: 'https://github.com/other/r/issues/95' },
+      { html_url: 'https://github.com/other/r/issues/95', state: 'closed' },
+      { pull_request: {} },
+      { pull_request: { html_url: url } },
+      { html_url: url, pull_request: {} },
+      { state: 'a pull request' },
+      { number: null },
+      { state: undefined }
+    ]) {
+      const r = routeHint('hint-collect', {
+        collection: { ...issue, ...change }
+      });
+      assert.equal(r.status, 1, JSON.stringify(change));
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+    const misplaced = routeHint('hint-collect', {
+      comments: [
+        {
+          ...comment(4, '2026-01-01T00:00:00Z', 'other'),
+          html_url: link + '#issuecomment-99'
+        }
+      ]
+    });
+    assert.equal(misplaced.status, 1);
+    assert.doesNotMatch(misplaced.calls, /issue comment/);
+    const duplicate = routeHint('hint-collect', {
+      lookup: `cat "$d/desc.json" "$d/desc.json";exit 0`
+    });
+    assert.equal(duplicate.status, 1);
+    assert.doesNotMatch(duplicate.calls, /issue comment/);
   });
 
   it('a collection that is no issue number is none, whatever the forge would answer to it', () => {
