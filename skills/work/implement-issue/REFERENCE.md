@@ -491,9 +491,9 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 ## Worker effort
 
-The caller chooses reasoning effort through the session or root `agents` key. Start with `high` or above for implementation and `medium` for review. A weak implementation costs a review round.
+Choose effort via session or root `agents`. Start with `high` or above for implementation and `medium` for review.
 
-Use separate sessions to set effort per drain (Claude Code `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode `--variant`) or set `agents`. A combined session keeps the implement setting. Without an `agents` entry a spawn inherits effort. See [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
+Set per-drain effort in separate sessions (Claude Code `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode `--variant`) or set `agents`. A combined session keeps the implement setting. Without an `agents` entry a spawn inherits effort. See [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
 
 ## Launching a worker
 
@@ -511,7 +511,7 @@ Read `launcher` and `agents.<skill>` via `--with-provenance`. Report source laye
 
 ### The launch table
 
-Each `run` or `hard` entry specifies `client:model@effort`. Pass the model unchanged, including short selectors or an OpenCode provider. Omit unset effort. Recheck support on client changes.
+`run` and `hard` use `client:model@effort`. Preserve model, short selectors and provider. Omit unset effort. Recheck changed clients.
 
 - `claude` (Claude Code 2.1.337) runs `env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>`. Efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 - `codex` (0.173.0) runs `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. Check `supported_reasoning_levels` in `codex debug models`. Without `--no-daemon` commands escape the terminal (hc 0.1.23).
@@ -539,9 +539,9 @@ Start the returned `worker` for `start: run` or `start: hard`. One `- **agent-de
 
 ### Under `hc`: run, wait, read, close
 
-Every coordinator proves **its own** current terminal before locks, claims, charges and starts. On the intended core, bind the operator's confirmed address for this session to `server status --json` (`core.id`) and `get --json` (`created_ms`) as private JSON `proof` with `core,address,confirmed,created_ms`. Alternatively use the launcher's fresh private receipt below for this exact assignment. If both exist require agreement. Neither `HC_TERMINAL_ID`, a name, cwd, title, screen, listing nor liveness proves identity. Ask on missing proof, or report and hold unattended.
+Before locks, claims, charges and starts run `hc_prove`. Use hc 0.1.23 or recheck support. On this core bind the operator's current session confirmation to `server status --json` (`core.id`) and `get --json` (`created_ms`) as private JSON `proof` with `core,address,confirmed,created_ms`. Otherwise use this assignment's fresh private launch receipt below. Require agreement if both exist. Environment, names, cwd, titles, screens, lists and liveness prove nothing. Ask on uncertainty or hold unattended.
 
-Use hc 0.1.23 or recheck supported fields and flags. Run `hc_prove` before preflight-dependent actions. Scope `HC_TERMINAL_ID="$parent"` to the coordinator's own worklock commands. Never pass the parent in worker argv or environment. Keep `run` for the drain. After all gates set `cwd`, `issue`, fresh `worker_run` and a unique `name` including issue and worker ID. Set `outlive=yes` only for authorized persistent drivers. Use an absolute, private `dispatch` directory per coordinator across restarts. Serialize `hc_start` calls with the table argv. Hand each worker only its matching private receipt through a trusted channel, independent of task text.
+Scope `HC_TERMINAL_ID="$parent"` to coordinator worklock calls. Never forward it. Keep `run` for the drain. Set `cwd`, `issue`, fresh `worker_run` and unique short `name` (1–32 lowercase ASCII letters, digits, underscores or hyphens). Only authorized persistent drivers get `outlive=yes`. Keep a private absolute `dispatch` directory per coordinator across restarts. Serialize `hc_start` with the table argv after all gates. Deliver each receipt privately outside task text.
 
 ```sh
 # hc-launch:begin
@@ -550,16 +550,19 @@ hc_identity() {
   case "$hc" in /*) [ -x "$hc" ] || return 1 ;; *) return 1 ;; esac
   status=$("$hc" server status --json) || return 1
   parent=$(printf '%s\n' "$status" | jq -ser --argjson p "$proof" '
-    select(length==1 and ($p.core|test("^[A-Za-z0-9_-]+$")) and .[0].core.id==$p.core)
-    | $p.address | select(test("^t[a-z0-9]+$"))') || return 1
+    select(length==1 and ($p.core|test("\\A[A-Za-z0-9_-]+\\z")) and .[0].core.id==$p.core)
+    | $p.address | select(test("\\At[a-z0-9]+\\z"))') || return 1
   own=$("$hc" get --json "$parent") || return 1
   printf '%s\n' "$own" | jq -se --argjson p "$proof" '
     length==1 and (.[0] | .state=="live" and .address==$p.address
       and (.created_ms|type)=="number" and .created_ms==$p.created_ms and
       (if $p|has("launcher") then
-        ($p.launcher|test("^t[a-z0-9]+$")) and .parent==$p.launcher
+        ($p.launcher|test("\\At[a-z0-9]+\\z")) and
+        (.parent==$p.launcher or
+          (has("parent") and .parent==null and .die_with_parent==false
+           and $p.persistent==true and $p.exited==$p.launcher and $p.confirmed==.address))
         and ($p.name|length)>0 and .name==$p.name
-        and ($p.run|length)>0 and .labels.run==$p.run
+        and ($p.run|length)>0 and .labels.run==$p.run and .labels.issue==$p.issue
         and (($p|has("confirmed")|not) or $p.confirmed==.address)
       else $p.confirmed==.address end))' >/dev/null || return 1
   if [ "${HC_TERMINAL_ID-}" != "$parent" ]; then
@@ -569,6 +572,8 @@ hc_identity() {
 
 hc_start() {
   hc_prove || return 1
+  case $name in ''|*[!0-9a-z_-]*) return 1 ;; esac
+  [ "${#name}" -le 32 ] || return 1
   case $worker_run in ''|*[!0-9A-Za-z_-]*) return 1 ;; esac
   case $dispatch in /*) ;; *) return 1 ;; esac
   mkdir "$dispatch/pending" || return 1
@@ -580,16 +585,17 @@ hc_start() {
   reply=$("$hc" run --bg --json --parent "$parent" --cwd "$cwd" \
     --name "$name" --label run="$worker_run" --label issue="$issue" "$@") &&
   address=$(printf '%s\n' "$reply" | jq -ser '
-    select(length==1) | .[0].address | select(test("^t[a-z0-9]+$"))') &&
+    select(length==1) | .[0].address | select(test("\\At[a-z0-9]+\\z"))') &&
   child=$("$hc" get --json "$address") &&
   hc_identity &&
   printf '%s\n' "$child" | jq -sec --argjson r "$reply" --arg a "$address" \
-    --argjson p "$proof" --arg n "$name" --arg id "$worker_run" --arg life "${outlive-no}" '
-    select(length==1) | .[0] | select(.address==$a and .name==$n and .labels.run==$id
+    --argjson p "$proof" --arg n "$name" --arg id "$worker_run" --arg i "$issue" --arg life "${outlive-no}" '
+    select(length==1) | .[0] | select(.address==$a and .address==$r.address and .labels.issue==$i
+      and .name==$n and .labels.run==$id
       and .parent==$p.address and $r.parent==.parent and $r.name==.name
       and .die_with_parent==($life!="yes") and .state=="live"
       and (.created_ms|type)=="number")
-    | {address,created_ms,name,core:$p.core,run:$id,launcher:.parent}' >"$receipt" &&
+    | {address,created_ms,name,core:$p.core,run:$id,issue:$i,launcher:.parent,persistent:($life=="yes")}' >"$receipt" &&
   cat "$receipt" && rmdir "$dispatch/pending" && return 0
   echo "Hold $issue $worker_run $name ${address-?}, expected $parent, observed:" >&2
   printf '%s\n' "${reply-}" "${child-}" | jq -c '{address,name,parent}' >&2
@@ -598,9 +604,9 @@ hc_start() {
 # hc-launch:end
 ```
 
-Every hop uses this boundary, from direct or serial dispatch through parallel queues, refills, consensus phases, reviews, upkeep, escalation, design pairs, retries and resumes. A supervisor launched by t1 as t2 parents its workers to t2 even after t1 exits. A nested t3 uses t3. Reprove on resume. Report names and addresses at launch and exit.
+Use this for every hop, including queues, consensus, reviews, upkeep, refills, escalation, design pairs, retries and resumes. Each coordinator parents its own children. Reprove on resume. Only for a verified persistent survivor whose parent becomes null, retain its receipt and add `exited` (launcher address after reconciling exit) and `confirmed` (fresh operator confirmation of the survivor). Report names and addresses at launch and exit.
 
-On any uncertainty pause this coordinator's starts. Record assignment, run, name, address, expected and observed parent, failure and remedy. Keep terminals, work, charges, slots and locks. Exact-name lookup only locates candidates. Require independent assignment evidence to bind them. A failed lookup or no match proves nothing. Never adopt, close, reparent or duplicate uncertain or foreign workers. Observe bound survivors by address even with a wrong parent. Apply normal ownership and outcome checks. Clear `pending` only after reconciliation and fresh proof. A retry requires settlement, authorization and a new ID and name.
+On uncertainty pause starts. Report assignment, run, name, address, expected and observed parent, failure and remedy. Keep terminals, work, charges, slots and locks. Exact-name lookup only locates candidates. Absence or lookup failure is inconclusive. Require independent assignment evidence. Never adopt, close, reparent or duplicate uncertain or foreign workers. Observe bound survivors by address even with wrong parents. Apply normal ownership and outcome checks. Clear `pending` only after reconciliation and fresh proof. Retry requires settlement, authorization and fresh ID and name.
 
 Use [rolling admission](#rolling-admission) for parallel implementation, review and bounded or adaptive refinement. For other waits, run in the drain's checkout:
 

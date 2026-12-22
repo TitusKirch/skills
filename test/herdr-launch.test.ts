@@ -59,22 +59,28 @@ case "$1" in
         --name) worker=$2; shift 2 ;;
         --cwd) dir=$2; shift 2 ;;
         --label)
-          case "$2" in run=*) id=$(printf '%s' "$2"|cut -c5-) ;; esac
+          case "$2" in
+            run=*) id=$(printf '%s' "$2"|cut -c5-) ;;
+            issue=*) item=$(printf '%s' "$2"|cut -c7-) ;;
+          esac
           shift 2 ;;
         --outlive-parent) lifetime=false; shift ;;
         *) exit 55 ;;
       esac
     done
+    case "$worker" in ''|*[!0-9a-z_-]*) exit 4 ;; esac
+    [ "$(printf '%s' "$worker"|wc -c)" -le 32 ] || exit 4
     n=2
     while [ -e "t$n" ] || ! mkdir "id-$n" 2>/dev/null; do n=$((n+1)); [ "$n" -lt 100 ] || exit 1; done
     live="live-t$n"
-    jq -cn --arg addr "t$n" --argjson born "$((n*10))" --arg p "$boss" --arg n "$worker" --arg r "$id" --arg d "$dir" --argjson die "$lifetime" \
+    jq -cn --arg addr "t$n" --argjson born "$((n*10))" --arg p "$boss" --arg n "$worker" --arg r "$id" --arg i "$item" --arg d "$dir" --argjson die "$lifetime" \
       '{address:$addr,parent:$p,name:$n,state:"live",created_ms:$born,cwd:$d,
-        labels:{run:$r},die_with_parent:$die}' >"$live"
+        labels:{run:$r,issue:$i},die_with_parent:$die}' >"$live"
     case "$fault" in
       lost) exit 1 ;;
       ambiguous) echo '{}'; cat "$live" ;;
       bad) echo 'not json' ;;
+      newline) jq '.address += "\n"' "$live" ;;
       falseParent) jq '.parent=null' "$live" ;;
       *) jq '{address,parent,name,state}' "$live" ;;
     esac ;;
@@ -227,6 +233,8 @@ describe('the Herdr launch in implement-issue', () => {
       address: 't2',
       created_ms: 20,
       launcher: 't1',
+      persistent: true,
+      issue: '825',
       run: 'review-a',
       name: 'review-825-a'
     });
@@ -236,6 +244,7 @@ describe('the Herdr launch in implement-issue', () => {
       { core: 'other' },
       { created_ms: 9 },
       { name: 'other' },
+      { issue: 'other' },
       { launcher: 't8' },
       { run: 'old' },
       { confirmed: 't1' },
@@ -293,6 +302,7 @@ describe('the Herdr launch in implement-issue', () => {
       'lost',
       'ambiguous',
       'bad',
+      'newline',
       'falseParent',
       'missing',
       'malformed',
@@ -348,6 +358,55 @@ describe('the Herdr launch in implement-issue', () => {
       if (skill === 'docs/design-brand') assert.match(text, /--parent/);
       else if (skill !== 'work/implement-issue')
         assert.match(text, /implement-issue/);
+    }
+  });
+
+  it('uses a bounded alias without shortening tracker or attempt IDs', () => {
+    using h = harness();
+    const id = { issue: 'ENG-123', worker_run: '1797920406-1296348-1234abcd' };
+    for (const name of ['', 'with space', 'ENG-123', 'x'.repeat(33)]) {
+      assert.notEqual(h.call(launch(), root, { ...id, name }).status, 0);
+      assert.ok(!existsSync(join(h.dir, 'pending')));
+    }
+    assert.equal(h.calls('run').length, 0);
+    const started = h.call(launch(), root, { ...id, name: 'w-1234abcd' });
+    pass(started);
+    const receipt = JSON.parse(started.stdout);
+    assert.equal(receipt.name, 'w-1234abcd');
+    assert.equal(receipt.run, id.worker_run);
+    assert.equal(receipt.issue, id.issue);
+    assert.ok(h.calls('run')[0]?.includes('issue=' + id.issue));
+  });
+
+  it('requires reconciled exit and operator reconfirmation when a survivor loses its parent', () => {
+    for (const outlive of ['yes', 'no']) {
+      using h = harness();
+      const session = h.call(launch(), root, { outlive });
+      pass(session);
+      const proof = JSON.parse(session.stdout);
+      const file = join(h.dir, 'live-' + proof.address);
+      const before = JSON.parse(readFileSync(file, 'utf8'));
+      const dispatch = h.dispatch('resumed');
+      const vars = { dispatch, name: 'resumed', worker_run: 'new-session' };
+      const confirmed = { ...proof, confirmed: proof.address, exited: 't1' };
+      for (const parent of ['t8', undefined, null]) {
+        writeFileSync(file, JSON.stringify({ ...before, parent }));
+        for (const unverified of [
+          proof,
+          { ...proof, confirmed: proof.address },
+          { ...proof, exited: 't1' },
+          { ...confirmed, exited: 't8' },
+          { ...confirmed, run: 'stale' }
+        ])
+          assert.notEqual(h.call(launch(), unverified, vars).status, 0);
+        if (parent !== null || outlive !== 'yes')
+          assert.notEqual(h.call(launch(), confirmed, vars).status, 0);
+      }
+      assert.equal(h.calls('run').length, 1);
+      if (outlive === 'yes') {
+        pass(h.call(launch(), confirmed, vars));
+        assert.deepEqual(h.calls('run').map(parentOf), ['t1', 't2']);
+      }
     }
   });
 
