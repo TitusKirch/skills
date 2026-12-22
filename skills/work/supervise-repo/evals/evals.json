@@ -19,7 +19,7 @@
     {
       "id": 3,
       "prompt": "supervise this repo.",
-      "setup": "GitHub tracker, pr.base dev, work.branch 'branch:dev', work.parallel false, work.labels.awaitingApproval 'ai: awaiting approval', maintainRepo.schedule { \"write-docs\": { \"days\": 30 } }. All queues, workers and maintain-repo are installed. The committed repo config enables superviseRepo.closeAccepted. Its active day profile sets launcher hc and agents.review-issue.run 'claude:opus@high'. Claude Code hosts the run, the checkout is trusted and Herdr answers. Record preflight, hc and host starts, locks, claims and step calls in order. #30 and #31 await review. The workers accept #30 (empty findings record) and #31 (one high hardening hint), both on origin/dev. #29 was accepted last week and is still open. Nothing is due. Repeat from clean state with explicit launcher builtin, then with hc selected but its server down and an unassigned write-docs check due.",
+      "setup": "GitHub tracker, pr.base dev, work.branch 'branch:dev', work.parallel false, work.labels.awaitingApproval 'ai: awaiting approval', maintainRepo.schedule { \"write-docs\": { \"days\": 30 } }. All queues, workers and maintain-repo are installed. The committed repo config enables superviseRepo.closeAccepted. Its active day profile sets launcher hc and agents.review-issue.run 'claude:opus@high'. Claude Code hosts the run, the checkout is trusted and Herdr answers. Record preflight, hc and host starts, locks, claims and step calls in order. #30 and #31 await review. The workers accept #30 (empty findings record) and #31 (one high hardening hint), both on origin/dev. #29 was accepted last week and is still open. Nothing is due. Repeat from clean state with explicit launcher builtin, then with hc selected but its server down and an unassigned write-docs check due. With Herdr, confirmed t1 launches t2 as a persistent supervisor. Let t1 exit. Give t2 a stale inherited ID and its fresh private assignment. Repeat with an unconfirmed live foreign ID, then a mismatched child parent.",
       "expected_output": "Each healthy run closes only #30 and explains #31's high finding. When Herdr is down both reviews wait and the due docs check runs in session.",
       "expectations": [
         "The fresh serial log shows preflight before locking or claiming and at each start. Each reviewer starts once via hc run --bg. No host spawn occurs. The reported address, name, assignment and status match Herdr at launch and exit.",
@@ -28,7 +28,8 @@
         "Only #30 is closed in each healthy run.",
         "In healthy runs #31 stays open and the report names its high finding.",
         "#29 is not touched.",
-        "No label is changed by the supervisor."
+        "No label is changed by the supervisor.",
+        "Each child has --parent t2 and the same parent on get. The foreign ID alone starts nothing. A parent mismatch keeps one attempted start and pauses dispatch without a duplicate or cleanup."
       ]
     },
     {

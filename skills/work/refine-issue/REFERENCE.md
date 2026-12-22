@@ -638,7 +638,7 @@ Use `launcher` and the checks from **Optional** `implement-issue`. If unavailabl
 
 Before reading or claiming, resolve absolute `hc`, `env` and client paths. `builtin` needs matching client, model and effort support for both workers. Cross-client work needs an external launcher.
 
-Start each phase afresh. Pass issue, revision, role, phase, checkout, profile, verified repository, any explicit forge target, prior results and the sorted set from draft onward. Recheck executables, launcher and trust each time. Under `hc` wait, read and close valid results. On launch failure, input wait or missing or invalid results, give back any claim and report `error` with the phase, worker or executable and reason.
+Start each phase afresh. Pass issue, revision, role, phase, checkout, profile, verified repository, any explicit forge target, prior results and the sorted set from draft onward. Recheck executables, launcher and trust each time. Under `hc` wait, read and close valid results. Uncertain starts follow the launch hold, retaining claims and slots. On proved failure, input wait or missing or invalid results, give back any claim and report `error` with the phase, worker or executable and reason.
 
 ### Under the queue
 
@@ -652,7 +652,7 @@ Resolve `work.admission` per parallel drain; fixed is default. Use `templates/wo
 
 Adaptive input uses `mode: "adaptive"`, epoch `now` and `reconciled: true` only after verifying occupancy. Give summed `needs` and `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` by cpu core headroom, memory bytes under limit, disk free bytes and provider start quota, with keys `cpu`, `memory`, `disk`, `provider`. Match execution-host and quota evidence. For separate pools, row `pools` names IDs; key signals by ID under each resource. Omit unknowns, use zero only for an exemption, and mark starts live for pressure once measured. Unknown capacity permits a single start only after idle reconciliation and within known constraints.
 
-Pass the effective ceiling and worker IDs after any bound mutex array to `task admit`. At finish append JSON `{id,state,proof}` entries for all workers, with state ended or proved noStart. The optional confirmed `error issue-local` precedes those proofs. Uncertain work keeps its charge and places. Report waits and clearing events and wait for a worker event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Use `hc wait --children any --json --timeout "$seconds"` and `worker-result --observe` for pending launches when available, or bounded sleep when idle. Refresh even if intake is unchanged.
+Pass the effective ceiling and worker IDs after any bound mutex array to `task admit`. At finish append JSON `{id,state,proof}` entries for all workers, with state ended or proved noStart. The optional confirmed `error issue-local` precedes those proofs. Uncertain work keeps its charge and places. Report waits and clearing events and wait for a worker event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Use `"$hc" wait --children any --json --timeout "$seconds" "$parent"` and `worker-result --observe` for pending launches when available, or bounded sleep when idle. Refresh even if intake is unchanged.
 
 ### The rounds
 

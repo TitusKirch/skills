@@ -491,13 +491,13 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 ## Worker effort
 
-The caller chooses reasoning effort through the session or root `agents` key. Start with `high` or above for implementation and `medium` for review. A weak implementation costs a review round.
+Choose effort via session or root `agents`. Start with `high` or above for implementation and `medium` for review.
 
-Use separate sessions to set effort per drain (Claude Code `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode `--variant`) or set `agents`. A combined session keeps the implement setting. Without an `agents` entry a spawn inherits effort. See [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
+Set per-drain effort in separate sessions (Claude Code `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode `--variant`) or set `agents`. A combined session keeps the implement setting. Without an `agents` entry a spawn inherits effort. See [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
 
 ## Launching a worker
 
-`launcher` starts the effective `agents.<skill>` worker. Use `--with-provenance` for its value, layer, profile and inherited `sourcePath`. Check for a missing key or own `false` before shape checks. A role value of `false` is invalid.
+Read `launcher` and `agents.<skill>` via `--with-provenance`. Report source layer, profile and inherited `sourcePath`. Check absence and explicit skill `false` before validating the object. A role cannot be `false`. Validate every skill's supported keys, modes and counts, including both slots of a pair and `agents.implement-issue.hard`.
 
 ```json
 {
@@ -509,84 +509,106 @@ Use separate sessions to set effort per drain (Claude Code `/effort`, `--effort`
 }
 ```
 
-| Key                           | Effect                                                                                                                                                                       |
-| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `launcher`                    | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A launcher name     |
-| `agents.<skill>.run`          | the worker the queue starts for that skill, as `client:model@effort`                                                                                                         |
-| `agents.implement-issue.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets)) |
-
-**A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a short selector (`opus`) is allowed; an OpenCode model carries its provider. Without `@effort` the client's own default applies.
-
-**No entry, no change.** Under `builtin` a skill without an entry is spawned with the caller's model and effort ([worker effort](#worker-effort)).
-
 ### The launch table
 
-Build each hc start from this table. Re-check the row when the client changes.
+`run` and `hard` use `client:model@effort`. Preserve model, short selectors and provider. Omit unset effort. Recheck changed clients.
 
-| `client`   | Start, as argv                                                                                 | Model                     | Effort                                                                                                      | Checked on          |
-| :--------- | :--------------------------------------------------------------------------------------------- | :------------------------ | :---------------------------------------------------------------------------------------------------------- | :------------------ |
-| `claude`   | `env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>` | `--model`, as written     | `--effort`: `low`, `medium`, `high`, `xhigh`, `max`                                                         | Claude Code 2.1.337 |
-| `codex`    | `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`   | `-m`, as written          | `-c model_reasoning_effort`: a level under the model's `supported_reasoning_levels` in `codex debug models` | codex-cli 0.173.0   |
-| `opencode` | none a queue can use — below                                                                   | `-m`, as `provider/model` | `--variant`, provider-specific                                                                              | OpenCode 1.18.30    |
+- `claude` (Claude Code 2.1.337) runs `env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>`. Efforts are `low`, `medium`, `high`, `xhigh` and `max`.
+- `codex` (0.173.0) runs `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. Check `supported_reasoning_levels` in `codex debug models`. Without `--no-daemon` commands escape the terminal (hc 0.1.23).
+- `opencode` (1.18.30) has `-m provider/model` and provider-specific `--variant`, but no supported interactive launch. Refuse it. [Its run handler](https://github.com/anomalyco/opencode/blob/v1.18.30/packages/opencode/src/cli/cmd/run.ts#L801-L819) rejects permission requests itself.
 
-- A flag whose value the worker string leaves out is left out with it.
-- `--no-daemon` is not optional: without it Codex runs its commands outside the terminal the launcher started (hc 0.1.23).
-- **`opencode` has no start a drain can use yet.** `opencode run` rejects a permission request itself instead of waiting ([its handler](https://github.com/anomalyco/opencode/blob/v1.18.30/packages/opencode/src/cli/cmd/run.ts#L801-L819)), so the worker could neither wait for its operator nor show that it is blocked. Until an interactive start is checked into this row, an `opencode` entry is refused.
-- **No permission, sandbox, approval or bypass flag is ever added**, and no client profile is passed.
-
-**`builtin` can start the host's client only, with what its spawn carries:**
-
-| Host        | Spawn      | Model                                                         | Effort                                            | Checked on          |
-| :---------- | :--------- | :------------------------------------------------------------ | :------------------------------------------------ | :------------------ |
-| Claude Code | Agent tool | `model`: `sonnet`, `opus`, `haiku` or `fable` — no other name | `effort`: `low`, `medium`, `high`, `xhigh`, `max` | Claude Code 2.1.337 |
-| OpenCode    | `task`     | none — the agent definition holds it                          | none                                              | OpenCode 1.18.30    |
-
-An entry naming another client, a value the host's spawn does not carry, or any entry in a host this table lacks cannot be honoured.
-
-Pass one argv element with the skill, issue, checkout, drain and worker run ids, profile or none, authorized constraints and queue context suppressing undecided-feature lines. Use prompt data outside shell strings. See [worker identity](#a-worker-seen-to-end).
-
-Use one `env` for `hc`, adding `TITUSKIRCH_SKILLS_PROFILE=<profile>` and any row assignments. `builtin` inherits the environment. The worker checks `--explain` before locking and returns `error` on mismatch or a failed resolution.
+Add no permission, sandbox, approval, bypass or client profile flags. Use one prompt argv element with skill, issue, checkout, drain and worker run IDs, profile or none, authorized constraints and queue context suppressing undecided-feature lines. Keep data out of shell strings. See [worker identity](#a-worker-seen-to-end).
 
 ### Before any issue is claimed
 
-The queue checks the launch at step 1, after the config resolves and **before the drain lock**:
+Preflight before locks, claims and charges. On failure report assignment, source, check and remedy. Never substitute.
 
-1. `launcher` is `builtin` or `hc`.
-2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
-3. Missing or opted out under `hc` → stop. Otherwise validate any assignment as an object with only its skill's supported keys, modes and worker counts. Check every worker string, including `hard` and both slots of a pair.
-4. Under `hc`: each worker named has a start in its client's row, and an effort the row allows. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path: the hc core has a `PATH` of its own.
-5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
-6. Under `hc`: apply each client's rule below in its launch environment (including home, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`) to the **exact planned checkout**. If a prompt is expected or trust is unproven, stop and name the client, folder and remedy.
+- `builtin` (default) inherits the environment. With no entry or a skill opt-out, inherit model and effort. Otherwise require the host's own supported spawn for every entry. Claude Code 2.1.337 Agent can pass `sonnet`, `opus`, `haiku` or `fable` and the Claude efforts above. OpenCode 1.18.30 `task` gets both from its agent definition and cannot pass either. Reject unsupported hosts, clients or settings.
+- Only `hc` is an alternative. Require an effective entry, prove identity below and resolve executable absolute paths for `hc`, `env` and each required client. The core's PATH can differ. Use one `env` for row assignments and `TITUSKIRCH_SKILLS_PROFILE=<profile>`. Check `--explain` in the worker before locks. Return `error` on mismatch or failure.
 
-- **`claude`** (Claude Code 2.1.337): if `CLAUDE_CODE_IGNORE_PERSISTED_TRUST` is enabled, stop and ask the operator for a launch environment that honours saved trust. Otherwise `.claude.json` must show `hasTrustDialogAccepted: true` for the git root (the main checkout for a worktree) or, outside Git, for the folder or a parent. Accept the dialog in Claude to save trust. For the home directory, assign and trust a checkout in a subfolder, where acceptance persists.
-- **`codex`** (codex-cli 0.173.0): none where the first `[projects."<path>"]` entry in `config.toml` — the folder's, else its project root's (a linked worktree's own), else its git root's (the main checkout) — sets `trust_level = "trusted"`. Remedy: trust the folder in Codex, or set its entry.
+Recheck exact checkout trust in the launch environment before every `hc` start, including home, `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. Stop on uncertainty or expected prompt. Report client, folder and remedy. Only the operator handles trust, dialogs and overrides (ADR-0058).
 
-Trust, dialogs and overrides belong to the operator (ADR-0058).
-
-Stop on failure and report the assignment, source and failed check. Use no substitute.
+- Claude must honor saved trust (`CLAUDE_CODE_IGNORE_PERSISTED_TRUST` off). Require `hasTrustDialogAccepted: true` in `.claude.json` for the Git root (main checkout for a worktree) or, outside Git, the folder or an ancestor. Accept the dialog in Claude. For home, assign and trust a subfolder instead.
+- Codex requires `trust_level = "trusted"` in the first matching `[projects."<path>"]` in `config.toml`, checking the folder, project root (worktree's own), then Git root (main checkout). Trust the folder in Codex or set its entry.
 
 ### Which worker an issue gets
 
-Before dispatching a configured worker, read the [approved text](#which-revision-the-label-approved) with authorized edits. Require success before passing it on stdin to `sh "$skill/templates/work-loop.sh" worker`.
+Under `builtin` with no entry or an opt-out, `{"start":"today"}` needs no brief. Otherwise read the [approved text](#which-revision-the-label-approved) with authorized edits. Pass it on stdin to `sh "$skill/templates/work-loop.sh" worker` only after success.
 
-| It prints                     | The queue                                                                                                                                          |
-| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{"start":"today"}`           | absent or opted out under `builtin`: start with the caller's model and effort without reading the brief                                            |
-| `{"start":"run","worker":…}`  | starts that worker                                                                                                                                 |
-| `{"start":"hard","worker":…}` | starts the `hard` worker: the brief carries one `- **agent-decided: Implement: hard.** <reason>` entry, as `refine-issue` writes it                |
-| `{"hold":…}`                  | **holds** the issue: the brief asks for `hard` and none is configured, or it carries the entry more than once — also as an example in a code fence |
-
-`hold` leaves the issue untouched and out of the actionable queue. Report the reason and remedy: configure `hard`, or correct and approve the brief again.
-
-**An approval that comes back `unreadable` starts `run`**: the worker's own step 3 stops the issue for a human. A failed read of the config or the tracker leaves the issue as it is and stops the drain as a hard error.
+Start the returned `worker` for `start: run` or `start: hard`. One `- **agent-decided: Implement: hard.** <reason>` selects `hard`. Missing `hard` then, or multiple markers even inside fences, yield `hold`. Leave it untouched and out of the actionable queue. Report how to configure `hard` or correct and reapprove. An `unreadable` approval starts `run` for the worker's step 3 human stop. A failed config or tracker read stops the drain with the issue untouched.
 
 ### Under `hc`: run, wait, read, close
 
-Run `hc run --bg` in the assigned checkout with the issue and run id in its name and labels. Repeat check 6 before starting.
+Before locks, claims, charges and starts run `hc_prove`. Use hc 0.1.23 or recheck support. On this core bind the operator's current session confirmation to `server status --json` (`core.id`) and `get --json` (`created_ms`) as private JSON `proof` with `core,address,confirmed,created_ms`. Otherwise use this assignment's fresh private launch receipt below. Require agreement if both exist. Environment, names, cwd, titles, screens, lists and liveness prove nothing. Ask on uncertainty or hold unattended.
 
-Keep the default parent so notes reach the caller, including in consensus and `maintain-repo`. Set `--cwd` for a worktree. Reserve `--outlive-parent` for queues or drivers that must survive the parent. Report each terminal's address and name at launch and exit, top-level starts included.
+Scope `HC_TERMINAL_ID="$parent"` to coordinator worklock calls. Never forward it. Keep `run` for the drain. Set `cwd`, `issue`, fresh `worker_run` and unique short `name` (1–32 lowercase ASCII letters, digits, underscores or hyphens). Only authorized persistent drivers get `outlive=yes`. Keep a private absolute `dispatch` directory per coordinator across restarts. Serialize `hc_start` with the table argv after all gates. Deliver each receipt privately outside task text.
 
-Use the launch table for units and refine coordinators. Use [rolling admission](#rolling-admission) for parallel implementation, review and bounded or adaptive refinement. For other waits, run in the drain's checkout:
+```sh
+# hc-launch:begin
+hc_prove() { hc_identity && [ ! -e "$dispatch/pending" ]; }
+hc_identity() {
+  case "$hc" in /*) [ -x "$hc" ] || return 1 ;; *) return 1 ;; esac
+  status=$("$hc" server status --json) || return 1
+  parent=$(printf '%s\n' "$status" | jq -ser --argjson p "$proof" '
+    select(length==1 and ($p.core|test("\\A[A-Za-z0-9_-]+\\z")) and .[0].core.id==$p.core)
+    | $p.address | select(test("\\At[a-z0-9]+\\z"))') || return 1
+  own=$("$hc" get --json "$parent") || return 1
+  printf '%s\n' "$own" | jq -se --argjson p "$proof" '
+    length==1 and (.[0] | .state=="live" and .address==$p.address
+      and (.created_ms|type)=="number" and .created_ms==$p.created_ms and
+      (if $p|has("launcher") then
+        ($p.launcher|test("\\At[a-z0-9]+\\z")) and
+        (.parent==$p.launcher or
+          (has("parent") and .parent==null and .die_with_parent==false
+           and $p.persistent==true and $p.exited==$p.launcher and $p.confirmed==.address))
+        and ($p.name|length)>0 and .name==$p.name
+        and ($p.run|length)>0 and .labels.run==$p.run and .labels.issue==$p.issue
+        and (($p|has("confirmed")|not) or $p.confirmed==.address)
+      else $p.confirmed==.address end))' >/dev/null || return 1
+  if [ "${HC_TERMINAL_ID-}" != "$parent" ]; then
+    echo "Inherited ${HC_TERMINAL_ID-unset}, using $parent" >&2
+  fi
+}
+
+hc_start() {
+  hc_prove || return 1
+  case $name in ''|*[!0-9a-z_-]*) return 1 ;; esac
+  [ "${#name}" -le 32 ] || return 1
+  case $worker_run in ''|*[!0-9A-Za-z_-]*) return 1 ;; esac
+  case $dispatch in /*) ;; *) return 1 ;; esac
+  mkdir "$dispatch/pending" || return 1
+  receipt=$dispatch/start-$worker_run
+  unset reply address child
+  set -- -- "$@"
+  if [ "${outlive-no}" = yes ]; then set -- --outlive-parent "$@"; fi
+  [ ! -e "$receipt" ] &&
+  reply=$("$hc" run --bg --json --parent "$parent" --cwd "$cwd" \
+    --name "$name" --label run="$worker_run" --label issue="$issue" "$@") &&
+  address=$(printf '%s\n' "$reply" | jq -ser '
+    select(length==1) | .[0].address | select(test("\\At[a-z0-9]+\\z"))') &&
+  child=$("$hc" get --json "$address") &&
+  hc_identity &&
+  printf '%s\n' "$child" | jq -sec --argjson r "$reply" --arg a "$address" \
+    --argjson p "$proof" --arg n "$name" --arg id "$worker_run" --arg i "$issue" --arg life "${outlive-no}" '
+    select(length==1) | .[0] | select(.address==$a and .address==$r.address and .labels.issue==$i
+      and .name==$n and .labels.run==$id
+      and .parent==$p.address and $r.parent==.parent and $r.name==.name
+      and .die_with_parent==($life!="yes") and .state=="live"
+      and (.created_ms|type)=="number")
+    | {address,created_ms,name,core:$p.core,run:$id,issue:$i,launcher:.parent,persistent:($life=="yes")}' >"$receipt" &&
+  cat "$receipt" && rmdir "$dispatch/pending" && return 0
+  echo "Hold $issue $worker_run $name ${address-?}, expected $parent, observed:" >&2
+  printf '%s\n' "${reply-}" "${child-}" | jq -c '{address,name,parent}' >&2
+  return 1
+}
+# hc-launch:end
+```
+
+Use this for every hop, including queues, consensus, reviews, upkeep, refills, escalation, design pairs, retries and resumes. Each coordinator parents its own children. Reprove on resume. Only for a verified persistent survivor whose parent becomes null, retain its receipt and add `exited` (launcher address after reconciling exit) and `confirmed` (fresh operator confirmation of the survivor). Report names and addresses at launch and exit.
+
+On uncertainty pause starts. Report assignment, run, name, address, expected and observed parent, failure and remedy. Keep terminals, work, charges, slots and locks. Exact-name lookup only locates candidates. Absence or lookup failure is inconclusive. Require independent assignment evidence. Never adopt, close, reparent or duplicate uncertain or foreign workers. Observe bound survivors by address even with wrong parents. Apply normal ownership and outcome checks. Clear `pending` only after reconciliation and fresh proof. Retry requires settlement, authorization and fresh ID and name.
+
+Use [rolling admission](#rolling-admission) for parallel implementation, review and bounded or adaptive refinement. For other waits, run in the drain's checkout:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
@@ -1337,7 +1359,7 @@ Apply symmetric mutexes in parallel implementation under either branch strategy.
 2. **Refill.** On startup, handoff, exit or wake, handle failures and recheck authority, eligibility, holds, contradictions, dependencies, leases, decision stops, retry exclusions and mutexes. Prioritize late CI. Pipe JSON to `templates/work-loop.sh admit` with `cap`, `concurrency`, `scope`, ordered `candidates` and `attempts`. For bounded drains use scope length and qualified refs. Otherwise pass the cap and initial refs, or null for filtered continuous intake. Rows use `ref`, optional `mutex` and `slots` (one or two). Candidates may carry `wait: {reason, until}`. Attempts use `starting`, `live`, `unresolved`, `ended` or `noStart`. Isolated preparation may overlap. Refill until nothing fits.
 3. **Pressure.** Resolve `work.admission` per parallel drain. Default to fixed. Adaptive adds `mode: "adaptive"`, epoch `now` and `reconciled: true` only after verifying occupancy. Supply summed `needs` per candidate or pending attempt. Match `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` by `cpu` (core headroom), `memory` (bytes under limit), `disk` (checkout/install free bytes) and `provider` (start quota). Name separate pools in row `pools`, keyed by resource; key signals by pool under that resource. Use current host/provider evidence. Omit unsupported values; zero need exempts a resource. Mark starts live once measured. Unknown capacity allows one start only from reconciled idle occupancy within known constraints.
 4. **Account.** Require coordinated grants where applicable. Bound starts pass launch mutexes to `task admit`. Pass ceiling and worker IDs for weighted starts. Reserve both consensus places before either launch; charge once. Keep weighted reservations across restarts, mode changes and handoffs. Launch once on `admitted` after effort reservation. `task finish` follows witnessed exit or proved no-start, read-back and cleanup. Bound rows need the confirmed outcome and weighted rows need all `{id,state,proof}` entries (`ended` or `noStart`). Uncertainty retains capacity and charge. Report use, outstanding work and limits.
-5. **Restart and wait.** Restore bound attempts and stops from `task drain`. Reconcile with launcher, locks and tracker claims. Keep launch mutexes and add current relations. Mark another drain's still occupied rows `priorDrain: true` for their weight and mutexes outside this drain's cap. Preserve charges and work. Stop affected dispatch on missing ownership or mutex evidence, lost authority, failed launch, hard error or unavailable gate. Report waits, clearing events and eligible remainder. Heartbeat and wait for an individual event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Under `hc` call `hc wait --children any --json --timeout "$seconds"` and observe pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep exit evidence. Sleep to the wake when idle. Batch-only hosts stop admissions. Refresh even on unchanged intake. Follow [queue state](#queue-state) and unlock before between-drain waits.
+5. **Restart and wait.** Restore bound attempts and stops from `task drain`. Reconcile with launcher, locks and tracker claims. Keep launch mutexes and add current relations. Mark another drain's still occupied rows `priorDrain: true` for their weight and mutexes outside this drain's cap. Preserve charges and work. Stop affected dispatch on missing ownership or mutex evidence, lost authority, failed launch, hard error or unavailable gate. Report waits, clearing events and eligible remainder. Heartbeat and wait for an individual event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Under `hc` call `"$hc" wait --children any --json --timeout "$seconds" "$parent"` and observe pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep exit evidence. Sleep to the wake when idle. Batch-only hosts stop admissions. Refresh even on unchanged intake. Follow [queue state](#queue-state) and unlock before between-drain waits.
 
 ## Setup
 
