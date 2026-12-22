@@ -27,7 +27,7 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 
 `work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). Only queues read `launcher` and `agents` ([launching a worker](#launching-a-worker)). `work: false` disables the work skills.
 
-Use [Lifecycle state machine](#lifecycle-state-machine) for state ownership and [Tracker mapping preview](#tracker-mapping-preview) for effective provider mappings. The Linear team, statuses and workflow state mappings are workspace-specific.
+Use [Lifecycle state machine](#lifecycle-state-machine) for state ownership and [Tracker mapping preview](#tracker-mapping-preview) for effective provider mappings.
 
 Read enabled values and the priority ladder with `sh "$skill/templates/work-loop.sh" mappings resolved`.
 Use the tracker recipe for optional defaults, local keys and Linear state resolution. Before a
@@ -915,7 +915,7 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 - **labels** — `labels.approved` **or** `labels.changesRequested`, one that is `false` skipped; never already `implementing` or `blocked`. With `labels.approved: false`, every open issue in no lifecycle state but `changesRequested`. Both off is a config problem, never an empty queue. Issue text is never read for consent ([label vs body](#label-vs-body-precedence)).
 - **contradiction** — a selected issue that also carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` is **withheld**: reported, never worked ([contradictory labels](#contradictory-labels)).
 - **hold** — any other that carries `labels.hold` is **held**: named, never worked ([the hold](#the-hold)).
-- **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), `work.linear.team`, a state in `work.linear.statuses`. Elsewhere: open.
+- **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), the [resolved team](trackers/linear.md), and a state in `work.linear.statuses`.
 - **prerequisites** — defer unmet edges under either strategy using [dependency ordering](#dependency-ordering).
 - **order** — by priority: Linear's native field, else `work.priorityLabels`, then oldest first. Under `branch:<name>` prerequisites then move ahead.
 

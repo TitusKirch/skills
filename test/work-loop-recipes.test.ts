@@ -4782,7 +4782,7 @@ describe('read-only lifecycle mapping preview', () => {
       );
     return [{ path, layer: 'repo', profile: 'fixture' }];
   }
-  const input = (config: unknown = {}, keys = explainKeys(config)) => ({
+  const input = <T>(config = {} as T, keys = explainKeys(config)) => ({
     config,
     explain: { profile: 'fixture', keys }
   });
@@ -4878,6 +4878,103 @@ describe('read-only lifecycle mapping preview', () => {
     );
   });
 
+  it('uses the disabled-approval partition even for conflicting rework', () => {
+    const config = { work: { labels: { approved: false } } };
+    const rows = [
+      issue(1, ['ai: changes requested', 'ai: accepted']),
+      issue(2, []),
+      issue(3, ['ai: changes requested', 'ai: reviewing']),
+      issue(4, ['ai: changes requested', 'ai: refining']),
+      issue(5, ['ai: changes requested', 'ai: awaiting approval']),
+      issue(6, ['ai: changes requested', 'ai: awaiting review']),
+      issue(7, ['ai: changes requested', 'ai: escalated']),
+      issue(8, ['ai: changes requested'])
+    ];
+    const partition = workLoop(
+      config,
+      ['partition'],
+      JSON.stringify(rows.map((row) => ({ ...row, iid: row.id })))
+    );
+    assert.equal(partition.status, 0, partition.stderr);
+    const expected = JSON.parse(partition.stdout).queue.map(
+      (row: { iid: number }) => row.iid
+    );
+    assert.deepEqual(expected, [2, 8]);
+    for (const provider of ['gitlab', 'github']) {
+      assert.deepEqual(
+        compare(provider, rows, input(config)).current.candidates,
+        expected
+      );
+    }
+  });
+
+  it('matches Unicode forge labels with the provider matcher', () => {
+    const config = {
+      work: { labels: { approved: 'équipe' }, priorityLabels: ['élevé'] }
+    };
+    const rows = [issue(1, ['Équipe']), issue(2, ['Équipe', 'Élevé'])];
+    const evidence = { labels: [...labels, 'Équipe', 'Élevé'] };
+    const github = workLoop(
+      config,
+      ['select'],
+      '',
+      forge('gh', [
+        catalog(...evidence.labels),
+        [
+          'labels[]=équipe',
+          [
+            githubIssuePage(
+              rows.map((row) => ({
+                number: row.id,
+                createdAt: row.createdAt,
+                labels: row.labels.map((name) => ({ name }))
+              }))
+            )
+          ]
+        ],
+        ['labels[]=ai: changes requested', [githubIssuePage([])]]
+      ])
+    );
+    assert.equal(github.status, 0, github.stderr);
+    const expected = JSON.parse(github.stdout).queue.map(
+      (row: { number: number }) => row.number
+    );
+    assert.deepEqual(expected, [2, 1]);
+    const mapping = input(config);
+    assert.deepEqual(
+      compare('github', rows, mapping, mapping, evidence).current.candidates,
+      expected
+    );
+    assert.match(
+      compare('gitlab', rows, mapping, mapping, evidence).current
+        .diagnostics[0],
+      /mapping approved/
+    );
+  });
+
+  it('plans the effective authority-stop label when escalation is disabled', () => {
+    for (const blocked of [undefined, 'custom stopped', false]) {
+      const config = {
+        work: {
+          labels: {
+            escalated: false,
+            ...(blocked !== undefined && { blocked })
+          }
+        }
+      };
+      const mapping = input(config);
+      const result = compare('github', [], mapping, mapping, {
+        labels: [...labels, 'custom stopped']
+      });
+      assert.equal(
+        result.current.plannedWrites.find(
+          (step: { key: string }) => step.key === 'escalated'
+        ).lifecycle,
+        blocked === false ? null : (blocked ?? 'ai: blocked')
+      );
+    }
+  });
+
   it('keeps canonical local fields and rejects malformed issue evidence', () => {
     const configured = input({
       work: { labels: { approved: 'custom ready', hold: 'park' } }
@@ -4898,9 +4995,30 @@ describe('read-only lifecycle mapping preview', () => {
     );
     assert.deepEqual(bad.current.diagnostics, ['malformed issue evidence']);
     assert.deepEqual(bad.current.candidates, []);
+    const hold = workLoop(
+      configured.config,
+      ['local-hold', '.', 'issue.md'],
+      '',
+      {},
+      (dir) =>
+        writeFileSync(
+          join(dir, 'issue.md'),
+          "---\nlabels: ['park', 'park']\n---\n"
+        )
+    );
+    assert.equal(hold.status, 1);
+    assert.match(hold.stderr, /unreadable opening labels/);
+    assert.deepEqual(
+      compare(
+        'local',
+        [issue(1, ['park', 'park'], { state: 'approved' })],
+        configured
+      ).current.diagnostics,
+      ['malformed issue evidence']
+    );
   });
 
-  it('binds Linear workspace, team and repo and plans acceptance separately from shipping', () => {
+  describe('Linear migration evidence', () => {
     const configured = input({
       work: {
         labels: { repo: 'repo: here' },
@@ -4931,21 +5049,110 @@ describe('read-only lifecycle mapping preview', () => {
     ];
     const scope = { workspace: ['workspace'], team: ['ENG'] };
     const catalog = { scope, states: ['Todo', 'Accepted', 'Done', 'Other'] };
-    const result = compare('linear', rows, configured, configured, catalog);
-    assert.deepEqual(result.current.candidates, ['ENG-1']);
-    assert.deepEqual(
-      result.current.plannedWrites.filter(
-        (step: { workflow: string }) => step.workflow
-      ),
-      [{ key: 'accepted', lifecycle: 'ai: accepted', workflow: 'Accepted' }]
-    );
-    assert.equal(result.current.shipped.effective, 'Done');
-    const other = compare('linear', rows, configured, configured, {
-      ...catalog,
-      scope: { workspace: ['other'], team: ['ENG'] }
+    it('binds workspace, team and repo and plans acceptance separately from shipping', () => {
+      const result = compare('linear', rows, configured, configured, catalog);
+      assert.deepEqual(result.current.candidates, ['ENG-1']);
+      assert.deepEqual(
+        result.current.plannedWrites.filter(
+          (step: { workflow: string }) => step.workflow
+        ),
+        [{ key: 'accepted', lifecycle: 'ai: accepted', workflow: 'Accepted' }]
+      );
+      assert.equal(result.current.shipped.effective, 'Done');
+      const other = compare('linear', rows, configured, configured, {
+        ...catalog,
+        scope: { workspace: ['other'], team: ['ENG'] }
+      });
+      assert.deepEqual(other.current.candidates, []);
+      assert.deepEqual(other.current.plannedWrites, []);
     });
-    assert.deepEqual(other.current.candidates, []);
-    assert.deepEqual(other.current.plannedWrites, []);
+
+    for (const [name, mapping, evidence, diagnostic] of [
+      [
+        'rejects a scope label shared with approval',
+        input({
+          work: { ...configured.config.work, labels: { repo: 'ai: approved' } }
+        }),
+        catalog,
+        /conflicting/
+      ],
+      [
+        'rejects ambiguous teams',
+        configured,
+        { ...catalog, scope: { ...scope, team: ['ENG', 'ENG'] } },
+        /team/
+      ],
+      [
+        'rejects acceptance into the shipped workflow state',
+        input({
+          work: {
+            ...configured.config.work,
+            linear: {
+              ...configured.config.work.linear,
+              states: { accepted: 'Done', done: 'Done' }
+            }
+          }
+        }),
+        catalog,
+        /accepted.*shipped/
+      ],
+      [
+        'rejects an explicit missing shipping target',
+        input({
+          work: {
+            ...configured.config.work,
+            linear: {
+              ...configured.config.work.linear,
+              states: { done: 'Gone' }
+            }
+          }
+        }),
+        catalog,
+        /mapping shipped/
+      ]
+    ] as const) {
+      it(name, () => {
+        const bad = compare('linear', rows, mapping, mapping, evidence);
+        assert.match(bad.current.diagnostics.join(' '), diagnostic);
+        assert.deepEqual(bad.current.candidates, []);
+        assert.deepEqual(bad.current.plannedWrites, []);
+      });
+    }
+
+    it('inherits the issue team and leaves an unmapped workflow alone', () => {
+      const { workspace, team, statuses } = configured.config.work.linear;
+      const inherited = input({
+        issue: { linear: { workspace, team } },
+        work: { labels: { repo: 'repo: here' }, linear: { statuses } }
+      });
+      const unmapped = compare(
+        'linear',
+        rows,
+        inherited,
+        inherited,
+        catalog
+      ).current;
+      assert.deepEqual(unmapped.candidates, ['ENG-1']);
+      assert.equal(unmapped.shipped.resolution, 'unmapped');
+      assert.ok(
+        unmapped.plannedWrites.every(
+          (step: { workflow: string | null }) => step.workflow === null
+        )
+      );
+    });
+  });
+
+  it('resolves the Linear team fallback in both installed caller recipes', () => {
+    for (const skill of ['implement-issue', 'refine-issue']) {
+      const recipe = readFileSync(
+        join(ROOT, 'skills/work', skill, 'trackers/linear.md'),
+        'utf8'
+      );
+      assert.match(
+        recipe,
+        /`work\.linear\.team`[^.\n]*fall(?:ing)? back to `issue\.linear\.team`/
+      );
+    }
   });
 });
 

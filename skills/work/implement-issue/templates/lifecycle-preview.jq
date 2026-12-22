@@ -30,9 +30,10 @@ def snapshot($tracker; $defaults):
     end;
 def present: type == "string" and length > 0;
 def strings: type == "array" and all(.[]; present);
-def fold($provider): if $provider == "github" then ascii_downcase else . end;
 def count_in($catalog; $value; $provider):
-  [$catalog[] | select(fold($provider) == ($value | fold($provider)))] | length;
+  [$catalog[] | select(if $provider == "github" then
+    test("\\A\\Q\($value | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")
+    else . == $value end)] | length;
 def resolve($catalog; $provider):
   . as $m | .effective = null
   | if $m.value == false then .resolution = "disabled"
@@ -67,7 +68,9 @@ def selection($m):
       or (if $p == "linear" then (.id | present | not) or (.priority | IN(0,1,2,3,4) | not) or
             (.status | present | not) or (.createdAt | present | not)
           else (.id | type) != "number"
-            or (if $p == "local" then (keys | index("state")) == null or
+            or (if $p == "local" then
+                  (count_in(.labels; $m.labels.hold.effective; $p) > 1) or
+                  (keys | index("state")) == null or
                   (.state != null and (.state as $s | ((markers | index($s)) != null or $m.labels[$s] == null)))
                 else (.createdAt | present | not) end)
           end);
@@ -76,8 +79,9 @@ def selection($m):
       (($m.statuses.value | index($row.status)) == null or ($m.labels.repo.effective != null and (has("repo") | not)))
       then "outsideScope"
     elif some(["implementing","blocked"]) then "ineligible"
-    elif (some(ready_keys) | not) and ($p == "local" or $m.labels.approved.effective != null
-      or some(["awaitingReview","reviewing","escalated","accepted"])) then "ineligible"
+    elif $p != "local" and $m.labels.approved.effective == null and
+      some(["refining","awaitingApproval","awaitingReview","reviewing","escalated","accepted"]) then "ineligible"
+    elif ($p == "local" or $m.labels.approved.effective != null) and (some(ready_keys) | not) then "ineligible"
     elif some(contradictions) then "withheld"
     elif has("hold") then "held"
     elif .prerequisitesLanded == false then "deferred"
@@ -98,28 +102,30 @@ def assess($e):
       | .shipped |= resolve($e.states; $p)
       | .statuses.missing = [.statuses.value[]? | select(count_in($e.states; .; $p) != 1)]
     end) as $r
-  | [$r.labels, ($r.states // {}) | to_entries[] | select(.value.resolution | IN("missing","ambiguous")) | .key] as $unmapped
-  | [$r.labels | to_entries[] | select(.key != "repo" and .value.effective != null)
-       | .value.effective | fold($p)] as $mapped
+  | [$r.labels[].effective | select(. != null)] as $mapped
   | $r + {diagnostics: [
       ([$r.labels[], $r.states[]?, $r.statuses, $r.priority, $r.shipped]
        | if any(.[]; .source.layer == "unverified") then "missing config provenance" else empty end),
-      ($unmapped[] | "missing or ambiguous mapping \(.)"),
-      (if ($mapped | unique | length) != ($mapped | length) then "conflicting lifecycle or marker mappings" else empty end),
+      ($r.labels, ($r.states // {}), {shipped: $r.shipped} | to_entries[]
+       | select(.value.resolution | IN("missing","ambiguous")) | "missing or ambiguous mapping \(.key)"),
+      (if any($mapped[]; count_in($mapped; .; $p) > 1) then "conflicting lifecycle or marker mappings" else empty end),
+      (if $r.shipped.effective != null and $r.states.accepted.effective == $r.shipped.effective
+       then "accepted maps to the shipped state" else empty end),
       (if ([$r.labels.approved.effective,$r.labels.changesRequested.effective] | all(. == null))
        then "both implementation inputs are off" else empty end),
       (if $p == "linear" and
           (($e.scope.workspace | strings | not) or ($e.scope.team | strings | not) or
            (if $r.workspace == null then ($e.scope.workspace | length) != 1
-            else ($e.scope.workspace | index($r.workspace)) == null end) or
-           ($e.scope.team | index($r.team)) == null or
+            else count_in($e.scope.workspace; $r.workspace; $p) != 1 end) or
+           count_in($e.scope.team; $r.team; $p) != 1 or
            ($r.statuses.value | strings | not) or ($r.statuses.value | length) == 0 or
            ($r.statuses.missing | length) > 0 or $r.labels.repo.value == null)
        then "unverified Linear workspace, team, repo scope or allowed statuses" else empty end)],
     candidates: [], decisions: [],
     plannedWrites: (["refining","awaitingApproval","implementing","awaitingReview","reviewing",
                      "changesRequested","escalated","blocked","accepted","approved"]
-      | map(. as $key | {key: $key, lifecycle: $r.labels[$key].effective,
+      | map(. as $key | {key: $key, lifecycle: ($r.labels[$key].effective //
+                           (if $key == "escalated" then $r.labels.blocked.effective else null end)),
                          workflow: $r.states[$key].effective}))}
   | if .workEnabled == false then .diagnostics = [] | .plannedWrites = []
     else . as $result | .decisions = [$e.issues[] | {id, decision: selection($result)}]
