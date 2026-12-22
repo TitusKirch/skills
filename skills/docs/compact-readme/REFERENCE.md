@@ -88,7 +88,7 @@ Left untouched: hero block, badges, demo GIF, links, license/author line, every 
 
 ## Hosted docs links
 
-Link to the selected base. Verify published coverage, including caveats, from repo evidence. Use an existing published section link or a path established under the declared `docs.render`, preserving the site prefix. For unverified targets use the main link alone and keep details without published coverage.
+Link to the selected base. Verify published coverage, including caveats, from repo evidence. Verify routes, prefixes and anchors from a production build or equivalent evidence. Use the main link alone for unverified targets. Keep local details when coverage is draft, checkout-only or unknown.
 
 <skills-docs-url>
 

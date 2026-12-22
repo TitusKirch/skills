@@ -3,8 +3,6 @@ title: First run
 description: '{Install the product and see its first result}'
 ---
 
-# First run
-
 {Name the result and show the install command in inline code.}
 
 ```sh

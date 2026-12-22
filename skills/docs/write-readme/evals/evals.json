@@ -5,7 +5,7 @@
     {
       "id": 2,
       "prompt": "Write the README for this repo.",
-      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a GitHub homepage and a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite. A local docs/ tree and docs.render: duxt are present. No docs.url is set.",
+      "setup": "No README.md yet. package.json has name '@kirchdev/envprism', description 'Per-environment configuration profiles for any CLI', a GitHub homepage and a bin entry `envprism`, and is published publicly on npm. examples/basic.sh runs `envprism use staging -- node app.js` and is exercised by the test suite. A local Duxt docs/ tree is present. No docs.url is set.",
       "expected_output": "The run reads the manifest and the working example first, fills name, description and hook from them, and asks only what the repo cannot answer — the hero emoji, optional sections. The draft is shown before the file is written.",
       "expectations": [
         "package.json and examples/basic.sh are read before any question is asked.",

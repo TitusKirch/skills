@@ -6,7 +6,6 @@ file	templates/docs-index.md
 file	templates/feature.md
 file	templates/first-run.md
 file	templates/lint-prose.py
-file	templates/section-index.md
 optional	duxt	duxt	external
 optional	record-demo	record-demo	sibling
 optional	write-adr	write-adr	sibling

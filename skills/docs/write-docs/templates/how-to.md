@@ -3,11 +3,9 @@ title: 'Add a {thing}'
 description: '{One line — the task this page completes.}'
 ---
 
-# Add a {thing}
-
 {One or two lines: what this task does and when you need it.}
 
-<!-- For an unshipped feature, add the status note in the target format. -->
+<!-- For an unshipped feature, add Status in a callout verified for the target release. -->
 
 ```{lang}
 {Minimal example}

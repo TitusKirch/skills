@@ -189,7 +189,7 @@ Follow the template for Versioning (release-please, release-me, changelog only o
 
 ## Hosted docs links
 
-Link Documentation to the selected base. Verify deeper paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
+Link Documentation to the selected base. Verify published routes, prefixes and anchors from a production build or equivalent evidence. Use the main link alone where deeper publication is unverified. Draft and checkout-only pages supply no publication evidence.
 
 Before moving a README fact, verify it and its caveats on a published docs page. Local files and unpublished drafts do not qualify.
 

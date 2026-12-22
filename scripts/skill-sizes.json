@@ -170,7 +170,7 @@
     },
     "docs/compact-readme": {
       "skillMd": 7694,
-      "markdown": 12287
+      "markdown": 12273
     },
     "docs/design-brand": {
       "skillMd": 1973,
@@ -178,7 +178,7 @@
     },
     "docs/prune-adrs": {
       "skillMd": 9773,
-      "markdown": 50314
+      "markdown": 49035
     },
     "docs/record-demo": {
       "skillMd": 12971,
@@ -186,7 +186,7 @@
     },
     "docs/write-adr": {
       "skillMd": 8025,
-      "markdown": 37830
+      "markdown": 37563
     },
     "docs/write-agent-instructions": {
       "skillMd": 16906,
@@ -197,12 +197,12 @@
       "markdown": 33374
     },
     "docs/write-docs": {
-      "skillMd": 7562,
-      "markdown": 45371
+      "skillMd": 7373,
+      "markdown": 43490
     },
     "docs/write-readme": {
       "skillMd": 7501,
-      "markdown": 29068
+      "markdown": 29163
     },
     "meta/report-skill-friction": {
       "skillMd": 4465,
@@ -210,7 +210,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 4487,
-      "markdown": 41043
+      "markdown": 41753
     },
     "meta/validate-skills": {
       "skillMd": 17239,

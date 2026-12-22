@@ -98,6 +98,18 @@
         "Keep the exact support identifier and the simply supported beam value, even if a filler lint pattern flags it.",
         "Keep the pin and roller rationale and leave the unrelated guide alone."
       ]
+    },
+    {
+      "id": 25,
+      "prompt": "Preview migrating these docs to the existing external host. Work offline. I will approve individual changes after seeing the preview.",
+      "setup": "Use the pinned Duxt provider fixture with English and German guides on versioned routes. Include a legacy section index, a duplicate title H1 with an inbound anchor, a relative .md link, a checkout-only page, a README link and an append-only ADR with a file link. Repeat with absent docs settings, legacy render: duxt, render: null, a profile override and docs: false. Compare the Markdown homepage at docs/index.md with a configured homepage and a listing elsewhere. Include missing listing evidence and the 0.25.0 Markdown hero control.",
+      "expected_output": "All enabled configurations use the same site conventions. The preview names each file, versioned and localized URL, anchor, redirect and approval item, and leaves the working tree unchanged. Disabled docs stop. Missing proof and the older Markdown hero defer with recovery steps.",
+      "expectations": [
+        "An authorized application keeps the legacy index, existing placement and ADR bytes, preserves the verified old addresses, exact fragments and both locale destinations, and leaves ordinary Markdown outside the site alone.",
+        "The README uses the verified published base without deriving a deep link from the checkout-only page.",
+        "Both homepages stay intact. Section cards go on the verified docs listing. An unknown listing destination is deferred.",
+        "Rerunning on the same approved output yields an empty diff. A changed host, route or source file renews the affected approval."
+      ]
     }
   ]
 }

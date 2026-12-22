@@ -1123,13 +1123,6 @@ describe('fixed optional integrations', () => {
   });
 });
 
-// docs.render names the rendering target a repo's docs/ tree is published through,
-// and it is *declared* rather than detected: duxt is multi-repo, so a tree pulled into
-// someone else's site carries no dependency to detect and would be read as portable —
-// writing the wrong contract into exactly the tree that needs the other one. Absent has
-// to stay valid and has to mean the portable default, since that is what every config
-// written before the key existed means, and `null` has to be sayable so a profile can
-// switch the mode back off for its context.
 test('new config rejects the retired docs preset in the base and profiles', () => {
   rejects({ docs: { preset: 'package' } }, 'retired base key');
   rejects(
@@ -1138,45 +1131,18 @@ test('new config rejects the retired docs preset in the base and profiles', () =
   );
 });
 
-describe('the docs render mode', () => {
-  test('accepts the one target, at the root and in a profile', () => {
-    accepts({ docs: { render: 'duxt' } }, 'the mode the key exists for');
-    accepts(
-      { profiles: { ci: { docs: { render: 'duxt' } } } },
-      'a profile may switch the target for its context'
-    );
-  });
-
-  test('omitting it stays valid — absent is the portable default', () => {
-    accepts({ docs: { language: 'en' } }, 'no render key');
-    accepts({ docs: { render: null } }, 'null — portable, said out loud');
-    accepts(
-      {
-        docs: { render: 'duxt' },
-        profiles: { ci: { docs: { render: null } } }
-      },
-      'a profile turning the mode back off'
-    );
-  });
-
-  test('rejects a target nothing implements, and anything but a name', () => {
-    accepts({ docs: false }, 'the whole section off is unaffected');
-    rejects({ docs: { render: 'nuxt-content' } }, 'no second target exists');
+test('new config rejects every retired docs render value in the base and profiles', () => {
+  for (const render of ['duxt', null]) {
+    rejects({ docs: { render } }, 'retired base key');
     rejects(
-      { docs: { render: 'portable' } },
-      'portable is absence, not a name'
+      { profiles: { inactive: { docs: { render } } } },
+      'retired profile key'
     );
-    rejects({ docs: { render: '' } }, 'an empty target');
-    rejects(
-      { docs: { render: true } },
-      'render is not a switch — it names a target'
-    );
-    rejects({ docs: { render: ['duxt'] } }, 'one target, not a list');
-    rejects(
-      { profiles: { ci: { docs: { render: 'nuxt-content' } } } },
-      'the enum still applies inside a profile'
-    );
-  });
+  }
+  accepts(
+    { docs: false, profiles: { ci: { docs: { language: 'en' } } } },
+    'opt-out and docs preferences'
+  );
 });
 
 describe('the hosted docs URL', () => {
@@ -1187,11 +1153,11 @@ describe('the hosted docs URL', () => {
     );
   });
 
-  test('accepts a docs URL in a profile beside a declared render mode', () => {
+  test('accepts a docs URL in a profile', () => {
     accepts(
       {
         profiles: {
-          ci: { docs: { render: 'duxt', url: 'https://docs.example.com/' } }
+          ci: { docs: { url: 'https://docs.example.com/' } }
         }
       },
       'a profile can declare its hosted docs'
@@ -1233,7 +1199,7 @@ describe('docs.locales — the additional locale trees', () => {
       'a default locale plus two more'
     );
     accepts(
-      { docs: { render: 'duxt', locales: ['de-DE'] } },
+      { docs: { url: 'https://docs.example.com/', locales: ['de-DE'] } },
       'alongside the other docs keys'
     );
   });
