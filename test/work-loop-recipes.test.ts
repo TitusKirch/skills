@@ -41,21 +41,34 @@ after(() => {
     rmSync(seed, { recursive: true, force: true });
 });
 
-function initRepo(dir: string, branch: 'default' | 'dev' = 'default') {
-  let seed = gitSeeds.get(branch);
+function initRepo(
+  dir: string,
+  branch: 'default' | 'dev' = 'default',
+  origin?: string
+) {
+  const key = `${branch}:${origin ?? ''}`;
+  let seed = gitSeeds.get(key);
   if (!seed) {
     seed = mkdtempSync(join(tmpdir(), 'work-loop-seed-'));
     const git = (...args: string[]) => {
       const done = spawnSync('git', args, { cwd: seed, encoding: 'utf8' });
       assert.equal(done.status, 0, done.stderr);
     };
+    // Keep an empty info directory for tests that write their own excludes.
+    git(
+      'init',
+      '-q',
+      '--template=',
+      ...(branch === 'dev' ? ['-b', branch] : [])
+    );
+    mkdirSync(join(seed, '.git/info'), { recursive: true });
     if (branch === 'dev') {
-      git('init', '-q', '-b', 'dev');
       git('config', 'user.name', 't');
       git('config', 'user.email', 't@example.invalid');
       git('config', 'commit.gpgsign', 'false');
-    } else git('init', '-q');
-    gitSeeds.set(branch, seed);
+    }
+    if (origin) git('remote', 'add', 'origin', `https://${origin}.git`);
+    gitSeeds.set(key, seed);
   }
   cpSync(join(seed, '.git'), join(dir, '.git'), { recursive: true });
 }
@@ -110,7 +123,23 @@ function workLoop(
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'work-loop-'));
   try {
-    initRepo(dir);
+    const request = ['ready', 'ci', 'ci-proof'].includes(args[0] ?? '')
+      ? args[2]
+      : undefined;
+    const provider =
+      request?.startsWith('gitlab.') ||
+      args.includes('gitlab') ||
+      ['notes', 'open-issues'].includes(args[0] ?? '')
+        ? 'gitlab'
+        : 'github';
+    const target =
+      request ||
+      (provider === 'gitlab'
+        ? 'gitlab.example.invalid/group/sub/app'
+        : 'github.com/o/r');
+    // A custom setup must still see the initial repo before the forge is added.
+    const preset = !setup && (tools.gh || tools.glab) ? target : undefined;
+    initRepo(dir, 'default', preset);
     if (config !== undefined) configured(dir, config);
     mkdirSync(join(dir, 'bin'));
     for (const [name, body] of Object.entries(tools))
@@ -121,22 +150,8 @@ function workLoop(
     };
     setup?.(dir, env);
     if (tools.gh || tools.glab) {
-      const request = ['ready', 'ci', 'ci-proof'].includes(args[0] ?? '')
-        ? args[2]
-        : undefined;
-      const provider =
-        request?.startsWith('gitlab.') ||
-        args.includes('gitlab') ||
-        ['notes', 'open-issues'].includes(args[0] ?? '')
-          ? 'gitlab'
-          : 'github';
-      const target =
-        request ||
-        (provider === 'gitlab'
-          ? 'gitlab.example.invalid/group/sub/app'
-          : 'github.com/o/r');
       const body = tools[provider === 'github' ? 'gh' : 'glab'] ?? 'exit 1';
-      addForge(dir, join(dir, 'bin'), target, provider, body);
+      addForge(dir, join(dir, 'bin'), target, provider, body, !preset);
     }
     return spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
       cwd: dir,
@@ -8080,14 +8095,16 @@ describe('a run on a shared branch waits its turn in one call', () => {
       mkdirSync(join(dir, 'bin'));
       writeFileSync(
         join(dir, 'bin/sleep'),
-        `#!/bin/sh\necho nap >>naps\nnaps=$(grep -c . naps)\nlock='${lock}'\n${nap}\n`,
+        `#!/bin/sh\nnaps=0\nif [ -f naps ]; then read -r naps <naps; fi\nnaps=$((naps + 1))\necho "$naps" >naps\nlock='${lock}'\n${nap}\n`,
         { mode: 0o755 }
       );
       const script = `
         git init -q .
         sh '${lock}' acquire gate:dev review 7 >/dev/null
         sh '${lock}' wait push:dev impl 42
-        echo "status=$? naps=$(grep -c . naps)"`;
+        status=$?
+        read -r naps <naps
+        echo "status=$status naps=$naps"`;
       const done = spawnSync('bash', ['-c', script], {
         cwd: dir,
         encoding: 'utf8',
