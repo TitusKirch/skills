@@ -283,7 +283,7 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before a worker starts
 
-For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and sign-in. Explain client, model and effort. Ask only as that recipe says. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
+For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and sign-in. Explain client, model and effort. Ask only as that recipe says. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
 
 Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
 
@@ -308,7 +308,7 @@ The worker runs in the maintenance worktree, one at a time, never elsewhere. Its
 - [`approved: routine`](#routine-and-held-work) as its direct parent and the instruction to return held work instead of asking;
 - its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
 
-Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue` says, with the step as `phase`. Recheck HEAD and attendance before writes.
+Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue`'s COORDINATION says, with the step as `phase`. Recheck HEAD and attendance before writes.
 
 If the request asks to confirm each step, the human answers in the worker's thread. Otherwise a worker waiting for input is **indeterminate**.
 
@@ -489,18 +489,11 @@ Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what d
 
 Before any check or install, establish OS-enforced isolation that covers child processes. A
 worktree, permission prompt, `env -i` or `--ignore-scripts` alone supplies no such boundary.
+[`templates/verify-run.sh`](templates/verify-run.sh) builds it on Linux with
+[bubblewrap](https://github.com/containers/bubblewrap), else use [another runner](#another-runner).
 
 - Fetch, identify the source and perform authenticated operations outside the runner. Pass only
-  the intended snapshot and commands. Exclude credentials, SSH and agent sockets, the container
-  socket, host home and original Git common dir. If Git data is needed, use a standalone repo
-  from the declared refs, free of hooks, helpers, authenticated remotes, alternates and backlinks.
-- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
-  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
-  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
-- Deny external network access during install and checks. Isolated loopback is sufficient.
-  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
-  terminate the whole workload. Privileged containers, host networking and runners sharing
-  operator credentials fail this boundary.
+  the intended snapshot and commands, never credentials.
 - Use the selected lockfile and local inputs. Fetch missing artifacts in a separate phase limited
   to needed registry or artifact endpoints. Execute no repo hooks, plugins or downloaded code
   there. Keep registry credentials there, transfer only artifacts, and run offline installs with
@@ -511,9 +504,7 @@ before cleanup. Judge the command exit over cleanup status or target-printed mar
 output as evidence. Inspect intended generated changes before applying them, and leave output
 files unexecuted and runner metadata in scratch.
 
-[`templates/verify-run.sh`](templates/verify-run.sh) builds that boundary on Linux with
-[bubblewrap](https://github.com/containers/bubblewrap). This example assumes an authorized
-gate with Node and pnpm inputs. Adapt the inputs to the project.
+This example assumes an authorized gate with Node and pnpm inputs. Adapt the inputs to the project.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
@@ -564,9 +555,23 @@ Use a fresh private log per attempt. Inspect it if the diagnostic is insufficien
 or truncated evidence, the JSON verdict and reason, and the source and refs of
 `verifyRefs`, including an explicit empty list. Redact secrets.
 
-An equivalent container, VM or client sandbox must provide every control above and record
-source, toolchain and command exit. Without that boundary or required inputs, report
-"gate unavailable" and the missing capability. Halt actions requiring a passing gate. Use no
-native fallback with operator privileges.
+Without the boundary or required inputs, report "gate unavailable" and the missing capability.
+Halt actions requiring a passing gate. Use no native fallback with operator privileges.
+
+### Another runner
+
+An equivalent container, VM or client sandbox must provide every control above and these, and
+record source, toolchain and command exit.
+
+- Exclude credentials, SSH and agent sockets, the container socket, host home and original Git
+  common dir. If Git data is needed, use a standalone repo from the declared refs, free of hooks,
+  helpers, authenticated remotes, alternates and backlinks.
+- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
+  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
+  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
+- Deny external network access during install and checks. Isolated loopback is sufficient.
+  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
+  terminate the whole workload. Privileged containers, host networking and runners sharing
+  operator credentials fail this boundary.
 
 </skills-verify>

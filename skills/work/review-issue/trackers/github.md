@@ -36,7 +36,7 @@ Both follow [Concurrent reviews](../REFERENCE.md#concurrent-reviews) and print o
 - **Exit 3, `hint-collect` only** — the collection is no open issue: **The missing collection** in `REFERENCE.md`.
 - **Any other exit — routing is not settled**. Withhold `accepted`. A 404 can hide the collection. Verify access and existence before considering a replacement.
 
-**On uncertainty or resume**, first recover each attempted write under [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Preserve the command inputs and exact submitted bytes privately. Recheck the original destination and account and read any returned id first. Otherwise page through all issues (even closed) for `hint-issue`, matching author, title and full body including provenance and hint id. For `hint-collect` read every comment on the original collection. Match author, entry and reviewed SHA. The helpers' normal duplicate searches cannot prove absence.
+**On uncertainty or resume**, first recover each attempted write as [after an uncertain write](../REFERENCE.md#after-an-uncertain-write). Preserve the command inputs and exact submitted bytes privately. Recheck the original destination and account and read any returned id first. Otherwise page through all issues (even closed) for `hint-issue`, matching author, title and full body including provenance and hint id. For `hint-collect` read every comment on the original collection. Match author, entry and reviewed SHA. The helpers' normal duplicate searches cannot prove absence.
 
 Reuse one verified result. Multiple possible writes, incomplete reads, drift or uncertain absence stop repetition. Report unresolved evidence. Only a proven missing effect with fresh authorization permits the corresponding command again under the same id.
 
@@ -58,19 +58,3 @@ printf '%s\n' "$comments" | jq -es --argjson a "$bound" --argjson d "$destinatio
 ```
 
 **The pull request's hint list** (`onDone: list`) is a `## Review hints` section of the bound PR's body, written with `gh pr edit "$pr" --repo "$pr_repo" --body-file <file>`: re-read the body first, replace the section where it exists and append it where not, and keep everything outside it byte for byte. Preserve any `Closes #N` even after the last hint. Stop on concurrent changes and verify the resulting body. Review never repairs declarations.
-
-## Late CI assignee removal
-
-For CI-timeout escalation, prove the recorded claim added the assignee and they held it continuously through the marker. In the paginated issue and PR histories after the marker, the escalation label events and exactly one `unassigned` for that assignee must be contiguous and share the marker author's actor ID. All label events share `created_at` T. Accept removal at T anywhere in the group, or one second later immediately after it. Other times or later assignee changes stop late CI.
-
-## Late CI label mirror
-
-`work.review.githubLabelMirror` is off when absent or false. Accept `{id, login}` only from the repository config committed on the trusted base. Use the config resolver with provenance on that revision. Private overrides and a candidate head cannot grant trust. This setting covers GitHub PR lifecycle label events only.
-
-Prove the issue transition and any lease removal first. Then accept a single subsequent PR mirror if all of these are true.
-
-- The complete histories identify the exact source issue label event IDs and the destination PR label event IDs. An authenticated mirror operation record binds those IDs in one operation for this repository, bound issue and PR. Read that record directly from the integration's existing evidence, where available. Account, order, matching labels and timestamps alone do not link the events.
-- Every destination event has the configured GitHub actor ID **and** expected login. Its add/remove and label match the corresponding source event, one for one, using the configured lifecycle labels. The PR's current lifecycle labels reflect that transition.
-- The mirror follows the proved issue transition, including any independently proved lease removal. There are no duplicate mirror events, additional changes or unexplained activity in either history.
-
-Missing or conflicting provenance, events or identity stop reuse. Neither the queue nor the worker writes a mirror record.

@@ -25,6 +25,14 @@ Reads the last `approved` addition (or first changes-requested), even after remo
 
 **`onDone: list`** replaces only the merge request description's `## Review hints` section via `glab mr update --repo "$webUrl"`.
 
+## The merge request head
+
+[Verifying the pushed head](../REFERENCE.md#verifying-the-pushed-head) uses `refs/merge-requests/<iid>/head` as `$source_ref` and the bound MR's head SHA, read before the fetch, as `$assessed_head`.
+
+## The verdict comment
+
+`glab mr note --repo "$webUrl" "$iid" --message "$(cat <file>)"` for `pr`, `glab issue note --repo "$webUrl" <n> --message "$(cat <file>)"` for `issue`.
+
 ## Late CI assignee removal
 
 On the resolved host, read `glab api --hostname "$host" "projects/$project/issues/$iid/resource_label_events" --paginate` and all notes via `sh "$skill/templates/work-loop.sh" notes <iid>`. Keep system notes. Prove the lease added the assignee and the assignment stayed unchanged through the marker.

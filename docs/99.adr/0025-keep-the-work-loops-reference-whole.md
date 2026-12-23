@@ -8,6 +8,8 @@ date: '2026-08-02'
 # ADR-0025 — Keep the work loop's reference whole
 
 > **Partly superseded by** [ADR-0053](/adr/0053-let-the-work-loops-references-lose-repetition): the one named entry point and the ownership rules stand; the rejection of deleting content to shrink a reference does not.
+>
+> **Partly superseded by** [ADR-0076](/adr/0076-keep-coordination-rules-in-a-second-file): coordination rules have a second file, `COORDINATION.md`. The entry point and the ownership rules still stand.
 
 ## Context
 

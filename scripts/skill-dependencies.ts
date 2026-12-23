@@ -53,6 +53,13 @@ function operationalFiles(code: string): string[] {
   );
 }
 
+/** The files that hold a skill's instructions and its mirrored blocks. */
+export const documentNames: readonly string[] = [
+  'SKILL.md',
+  'REFERENCE.md',
+  'COORDINATION.md'
+];
+
 export function syncDependencies(
   paths: Paths,
   skills: Skill[],
@@ -63,7 +70,7 @@ export function syncDependencies(
   const declarations = new Map(
     skills.map((skill) => {
       const base = join(paths.skills, skill.path);
-      const code = ['SKILL.md', 'REFERENCE.md']
+      const code = documentNames
         .map((file) => read(join(base, file)) ?? '')
         .join('\n');
       const required: string[] = [];

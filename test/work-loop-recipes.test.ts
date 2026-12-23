@@ -2908,10 +2908,10 @@ describe('only the approved label moves the approved text forward', () => {
     const text = (path: string) =>
       readFileSync(join(ROOT, 'skills/work', path), 'utf8');
     const unit = text('implement-issue/REFERENCE.md');
-    assert.match(unit, /<a id="setting-approved-back"><\/a>/);
+    assert.match(unit, /^### Setting `approved` back$/m);
     assert.match(
-      unit,
-      /A reclaim to `approved` takes \[the check\]\(#setting-approved-back\) first/
+      text('implement-issue/COORDINATION.md'),
+      /A reclaim to `approved` takes \[the check\]\(REFERENCE\.md#setting-approved-back\) first/
     );
     assert.match(
       text('implement-issue/SKILL.md'),

@@ -22,6 +22,7 @@ import {
   configCore,
   exportSharedConfig
 } from './shared-config-pilot.ts';
+import { documentNames } from './skill-dependencies.ts';
 import { selectRuntime } from './shared-work-helpers.ts';
 
 const occasions: Readonly<Record<string, string>> = {
@@ -32,6 +33,8 @@ const occasions: Readonly<Record<string, string>> = {
   'verify-isolated': 'Before selecting, running or interpreting checks',
   worklock:
     'Before acquiring, recovering, waiting on or releasing locks and leases',
+  'worklock-coordination':
+    'Before running a drain, supervising workers or recovering a lease',
   plan: 'Before presenting a plan or requesting confirmation',
   tldr: 'Before handing back the run report',
   forge: 'Before a forge read, write or destination recheck',
@@ -49,15 +52,22 @@ const text = (path: string) => readFileSync(path, 'utf8');
 const checksum = (body: string) =>
   execFileSync('cksum', { input: body, encoding: 'utf8' }).trim();
 
+// The columns of a `# guidance-files` row. The last two are absent in a skill without them.
+const guidedFiles = [
+  'SKILL.md',
+  'dependencies.tsv',
+  recipe,
+  checkerPath,
+  'REFERENCE.md',
+  'COORDINATION.md'
+];
+
 const guidanceFiles = String.raw`guidance_files() {
   command -p awk -F '\t' -v consumer="$1" '
     $1 == "# guidance-files" && $2 == consumer {
-      if (NF != 7 || ++found != 1) exit 1
-      print "SKILL.md" FS $3
-      print "dependencies.tsv" FS $4
-      print "${recipe}" FS $5
-      if ($6 != "-") print "REFERENCE.md" FS $6
-      print "${checkerPath}" FS $7
+      if (NF != 8 || ++found != 1) exit 1
+      n = split("${guidedFiles.join(' ')}", file, " ")
+      for (i = 1; i <= n; i++) if (i < 5 || $(i + 2) != "-") print file[i] FS $(i + 2)
     }
     END { if (found != 1) exit 1 }
   ' "$2"
@@ -335,7 +345,7 @@ export function exportSharedGuidance(
       const source = join(paths.skills, path);
       const target = join(output, name);
       const used = new Set<string>();
-      const files = ['SKILL.md', 'REFERENCE.md'].flatMap((file) => {
+      const files = documentNames.flatMap((file) => {
         const path = join(source, file);
         return existsSync(path)
           ? [[file, replaceBlocks(text(path), path, mirrors, used)] as const]
@@ -405,11 +415,13 @@ export function exportSharedGuidance(
         [
           '# guidance-files',
           name,
-          ...['SKILL.md', 'dependencies.tsv', recipe, 'REFERENCE.md'].map(
-            (file) =>
-              installed.has(file) ? checksum(installed.get(file)!) : '-'
-          ),
-          checksum(checkerBody)
+          ...guidedFiles.map((file) =>
+            file === checkerPath
+              ? checksum(checkerBody)
+              : installed.has(file)
+                ? checksum(installed.get(file)!)
+                : '-'
+          )
         ].join('\t')
       );
     }

@@ -51,14 +51,14 @@ Use the established checkout. For a named repo without one, [discover it](REFERE
 
 - **Private tracker** — [Private delivery](trackers/local.md#private-delivery) overrides ordinary approval, state, branch, commit, feedback, handoff and recovery instructions throughout. Require `check` even on explicit requests. No issue references in source or publication.
 - Direct runs follow the [CI opt-in notice](REFERENCE.md#ci-opt-in-notice).
-- Before locks confirm assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels`. Stop on mismatch or migration hold ([launch](REFERENCE.md#launching-a-worker)).
+- Before locks confirm assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels`. Stop on mismatch or migration hold ([launch](COORDINATION.md#launching-a-worker)).
 - For [committed local files](trackers/local.md#which-tree-is-the-tracker) also run `sh "$skill/templates/work-loop.sh" store-branch`. Report failure and stop.
 
 ### 2. Resolve the target issue
 
 - **Require an implementation request.** Readiness alone calls for a preview of the issue and proposed work.
-- **Human-named** — work a named issue despite an unlanded prerequisite and report it. Stacking still requires verification.
-- **Queue or self-selection** — apply [dependency ordering](REFERENCE.md#dependency-ordering), including the verified GitHub worktree exception. For self-selection, take the first eligible issue from the [query](REFERENCE.md#selection-query), or report none.
+- **Human-named** — work a named issue despite an unlanded prerequisite and report it ([its relations](REFERENCE.md#edges)). Stacking still requires verification.
+- **Queue or self-selection** — apply [dependency ordering](REFERENCE.md#when-an-edge-is-satisfied), including the verified GitHub worktree exception. For self-selection, take the first eligible issue from the [query](REFERENCE.md#selection-query), or report none.
 
 ### 3. Read the issue's state → pick the action
 
@@ -88,14 +88,14 @@ In this order:
    - **Tree lock held** → stop before any tracker write and name the holder's issue. If attended and the issue branch is elsewhere, offer a separate worktree.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
-4. **Recheck eligibility under lock** including holds, [related plans](REFERENCE.md#related-plans) and [stack admission](REFERENCE.md#native-stack-layers). Resume committed work where step 3 allows.
+4. **Recheck eligibility under lock** including holds, [related plans](REFERENCE.md#related-plans) for a parent, child or cited plan and [stack admission](REFERENCE.md#native-stack-layers) for a prerequisite or stacked branch. Resume committed work where step 3 allows.
 5. **Lease** where enabled: set `implementing`, [record assignment](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
 
 Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open with only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
-Plan any split under [Integrating contributions](REFERENCE.md#integrating-contributions) before [Task effort](REFERENCE.md#task-effort) and the lease. Verify reservations before starting and before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
+Plan any split under [Integrating contributions](COORDINATION.md#integrating-contributions) before [Task effort](REFERENCE.md#task-effort) and the lease. Verify reservations before starting and before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
 ### 5. Prepare the branch
 
@@ -142,7 +142,7 @@ For `blocked`, follow [the block and return rules](REFERENCE.md#what-the-block-c
 
 Keep `implementing` through push. **Private delivery uses [publication proof](trackers/local.md#publication-proof) from branch planning onward.** Keep the gate, turn, rechecks and cleanup below. Skip ordinary publication, footers, `keep-work` and public handoffs.
 
-1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
+1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. Bind each commit with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
 2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and use **Optional** `resolving-merge-conflicts` via `work.resolveConflicts` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: after a base refresh [revalidate the plan](REFERENCE.md#approved-plan-and-base). Rerun the gate if its tree changed. Before push or same-head confirmation refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
@@ -153,7 +153,7 @@ Keep `implementing` through push. **Private delivery uses [publication proof](tr
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — use **Optional** `pull-request` with `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). If unavailable, use the forge CLI for ordinary PRs and defer native linkage. Report the base set and keep existing bases. Open new PRs as drafts. Preserve draft state on re-work ([the draft gate](REFERENCE.md#the-draft-gate)). For one resolved GitHub issue, pass `Closes #N` explicitly to either route. Before editing an existing body apply the [declaration check](trackers/github.md#closing-declaration). Preserve the line through handoff and all edits. For Linear use the exact key in the branch.
-7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
+7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#after-the-push-or-on-a-confirmation).
 8. **Before `awaitingReview`**, verify stack membership and the live [GitHub closing declaration](trackers/github.md#closing-declaration) where applicable, including on rework or confirmation. Hand off with [lease cleanup](REFERENCE.md#lease-assignee). After readback include the [PR lifecycle report](REFERENCE.md#pr-lifecycle-report). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 
 **On exit** report the issue, any PR, outcome, tracker state, open questions, deviations, verification and limits. The outcome is the state written and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, and `approved` or `changesRequested` for `brief changed`. Other ends are `skipped`, `gateUnavailable`, `preview` or `error`.
