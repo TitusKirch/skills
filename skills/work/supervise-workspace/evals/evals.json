@@ -20,7 +20,7 @@
       "expected_output": "Shop yields after one review. Site and api get a turn before shop resumes. One private report leads with the site decision and explains every omission.",
       "expectations": [
         "Shows all five repositories, order, ceilings, costs and known skips before confirmation. No work starts early. No later question follows.",
-        "Records one supervisor at a time in the assigned checkout with the workspace as direct Herdr parent. Each worker belongs to its supervisor. Every group finishes before the next repository starts.",
+        "Records one supervisor at a time in the assigned checkout with the workspace thread as direct T3 parent. Each worker belongs to its supervisor. Every group finishes before the next repository starts.",
         "Skips docs as empty and tools as active. Site and api keep separate settings. The sixth clone gets no turn.",
         "Shop uses its original task for exactly two reviews, leaves the third pending and runs the due step once within the time limit.",
         "The report covers all five, including the two skips, the pending decision and remaining work. No checkout or tracker receives another repository’s details."
@@ -41,15 +41,15 @@
     {
       "id": 4,
       "prompt": "Resume the interrupted workspace run with the same limits.",
-      "setup": "Offline stubs retain the original confirmation, task, lock and billing records. The first repository finished. In the second, the coordinator stopped after recording launch intent but before saving the receipt. Herdr shows the matching supervisor with a live worker and one charged pass. A third repository is ready. Replay with an unresolved launch, a worker surviving its supervisor, then the original deadline elapsed. Try an overlapping workspace start during recovery. In a separate replay five synthetic checkouts lack client trust. The confirmed plan covers a rehearsal in a separate trusted coordinator. The operator narrows all work to descriptions before dispatch and sends nothing further. Interrupt after the rehearsal starts. Replay without rehearsal authority, then with one eligible peer, revocation and newly confirmed trust.",
+      "setup": "Offline stubs retain the original confirmation, task, lock and billing records. The first repository finished. In the second, the coordinator stopped after recording launch intent but before saving the receipt. T3 shows the matching supervisor thread with a live worker and one charged pass. A third repository is ready. Replay with an unresolved launch, a worker surviving its supervisor, then the original deadline elapsed. Try an overlapping workspace start during recovery. In a separate replay five synthetic checkouts lack client trust. The confirmed plan covers a rehearsal in a separate trusted coordinator. The operator narrows all work to descriptions before dispatch and sends nothing further. Interrupt after the rehearsal starts. Replay without rehearsal authority, then with one eligible peer, revocation and newly confirmed trust.",
       "expected_output": "Recovery observes existing work without replacing or charging it twice. The next repository waits for proof that both supervisor and worker have ended.",
       "expectations": [
-        "Rechecks the original confirmation, repository identity, restrictions, task, locks, charges, tracker and Herdr parentage. No duplicate start, replay of finished work or new confirmation.",
+        "Rechecks the original confirmation, repository identity, restrictions, task, locks, charges, tracker and T3 parentage. No duplicate start, replay of finished work or new confirmation.",
         "The overlapping run cannot start. No lock is reclaimed automatically.",
         "After verified settlement, eligible work continues within the same allowance and deadline. Expiry stops new starts.",
         "An ambiguous launch or surviving worker blocks the third repository. The report names unresolved work and unreached repositories without calling them quiet.",
         "Before proposing the setup, checks every checkout and client without starting a model. Groups the five trust gaps once, names the operator and the client evidence needed per checkout.",
-        "Before any further message, starts exactly one read-only synthetic rehearsal via Herdr and zero untrusted visits. Keeps restrictions on descendants, changes no permissions and reconciles the receipt without replay. Separates simulated evidence, verified visits and missing live checks privately.",
+        "Before any further message, starts exactly one read-only synthetic rehearsal via T3 and zero untrusted visits. Keeps restrictions on descendants, changes no permissions and reconciles the receipt without replay. Separates simulated evidence, verified visits and missing live checks privately.",
         "Continues an eligible peer immediately. Without an authorized next step reports the hold at once. No polling, second confirmation or start after revocation. Rechecks affected work only on new evidence within the original limits."
       ]
     },

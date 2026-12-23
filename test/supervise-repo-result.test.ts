@@ -70,6 +70,7 @@ describe('one supervisor result per attempt', () => {
   it('distinguishes a first approval, a named wait, a yield and every terminal outcome', () => {
     for (const change of [
       {},
+      { assignment: 'a'.repeat(24) },
       { outcome: 'blocked', remaining, decisions: ['#44 needs permission'] },
       { outcome: 'yield', remaining, used: { ...used, starts: 4 } },
       { outcome: 'limit', remaining, used: { ...used, starts: 4 } },

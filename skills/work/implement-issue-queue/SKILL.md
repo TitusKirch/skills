@@ -14,7 +14,7 @@ disallowed-tools:
 
 # implement-issue-queue
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 
 Drain approved and changes-requested issues through fresh `implement-issue` workers and hand them to `review-issue-queue` in `awaitingReview`. Use a repeating driver for continuous operation.
 
@@ -40,7 +40,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the implement drain would do and how to request it.
 - Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- Require `task-v2` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `implement` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
+- Require `task-v3` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `implement` through the parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
 - Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE for heartbeats, scope and release.
 
 ### 2. Reconcile — reclaim crashed implementations
@@ -76,7 +76,7 @@ Preview with `task limits`. Announce limits and begin or continue the authorized
 
 Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
 
-Use `hc_start` with a fresh `$worker_run`. Verify the direct parent on readback. On uncertainty freeze dispatch and retain charges, locks and work. Reconcile before `task finish` with every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
+Start with **Start, accept, wait, read** there and a fresh attempt ID. On uncertainty hold that item and retain charges, locks and work. Reconcile before `task finish` with every member's finished-task or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
@@ -84,7 +84,7 @@ Start one fresh `implement-issue` worker per admitted issue. Re-fetch on every r
 
 At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 
-**Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Use `worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and verified-claim reconciliation. `gateUnavailable` and `error` stop even without tracker confirmation.
+**Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Use `worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). Reconcile indeterminate results in step 2 without relaunching on that basis. Without a result the claim keeps its ordinary window. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Lock tree before issue before lease.** A serial drain holds its tree lock across starts. Workers lock other trees themselves. A busy issue returns `skipped`. Heartbeat the drain and any drain tree lock every iteration and release explicitly at step 6.
 

@@ -150,9 +150,9 @@ Choose one [JSON or YAML config](docs/8.configure-and-check/1.tituskirch-skills-
 
 Ask [`supervise-repo`](docs/2.ai-work-loop/6.supervise-repo.md) to take an approved issue through implementation and independent review. An approved scope covers its implementation push and handoff. [Merging into `dev`](docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) needs separate authority.
 
-Delegation uses [Herdr Core](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments). An authorized task covers verified included use. Paid or uncertain billing needs explicit approval. In-session work runs without Herdr. Setting `TITUSKIRCH_SKILLS_UNATTENDED=1` for one invocation skips prompts and grants no permissions.
+Delegation uses [T3 Code](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments). An authorized task covers verified included use. Paid or uncertain billing needs explicit approval. In-session work runs without it. Setting `TITUSKIRCH_SKILLS_UNATTENDED=1` for one invocation skips prompts and grants no permissions.
 
-For several repositories, ask [`supervise-workspace`](docs/2.ai-work-loop/8.supervise-workspace.md) to preview the order and scope from their parent directory. It needs `supervise-repo`, the local Forgemap skill and CLI, and Herdr Core.
+For several repositories, ask [`supervise-workspace`](docs/2.ai-work-loop/8.supervise-workspace.md) to preview the order and scope from their parent directory. It needs `supervise-repo`, the local Forgemap skill and CLI, and T3 Code.
 
 ## 💡 Inspiration
 

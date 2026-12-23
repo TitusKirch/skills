@@ -80,6 +80,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0070](/adr/0070-budget-standalone-and-shared-installations-separately)                | Budget standalone and shared installations separately                  | accepted   | 2026-12-22 |
 | [ADR-0071](/adr/0071-bind-site-authoring-to-the-deployed-duxt-release)                     | Bind site authoring to the deployed Duxt release                       | accepted   | 2026-12-22 |
 | [ADR-0072](/adr/0072-separate-review-acceptance-from-delivery-authority)                   | Separate review acceptance from delivery authority                     | accepted   | 2026-12-22 |
+| [ADR-0073](/adr/0073-delegate-work-through-t3-code)                                        | Delegate work through T3 Code                                          | accepted   | 2026-12-23 |
 
 ## Look up an older decision number
 

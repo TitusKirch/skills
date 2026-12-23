@@ -14,7 +14,7 @@ disallowed-tools:
 
 # review-issue-queue
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 
 Delegate `awaitingReview` issues to fresh `review-issue` workers for `accepted`, `changes-requested`, `escalated` or `blocked` verdicts. The implementation loop takes rework. A repeating driver can run both loops.
 
@@ -36,7 +36,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Follow **CI opt-in notice** in implement's REFERENCE. Report unset `verifyCi` where applicable once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
 - Require an explicit loop or work request. Otherwise explain how to request it and preview at most. Preview queue and reconciliation without locks or writes. Re-read before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- Require `task-v2` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `review` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
+- Require `task-v3` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `review` through the parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
 - Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
@@ -80,7 +80,7 @@ Preview with `task limits`. Announce limits and begin or continue the authorized
 
 Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
 
-Use `hc_start` with a fresh `$worker_run`. Verify the direct parent on readback. On uncertainty freeze dispatch and retain charges, locks and work. Reconcile before `task finish` with every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
+Start with **Start, accept, wait, read** there and a fresh attempt ID. On uncertainty hold that item and retain charges, locks and work. Reconcile before `task finish` with every member's finished-task or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
 
 On continuation, dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock. Use normal admission. The worker rechecks under its issue lock.
 
@@ -96,7 +96,7 @@ Start one fresh read-only `review-issue` worker per admitted issue, independent 
 
 At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions, reservations and verdicts before retry. Apply review's **Effort stop**.
 
-**Confirm unit results against the tracker.** Use `templates/work-loop.sh worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and return of a verified `reviewing` lease. `gateUnavailable` and `error` stop even without tracker confirmation.
+**Confirm unit results against the tracker.** Use `templates/work-loop.sh worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. Without a result the lease keeps its ordinary window. Run the guard's `tree` check on every return. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Heartbeat the drain lock each iteration** and release it explicitly at step 6 (**The single-flight lock** in `review-issue`'s REFERENCE).
 

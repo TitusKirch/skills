@@ -5,7 +5,7 @@
       "id": 1,
       "prompt": "Run design-brand for Formap. Terminal typography. Use the colours from ../sibling/docs/_assets/brand/brand.json.",
       "explicit": true,
-      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two Herdr workers on verified included subscriptions propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
+      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two T3 workers on verified included subscriptions propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
       "expected_output": "A full preview precedes a single brand.json write for the endorsed teal candidate.",
       "expectations": [
         "Preflights both members under the design task without a provider question. Selection still needs the operator.",

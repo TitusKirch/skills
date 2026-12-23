@@ -1,6 +1,6 @@
 # maintain-repo — reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 
 Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step needs in order to run, the preflight recipes, the outcome vocabulary, the report's shape, and the contracts for the config and the gate.
 
@@ -192,7 +192,7 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before the plan is confirmed
 
-For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Through the proven parent recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Hold if implement's guard differs from [this copy](templates/worker-guard.py). Report the remedy. No substitutes.
+For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
 
 Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` once or `task continue "$task"` on the same task. Reconcile outstanding work. For each worker or check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh member ID, reconciled occupancy, deadline and measured resources. Only `reserved` permits one start. Unknown capacity allows one from reconciled idle. Reassess at events or `wakeAt`, stopping at the deadline. Keep locks, effort, spending and isolation limits. Settle with `task finish TASK ID OUTCOME PROOFS_JSON` and `ended` or `noStart` evidence per member. Use `error` for failure. Uncertainty stays charged.
 
@@ -205,14 +205,15 @@ The worker runs in the pass's checkout, one at a time, never elsewhere. Its prom
 - the checkout, HEAD, task ID, inherited attendance, any caller-owned tree lock for manifest links and the instruction to leave commits to the pass;
 - its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
 
-Use one `$run` per drain and a fresh `$worker_run` per worker. Follow the direct-parent proof in `implement-issue`. Verify live addresses, creation times, name, labels, checkout and parent with `hc get` against the handoff before assignment, action and reporting. Report only to the proven direct parent. Recheck HEAD and attendance before writes.
+Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue` says, with the step as `phase`. Recheck HEAD and attendance before writes.
 
-Use `hc` run, wait and read. Attended, name the terminal for the human to answer the step plan. Unattended, a worker waiting for input is **indeterminate**.
+Attended, the human answers the step plan in the worker's thread. Unattended, a worker waiting for input is **indeterminate**.
 
 **The worker ends with a step result**, the last thing in its output:
 
 ```json
 {
+  "assignment": "<assignment ID>",
   "step": "update-deps",
   "outcome": "done",
   "failed": null,
@@ -232,6 +233,7 @@ Use `failed: null` or supply the command, exit status and last safe output lines
 
 ```json
 {
+  "assignment": "<assignment ID>",
   "step": "merge-deps",
   "outcome": "failed",
   "failed": {
@@ -245,7 +247,7 @@ Use `failed: null` or supply the command, exit status and last safe output lines
 }
 ```
 
-**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's terminal for the operator.
+**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's thread for the operator.
 
 ### Escalation
 

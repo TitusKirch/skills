@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { copyStandalone } from '../helpers.ts';
-import { terminal, type Visit, type world } from './workspace.ts';
+import { observed, type Visit, type world } from './workspace.ts';
 
 export const names = [
   'alpha-queue',
@@ -123,12 +123,11 @@ export function install(w: World) {
         JSON.parse(
           run(name, 'python3', ['-I', helper('visit.py'), mode], data, vars)
         ),
-      enter: (entry: Visit, read: object, address: string) =>
+      enter: (entry: Visit, read: object) =>
         run(name, 'sh', ['--', entryScript], undefined, {
           ...vars,
           skill,
           entry_mode: 'workspace',
-          HC_TERMINAL_ID: address,
           visit: JSON.stringify({ entry, read })
         })
           .split('\n')
@@ -156,42 +155,25 @@ export function install(w: World) {
   return repo;
 }
 
-// The external client is a file-backed source of terminal observations. Worklock
-// reads the same live identity through hc as the coordinator sees on restart.
-export function herdr(w: World) {
-  writeFileSync(
-    join(w.bin, 'hc'),
-    `#!/bin/sh
-case "$*" in
-  'server status --json') echo '{"core":{"id":"core1"}}' ;;
-  'get --json t'*) cat "$HOME/$3" ;;
-  *) exit 2 ;;
-esac
-`,
-    { mode: 0o700 }
-  );
-  const starts: (Visit & { address: string })[] = [];
-  const get = (address: string) =>
-    JSON.parse(
-      execFileSync('hc', ['get', '--json', address], {
-        env: w.env,
-        encoding: 'utf8'
-      })
-    );
-  function observe(address: string, state: object) {
-    writeFileSync(join(w.home, address), JSON.stringify(state));
-    return get(address);
-  }
+// T3 Code as the coordinator sees it. Records outlive a coordinator restart.
+export function threads() {
+  const starts: Visit[] = [];
+  const seen = new Map<string, ReturnType<typeof observed>>();
   function start(e: Visit) {
-    for (const prior of starts)
-      assert.equal(get(prior.address).state, 'finished');
-    const address = 't' + (20 + starts.length);
-    starts.push({ ...e, address });
-    const { terminal: t, receipt } = terminal(e);
-    observe(address, { ...t, address, state: 'live', finished_ms: undefined });
-    return { ...receipt, address };
+    for (const prior of seen.values())
+      assert.equal(prior.thread.activeRunId, null);
+    const record = observed(e, 'thread:' + (20 + starts.length));
+    starts.push(e);
+    record.thread.activeRunId = record.receipt.run;
+    seen.set(record.receipt.thread, record);
+    return record.receipt;
   }
-  return { starts, get, observe, start };
+  function finish(id: string) {
+    const { thread, status } = seen.get(id)!;
+    thread.activeRunId = null;
+    return { thread, status };
+  }
+  return { starts, start, finish, get: (id: string) => seen.get(id)!.thread };
 }
 
 // Capture worktrees, Git data, the sibling and its original private binding.

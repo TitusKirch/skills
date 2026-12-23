@@ -38,52 +38,19 @@ function linkEntries(install: string, name: string, source: string) {
   return path;
 }
 
-test('a guard-only upgrade holds the legacy design fallback without help from the checker', (t) => {
-  const install = installation(t);
-  const skill = copy(install, 'docs', 'design-brand');
-  assert.equal(existsSync(join(install, 'implement-issue')), false);
-  const cwd = join(install, 'clone');
-  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
-  const guard = join(skill, 'templates/worker-guard.py');
-  const call = (...args: string[]) =>
-    spawnSync('python3', ['-I', guard, ...args], { cwd, encoding: 'utf8' });
-  const target = ['codex', 'model', 'issue'];
-  const reference = join(skill, 'REFERENCE.md');
-  const current = readFileSync(reference, 'utf8');
-  // The old checker accepts the binding and the fallback checks only run and attempt.
-  writeFileSync(reference, '# Legacy fallback\n');
-  const rule = call('restrict', ...target, 'task', '-', '--operator');
-  assert.equal(rule.status, 0, rule.stderr);
-  assert.deepEqual(JSON.parse(call('status').stdout).rules, [
-    JSON.parse(rule.stdout)
-  ]);
-  for (const id of ['run', 'attempt']) {
-    const held = call('check', ...target, id);
-    assert.equal(held.status, 1, id);
-    assert.match(held.stderr, /^Hold:/);
-    assert.equal(held.stdout, '');
-  }
-  assert.equal(
-    call('revoke', JSON.parse(rule.stdout).id, '--operator').status,
-    0
-  );
-  writeFileSync(reference, current);
-  assert.equal(call('check', ...target, 'run').status, 0);
-});
-
-test('design fallback needs a matching local recipe even without implement-issue', (t) => {
+test('design-brand needs a matching local recipe even without implement-issue', (t) => {
   const skill = copy(installation(t), 'docs', 'design-brand');
   assert.equal(existsSync(join(skill, '../implement-issue')), false);
   const optional = ['--optional', 'implement-issue'];
   assert.match(preflight(skill, ...optional).stderr, /provider is missing/);
   const good = preflight(skill);
   assert.equal(good.status, 0, good.stderr);
-  for (const local of ['REFERENCE.md', 'templates/worker-guard.py']) {
+  for (const local of ['REFERENCE.md']) {
     const path = join(skill, local);
     const actual = readFileSync(path, 'utf8');
     for (const previous of [
       actual.replace(/^.*worker-preflight: task-v[0-9]+.*\n/m, ''),
-      actual.replace('task-v2', 'task-v1')
+      actual.replace('task-v3', 'task-v2')
     ]) {
       assert.notEqual(actual, previous);
       writeFileSync(path, previous);
@@ -133,7 +100,7 @@ for (const variant of ['standalone', 'shared'] as const) {
       worker = slot('work', 'implement-issue');
     const manifest = join(supervisor, 'dependencies.tsv');
     const old = readFileSync(manifest, 'utf8');
-    // A v3 lock understands the old verbs, and the previous task-v2 guard creates
+    // An older lock understands the old verbs, and the previous guard creates
     // its rules directory on status. Both would pass a core-only version check.
     for (const [file, entry, optional] of [
       [manifest, workspace, ''],
@@ -337,7 +304,7 @@ for (const variant of ['standalone', 'shared'] as const) {
     for (const root of [workspace, supervisor]) {
       const path = join(root, 'REFERENCE.md');
       const body = readFileSync(path, 'utf8');
-      writeFileSync(path, body.replace('task-v2', 'task-v1'));
+      writeFileSync(path, body.replace('task-v3', 'task-v2'));
       assert.match(
         preflight(workspace, ...scopes).stderr,
         /incompatible worker guard/
@@ -364,7 +331,6 @@ for (const variant of ['standalone', 'shared'] as const) {
     ['work', 'implement-issue-queue', 'implement-issue'],
     ['work', 'review-issue-queue', 'implement-issue'],
     ['work', 'review-issue', 'implement-issue'],
-    ['work', 'refine-issue-queue', 'refine-issue'],
     ['work', 'refine-issue'],
     ['work', 'supervise-repo'],
     ['docs', 'design-brand'],
@@ -393,7 +359,7 @@ for (const variant of ['standalone', 'shared'] as const) {
       const current = readFileSync(guard, 'utf8');
 
       // An intact old pair has no missing files or previous checksums to trip.
-      const legacy = current.replace(/^# worker-preflight: task-v2\n/m, '');
+      const legacy = current.replace(/^# worker-preflight: task-v3\n/m, '');
       writeFileSync(guard, legacy);
       const old = preflight(consumer, ...args);
       assert.equal(old.status, 1, old.stderr);
@@ -412,7 +378,7 @@ for (const variant of ['standalone', 'shared'] as const) {
         assert.ok(ready.stdout.includes('\t' + realpathSync(guide) + '\t'));
         writeFileSync(
           guide,
-          live.replace(/^<!-- worker-preflight: task-v2 -->\n/m, '')
+          live.replace(/^<!-- worker-preflight: task-v3 -->\n/m, '')
         );
         const stale = preflight(consumer);
         assert.equal(stale.status, 1);
