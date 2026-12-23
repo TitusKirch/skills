@@ -35,7 +35,7 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Apply `refine-issue` step 1 to all GitHub operations here, including reads. Use only `gh`. Hand off destination and account.
 - Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Only if the tracker is unresolved and the operator explicitly chooses GitHub or GitLab for proposals, pass `native_tracker` to every preflight. Otherwise unset it.
-- For unset `work.refine.append` report the opt-in once, without prompting or writing. Suppress worker notices.
+- On Linear or local report an unset `work.refine.append` as opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
 - Require `task-v4` and run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles and pairs before locking, charging, claiming or launching. Revalidate the original task and billing on every hop, refill, recovery, retry and resume. Hold only affected work.
@@ -43,7 +43,7 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 
 ### Dispatch preflight
 
-Use `tituskirch-skills-setup` REFERENCE, **Private project store** for external selection. Verify the absolute tool before use. Pass it and confirmed state and binding to each worker. Hold missing or changed context. For private local issues follow **Private tracker** in `refine-issue`'s `trackers/local.md` over all ordinary recipes here. Set `governing` to the freshly verified pushed base SHA at each preflight.
+Use `update-tituskirch-skills` REFERENCE, **Private project store** for external selection. Verify the absolute tool before use. Pass it and confirmed state and binding to each worker. Hold missing or changed context. For private local issues follow **Private tracker** in `refine-issue`'s `trackers/local.md` over all ordinary recipes here. Set `governing` to the freshly verified pushed base SHA at each preflight.
 
 Save `context=$(launch_context) || exit`. In each launch environment and checkout verify the repository and destination and run `refine_preflight "$context" "$scope" "$linear_operation"`. Use `required` for mandatory publication, `proposal` for proposals only or `auto` otherwise. Read Linear’s actual `append` or `replace` operation from the connected tracker.
 

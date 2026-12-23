@@ -26,10 +26,10 @@ export function checkerRuntime(
   dispatch: boolean
 ) {
   const worker =
-    /^(?:skill|required|optional|candidate)\t(?:[^\t\n]+\t)?(?:(?:implement|review|refine)-issue(?:-queue)?|maintain-repo|supervise-(?:repo|workspace)|design-brand|tituskirch-skills-setup)(?:\t|$)/m.test(
+    /^(?:skill|required|optional|candidate)\t(?:[^\t\n]+\t)?(?:(?:implement|review|refine)-issue(?:-queue)?|maintain-repo|supervise-(?:repo|workspace)|design-brand|update-tituskirch-skills)(?:\t|$)/m.test(
       manifest
     );
-  const installer = /^skill\ttituskirch-skills-setup$/m.test(manifest);
+  const installer = /^skill\tupdate-tituskirch-skills$/m.test(manifest);
   const optional = /^optional\t/m.test(manifest);
   // A leaf rejects call rows in its manifest. Its one visit cannot bind
   // competing providers, and it has no sibling graph to walk or normalize.

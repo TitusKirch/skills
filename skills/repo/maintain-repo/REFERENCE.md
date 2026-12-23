@@ -11,7 +11,7 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 | `triage-security`          | GitHub remote               | Report unsupported or unavailable       |
 | `merge-deps`               | Reachable forge remote      | Report unknown advisory coverage        |
 | `update-deps`              | Known manifest or lockfile  | Report unreadable ecosystems            |
-| `tituskirch-skills-setup`  | Root skills config          | Guided config setup                     |
+| `update-tituskirch-skills` | Root skills config          | Guided config setup                     |
 | `sync-manifest-links`      | Repo-owned package manifest | Report no manifest to reconcile         |
 | `write-agent-instructions` | Client instruction file     | Scaffold with the same skill            |
 | `write-contributing`       | `CONTRIBUTING.md`           | Scaffold with the same skill            |
@@ -190,7 +190,7 @@ Only committed HEAD sets the schedule. `check` and `status` stay offline on purp
 - `triage-security`: none — interval only
 - `merge-deps`: none — interval only
 - `update-deps`: none — interval only
-- `tituskirch-skills-setup`: `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml`
+- `update-tituskirch-skills`: `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml`
 - `sync-manifest-links`: `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` and the manifest patterns below
 - `write-agent-instructions`: `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`
 - `write-contributing`: `CONTRIBUTING.md` `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE`
@@ -213,9 +213,9 @@ Manifest patterns at the repository root or below it:
 
 ### The run log
 
-`<git common dir>/tituskirch-skills/maintain-repo/runs.log` is local to the clone and shared by its worktrees. Each line is scoped to a base. It records the commit `--commit` names, else the base tip, as a full object ID. Older lines can hold two, joined by a comma. A change is new if no recorded commit reaches it. Bad shapes, unknown steps and invalid IDs make `check`, `status` and `record` report the line and exit `11` before an append. The log still reads `tituskirch-skills-config` and `configure-tituskirch-skills` as `tituskirch-skills-setup`. Config and `record` accept the current name only.
+`<git common dir>/tituskirch-skills/maintain-repo/runs.log` is local to the clone and shared by its worktrees. Each line is scoped to a base. It records the commit `--commit` names, else the base tip, as a full object ID. Older lines can hold two, joined by a comma. A change is new if no recorded commit reaches it. Bad shapes, unknown steps and invalid IDs make `check`, `status` and `record` report the line and exit `11` before an append. Entries under the three former names of `update-tituskirch-skills` still count. Config and `record` accept the current name only.
 
-Require `maintainRepo` absent, `false` or an object containing only optional `schedule`. Accept a boolean or a step map of booleans. Absent, empty or `false` schedules nothing. Invalid schedules and retired intervals return `11` before any append. Report the setup migration guidance. Recording also requires `--check write`.
+Require `maintainRepo` absent, `false` or an object containing only optional `schedule`. Accept a boolean or a step map of booleans. Absent, empty or `false` schedules nothing. Invalid schedules and retired intervals return `11` before any append. Recording also requires `--check write`.
 
 Record in the maintenance worktree, landed or not. The recorded commit keeps the step quiet when the branch lands by merge or fast-forward. A squash or rebase can wake it once more. Record one final outcome per attempt, including missing or disabled skills. Other skips leave the step due. For `triage-security`, record `unchanged` if any alert list completed, `held` if all were inaccessible, disabled or unsupported, `failed` if transient failures left none complete. Use only aggregate gaps in `--note`. Report CodeQL errors independently. A completed report with gaps can continue to bot requests.
 
@@ -234,6 +234,7 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)) a sc
 - `merge-deps`: triage and report, since the pass passes "merge nothing". Every merge is held, whatever `mergeDeps.merge` and `confirm` allow.
 - `update-deps`: its default range, since the pass passes "no majors". Every major is held and reported by the skill.
 - `sync-manifest-links`: fill missing links only. Replacements of set links are held.
+- Skills config: automatic config changes. Its questions and every installation update are held.
 - Other steps: each skill's unattended rules decide what runs and what is held.
 
 **A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` is no reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
@@ -367,7 +368,7 @@ Read [resolved settings](#reading-the-config) at the checkout's HEAD to choose t
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -394,7 +395,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 

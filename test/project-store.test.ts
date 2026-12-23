@@ -31,7 +31,7 @@ import {
 
 const tool = join(
   ROOT,
-  'skills/meta/tituskirch-skills-setup/templates/project-store.py'
+  'skills/meta/update-tituskirch-skills/templates/project-store.py'
 );
 
 // The operation under test must have created the file itself.
@@ -2796,7 +2796,7 @@ guard["project_check"](*json.loads(sys.argv[2]))`,
       );
     // The guard refuses a tool below a directory that others may write.
     const setup = join(p.home, 'setup');
-    copyStandalone('meta/tituskirch-skills-setup', setup);
+    copyStandalone('meta/update-tituskirch-skills', setup);
     const own = join(setup, 'templates/project-store.py');
     for (const path of [setup, dirname(own), own]) chmodSync(path, 0o700);
     const project = { state, binding, tool: own };

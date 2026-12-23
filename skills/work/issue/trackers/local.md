@@ -1,6 +1,6 @@
 # Tracker — local (files)
 
-For `issue.tracker: local` use `tituskirch-skills-setup` REFERENCE, **Private project store** for discovery and binding. When external mode is possible use `resolve` before access and revalidate before writes. An external config alone selects no tracker. Hold on unconfirmed external storage, conflicting issue/work directories or failed checks. Never default an external local selection to the checkout.
+For `issue.tracker: local` use `update-tituskirch-skills` REFERENCE, **Private project store** for discovery and binding. When external mode is possible use `resolve` before access and revalidate before writes. An external config alone selects no tracker. Hold on unconfirmed external storage, conflicting issue/work directories or failed checks. Never default an external local selection to the checkout.
 
 Use repo issue templates for either store. Labels are free text, lifecycle is `state`. Verify relation numbers on the child (`parent` for membership, `blockedBy` for prerequisites). Never delete, close or reassign.
 

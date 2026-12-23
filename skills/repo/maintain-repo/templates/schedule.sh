@@ -52,7 +52,7 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="triage-security merge-deps update-deps tituskirch-skills-setup sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="triage-security merge-deps update-deps update-tituskirch-skills sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
 MANIFESTS='**/package.json **/composer.json **/Cargo.toml **/pyproject.toml **/setup.cfg **/setup.py **/pubspec.yaml **/*.gemspec **/pom.xml **/build.gradle **/build.gradle.kts **/*.csproj **/*.fsproj **/*.vbproj **/*.nuspec **/Directory.Build.props **/DESCRIPTION **/mix.exs **/*.cabal **/package.yaml **/Chart.yaml **/meta/main.yml **/meta/main.yaml **/galaxy.yml **/galaxy.yaml **/extension.toml **/alire.toml **/*.rockspec **/vcpkg.json **/CMakeLists.txt **/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec'
 manifest_pathspecs() {
   for path in $MANIFESTS; do printf ':(top,glob)%s\n' "$path"; done
@@ -70,7 +70,7 @@ CONFIG_PATHS=".tituskirch-skills.json .tituskirch-skills.yaml .tituskirch-skills
 paths_of() {
   case $1 in
   triage-security | merge-deps | update-deps) echo "" ;;
-  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
+  update-tituskirch-skills) echo "$CONFIG_PATHS" ;;
   sync-manifest-links) echo "$CONFIG_PATHS $MANIFESTS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
   write-contributing) echo "CONTRIBUTING.md $CONFIG_PATHS package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
@@ -86,7 +86,7 @@ paths_of() {
 interval() { case $1 in merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
 signal_of() {
   case $1 in
-  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
+  update-tituskirch-skills) echo "$CONFIG_PATHS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md" ;;
   write-contributing) echo "CONTRIBUTING.md" ;;
   compact-readme) echo "README.md" ;;
@@ -105,9 +105,9 @@ default_schedule() {
   done
 }
 
-# Steps renamed after runs were logged, as old:new. A logged run under the old name still
-# counts for the new one; the config and `record` take the new name only.
-RENAMED_STEPS="tituskirch-skills-config:tituskirch-skills-setup configure-tituskirch-skills:tituskirch-skills-setup"
+# Runs logged under a former name of this step still count. The config and `record` take the new one only.
+RENAMED_STEP=update-tituskirch-skills
+FORMER_NAMES="tituskirch-skills-setup tituskirch-skills-config configure-tituskirch-skills"
 
 known_step() {
   for s in $STEPS; do [ "$s" = "$1" ] && return 0; done
@@ -231,9 +231,7 @@ hexlen=${#tip}
 # A log that is there and unreadable is a finding, never "no history".
 if [ -e "$log" ]; then
   [ -f "$log" ] && [ -r "$log" ] || unknown "the run log cannot be read: $log"
-  logged=$STEPS
-  for pair in $RENAMED_STEPS; do logged="$logged ${pair%%:*}"; done
-  bad=$(awk -F '\t' -v steps=" $logged " -v hexlen="$hexlen" '
+  bad=$(awk -F '\t' -v steps=" $STEPS $FORMER_NAMES " -v hexlen="$hexlen" '
     function ids(f, n, a, i) {
       n = split(f, a, ",")
       if (n < 1) return 0
@@ -283,14 +281,11 @@ read_log() {
     printf -- '-\t-\t-\t-\t-\t-\t-\t-\n'
     return
   }
-  awk -F '\t' -v base="$base" -v step="$1" -v renamed="$RENAMED_STEPS" '
+  awk -F '\t' -v base="$base" -v step="$1" -v former="$([ "$1" != "$RENAMED_STEP" ] || echo "$FORMER_NAMES")" '
     BEGIN {
       names[step] = 1
-      count = split(renamed, pairs, " ")
-      for (i = 1; i <= count; i++) {
-        split(pairs[i], pair, ":")
-        if (pair[2] == step) names[pair[1]] = 1
-      }
+      count = split(former, old, " ")
+      for (i = 1; i <= count; i++) names[old[i]] = 1
     }
     $3 == base && ($4 in names) {
       last_t = $2; last_o = $5

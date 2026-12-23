@@ -955,7 +955,7 @@ describe('installed in isolation', () => {
       'work/review-issue-queue',
       'repo/merge-deps',
       'docs/write-docs',
-      'meta/tituskirch-skills-setup'
+      'meta/update-tituskirch-skills'
     ];
     const results = paths.map((p) => {
       const box = open('with-profiles.json', p);
@@ -1643,7 +1643,7 @@ describe('migration boundaries', () => {
       );
       assert.equal(run.status, 14, run.stderr);
       assert.equal(run.stdout, '');
-      assert.match(run.stderr, /HOLD.*tituskirch-skills-setup/);
+      assert.match(run.stderr, /HOLD.*update-tituskirch-skills/);
       assert.doesNotMatch(run.stderr, /secret|custom/);
     }
     const ok = read(

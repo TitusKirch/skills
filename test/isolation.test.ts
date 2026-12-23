@@ -100,7 +100,7 @@ test('only the README skills and setup carry the docs URL contract', () => {
   assert.deepEqual(skillsWithTag('<skills-docs-url>').sort(), [
     'docs/compact-readme',
     'docs/write-readme',
-    'meta/tituskirch-skills-setup'
+    'meta/update-tituskirch-skills'
   ]);
 });
 
@@ -297,7 +297,7 @@ const PLAN_CARRIERS = [
   'docs/write-contributing',
   'docs/write-docs',
   'docs/write-readme',
-  'meta/tituskirch-skills-setup',
+  'meta/update-tituskirch-skills',
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
@@ -411,7 +411,7 @@ const TLDR_CARRIERS = [
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
  * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
- * `tituskirch-skills-setup` emits them for the features an unattended run may not decide;
+ * `update-tituskirch-skills` emits them for the features an unattended run may not decide;
  * `implement-issue` and `review-issue` emit them as the open questions of their unit result.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
@@ -419,7 +419,7 @@ const TLDR_CARRIERS = [
  * promising a format it no longer defines.
  */
 const DECISION_CARRIERS = [
-  'meta/tituskirch-skills-setup',
+  'meta/update-tituskirch-skills',
   'work/decide',
   'work/refine-issue',
   'work/implement-issue',
@@ -931,7 +931,7 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own project metadata — no third-party text"
   },
-  'meta/tituskirch-skills-setup': {
+  'meta/update-tituskirch-skills': {
     tier: 'none',
     reason: "the repo's own config and signals — no third-party text"
   },
@@ -1498,7 +1498,7 @@ describe('a unit result is one shape, not one per unit', () => {
 
 test('the requested outcome block ships with exactly the skills that own or hand off an outcome', () => {
   assert.deepEqual(skillsWithTag('<skills-outcome>').sort(), [
-    'meta/tituskirch-skills-setup',
+    'meta/update-tituskirch-skills',
     'repo/address-review',
     'repo/atomic-commit',
     'repo/maintain-repo',

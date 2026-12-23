@@ -24,7 +24,7 @@ Choose your agent, then ask it to summarize an answer with `tldr`. That’s it. 
 
 Run `npx skills add TitusKirch/skills` in your project to choose more skills. See [installation and updates](https://tituskirch-skills.duxt.page/getting-started/use-a-coding-agent) for pnpm, Yarn, Bun and manual copies. Set `DISABLE_TELEMETRY=1` to opt out of skills.sh install telemetry.
 
-**For a workflow from this branch**, ask [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) for an [install plan](docs/8.configure-and-check/1.tituskirch-skills-setup.md#plan-an-install-or-update). A shared workflow needs its required siblings and `tituskirch-core` from the same release. Update them together. Use [the recovery guide](docs/8.configure-and-check/1.tituskirch-skills-setup.md#recover-from-a-partial-upgrade) to check an incomplete install or [return to standalone](skills/README.md#shared-work-helpers).
+**For a workflow from this branch**, ask [`update-tituskirch-skills`](skills/meta/update-tituskirch-skills/SKILL.md) for an [install plan](docs/8.configure-and-check/1.update-tituskirch-skills.md#plan-an-install-or-update). A shared workflow needs its required siblings and `tituskirch-core` from the same release. Update them together. Use [the recovery guide](docs/8.configure-and-check/1.update-tituskirch-skills.md#recover-from-a-partial-upgrade) to check an incomplete install or [return to standalone](skills/README.md#shared-work-helpers).
 
 **For local development**, run `pnpm skills:link` in a [contributor checkout](CONTRIBUTING.md#setup). It links the core and skills into `~/.claude/skills/` and `~/.agents/skills/`. Use `pnpm skills:links:check` to [check discovery](skills/local-link-trials.md) and `pnpm skills:unlink` to remove this checkout’s links.
 
@@ -108,17 +108,17 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 
 Configure the skills themselves, per repo.
 
-| Skill                                                                     | Description                                                                                                                              |
-| :------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)     | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
-| [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) | Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.                                               |
-| [`validate-skills`](skills/meta/validate-skills/SKILL.md)                 | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
+| Skill                                                                       | Description                                                                                                                              |
+| :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)       | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
+| [`update-tituskirch-skills`](skills/meta/update-tituskirch-skills/SKILL.md) | Updates the installed TitusKirch skills and their config in one run. Also covers first-time setup and repair.                            |
+| [`validate-skills`](skills/meta/validate-skills/SKILL.md)                   | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 
 <!-- skills:end -->
 
 ### Maintained elsewhere
 
-For a repo's `.gitignore`, use the `gitignore-sync` skill once installed. It ships with the gitignore-sync CLI and replaces the former `write-gitignore`. To review a compatible release before installing, ask `tituskirch-skills-setup` about gitignore-sync. [Product installation guide](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md)
+For a repo's `.gitignore`, use the `gitignore-sync` skill once installed. It ships with the gitignore-sync CLI and replaces the former `write-gitignore`. To review a compatible release before installing, ask `update-tituskirch-skills` about gitignore-sync. [Product installation guide](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md)
 
 ## 🧪 What is verified, per client
 
@@ -144,13 +144,13 @@ Without a config, skills default to English. To write issues in German while kee
 }
 ```
 
-Choose one [JSON or YAML config](docs/8.configure-and-check/1.tituskirch-skills-setup.md#choose-json-or-yaml). `issue.tracker` supplies intake and queue work unless you set a separate `work.tracker`. You can also [keep project settings and local issues outside the checkout](docs/8.configure-and-check/1.tituskirch-skills-setup.md#keep-a-customer-checkout-clean). See the [schema](tituskirch-skills.schema.json) and [migration guide](docs/8.configure-and-check/1.tituskirch-skills-setup.md#migrate-to-one-project-file) for supported settings and upgrades.
+Choose one [JSON or YAML config](docs/8.configure-and-check/1.update-tituskirch-skills.md#choose-json-or-yaml). `issue.tracker` supplies intake and queue work unless you set a separate `work.tracker`. You can also [keep project settings and local issues outside the checkout](docs/8.configure-and-check/1.update-tituskirch-skills.md#keep-a-customer-checkout-clean). See the [schema](tituskirch-skills.schema.json) and [migration guide](docs/8.configure-and-check/1.update-tituskirch-skills.md#migrate-an-old-config) for supported settings and upgrades.
 
 ## 🔁 The AI work loop
 
 Ask [`supervise-repo`](docs/2.ai-work-loop/6.supervise-repo.md) to take an approved issue through implementation and independent review. An approved scope covers its implementation push and handoff. [Merging into `dev`](docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) needs separate authority.
 
-Delegation uses [T3 Code](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments). An authorized task covers projects you set up and your subscription sign-ins. API keys, paid credits and unclear sign-ins need your approval once per run. In-session work runs without it. Setting `TITUSKIRCH_SKILLS_UNATTENDED=1` for one invocation skips prompts and grants no permissions.
+Delegation uses [T3 Code](docs/8.configure-and-check/1.update-tituskirch-skills.md#worker-assignments). An authorized task covers projects you set up and your subscription sign-ins. API keys, paid credits and unclear sign-ins need your approval once per run. In-session work runs without it. Setting `TITUSKIRCH_SKILLS_UNATTENDED=1` for one invocation skips prompts and grants no permissions.
 
 For several repositories, ask [`supervise-workspace`](docs/2.ai-work-loop/8.supervise-workspace.md) to preview the order and scope from their parent directory. It needs `supervise-repo`, the local Forgemap skill and CLI, and T3 Code.
 

@@ -18,9 +18,9 @@ type World = ReturnType<typeof world>;
 export function install(w: World) {
   const [, , busy, committed, sibling] = names;
   const skill = join(w.home, 'supervise-repo');
-  const setup = join(w.home, 'tituskirch-skills-setup');
+  const setup = join(w.home, 'update-tituskirch-skills');
   copyStandalone('work/supervise-repo', skill);
-  copyStandalone('meta/tituskirch-skills-setup', setup);
+  copyStandalone('meta/update-tituskirch-skills', setup);
   const tool = join(setup, 'templates/project-store.py');
   const helper = (file: string) => join(skill, 'templates', file);
   const env = {

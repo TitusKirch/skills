@@ -11,7 +11,7 @@ It is a mirrored block rather than a section one skill owns because it is a **da
 skill is absent; a record cannot, because the reader on the other end is a tool parsing fields, and
 a "plainest form this run can state" is a different format to it. So every skill that **emits or
 applies** decision records carries the block: `decide` exports and applies them, `refine-issue`
-emits them for the questions its autonomous mode collects, `tituskirch-skills-setup` emits them
+emits them for the questions its autonomous mode collects, `update-tituskirch-skills` emits them
 for the features an unattended run may not decide and applies the answers that come back, and
 `implement-issue` and `review-issue` carry it because their unit result hands open questions over as
 records.
@@ -51,17 +51,15 @@ Removing a field or changing its meaning requires a new version.
 }
 ```
 
-| Field         | Holds                                                                                                                                         |
-| :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`     | `1`.                                                                                                                                          |
-| `id`          | Unique within the set. Keep the same id across exports and never reuse it. Preserve source ids, otherwise use a lowercase slug (`[a-z0-9-]`). |
-| `question`    | The decision as the run named it, in the configured language.                                                                                 |
-| `options`     | Use stable ids (original letters or ids where supplied) and `text` phrased as a decision taken. Empty for prose questions.                    |
-| `recommended` | The id of the recommended option, or `null` where there is none.                                                                              |
-| `dependsOn`   | Prerequisite decision ids, empty if none.                                                                                                     |
-| `status`      | `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.                                                             |
-| `target`      | Where the answer is written back — `issue`, `artifact` or `terminal` (below).                                                                 |
-| `answer`      | `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.                                    |
+- `version` — `1`.
+- `id` — Unique within the set. Keep the same id across exports and never reuse it. Preserve source ids, otherwise use a lowercase slug (`[a-z0-9-]`).
+- `question` — The decision as the run named it, in the configured language.
+- `options` — Use stable ids (original letters or ids where supplied) and `text` phrased as a decision taken. Empty for prose questions.
+- `recommended` — The id of the recommended option, or `null` where there is none.
+- `dependsOn` — Prerequisite decision ids, empty if none.
+- `status` — `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.
+- `target` — Where the answer is written back — `issue`, `artifact` or `terminal` (below).
+- `answer` — `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.
 
 **Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
 form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
@@ -79,11 +77,9 @@ commit does not change when its file is edited and left uncommitted, so it canno
 human read from the one that stands now. That is why an artifact's revision is the hash of its
 contents.
 
-| `type`     | Further fields                                                                                                                                                                                                                                                |
-| :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not                                                        |
-| `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
+- `issue` — `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below)
+- `artifact` — `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not
+- `terminal` — none — nothing is written back; the answer lives in the report
 
 ### Where the records live
 

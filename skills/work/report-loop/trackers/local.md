@@ -1,6 +1,6 @@
 # Tracker — local (files)
 
-For `local` follow `tituskirch-skills-setup` REFERENCE, **Private project store** first. Hold on unconfirmed external storage, inconsistent directories or failed checks.
+For `local` follow `update-tituskirch-skills` REFERENCE, **Private project store** first. Hold on unconfirmed external storage, inconsistent directories or failed checks.
 
 ## Private tracker
 

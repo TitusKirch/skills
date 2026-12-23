@@ -86,9 +86,8 @@ provider_file() (
   file=$1/$2
   [ -f "$file" ] && [ -r "$file" ] || exit 1
   if [ -L "$file" ] || [ "$(physical_dir "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real_path "$1/${3:-SKILL.md}") || exit 1
-    file=$(real_path "$file") || exit 1
-    [ "$file" = "${source%/*}/$2" ] || exit 1
+    source=$(real_path "$1/${3:-SKILL.md}") && file=$(real_path "$file") &&
+      [ "$file" = "${source%/*}/$2" ] || exit 1
   fi
   lines "$file"
 )
@@ -115,7 +114,7 @@ manifest() {
       skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "file" && NF == 2 && file($2) ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
-      (($4 == "standalone" && file($5)) || ($4 == "shared" && skill($5))) { print; next }
+      ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
     { exit 1 }
     END { if (!NR) exit 1 }
   ' "$dir/dependencies.tsv" 2>/dev/null
@@ -140,15 +139,14 @@ capability() (
       }
       END { if (count != 1) exit 1 }
     ' "$index") || mismatch "capability index is missing, malformed or ambiguous"
-    case $binding/$key in
-      shared/work-loop|shared/worklock|shared/verify-run)
+    case $key in
+      work-loop|worklock|verify-run)
         [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
           reject 'shared helpers must adjoin the resolver' ;;
     esac
     record file "$key" "$index" "$chain"
   fi
-  file=$(payload "$entry" "${index:+capabilities.tsv}") ||
-    mismatch "capability entry is missing"
+  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
       count++
@@ -159,17 +157,13 @@ capability() (
       }
     }
     END { if (count != 1) exit 1 }
-  ' "$file" 2>/dev/null) ||
-    mismatch "version evidence is missing or malformed"
+  ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   if [ "$binding" = inventory ]; then
     printf '%s\t%s\t%s\n' "$key" "$versions" "$file"
     exit 0
   fi
   [ "$runtime" != inspect ] || current=$version
-  case " $versions " in
-    *" $version "*) ;;
-    *) mismatch "observed $versions" ;;
-  esac
+  case " $versions " in *" $version "*) ;; *) mismatch "observed $versions" ;; esac
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
   case $key/$version in
     resolve-config/[34])
@@ -190,8 +184,7 @@ same_entries() (
 )
 
 provider() (
-  chain=$2
-  found=
+  chain=$2 found=
   while IFS= read -r root; do
     [ -n "$root" ] || continue
     candidate=$root/$1
@@ -206,8 +199,7 @@ EOF
     dir=$(physical_dir "$candidate") || reject 'incomplete installation'
     : "${found:=$dir}"
     [ "$found" = "$dir" ] && continue
-    same_entries "$found" "$dir" && same_entries "$dir" "$found" ||
-      reject 'ambiguous installation'
+    same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
   done << EOF
 $scopes
 EOF
@@ -249,15 +241,12 @@ external() (
 )
 
 visit() (
-  dir=$1
-  expected=$2
-  chain=$3
+  dir=$1 expected=$2 chain=$3
   [ -n "$dir" ] || dir=$(provider "$expected" "$chain") || exit
   case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
   skill_entry "$expected"
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
-  # Pilot reads the core directly.
   entries=$(lines "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
     $4 == "standalone" { bundled[$2] = $5 }
@@ -304,13 +293,10 @@ EOF
         esac
         full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
           incompatible 'bundled capability binding'
-        capability "$chain" || exit
-        ;;
+        capability "$chain" || exit ;;
       file/)
-        file=$(payload "$key") ||
-          reject "incomplete installation, $key is missing"
-        record file "$expected" "$file" "$chain"
-        ;;
+        file=$(payload "$key") || reject "incomplete installation, $key is missing"
+        record file "$expected" "$file" "$chain" ;;
       required-external/) external "$chain -> $key" "$key" || exit ;;
       required/) visit '' "$key" "$chain -> $key" "$4$expected|" || exit ;;
     esac
@@ -358,7 +344,7 @@ EOF
   fail "$name" 'optional binding is undeclared'
 )
 
-dir=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
+dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 runtime=current
 # Inspect older installs without activating them.
 if full && [ ! "$0" -ef "$dir/templates/check-dependencies.sh" ]; then
@@ -379,7 +365,7 @@ if [ -n "$inventory" ]; then
   done
   exit 0
 fi
-name=$(entry_name) || fail 'consumer' 'SKILL.md is missing or malformed'
+name=$(entry_name) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 extra=

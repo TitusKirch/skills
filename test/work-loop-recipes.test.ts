@@ -263,7 +263,7 @@ describe('external local pending proposals', () => {
     const issues = join(base, 'issues');
     const tool = join(
       ROOT,
-      'skills/meta/tituskirch-skills-setup/templates/project-store.py'
+      'skills/meta/update-tituskirch-skills/templates/project-store.py'
     );
     for (const dir of [cwd, issues]) mkdirSync(dir, { mode: 0o700 });
     initRepo(cwd, 'dev');
@@ -3784,7 +3784,7 @@ describe('the local recipes hold on their own', () => {
     const ignore =
       /^main=\$\(git worktree list[\s\S]*?not-ignored$/m.exec(
         readFileSync(
-          join(ROOT, 'skills/meta/tituskirch-skills-setup/REFERENCE.md'),
+          join(ROOT, 'skills/meta/update-tituskirch-skills/REFERENCE.md'),
           'utf8'
         )
       )?.[0] ?? assert.fail('the repo-local check moved');
@@ -4933,7 +4933,7 @@ describe('read-only lifecycle mapping preview', () => {
 
   it('previews pinned legacy mappings and a private candidate with their own provenance', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mapping-snapshots-'));
-    const setup = join(ROOT, 'skills/meta/tituskirch-skills-setup');
+    const setup = join(ROOT, 'skills/meta/update-tituskirch-skills');
     const read = (...args: string[]) =>
       spawnSync(
         'python3',
@@ -6230,7 +6230,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     .filter((skill) => printed(skill).length > 0);
 
   it('every one names the directory of its skill, in every skill', () => {
-    assert.ok(printing.includes('meta/tituskirch-skills-setup'));
+    assert.ok(printing.includes('meta/update-tituskirch-skills'));
     for (const skill of printing)
       for (const { file, command, calls } of printed(skill))
         for (const [call, path] of calls)

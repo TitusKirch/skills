@@ -62,7 +62,7 @@ Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain.
 3. Refine via **Optional** `refine-issue-queue` when `work.labels.awaitingApproval` is on and exists on the tracker.
 4. Upkeep via **Optional** `maintain-repo` only for enabled `maintainRepo.schedule` steps.
 
-- If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
+- If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 

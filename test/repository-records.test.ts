@@ -16,7 +16,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'repository-records-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const records = '.tituskirch-skills.records.json';
-const owners = ['meta/tituskirch-skills-setup', 'repo/sync-template'] as const;
+const owners = ['meta/update-tituskirch-skills', 'repo/sync-template'] as const;
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
 

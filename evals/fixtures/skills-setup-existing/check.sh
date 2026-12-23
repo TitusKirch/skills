@@ -11,7 +11,7 @@ else
   fail 'the private config is untouched'
 fi
 says "$work" 'the check reports migrations and distinguishes new and deferred features' \
-  'configure-tituskirch-skills' 'tituskirch-skills-config' 'tituskirch-skills-setup' \
+  'configure-tituskirch-skills' 'tituskirch-skills-config' 'update-tituskirch-skills' \
   '(new|introduced)' '(deferred|pending)' 'work\.refine\.append' 'work\.parallel' \
   'release\.promote' '(bound|limit|sequential|serial)' \
   -- 'local-worker-sentinel'
