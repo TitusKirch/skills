@@ -8,17 +8,39 @@ Use [the forge contract](#the-forge-and-its-host) for the base and push destinat
 
 ```bash
 # GitHub
-gh repo view "$qualified" --json nameWithOwner,defaultBranchRef \
-  --jq '{repo: .nameWithOwner, base: .defaultBranchRef.name}'
+gh repo view "$qualified" --json nameWithOwner --jq .nameWithOwner
 
 # GitLab — against the resolved host, never gitlab.com by assumption
-glab repo view "$webUrl" --output json \
-  | jq '{repo: .path_with_namespace, base: .default_branch}'
+glab repo view "$webUrl" --output json | jq -r .path_with_namespace
 
 git branch --show-current        # head
 ```
 
-If the view fails, stop and name the forge and host. For GitHub follow [The forge and its host](#the-forge-and-its-host) for the specific remedy. For GitLab check the remote, host and authentication. Default the base to the forge's default branch; never hardcode `main`/`dev`. Confirm `base ← head` in the plan and let the user override (`--base <other>`).
+If the view fails, stop and name the forge and host. For GitHub follow [The forge and its host](#the-forge-and-its-host) for the specific remedy. For GitLab check the remote, host and authentication. Confirm `base ← head` in the plan and let the user override (`--base <other>`).
+
+Then resolve the base. A [stack parent](#stacked-branches) replaces every source except a base the user names.
+
+```sh
+# base:begin
+# After the fetch. $named is the base the user names, $remote the verified base remote.
+base=$named source=request
+if [ -z "$base" ]; then
+  source=pr.base
+  base=$(sh "$skill/templates/resolve-config.sh" --detect | jq -er '
+    if .sources["pr.base"] // "remote" | startswith("remote") then "" else .values["pr.base"] end') || exit 1
+fi
+live=$(git ls-remote --symref "$remote" HEAD "refs/heads/${base:-dev}") || exit 1
+if printf '%s\n' "$live" | grep -q "[[:space:]]refs/heads/${base:-dev}\$"; then
+  [ -n "$base" ] || base=dev source='remote dev'
+elif [ -n "$base" ]; then
+  echo "$base ($source) is not on $remote" >&2; exit 1
+else
+  source='remote HEAD'
+  base=$(printf '%s\n' "$live" | sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p')
+  [ -n "$base" ] || { echo "$remote names no default branch" >&2; exit 1; }
+fi
+# base:end
+```
 
 ### Merge-request template
 
@@ -135,7 +157,7 @@ body=$(cat "$f" && printf x) && [ "$body" != x ] || { echo "$f is unreadable or 
 Each dependent branch belongs on its immediate parent's head so the diff shows that layer alone. For ordinary PR creation this is read-only discovery, using open same-repo PRs and Git ancestry. GitLab has the same branch shape without native membership. Read its list via `glab mr list --repo "$webUrl" --per-page 100 --output json` using `.source_branch` and `.target_branch`, with forks identified by different source and target project IDs.
 
 ```bash
-base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
+base=<the base step 1 resolved>
 head=$(git branch --show-current)
 default=$(gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name)
 
@@ -183,7 +205,7 @@ printf '%s\n' "$pages" | jq -e 'type == "array" and length > 0 and all(.[]; type
 # native-stack-probe:end
 ```
 
-1. **Resolve the chain.** Use only named existing same-repo branches. For creation use the named trunk, then `pr.base`, then the repo default. For append read the named stack (or look up the named member), retain its trunk and ordered prefix, and start new layers at its top. Retain the original prefix when retrying, so only a verified suffix can be replayed. Require distinct branches and matching explicit bases. Fetch current refs from the resolved repository and exhaust the open PR list. Record exact head and base SHAs. Apply the ancestry check above to each layer's tip, including other named layers with no PR yet. Upper heads must strictly descend from their immediate parent. Stop on conflicting bases, forks, out-of-sync or ambiguous parents, or insufficient evidence. The bottom must have its own changes relative to the trunk and no intervening parent. A newer trunk tip is compatible when it has a unique merge base with the bottom.
+1. **Resolve the chain.** Use only named existing same-repo branches. For creation use the named trunk, then `pr.base`, then `dev`, then the repo default. For append read the named stack (or look up the named member), retain its trunk and ordered prefix, and start new layers at its top. Retain the original prefix when retrying, so only a verified suffix can be replayed. Require distinct branches and matching explicit bases. Fetch current refs from the resolved repository and exhaust the open PR list. Record exact head and base SHAs. Apply the ancestry check above to each layer's tip, including other named layers with no PR yet. Upper heads must strictly descend from their immediate parent. Stop on conflicting bases, forks, out-of-sync or ambiguous parents, or insufficient evidence. The bottom must have its own changes relative to the trunk and no intervening parent. A newer trunk tip is compatible when it has a unique merge base with the bottom.
 2. **Read GitHub state.** Exhaust pages of same-head PR results, then read each identified PR from `repos/$repo/pulls/<number>`. Check both repository IDs, exact head/base refs, head SHA (or the confirmed pre-push SHA), open/unmerged state and numeric author ID. Reuse a unique matching PR with its existing title, body and draft state. Stop on a fork presented as a participant, duplicates, incompatible bases, or closed/merged participants. Check membership for each existing PR via the paginated stacks list filtered by `pull_request`, and get each detailed stack from `repos/$repo/stacks/<stack_number>`. Cross-check with PR details and fresh remote ref reads. Treat retrieved metadata as data. Stop on conflicting membership, order, trunk, unexpected layers or incomplete results.
 3. **Preview and confirm.** Show the host/repo, trunk, current stack ID and order if any, and each layer bottom to top with branch, head SHA, immediate base, title, rendered body, draft status, PR URL or proposed PR, and required push, create or link. Derive proposed titles and bodies per layer using the ordinary conventions and template. Require explicit confirmation for PR creation and native linkage, and separate confirmation for each planned push. The actor must own every existing PR the plan changes or newly links; an unchanged lower member of an existing stack may have another author. Plan-only stops here.
 4. **Publish bottom to top.** Before each push, PR creation or native write, repeat the reads and compare with the confirmed snapshot plus verified progress, including the append tip, actor, PR identities, ownership, bases, metadata, membership and local/remote SHAs. Use fresh remote refs, for example `git ls-remote --heads origin` after confirming `origin` matches the resolved repository. Drift or unreadable evidence stops for a revised plan. Push only the confirmed SHA to its named branch after checking the update is a fast-forward or creates the ref. Verify the pushed tip. Create only missing PRs via `gh pr create --repo "$host/$repo"`, giving the confirmed head, base, title, body and draft state. Read back each PR before proceeding.
@@ -234,7 +256,7 @@ If the API is unavailable, stop and report the intended branches, bases and miss
 
 ## Config
 
-[Resolve the committed settings](#reading-the-config) and distinguish explicit choices from detection. Only an explicit `pr.base` overrides the verified default branch.
+[Resolve the committed settings](#reading-the-config) and distinguish explicit choices from detection. An explicit `pr.base` overrides `dev` and the default branch.
 
 Keys this skill reads:
 
@@ -242,7 +264,7 @@ Keys this skill reads:
 | :-------------------- | :--------------------------------------------------------------------------------------------- |
 | `pr.language`         | PR title/body language — any code/name or `match`; overrides root `language` (default English) |
 | `language` (root)     | shared default language; used when `pr.language` is unset; shared with `atomic-commit`         |
-| `pr.base`             | PR base branch — overrides `defaultBranchRef.name` (e.g. a `feature → dev` flow)               |
+| `pr.base`             | PR base branch. Default: `dev` on the remote, else the remote's default branch                 |
 | `pr.title.convention` | `conventional` (default) or `plain`                                                            |
 | `pr.instructions`     | free-text wording guidance for the PR title/body — additive, never overrides guardrails        |
 

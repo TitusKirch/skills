@@ -19,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'pull-request-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -421,5 +421,144 @@ describe('native GitHub stack recipes against offline responses', () => {
     });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /unverified pull requests/);
+  });
+});
+
+describe('the base a request gets', () => {
+  const reference = readFileSync(
+    join(ROOT, 'skills/repo/pull-request/REFERENCE.md'),
+    'utf8'
+  );
+  const recipe = (name: string, source: string) => {
+    const text = source.split(`# ${name}:begin`)[1]?.split(`# ${name}:end`)[0];
+    assert.ok(text, `${name} is gone`);
+    return text;
+  };
+  const origin = join(root, 'base-origin.git');
+  const work = join(root, 'base-work');
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+      { cwd, encoding: 'utf8' }
+    ).trim();
+  const commit = (subject: string) => {
+    git(work, 'commit', '-q', '--allow-empty', '-m', subject);
+    return git(work, 'rev-parse', 'HEAD');
+  };
+  git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(root, 'clone', '-q', origin, work);
+  commit('init');
+  git(work, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:dev', 'HEAD:next');
+  const skill = join(ROOT, 'skills/repo/pull-request');
+  const base = (named = '') => {
+    const done = spawnSync(
+      'sh',
+      [
+        '-c',
+        `${recipe('base', reference)}\nprintf '%s (%s)' "$base" "$source"`
+      ],
+      {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...checkoutRuntime(skill),
+          skill,
+          remote: 'origin',
+          named
+        }
+      }
+    );
+    return done.status === 0 ? done.stdout : done.stderr;
+  };
+  const configured = (config: string) => {
+    writeFileSync(join(work, '.tituskirch-skills.json'), config);
+    git(work, 'add', '-A');
+    git(work, 'commit', '-q', '-m', 'config');
+  };
+
+  it('is the named one, then pr.base, then a live dev, then the default', () => {
+    assert.equal(base(), 'dev (remote dev)');
+    assert.equal(base('next'), 'next (request)');
+    configured('{"pr":{"base":"next"}}');
+    assert.equal(base(), 'next (pr.base)');
+    assert.equal(base('main'), 'main (request)');
+    configured('{"pr":{"base":"gone"}}');
+    assert.match(base(), /gone \(pr\.base\) is not on origin/);
+    assert.match(base('typo'), /typo \(request\) is not on origin/);
+    configured('{}');
+    // Deleted on the remote, while this clone still holds its ref.
+    git(origin, 'branch', '-D', 'dev');
+    git(work, 'rev-parse', '--verify', 'refs/remotes/origin/dev');
+    assert.equal(base(), 'main (remote HEAD)');
+    git(origin, 'branch', 'dev', 'main');
+    git(work, 'update-ref', '-d', 'refs/remotes/origin/dev');
+    assert.equal(base(), 'dev (remote dev)');
+  });
+
+  it('takes a stack parent before dev, and never the dev rollup as one', () => {
+    const section = reference.slice(reference.indexOf('### Stacked branches'));
+    const block = section.split('```bash\n')[1]!.split('```')[0]!;
+    git(work, 'fetch', '-q', 'origin');
+    git(work, 'switch', '-q', '-C', 'dev', 'origin/dev');
+    commit('on dev');
+    git(work, 'push', '-q', 'origin', 'dev');
+    git(work, 'switch', '-q', '-c', 'parent');
+    commit('parent layer');
+    git(work, 'push', '-q', 'origin', 'parent');
+    git(work, 'switch', '-q', '-c', 'child');
+    commit('child layer');
+    git(work, 'fetch', '-q', 'origin');
+    const open = [
+      ['dev', 'main'],
+      ['parent', 'dev']
+    ].map(([headRefName, baseRefName], number) => ({
+      number,
+      headRefName,
+      baseRefName,
+      isCrossRepository: false
+    }));
+    const bin = join(root, 'base-bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/bin/sh
+case "$1 $2" in
+  'repo view') echo main; exit ;;
+  'pr list') for query; do :; done
+    printf '%s' '${JSON.stringify(open)}' | jq -c "$query" ;;
+esac
+`,
+      { mode: 0o755 }
+    );
+    const [list, classify] = block.split('# Then classify');
+    const script = `${list!.replace(/^base=.*$/m, 'base=dev')}
+classify() {
+  for B in "$@"; do
+    # ${classify!.replace('  : # B is an ancestor of HEAD → a real parent candidate', '  echo "parent $B"')}
+  done
+}
+classify dev parent`;
+    const done = spawnSync('sh', ['-c', script], {
+      cwd: work,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        qualified: 'octo/app',
+        remote: 'origin'
+      }
+    });
+    assert.equal(done.status, 0, done.stderr);
+    const lines = done.stdout.trim().split('\n');
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith('{')).map((l) => JSON.parse(l)),
+      [open[1]]
+    );
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith('parent')),
+      ['parent parent']
+    );
   });
 });
