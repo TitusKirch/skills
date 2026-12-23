@@ -47,7 +47,7 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ## The forge and its host
 
-For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain conflicting requests and stop that operation. Outside actions inherit no approval and cannot count as completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
+For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain and stop conflicting requests. Outside actions inherit no approval and prove no completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
 
 Start with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep JSON `destination`. Bind `provider`, `host`, `repository`, `qualified`, `webUrl`, `remote` and encoded `project` from it. Show `fork`. Resolve differing base/head/push separately (`--role push` for pushes). Honor required remotes and `--single-url`. Pin `--provider` for native trackers or provider-specific work. Ask for a remote, qualified path or URL on gaps or ambiguity, stop unattended. If SSH and web hosts differ, verify an explicit web target. Reserve `--no-remote` for explicit remote-free operations. Pass selection to workers and before work-loop.sh verbs as `--forge-target`.
 
@@ -62,7 +62,7 @@ actor() (
 bound=$(actor) || exit 1
 ```
 
-Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after confirmation, wait, retry or hand-off repeat resolution with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
+Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after each confirmation, wait, retry or hand-off resolve again with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
 
 ```sh
 same_github() (
@@ -76,7 +76,11 @@ same_github && [ "$approved" = yes ] || exit 1
 
 Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
 
-Verify each write by direct reads at the original destination as the bound account. On uncertainty check returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
+Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. On any uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write) at once, also without a planned retry.
+
+### After an uncertain write
+
+Check the returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
 
 ```sh
 same_github || exit 1
@@ -91,7 +95,7 @@ printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" 
   | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
 ```
 
-Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Reuse one verified match. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks. Keep stricter rules, locks and approval checks.
+Reuse one verified match. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks.
 
 </skills-forge>
 
@@ -141,18 +145,11 @@ Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what d
 
 Before any check or install, establish OS-enforced isolation that covers child processes. A
 worktree, permission prompt, `env -i` or `--ignore-scripts` alone supplies no such boundary.
+[`templates/verify-run.sh`](templates/verify-run.sh) builds it on Linux with
+[bubblewrap](https://github.com/containers/bubblewrap), else use [another runner](#another-runner).
 
 - Fetch, identify the source and perform authenticated operations outside the runner. Pass only
-  the intended snapshot and commands. Exclude credentials, SSH and agent sockets, the container
-  socket, host home and original Git common dir. If Git data is needed, use a standalone repo
-  from the declared refs, free of hooks, helpers, authenticated remotes, alternates and backlinks.
-- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
-  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
-  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
-- Deny external network access during install and checks. Isolated loopback is sufficient.
-  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
-  terminate the whole workload. Privileged containers, host networking and runners sharing
-  operator credentials fail this boundary.
+  the intended snapshot and commands, never credentials.
 - Use the selected lockfile and local inputs. Fetch missing artifacts in a separate phase limited
   to needed registry or artifact endpoints. Execute no repo hooks, plugins or downloaded code
   there. Keep registry credentials there, transfer only artifacts, and run offline installs with
@@ -163,9 +160,7 @@ before cleanup. Judge the command exit over cleanup status or target-printed mar
 output as evidence. Inspect intended generated changes before applying them, and leave output
 files unexecuted and runner metadata in scratch.
 
-[`templates/verify-run.sh`](templates/verify-run.sh) builds that boundary on Linux with
-[bubblewrap](https://github.com/containers/bubblewrap). This example assumes an authorized
-gate with Node and pnpm inputs. Adapt the inputs to the project.
+This example assumes an authorized gate with Node and pnpm inputs. Adapt the inputs to the project.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
@@ -216,21 +211,32 @@ Use a fresh private log per attempt. Inspect it if the diagnostic is insufficien
 or truncated evidence, the JSON verdict and reason, and the source and refs of
 `verifyRefs`, including an explicit empty list. Redact secrets.
 
-An equivalent container, VM or client sandbox must provide every control above and record
-source, toolchain and command exit. Without that boundary or required inputs, report
-"gate unavailable" and the missing capability. Halt actions requiring a passing gate. Use no
-native fallback with operator privileges.
+Without the boundary or required inputs, report "gate unavailable" and the missing capability.
+Halt actions requiring a passing gate. Use no native fallback with operator privileges.
+
+### Another runner
+
+An equivalent container, VM or client sandbox must provide every control above and these, and
+record source, toolchain and command exit.
+
+- Exclude credentials, SSH and agent sockets, the container socket, host home and original Git
+  common dir. If Git data is needed, use a standalone repo from the declared refs, free of hooks,
+  helpers, authenticated remotes, alternates and backlinks.
+- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
+  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
+  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
+- Deny external network access during install and checks. Isolated loopback is sufficient.
+  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
+  terminate the whole workload. Privileged containers, host networking and runners sharing
+  operator credentials fail this boundary.
 
 ### When the tree is not the working tree
 
-Running the checks anywhere but the working tree — a pull request's head, a pushed branch, a
-worktree created for this run — means a fresh worktree with **no dependencies installed**. `git
-worktree` checks out **tracked** files only, so everything gitignored (`node_modules`, `vendor`,
-build caches) is absent however completely the working tree beside it is installed, whoever's
-commits the tree holds. Run the command there as-is and it resolves against whatever happens to be
-on `PATH`: red on a clean machine, falsely green wherever the tooling is installed globally, and in
-neither case touching the versions the head pins. **Install first, from the head's own
-lockfile, inside the runner above:**
+Checks anywhere but the working tree (a pull request's head, a pushed branch, a worktree created
+for this run) start with **no dependencies installed**. `git worktree` checks out **tracked** files
+only, so everything gitignored (`node_modules`, `vendor`, build caches) is absent. Run as-is, the
+command uses whatever is on `PATH`, falsely green with global tooling and never the versions the
+head pins. **Install first, from the head's own lockfile, inside the runner above:**
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
@@ -242,11 +248,8 @@ lockfile, inside the runner above:**
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-Each installs the lockfile **as committed** rather than re-resolving it: the head's pinned versions
-are the thing under test.
-
-**The install is part of the gate, not setup before it.** A lockfile that fails to install in a
-correctly provisioned runner is red; missing offline inputs are unavailable, as above.
+**The install is part of the gate** and takes the lockfile **as committed**. A lockfile that fails to install in a correctly provisioned
+runner is red. Missing offline inputs are unavailable.
 
 **For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
 Expose those inputs read-only or copy them into runner scratch, then run the base gate there.

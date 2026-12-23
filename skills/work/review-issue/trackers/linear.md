@@ -1,6 +1,6 @@
 # Tracker — Linear (MCP)
 
-Use the Linear recipe under **Binding the pushed artifact** in the required `implement-issue` REFERENCE, including workspace, team and repo scope. Resolve `work.linear.workspace`, falling back to `issue.linear.workspace` only if unset. Require one matching `get_workspace` URL or ID across all servers. Unanswered calls supply no match. Without a configured workspace require one reachable server or ask for a workspace. Report mismatches and connected workspaces. Use only that server and its workspace ID for the catalog cache.
+Use the Linear recipe under **Binding on other trackers** in the required `implement-issue` REFERENCE, including workspace, team and repo scope. Resolve `work.linear.workspace`, falling back to `issue.linear.workspace` only if unset. Require one matching `get_workspace` URL or ID across all servers. Unanswered calls supply no match. Without a configured workspace require one reachable server or ask for a workspace. Report mismatches and connected workspaces. Use only that server and its workspace ID for the catalog cache.
 
 Follow **Linear transitions** there. Send the lifecycle label change and any mapped state in one `save_issue` by immutable ID. Verify each separately. Include `assignee` only to fill an empty slot or `null` for [lease cleanup](../REFERENCE.md#lease-assignee).
 

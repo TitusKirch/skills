@@ -28,6 +28,7 @@ import {
   type Comparison,
   type Forbidden
 } from './eval-compare.ts';
+import { documentNames } from './skill-dependencies.ts';
 import { comparisonGrades } from './eval-blind.ts';
 
 const skillPattern = '(?:repo|work|docs|meta)/[a-z0-9-]+';
@@ -294,7 +295,7 @@ function sharedCuts(
 
   const cuts: InstructionCut[] = [];
   for (const { path: skill } of discoverSkills(p)) {
-    for (const name of ['SKILL.md', 'REFERENCE.md']) {
+    for (const name of documentNames) {
       const file = `skills/${skill}/${name}`;
       const path = join(root, file);
       let before: string;
@@ -355,7 +356,7 @@ function makeCuts(root: string, { file, text }: Statement) {
         before.length)
   )
     reject('The removal must leave skill discovery frontmatter intact');
-  if (name === 'SKILL.md' || name === 'REFERENCE.md')
+  if (documentNames.includes(name!))
     for (const mirror of instructionMirrors(paths(root))) {
       const span = boundaries(before, mirror.open, mirror.end, file);
       if (span && at < span.to && at + text.length > span.from)
@@ -606,7 +607,7 @@ function proseCitations(
       .map(RegExp.escape)
       .join('|') +
     ')';
-  const document = /^(REFERENCE|DESIGN|SKILL)\.md$/.test(cut.name)
+  const document = /^(REFERENCE|COORDINATION|DESIGN|SKILL)\.md$/.test(cut.name)
     ? RegExp.escape(cut.name.slice(0, -3)) + '(?:\\.md)?'
     : RegExp.escape(cut.name);
   const explicit = new RegExp(
@@ -748,6 +749,7 @@ function proseCitations(
       }
     }
     if (cut.name.startsWith('trackers/') && tracker.test(text)) reads = true;
+    // A citation that names no document means the reference.
     if (cut.name === 'REFERENCE.md') {
       for (const match of text.matchAll(implied)) {
         const prefix = text.slice(0, match.index);

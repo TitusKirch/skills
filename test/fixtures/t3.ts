@@ -229,7 +229,10 @@ export function harness(provider = worker) {
     // The real resolver has its own tests. This one answers from `resolved`.
     const skill = join(base, 'skill');
     mkdirSync(join(skill, 'templates'), { recursive: true });
-    copyFileSync(join(worker, 'REFERENCE.md'), join(skill, 'REFERENCE.md'));
+    copyFileSync(
+      join(worker, 'COORDINATION.md'),
+      join(skill, 'COORDINATION.md')
+    );
     copyFileSync(guard, join(skill, 'templates/worker-guard.py'));
     writeFileSync(
       join(skill, 'templates/resolve-config.sh'),
@@ -237,7 +240,7 @@ export function harness(provider = worker) {
     );
     guard = join(skill, 'templates/worker-guard.py');
   }
-  const reference = join(guard, '../../REFERENCE.md');
+  const reference = join(guard, '../../COORDINATION.md');
   const t3 = server(bin, home);
   t3.root('main');
   const env = {

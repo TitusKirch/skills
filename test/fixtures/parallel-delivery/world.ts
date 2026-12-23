@@ -7,6 +7,7 @@ import { join } from 'node:path';
 export const pinned = 'c2d8341836fbd6c2d14187c4ade9e684d4a129e4';
 const supervisor = 'skills/work/supervise-repo/REFERENCE.md';
 const implementation = 'skills/work/implement-issue/REFERENCE.md';
+const coordination = 'skills/work/implement-issue/COORDINATION.md';
 const report = 'skills/work/report-loop/REFERENCE.md';
 
 export function fixture(root: string, cwd: string, baseline: boolean) {
@@ -20,6 +21,7 @@ export function fixture(root: string, cwd: string, baseline: boolean) {
   if (!baseline)
     files.push(
       implementation,
+      coordination,
       report,
       'test/fixtures/parallel-delivery/world.ts',
       'test/fixtures/parallel-delivery/scenario.ts',
@@ -140,7 +142,9 @@ esac
         ? report
         : ['coordinate-next', 'review-handoff'].includes(name)
           ? supervisor
-          : implementation;
+          : name === 'contribution-next'
+            ? coordination
+            : implementation;
     const ref = sources.get(file)!.toString('utf8');
     const start = ref.indexOf('# ' + name + ':begin');
     const end = ref.indexOf('# ' + name + ':end');
