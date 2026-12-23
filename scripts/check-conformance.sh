@@ -113,12 +113,13 @@ done
 
 # --- discovery ---------------------------------------------------------------
 # What a skill *is* stays defined once, in gen-skills.ts; this reaches it through
-# --paths rather than globbing skills/*/*/ and inventing a second definition.
+# --paths rather than globbing skills/*/*/ and inventing a second definition. The cores
+# are installed as skills too, so the spec applies to them.
 # Captured first, so a failing generator stops the run instead of yielding a short list.
-listing="$(skills_md_paths "$REPO")" || { echo "conformance: skill discovery failed — refusing to report a pass" >&2; exit 2; }
+listing="$(skill_install_dirs "$REPO")" || { echo "conformance: skill discovery failed — refusing to report a pass" >&2; exit 2; }
 skill_dirs=()
-while IFS= read -r md; do
-  [ -n "$md" ] && skill_dirs+=("$(dirname "$md")")
+while IFS= read -r dir; do
+  [ -n "$dir" ] && skill_dirs+=("$dir")
 done <<<"$listing"
 
 if [ "${#skill_dirs[@]}" -eq 0 ]; then

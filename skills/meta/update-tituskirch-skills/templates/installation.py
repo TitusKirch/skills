@@ -59,7 +59,7 @@ def is_skill(path):
 
 
 def is_provider(path):
-    return present(path / "capabilities.tsv") and not is_skill(path)
+    return present(path / "capabilities.tsv")
 
 
 def rows(path):
@@ -731,8 +731,8 @@ def generation_issues(scope, selected):
                 continue
             expected = entries[name]
             if complete and link_destination(target) != generation / name:
-                available = (all((target / file).is_file() for file in ("SKILL.md", "dependencies.tsv"))
-                             if "SKILL.md" in expected else is_provider(target))
+                available = (is_provider(target) if "capabilities.tsv" in expected
+                             else all((target / file).is_file() for file in ("SKILL.md", "dependencies.tsv")))
                 if not available:
                     yield f"{name}: expected entry is incomplete in {scope}; restore a complete release."
                 continue

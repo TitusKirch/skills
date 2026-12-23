@@ -252,7 +252,7 @@ Check enabled optional branches with `--optional <name-or-config-key>` and pass 
 
 The default distribution for the 26 work-helper consumers binds the resolver and the helpers each skill executes to `tituskirch-core`. The shipped entry points keep their `templates/` paths. The actual implementations come from the versioned provider under `cores/tituskirch-core/`. The remaining skills keep their existing bindings. [ADR-0062](../docs/99.adr/0062-share-work-loop-helpers-through-the-core.md)
 
-Use the setup install operation with the release's skill category directories and `cores/` as source roots. Select one workflow or the suite. A manual copy needs the required sibling folders and the core from the same release in an active registry root. `pnpm skills:link` links the core and the skills together. Use setup's `doctor` to check the selected scope.
+Use the setup install operation with the release's skill category directories and `cores/` as source roots. Select one workflow or the suite. The core carries a `SKILL.md` and an entry in the plugin manifest, because installers list nothing else. It is no catalog skill, and clients are told not to offer it. A manual copy needs the required sibling folders and the core from the same release in an active registry root. `pnpm skills:link` links the core and the skills together. Use setup's `doctor` to check the selected scope.
 
 To roll back, finish existing runs and run `pnpm skills:sync --standalone /path/to/new-directory` from the same synced checkout. Run setup's install operation with that directory as the source, previewing the replacement before applying. Each selected workflow then uses bundled scripts, including when the core is absent. Existing checkout state and config carry across the return.
 

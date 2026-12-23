@@ -633,11 +633,18 @@ export function syncSkillsSh(
   );
 }
 
+// Installers read this list, so a core that is missing here is never installed.
 export function syncPlugin(p: Paths, skills: Skill[], check: boolean): boolean {
+  const cores = join(p.root, 'cores');
   return syncJsonKey(
     p.plugin,
     'skills',
-    skills.map((s) => `./skills/${s.path}`),
+    [
+      ...skills.map((s) => `./skills/${s.path}`),
+      ...(existsSync(cores) ? readdirSync(cores).sort() : [])
+        .filter((name) => existsSync(join(cores, name, 'SKILL.md')))
+        .map((name) => `./cores/${name}`)
+    ],
     check
   );
 }

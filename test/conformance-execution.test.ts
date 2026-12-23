@@ -14,6 +14,10 @@ import { join } from 'node:path';
 import { ROOT } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
+// The cores are installed as skills too.
+const validated =
+  discoverSkills(paths(ROOT)).length + readdirSync(join(ROOT, 'cores')).length;
+
 const scratch = mkdtempSync(join(tmpdir(), 'skills-conformance-execution-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 writeFileSync(
@@ -28,7 +32,7 @@ echo '##VALIDATOR 0.1.1'
 n=0
 for argument do
   case "$argument" in
-    skills/*/*)
+    skills/*/* | cores/*)
       n=$((n + 1))
       [ "$SKILLS_DOCKER_MODE" = short ] && [ "$n" -gt 1 ] && continue
       if [ "$SKILLS_DOCKER_MODE" = extension ] && [ "$n" -eq 1 ]; then
@@ -77,7 +81,7 @@ function run(fail = false, mode = '') {
 test('conformance refreshes its image and mounts the published tree read-only without capabilities', () => {
   const result = run();
   assert.equal(result.status, 0, result.stderr);
-  const count = discoverSkills(paths(ROOT)).length;
+  const count = validated;
   assert.match(result.stdout, new RegExp(`${count} conformant .*0 failed`));
   const args = readFileSync(join(scratch, 'args'), 'utf8').split('\n');
   assert.ok(args.includes('--pull=always'));
@@ -118,7 +122,7 @@ test('verdicts that do not pair one per skill are refused', () => {
 // here on the host's bash, and by hand under 3.2 whenever the script's arrays change.
 test('a skill carrying only a client extension is conformant, and every skill after it is judged', () => {
   const result = run(false, 'extension');
-  const count = discoverSkills(paths(ROOT)).length;
+  const count = validated;
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(
     result.stdout,
@@ -134,7 +138,7 @@ test('a skill carrying only a client extension is conformant, and every skill af
 
 test('a real violation fails that skill and the run, with every other skill still judged', () => {
   const result = run(false, 'violation');
-  const count = discoverSkills(paths(ROOT)).length;
+  const count = validated;
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(
     result.stdout,
