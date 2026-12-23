@@ -17,21 +17,22 @@ ADR-0025 kept the reference whole because the conditional part was 5.1 KB. It as
 
 `implement-issue`, `review-issue` and `refine-issue` each keep a second file, `COORDINATION.md`.
 
-| Read by                               | Sections                                                                                                                 |
-| :------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
-| Queues and supervisors                | Cap, reconcile, between issues, rolling admission, mutex, queue state, the drain's lock rules, sweeping runner checkouts |
-| Runs that delegate, and their workers | Launching a worker or reviewer, usage records, worker effort, integrating contributions                                  |
-| Recovery                              | Reconcile, early recovery, other machines, changed versions or labels, late CI matching on GitHub                        |
-| Consensus runs                        | Consensus mode with its pair, rounds and blocks                                                                          |
+| Read by                               | Sections                                                                                                                                                                           |
+| :------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queues and supervisors                | Cap, reconcile, holds in a queue, between issues, sweeping worktrees and runner checkouts at startup, rolling and refinement admission, mutex, queue state, the drain's lock rules |
+| Runs that delegate, and their workers | Launching a worker or reviewer, starting a refinement worker or pair, usage records, worker effort, integrating contributions                                                      |
+| Recovery                              | Reconcile, early recovery, other machines, changed versions or labels, late CI matching on GitHub                                                                                  |
+| Consensus runs                        | Consensus mode with its pair, rounds and blocks                                                                                                                                    |
 
 - **`REFERENCE.md` says when to open it**, and tells the agent to load single sections.
+- **A section ends at the next heading of any level.** A subsection is read only where the reading map, `SKILL.md` or a section already read names it, so a required section can keep a rare case below it.
 - **What a direct run can meet stays in `REFERENCE.md`** under its own heading, such as a held or orphaned lock.
 - **The worker preflight marker moves with the launch rules.** Mixed layouts are refused.
 - **The lock block has two parts**, one per file.
 
 ## Consequences
 
-The path a direct run must read shrinks by at least a fifth in each unit, counted in bytes. Real token savings are unmeasured. A rule about a lock can now sit in either file, so a change to one part has to check the other. A coordinating run opens one more file.
+The path a normal direct run on GitHub must read shrank by 28 % in `implement-issue`, 24 % in `review-issue` and 26 % in `refine-issue`, in bytes against the revision before the split. It counts `SKILL.md`, the GitHub recipe and every section those, the reading map and the sections read name for such a run, in sibling skills too. Nothing keeps the figures from drifting, and real token savings are unmeasured. A rule about a lock can now sit in either file, so a change to one part has to check the other. A subsection nobody names is never read, so moving text below a heading needs a pointer to it. A coordinating run opens one more file.
 
 ## Alternatives considered
 
