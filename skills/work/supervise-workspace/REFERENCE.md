@@ -32,8 +32,8 @@ Give `workspace preview` the `source`, `t3` with this thread's `environment` and
 - Full `pre` reply. Suggest `limits` of 10 starts across stations and 14,400 seconds per repo. Show tighter limits, approvals, disabled sources, locks and local changes.
 - Allowed `actions` from `review,implement,refine,reconcile,upkeep,probe,publish,tracker-write,close-accepted,upkeep-push,merge-dev`. Bind narrower scope as private `constraints` references. Check applicable pushed policy.
 - Empty `merges` unless explicitly granted `merge-dev`. Then list issue ID strings in order. Bind `delivery` with `provider` github, verified `target`, `default`, non-default `branch` dev and `pre.destination`. Require independent acceptance, fresh checks and **Protected delivery**. Never skip or add items.
-- `clients` with `provider,model,effort,billing` and, for paid or unknown routes, the operator's approval as `paid`, both as in **Launching a worker**. Disclose unseen paid credits once. Park a paid route without approval.
-- Name clones that rely on their own client settings such as hooks. The client starts in this coordinator's project and never loads them. A target needs no T3 project of its own.
+- `clients` with `provider,model,effort,billing` and, for paid or unknown routes, the operator's approval as `paid`, both as in **Launching a worker**. With known paid credits `billing` stays `subscription` and the approval's is `overage`. Disclose unseen paid credits once. Park a paid route without approval.
+- Name clones that rely on their own client settings such as hooks. The client starts in this coordinator's project and never loads them.
 - For Linear without a model-free reader include `probe` as action and object with low-cost `client` and `access` (`verified`, `denied` or `unknown`).
 
 Only when authorized, bind `rehearsal` to a separate coordinator checkout (absolute `path`), covered `client` and positive `seconds`. Verify now. Never move a visit there.

@@ -288,7 +288,7 @@ def confirmed(p):
     except FileNotFoundError:
         return False
     e = r["intent"]
-    return r["v"] == 3 and not r.get("ended") and time.time() < r["until"] and e is not None and (
+    return r["v"] == 3 and not r.get("ended") and e is not None and time.time() < min(r["until"], e["deadline"]) and (
         [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
         [p["attempt"], p["use"], p["checkout"], os.getenv("T3CODE_THREAD_ID")])
 
@@ -299,15 +299,14 @@ def set_up(p, common, me, own):
     if setup is not None and setup == dict(run=p["task"], clone=common, message=setup["message"]) and token(
             setup["message"]):
         return True
+    home = None
     if own:
         home = own["common"]
     elif me["createdBy"] == "user" and me["creationSource"] in ("web", "mobile"):
         try:
             home = common_dir(p["launch"])
         except subprocess.CalledProcessError:
-            home = None
-    else:
-        return False
+            pass
     return home == common or confirmed(p)
 
 

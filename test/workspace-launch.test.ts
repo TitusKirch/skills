@@ -47,7 +47,9 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
     () => {
       const describe = variant === 'rehearsal';
       const paid =
-        variant === 'paid' ? { ...approval, uses: ['supervisor'] } : null;
+        variant === 'paid'
+          ? { ...approval, uses: ['supervisor', 'implement'] }
+          : null;
       using w = world();
       if (paid) {
         const bill = (change: object) =>
@@ -83,13 +85,18 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
             charges: []
           })
         : first;
-      const git = (...args: string[]) =>
-        spawnSync(
-          'git',
-          ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args],
-          { cwd: e.path, env: w.env }
-        );
-      git('commit', '-q', '--allow-empty', '-m', 'seed');
+      // Looks like the listed clone. The operator confirmed no visit there.
+      const other = join(w.home, 'other');
+      for (const cwd of [e.path, other])
+        for (const args of [
+          ['init', '-q', cwd],
+          ['-C', cwd, 'commit', '-q', '--allow-empty', '-m', 'seed']
+        ])
+          spawnSync(
+            'git',
+            ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args],
+            { env: w.env }
+          );
       const t3 = server(w.bin, w.home);
       t3.root('main');
       const block = readFileSync(
@@ -140,8 +147,12 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
           until: e.deadline
         }
       };
-      const launch = (update: object = {}, change: object = {}) =>
-        spawnSync('sh', ['-e', '--', script], {
+      const launch = (
+        update: object = {},
+        change: object = {},
+        args: string[] = []
+      ) =>
+        spawnSync('sh', ['-e', '--', script, ...args], {
           cwd: w.home,
           env: {
             ...w.env,
@@ -160,7 +171,39 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
         const r = launch(update, change);
         assert.notEqual(r.status, 0, JSON.stringify({ update, change }));
         assert.equal(r.stdout, '');
+        return r.stderr;
       };
+      // The operator confirmed the list, whoever opened the coordinating thread.
+      for (const [createdBy, creationSource] of [
+        ['user', 'web'],
+        ['agent', 'mcp'],
+        ['system', 'server']
+      ]) {
+        t3.root('main', { createdBy, creationSource });
+        const r = launch({}, {}, ['--dry-run']);
+        assert.equal(r.status, 0, `${createdBy}: ${r.stderr}`);
+      }
+      if (!paid && !describe) {
+        // It answers for this clone and this visit only.
+        assert.match(refused({ checkout: other }, { path: other }), /Ask once/);
+        const attempt = 'f'.repeat(24);
+        assert.match(refused({ attempt }, { supervisor: attempt }), /Ask once/);
+        const run = join(
+          w.env.XDG_STATE_HOME,
+          'tituskirch-skills/workspaces',
+          auth.run + '.json'
+        );
+        const saved = readFileSync(run, 'utf8');
+        const { intent, ...rest } = JSON.parse(saved);
+        for (const over of [
+          { ...rest, intent, until: 1 },
+          { ...rest, intent: { ...intent, deadline: 1 } }
+        ]) {
+          writeFileSync(run, JSON.stringify(over));
+          assert.match(refused(), /Ask once/);
+        }
+        writeFileSync(run, saved);
+      }
       if (paid) {
         refused({ paid: null });
         refused({ paid: { ...paid, limit: { starts: 99 } } });
@@ -227,6 +270,36 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
         }),
         receipt
       );
+      if (!describe) {
+        // Its workers inherit the confirmed clone and nothing beside it.
+        const nested = (cwd: string) =>
+          spawnSync('python3', ['-I', guard, 'preflight', '--dry-run'], {
+            cwd,
+            env: {
+              ...w.env,
+              T3CODE_THREAD_ID: reply.childThreadId,
+              TITUSKIRCH_ASSIGNMENT: plan.assignment,
+              TITUSKIRCH_SKILLS_UNATTENDED: '1'
+            },
+            input: JSON.stringify({
+              ...selection,
+              issue: 'github:team/work#1',
+              attempt: 'worker-1',
+              use: 'implement',
+              nested: false,
+              checkout: cwd,
+              authorization: {
+                ...selection.authorization,
+                issues: 'backlog',
+                uses: ['implement']
+              }
+            }),
+            encoding: 'utf8'
+          });
+        const inside = nested(e.path);
+        assert.equal(inside.status, 0, inside.stderr);
+        assert.match(nested(other).stderr, /Ask once/);
+      }
       w.call('cancel', { ...auth, reason: 'revoked' });
       const late = launch();
       assert.match(late.stderr, /Ask once/);

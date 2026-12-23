@@ -17,7 +17,7 @@ We checked T3 Code 0.1.17, Claude Code 2.1.356 and codex-cli 0.179.0. Both clien
 
 ## Decision
 
-- **Setup replaces saved trust.** The guard accepts the clone in which the operator started the top thread, its worktrees, and clones a confirmed [workspace run](/adr/0068-confirm-one-sequential-workspace-run) names. Otherwise the operator is asked once per run. The skills never write a trust entry.
+- **Setup replaces saved trust.** The guard accepts the clone in which the operator started the top thread, its worktrees, and clones a confirmed [workspace run](/adr/0068-confirm-one-sequential-workspace-run) names, whoever started its thread. Otherwise the operator is asked once per run. The skills never write a trust entry.
 - **A subscription is a sign-in without another configured route.** Look for overriding keys by name, because the status commands miss them.
 - **Extra cost needs one approval per run.** It binds account, use and limit in the run's private assignments, never in the guard's restrictions. Workers can pass it on unchanged. Credits that cannot be seen are disclosed, not asked about.
 - **A trust prompt or usage limit holds the affected work,** and so does Codex under `approval-required`. Nothing moves to a paid route by itself.
