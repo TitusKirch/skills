@@ -87,26 +87,29 @@ esac
   );
 
   git('remote', 'rename', 'upstream', 'origin');
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.json'),
-    JSON.stringify({
-      pr: { base: 'dev' },
-      work: { tracker: 'gitlab' },
-      superviseRepo: { closeAccepted: true }
-    })
-  );
-  git('add', '.tituskirch-skills.json');
-  git(
-    '-c',
-    'user.name=Fixture',
-    '-c',
-    'user.email=fixture@example.test',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '-qm',
-    'Configure GitLab'
-  );
+  const configure = (settings: object) => {
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({
+        ...settings,
+        work: { tracker: 'gitlab' },
+        superviseRepo: { closeAccepted: true }
+      })
+    );
+    git('add', '.tituskirch-skills.json');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Configure GitLab'
+    );
+  };
+  configure({});
   const forge_target = 'code.example.test:8443/group/tools/kit';
   const env = {
     PATH: `${bin}:${process.env.PATH}`,
@@ -160,16 +163,23 @@ esac
     printed(
       'repo/review-external-pr',
       (skill) => `
-resolved=$(sh "$skill/templates/resolve-config.sh" | jq 'del(.pr.base)') || exit 1
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
 ${snippet(skill, 'review-target')}
 printf '%s\\n' "$loop_base"`
     );
-  // A dev this clone still remembers is gone on the remote, then one it never fetched is there.
+  // The resolver only knows fetched refs. A dev this clone still remembers is gone on the
+  // remote, then one it never fetched is there.
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
   assert.equal(loopBase(), 'main');
   git('push', '-q', published, 'HEAD:refs/heads/dev');
   git('branch', '-q', '-d', '-r', 'origin/dev');
   assert.equal(loopBase(), 'dev');
+  // A configured base wins over the live dev.
+  configure({ pr: { base: 'next' } });
+  assert.equal(loopBase(), 'next');
+  configure({ pr: { base: 'dev' } });
   assert.equal(
     printed(
       'work/supervise-repo',

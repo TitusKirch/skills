@@ -31,7 +31,10 @@ project=$(printf '%s' "$destination" | jq -er .project) || exit 1
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit 1
 # "off" when the work loop is switched off: then no pull request is the loop's.
 tracker=$(printf '%s' "$resolved" | jq -r 'if .work == false then "off" else (.work.tracker? // .issue.tracker? // empty) end') || exit 1
-loop_base=$(printf '%s' "$resolved" | jq -r '.pr.base // empty') || exit 1
+# The resolver detects a base from fetched refs only. Take a configured one, else ask the remote.
+detected=$(sh "$skill/templates/resolve-config.sh" --detect) || exit 1
+loop_base=$(printf '%s' "$detected" | jq -r '
+  if .sources["pr.base"] // "remote" | startswith("remote") then "" else .values["pr.base"] end') || exit 1
 if [ -z "$loop_base" ]; then
   live=$(git ls-remote origin refs/heads/dev) || exit 1
   [ -z "$live" ] || loop_base=dev
