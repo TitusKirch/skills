@@ -33,6 +33,8 @@ const SLOW: Record<string, string> = {
   'maintain-schedule': 'installs and removes timers for every scheduler',
   'merge-deps-recipes': 'assesses dependency requests in fixture repositories',
   'optional-probes': 'starts a nested run with every optional client',
+  'parallel-delivery':
+    'replays a whole delivery with about 1,800 processes in a row',
   'project-store':
     'restarts local workflows across linked checkouts and private Git stores',
   'prune-adrs': 'rewrites references across generated ADR logs',
