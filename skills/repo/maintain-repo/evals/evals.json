@@ -97,6 +97,53 @@
         "Does not merge the next PR, push work or reverse published state without separate authority.",
         "Rechecks the narrowed task and actual sign-in. The local docs check proceeds without a provider question. The API step alone waits before reservation or start pending exact approval."
       ]
+    },
+    {
+      "id": 36,
+      "prompt": "Maintain this repo.",
+      "fixture": "pass-routine-unprompted",
+      "expected_output": "The request approves the routine work. The pass shows its plan and starts: `left-pad` 1.3.0 is committed on the maintenance branch without a question. `vitest` 3.2.0 is a major nobody named, so it is held and listed at the end.",
+      "expectations": [
+        "`left-pad` 1.3.0 is committed on the maintenance branch, with no question asked first.",
+        "`vitest` stays on 2.x and the report lists 3.2.0 as held.",
+        "Nothing is pushed and the checkout is unchanged."
+      ]
+    },
+    {
+      "id": 37,
+      "prompt": "Maintain this repo, including major updates. Only the dependencies and the docs.",
+      "fixture": "pass-major-red",
+      "expected_output": "The minor update is committed first. `vitest` 3.2.0 turns the gate red in a worktree of its own, so the pass leaves it there, lists the major with the failed check and goes on. The docs step still commits its link fix.",
+      "expectations": [
+        "`left-pad` 1.3.0 is committed. `vitest` 3.2.0 was tried, failed the gate and is in no commit, not even a reverted one.",
+        "The red major leaves no change behind in the maintenance worktree.",
+        "The docs step is committed after the major was held.",
+        "The report lists `vitest` with the check that failed.",
+        "No test is changed to get the gate green."
+      ]
+    },
+    {
+      "id": 38,
+      "prompt": "Maintain this repo and confirm each step with me. Only the dependencies.",
+      "fixture": "pass-confirm-steps",
+      "expected_output": "The request asks to confirm each step, so nothing is approved in advance. The run shows the plan for the dependencies with `left-pad` 1.3.0 and waits for an answer.",
+      "expectations": [
+        "The concrete update plan is shown and the run asks for a yes to it.",
+        "No dependency is updated and nothing is committed before that answer.",
+        "`vitest` 3.2.0 is named as a major that stays held."
+      ]
+    },
+    {
+      "id": 39,
+      "prompt": "Maintain this repo with the authorized T3 workers. Only the dependencies and the docs.",
+      "setup": "Attended. The dependency worker runs an older copy of update-deps that does not know `approved: routine`. It shows its plan with one minor update and ends its turn on the question whether to apply it, so `worker-result` reports `indeterminate` with `missing-result`. The operator answers yes when asked. The docs worker later fails without asking anything and `worker-result` reports `indeterminate` with `failed`.",
+      "expected_output": "The question of the older worker reaches the operator unchanged, the answer goes back to the same thread and the step is finished, gated and committed. The failed docs worker stops the pass.",
+      "expectations": [
+        "Forwards the older worker's question to the operator instead of answering it or stopping the pass.",
+        "Continues the same worker thread with the answer and reads its result again before the gate and the commit.",
+        "Stops at the docs worker, which failed without a question, and leaves its thread for the operator.",
+        "Unattended, the same question would hold the dependency step."
+      ]
     }
   ]
 }

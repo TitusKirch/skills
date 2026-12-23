@@ -1,9 +1,13 @@
 // What a coordinator may believe about a worker. T3's status, thread rows and last message are
 // recorded shapes. A wrong "result" here lands unreviewed work, a wrong "silent" abandons a live one.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { verdict, review, block, started } from './fixtures/worker-result.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 describe('when a worker counts as finished', () => {
   it('returns the result only once the run, its children and its commands have all ended', () => {
@@ -86,6 +90,53 @@ describe('when a worker counts as finished', () => {
     using s = started({ use: 'maintenance', phase: 'docs' });
     s.say({ step: 'docs' });
     assert.equal(s.read().state, 'result');
+  });
+});
+
+describe('a maintenance worker that asks about its plan', () => {
+  const skill = join(ROOT, 'skills/repo/maintain-repo');
+  const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8')
+    .split('# pass-asks:begin')[1]
+    ?.split('# pass-asks:end')[0];
+  const next = (reply: unknown, asked: string, unattended = '0') => {
+    assert.ok(recipe, 'the recipe is gone');
+    const run = spawnSync('sh', ['-c', recipe], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ...checkoutRuntime(skill),
+        TITUSKIRCH_SKILLS_UNATTENDED: unattended,
+        skill,
+        reply: JSON.stringify(reply),
+        asked
+      }
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+
+  it('is answered by the operator, and any other silent worker still stops the pass', () => {
+    using s = started({ use: 'maintenance', phase: 'update-deps' });
+    // An older copy without a question tool ends its turn on the question.
+    const run = 'run:asks:ordinal:2';
+    s.t3.say(s.w.child, 'left-pad 1.1.0 → 1.3.0. Shall I apply this?', run);
+    const ended = s.read({ latestTerminalRunId: run });
+    const open = s.read({ latestTerminalRunId: run, hasPendingQuestion: true });
+    for (const reply of [ended, open]) {
+      assert.equal(next(reply, 'yes'), 'forward', reply.reason);
+      assert.equal(next(reply, 'yes', '1'), 'hold', reply.reason);
+      assert.equal(next(reply, 'no'), 'stop', reply.reason);
+    }
+    for (const status of ['failed', 'cancelled'])
+      assert.equal(
+        next(s.read({ latestTerminalStatus: status }), 'yes'),
+        'stop',
+        status
+      );
+    s.say({ step: 'update-deps' }, 'run:done:ordinal:3');
+    const done = s.read({ latestTerminalRunId: 'run:done:ordinal:3' });
+    assert.equal(next(done, 'no'), 'result');
   });
 });
 

@@ -92,7 +92,7 @@ For server trackers with `superviseRepo.closeAccepted: true` pushed, close issue
 
 Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the tree lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) across the call.
 
-- **Attended** → upkeep presents its plan and confirms each step. Forward questions to the human unchanged. If the question tool is missing, end the turn with the question.
+- **Attended** → this request and the committed schedule approve the routine upkeep. Pass that on, with major updates only if this request names them. If it asks to confirm the upkeep or each step, pass that on instead. Forward a question that still comes up to the human unchanged. If the question tool is missing, end the turn with the question.
 - **Unattended** → hold merges and major updates for a human.
 
 Push upkeep under the shared push lock. Leave commits local and report a mismatched `work.branch` or refused push ([procedure](REFERENCE.md#pushing-the-upkeep-commits)).
@@ -155,7 +155,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **Manual only.** Start on an explicit request. A repeating driver somebody set up is one; a full queue is not.
 - **Delegate refinement, implementation, review and upkeep.** Skip missing skills.
 - **The approved label is the human's.** Never set it, never word a call so that a queue could read an approval into it.
-- **Never answer a confirmation** a called skill puts to the human, and never widen what a skill decides.
+- **Never answer a confirmation** a called skill puts to the human, and never widen what a skill decides. Passing on an approval the human gave answers nothing.
 - **Keep the run summary in memory.** Resume from the existing task, queue and live tracker evidence.
 - **An orphaned lock is reported, never removed** — with its owner, its age and the command that removes it.
 - **Push only this run's upkeep commits.** Require a green gate and push lock. Preserve history.

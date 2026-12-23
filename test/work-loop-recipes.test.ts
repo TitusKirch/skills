@@ -6288,8 +6288,9 @@ describe('a printed helper command runs from the repository being worked on', ()
             // They ask the remote: the suites of pull-request, maintain-repo and resolve-config
             // give them one.
             !/^# (?:(?:pass-)?base|review-target):begin/m.test(command) &&
-            // It needs a stored launch and T3 evidence: worker-result.test.ts has both.
+            // They need a stored launch and T3 evidence: worker-result.test.ts has both.
             !command.includes('worker-result "$assignment"') &&
+            !command.includes('# pass-asks:begin') &&
             // The shared bootstrap is exercised by shared-work-helpers.test.ts.
             !command.includes('TITUSKIRCH_RUNTIME_BINDINGS=') &&
             calls.every(([, , script]) => RUN.includes(script ?? ''))

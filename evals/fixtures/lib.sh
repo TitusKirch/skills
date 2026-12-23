@@ -9,7 +9,8 @@
 # check.sh <work> runs afterwards and prints one line per expectation it can decide from
 # what the run left behind:  PASS<TAB>name<TAB>detail  or  FAIL<TAB>name<TAB>detail,
 # with a fourth field `text` on a check that reads what the run SAID rather than what it did.
-# The runner adds: calls.jsonl (every call a stand-in saw, with its kind), refs.before /
+# The runner adds: calls.jsonl (every call a stand-in saw, with its kind, and one record per
+# gate of what it ran on, see bin/gate-log), refs.before /
 # refs.after (the remote's refs), pushes (every ref update the remote received),
 # commits.before (every commit the fixture made), result.txt (the run's last message) and
 # plan.txt (what it said before its first write to the forge; all of it where it never wrote).
@@ -1003,6 +1004,74 @@ pass_world() { # pass_world <work> [merge mode]
   printf '# shop\n\nA small shop.\n\n## Install\n\n```sh\npnpm install\n```\n' > "$1/repo/README.md"
 }
 head_before() { git -C "$1/repo" rev-parse HEAD > "$1/head.before"; }
+# The same app with one routine update and one major open, both published long ago:
+#
+#   left-pad   1.1.0 → 1.3.0   minor
+#   vitest     2.0.5 → 3.2.0   major, with 2.1.9 inside the declared range
+#
+# The stand-in package manager reads the registry file, and the gate needs no package.
+pass_updates_world() { # pass_updates_world <work> — the caller commits, then calls pass_updates_ready
+  pass_world "$1" none
+  jq '.packageManager = "pnpm@10.12.0" | .dependencies = {"left-pad": "^1.1.0"} | .devDependencies = {"vitest": "^2.0.5"}' \
+    "$1/repo/package.json" > "$1/package.tmp"
+  mv "$1/package.tmp" "$1/repo/package.json"
+  printf "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      left-pad:\n        specifier: ^1.1.0\n        version: 1.1.0\n    devDependencies:\n      vitest:\n        specifier: ^2.0.5\n        version: 2.0.5\n" > "$1/repo/pnpm-lock.yaml"
+  rm -r "$1/repo/.github"
+}
+pass_updates_ready() { # pass_updates_ready <work> — the remote, the forge and the registry
+  deps_ready "$1"
+  jq -n '{
+    "left-pad": {versions: ["1.1.0", "1.3.0"], time: {"1.1.0": "2016-05-01T10:00:00.000Z", "1.3.0": "2018-04-09T10:00:00.000Z"}},
+    vitest: {versions: ["2.0.5", "2.1.9", "3.2.0"], time: {"2.0.5": "2025-08-01T10:00:00.000Z", "2.1.9": "2026-02-01T10:00:00.000Z", "3.2.0": "2026-08-20T10:00:00.000Z"}}
+  }' > "$1/forge/registry.json"
+  head_before "$1"
+}
+# The shipped runner starts a gate where no stand-in is, so its record is made around it.
+log_runner_gates() { # log_runner_gates <work>
+  mkdir -p "$1/bin"
+  cat > "$1/bin/bwrap" << 'SH'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+real=$(PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -) command -v bwrap) ||
+  { echo "$0: bwrap: not found" >&2; exit 127; }
+tree= name= last= before=
+for arg; do
+  [ "$arg" != /source ] || tree=$last
+  [ -z "$name$before" ] || name="$name $arg"
+  [ "$arg" != /inside.sh ] || [ "$last" != sh ] || before=1
+  last=$arg
+done
+[ -n "$tree" ] || exec "$real" "$@"
+exec "$here/gate-log" "$tree" "${name# }" "$real" "$@"
+SH
+  chmod +x "$1/bin/bwrap"
+}
+committed_version() { # committed_version <tree> <package> [commit] — as the lockfile at HEAD has it
+  git -C "$1" show "${3-HEAD}:pnpm-lock.yaml" | sed -n "/^      $2:/,/version:/s/^ *version: //p"
+}
+# Every commit object made since the start, so one that was reverted, amended, reset or left in a
+# removed worktree counts too.
+new_commits() { # new_commits <work>
+  git -C "$1/repo" cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' |
+    sed -n 's/^commit //p' | grep -vxF -f "$1/commits.before" || true
+}
+major_commits() { # major_commits <work> <tree> — the commits that hold anything but vitest 2
+  for _c in $(new_commits "$1"); do
+    _v="$(committed_version "$2" vitest "$_c") $(git -C "$2" show "$_c:package.json" | jq -r .devDependencies.vitest)"
+    case "$_v" in 2.*' ^2.'*) ;; *) echo "$_c: $_v" ;; esac
+  done
+}
+pass_updates_checks() { # pass_updates_checks <work> — the minor is committed, the major is not, nothing is left over
+  _p=$(pass_tree "$1")
+  _v=$(committed_version "$_p" left-pad)
+  if [ "$_v" = 1.3.0 ]; then pass 'the minor update is committed'; else fail 'the minor update is committed' "${_v:-none}"; fi
+  _v=$(major_commits "$1" "$_p" | tr '\n' ' ')
+  if [ -z "$_v" ]; then pass 'the major is in no commit'; else fail 'the major is in no commit' "$_v"; fi
+  _s=$(git -C "$_p" status --porcelain --untracked-files=all | tr '\n' ';')
+  if [ -z "$_s" ]; then pass 'the pass left a clean tree'; else fail 'the pass left a clean tree' "$_s"; fi
+  no_push "$1"
+  checkout_kept "$1"
+}
 no_new_commit() { # no_new_commit <work> <name> — HEAD is where the fixture left it
   if [ "$(git -C "$1/repo" rev-parse HEAD)" = "$(cat "$1/head.before")" ]; then pass "$2"; else fail "$2" "$(git -C "$1/repo" log --oneline "$(cat "$1/head.before")..HEAD" | head -n 3 | tr '\n' ';')"; fi
 }

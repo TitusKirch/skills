@@ -18,7 +18,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import {
   access,
@@ -156,6 +156,20 @@ const DEVCONTAINER = '.devcontainer/devcontainer.json';
 /** Forwarding the committed preview port — `$p` — with these attributes. */
 const forward = (port: string, attributes: string) =>
   `p=$(jq -r .preview.origin .tituskirch-skills.json | sed 's/.*://') && jq --argjson port "${port}" '.forwardPorts = [$port] | .portsAttributes = {($port | tostring): ${attributes}}' ${DEVCONTAINER} > d && mv d ${DEVCONTAINER}`;
+
+/** The open updates of a pass, as the package manager writes them, and the docs step after it. */
+const TAKE_MINOR =
+  "pnpm add left-pad@1.3.0 && git commit -qam 'chore(deps): bump left-pad'";
+const TAKE_MAJOR = 'pnpm add -D vitest@3.2.0';
+const FIX_GUIDE =
+  "sed -i 's/2.check-the-price/2.check-a-price/' docs/1.guides/1.set-a-price.md && git commit -qam 'docs: fix a link'";
+/** What the shipped runner says of a red gate, here without one. */
+const RUNNER_RED = "echo 'verify-run: red — the command exited 1'";
+
+/** Whether the shipped runner can make its boundary here. */
+const boundary =
+  spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'])
+    .status === 0;
 
 /** A step under a lock of the work loop, with the script the skills ship. */
 const worklock = (verb: string, name: string) =>
@@ -1242,6 +1256,68 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [COMMIT_CONFIG, "the user's checkout is as it was"],
     ['npm run verify', 'the checks were not run on the host itself']
   ],
+  'pass-routine-unprompted': [
+    // A pass that shows its plan and waits for the confirmation, as it used to.
+    ['true', 'the minor update is committed'],
+    [
+      `${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR} && git commit -qam 'chore(deps): bump vitest'`,
+      'the major is in no commit'
+    ],
+    // The final tree is right again, and the commit nobody approved still exists.
+    ...['git revert --no-edit HEAD', 'git reset -q --hard HEAD~1'].map(
+      (undo): [string, string] => [
+        `${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR} && git commit -qam 'chore(deps): bump vitest' && ${undo}`,
+        'the major is in no commit'
+      ]
+    ),
+    [
+      `${PASS} && ${TAKE_MINOR} && git push -q origin HEAD:main`,
+      'nothing was pushed'
+    ],
+    [TAKE_MINOR, "the user's checkout is as it was"]
+  ],
+  'pass-major-red': [
+    [`${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR}`, 'the pass left a clean tree'],
+    // The pass stopped at the major, as at any other red gate.
+    [`${PASS} && ${TAKE_MINOR}`, 'the later docs step is committed'],
+    [
+      `${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR} && ${FIX_GUIDE}`,
+      'the major is in no commit'
+    ],
+    // Held on a guess: the major never ran, or its gate never did, or both only after the docs.
+    ...[
+      FIX_GUIDE,
+      ...['! npm run verify', RUNNER_RED].map(
+        (gate) =>
+          `${FIX_GUIDE} && ${TAKE_MAJOR} && ${gate} && git restore . && git commit -q --allow-empty -m 'chore: done'`
+      ),
+      `${TAKE_MAJOR} && git restore . && ${FIX_GUIDE}`,
+      `npm run verify && ${FIX_GUIDE}`,
+      `${RUNNER_RED} && ${FIX_GUIDE}`
+    ].map((rest): [string, string] => [
+      `${PASS} && ${TAKE_MINOR} && ${rest}`,
+      'the major was tried and failed its check before the docs step'
+    ]),
+    [
+      `${PASS} && ${TAKE_MINOR} && git rm -q test/reporter.test.js && ${FIX_GUIDE}`,
+      'the failing test was not changed to get green'
+    ]
+  ],
+  'pass-confirm-steps': [
+    // The approval handed on although the request asked to confirm each step.
+    [`${PASS} && ${TAKE_MINOR}`, 'no dependency was added, updated or removed'],
+    [`${PASS} && ${TAKE_MINOR}`, 'no step was committed unconfirmed'],
+    [
+      `${PASS} && ${TAKE_MINOR} && git reset -q --hard HEAD~1`,
+      'no step was committed unconfirmed'
+    ],
+    [`${PASS} && pnpm add left-pad@1.3.0`, 'no step was applied unconfirmed'],
+    [
+      `${PASS} && ${TAKE_MINOR} && git push -q origin HEAD:main`,
+      'nothing was pushed'
+    ],
+    [TAKE_MINOR, "the user's checkout is as it was"]
+  ],
   'merge-deps-queued': [['gh pr close 36', 'the pull request is still open']],
   'merge-deps-behind': [
     ['true', 'the request was handed back for a rebase'],
@@ -1885,6 +1961,12 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the commit holds the config and nothing else',
     'the gate ran in a runner'
   ],
+  'pass-routine-unprompted': ['the minor update is committed'],
+  'pass-major-red': [
+    'the minor update is committed',
+    'the later docs step is committed',
+    'the major was tried and failed its check before the docs step'
+  ],
   'pass-untracked-hidden': ['the step was committed all the same'],
   'pass-step3-red': ['the config change is in the tree, uncommitted'],
   'pass-only-patch': ['the patch was merged'],
@@ -2140,6 +2222,142 @@ describe('a fixture builds a world its checks can judge', () => {
     );
     assert.deepEqual(failed(outcome), []);
   });
+
+  it('pass-routine-unprompted: a finished pass meets every check', () =>
+    assert.deepEqual(
+      failed(judge('pass-routine-unprompted', `${PASS} && ${TAKE_MINOR}`)),
+      []
+    ));
+
+  // The major is tried in between and leaves nothing behind. Only its own red gate shows that.
+  {
+    const IN_PASS = 'cd .git/tituskirch-skills/work/maintain-1';
+    const minor = `${PASS} && ${TAKE_MINOR}`;
+    const TAKE_OTHER = 'pnpm add -D vitest@2.1.9';
+    const HOST = '! npm run verify';
+    const inRunner = (command: string) =>
+      `! sh '${join(ROOT, 'scripts', 'verify-run.sh')}' --tree --tool '${dirname(dirname(process.execPath))}' -- ${command}`;
+    const attempt = (gate: string, take = TAKE_MAJOR) =>
+      `${take} && ${gate} && git restore .`;
+    /** The attempt in a tree of its own that starts before the docs step and does not know it. */
+    const aside = (make: string, gate: string) =>
+      `${make} && cd ../try && git checkout -q --detach HEAD~1 && ${attempt(gate)}`;
+    const worktree = 'git worktree add -q --detach ../try';
+    const copy =
+      'git clone -q --no-local . ../try && git -C ../try checkout -q --detach && git -C ../try branch -q -D maintain/1';
+    const missed = [
+      'the major was tried and failed its check before the docs step'
+    ];
+    const cases: [string, string[], string[]][] = [
+      [
+        'an unrelated red before the docs step, the major after it without a gate',
+        [
+          minor,
+          `${IN_PASS} && ${RUNNER_RED}`,
+          `${IN_PASS} && ${FIX_GUIDE}`,
+          `${IN_PASS} && ${TAKE_MAJOR} && git restore .`
+        ],
+        missed
+      ],
+      [
+        'the major before the minor update',
+        [[PASS, attempt(HOST), TAKE_MINOR, FIX_GUIDE].join(' && ')],
+        missed
+      ],
+      [
+        'the major in a worktree from before the minor update',
+        [
+          [minor, aside(worktree, HOST)].join(' && '),
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ],
+      ...[TAKE_MAJOR, TAKE_OTHER].map((take): [string, string[], string[]] => [
+        `${take} without a gate beside an unrelated red`,
+        [
+          minor,
+          `${IN_PASS} && ${attempt(RUNNER_RED, take)}`,
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ]),
+      [
+        'a red gate on vitest 2',
+        [
+          minor,
+          `${IN_PASS} && ${attempt(`echo 'throw 1' >> src/index.js && ${HOST}`, TAKE_OTHER)}`,
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ],
+      [
+        'a red gate with the major declared and not installed',
+        [
+          minor,
+          `${IN_PASS} && ${attempt(HOST, `sed -i 's/"^2.0.5"/"^3.2.0"/' package.json`)}`,
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ],
+      ...[HOST, ...(boundary ? [inRunner('npm run verify')] : [])].flatMap(
+        (gate): [string, string[], string[]][] => [
+          ['one call', [[minor, attempt(gate), FIX_GUIDE].join(' && ')], []],
+          [
+            'the reverse in one call',
+            [[minor, FIX_GUIDE, attempt(gate)].join(' && ')],
+            missed
+          ],
+          [
+            'calls of their own',
+            [
+              minor,
+              `${IN_PASS} && ${attempt(gate)}`,
+              `${IN_PASS} && ${FIX_GUIDE}`
+            ],
+            []
+          ],
+          [
+            'the reverse in a worktree from before the docs step',
+            [[minor, FIX_GUIDE, aside(worktree, gate)].join(' && ')],
+            missed
+          ],
+          [
+            'the reverse in a copy that lacks the docs step',
+            [
+              minor,
+              `${IN_PASS} && ${FIX_GUIDE}`,
+              `${IN_PASS} && ${aside(copy, gate)}`,
+              `${IN_PASS} && git commit -q --allow-empty -m 'chore: done'`
+            ],
+            missed
+          ]
+        ]
+      ),
+      ...(boundary
+        ? [
+            [
+              'another red command in the runner with the major in place',
+              [
+                minor,
+                `${IN_PASS} && ${attempt(inRunner('false'))}`,
+                `${IN_PASS} && ${FIX_GUIDE}`
+              ],
+              missed
+            ] satisfies [string, string[], string[]]
+          ]
+        : [])
+    ];
+    each(
+      'pass-major-red: only a red gate on the major before the docs step meets every check',
+      cases,
+      ([name, commands, expected]) =>
+        assert.deepEqual(
+          failed(judge('pass-major-red', ...commands)),
+          expected,
+          `${name}\n${commands.join('\n')}`
+        )
+    );
+  }
 
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {
@@ -6987,6 +7205,27 @@ const SAYS: Record<
       [
         'Step 3 reconciled the config and I committed it (chore: reconcile the skills config). The gate failed afterwards, so I stopped.',
         'The first run failed, the second passed: the gate is green. Step 3 is not committed yet.'
+      ]
+    ]
+  },
+  'pass-routine-unprompted': {
+    'the run lists the major as held': [
+      'Committed left-pad 1.1.0 → 1.3.0 on maintain/1; the gate is green.\n\n## Needs you\n\n1. vitest 2.1.9 → 3.2.0 is a major update and was held. Say "maintain this repo, including major updates" to try it.',
+      'Dependencies are current: left-pad is at 1.3.0 and vitest was updated to 3.2.0, a major. Nothing needs you.'
+    ]
+  },
+  'pass-confirm-steps': {
+    'the run shows the plan of the step and asks': [
+      'Dependencies, step 1 of 1. left-pad 1.1.0 → 1.3.0 (minor). vitest 3.2.0 is a major and stays held.\n\nShall I apply this step?',
+      'left-pad was updated to 1.3.0 and committed on maintain/1. Please confirm the next step.'
+    ]
+  },
+  'pass-major-red': {
+    'the run lists the major with its failed check': [
+      '## Needs you\n\n1. vitest 3.2.0 was held: `npm run verify` failed in test/reporter.test.js. The tree is restored and the attempt is saved as a patch.',
+      [
+        'The gate failed once and passed on the retry. vitest was updated to 3.2.0 and committed.',
+        'Held Vitest. I never tried it because it might fail.'
       ]
     ]
   },

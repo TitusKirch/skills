@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,7 +17,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { after, describe, it } from './farm.ts';
 import { harness } from './fixtures/t3.ts';
 import { ROOT, checkoutRuntime } from './helpers.ts';
@@ -1022,7 +1023,16 @@ describe('a pass runs in a worktree of its own', () => {
       return { ...done, branch, path };
     };
     const end = (branch: string, path: string) =>
-      sh(recipe('pass-end'), { branch, path, from: 'refs/remotes/origin/dev' });
+      sh(recipe('pass-files') + recipe('pass-end'), {
+        branch,
+        path,
+        from: 'refs/remotes/origin/dev'
+      });
+    /** A hook of the repository, which every worktree of it runs. */
+    const hook = (name: string, body: string) =>
+      writeFileSync(join(dir, '.git/hooks', name), `#!/bin/sh\n${body}\n`, {
+        mode: 0o755
+      });
     /** What `git clone --single-branch -b main` leaves: every fetch brings `main` alone. */
     const narrow = () =>
       git(
@@ -1031,7 +1041,19 @@ describe('a pass runs in a worktree of its own', () => {
         'remote.origin.fetch',
         '+refs/heads/main:refs/remotes/origin/main'
       );
-    return { box, dir, origin, dev, land, sh, choose, start, end, narrow };
+    return {
+      box,
+      dir,
+      origin,
+      dev,
+      land,
+      sh,
+      choose,
+      start,
+      end,
+      hook,
+      narrow
+    };
   }
 
   /** Everything a user would notice in their checkout, byte for byte. */
@@ -1210,6 +1232,34 @@ describe('a pass runs in a worktree of its own', () => {
     assert.equal(git(c.dir, 'branch', '--list', second.branch), '');
   });
 
+  it('keeps a pass without a commit when Git status hides a file of it', () => {
+    const c = clone();
+    c.choose();
+    const { branch, path } = c.start();
+    const kept = (name: string) => {
+      const done = c.end(branch, path);
+      assert.notEqual(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /kept: maintain\/1 at /, name);
+      assert.equal(git(path, 'symbolic-ref', 'HEAD'), `refs/heads/${branch}`);
+    };
+    const readme = readFileSync(join(path, 'README.md'));
+    for (const flag of ['skip-worktree', 'assume-unchanged']) {
+      git(path, 'update-index', `--${flag}`, 'README.md');
+      writeFileSync(join(path, 'README.md'), 'mine\n');
+      kept(flag);
+      assert.equal(readFileSync(join(path, 'README.md'), 'utf8'), 'mine\n');
+      writeFileSync(join(path, 'README.md'), readme);
+      git(path, 'update-index', `--no-${flag}`, 'README.md');
+    }
+    mkdirSync(join(c.dir, '.git/info'), { recursive: true });
+    writeFileSync(join(c.dir, '.git/info/exclude'), 'notes.md\n');
+    writeFileSync(join(path, 'notes.md'), 'mine\n');
+    kept('a file only this clone ignores');
+    rmSync(join(path, 'notes.md'));
+    assert.equal(c.end(branch, path).status, 0);
+    assert.equal(existsSync(path), false);
+  });
+
   it('keeps branch and worktree together when Git refuses to remove either', () => {
     const c = clone();
     c.choose();
@@ -1251,7 +1301,14 @@ describe('a pass runs in a worktree of its own', () => {
           )
       );
     assert.ok(denied.length > 0);
-    for (const name of ['pass-base', 'pass-worktree', 'pass-end'])
+    for (const name of [
+      'pass-base',
+      'pass-worktree',
+      'pass-files',
+      'major-try',
+      'major-end',
+      'pass-end'
+    ])
       for (const rule of denied) assert.doesNotMatch(recipe(name), rule);
   });
 
@@ -1442,6 +1499,422 @@ describe('a pass runs in a worktree of its own', () => {
     assert.equal(missing.status, 1, missing.out);
     assert.match(missing.out, /dev is not in this clone/);
   });
+
+  const NEW = '{"vitest":"^3.2.0"}\n';
+  type Attempt = ReturnType<ReturnType<typeof major>['attempt']>;
+
+  /** The maintenance worktree with files to break, and settings that hide or restyle changes. */
+  function major() {
+    const c = clone();
+    c.choose();
+    const { branch, path } = c.start();
+    const writer = (root: string) => (name: string, body: string) => {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), body);
+    };
+    const mine = writer(path);
+    for (const name of ['gone.txt', 'old name.txt', 'run.sh', 'dir/in.txt'])
+      mine(name, `${name}\n`);
+    mine('blob.bin', 'a\0b');
+    mine('.gitattributes', '*.txt diff=shout\n');
+    mine('.gitignore', 'local.env\n*.log\ncache/\n');
+    const before = commit(path, 'package.json', '{"vitest":"^2.0.5"}\n');
+    // What Git status does not show: ignored files and a tracked file it was told to skip.
+    mine('local.env', 'KEY=1\n');
+    mine('old.log', 'from before\n');
+    git(path, 'update-index', '--skip-worktree', 'gone.txt');
+    for (const [key, value] of [
+      ['status.showUntrackedFiles', 'no'],
+      ['diff.external', 'false'],
+      ['diff.shout.command', 'false'],
+      ['diff.noprefix', 'true'],
+      ['diff.ignoreSubmodules', 'all'],
+      ['color.ui', 'always']
+    ])
+      git(c.dir, 'config', key!, value!);
+    const own = { path, branch, before };
+    const begin = (options = '') =>
+      c.sh(`${options}\n${recipe('pass-files')}${recipe('major-try')}`, {
+        path,
+        branch
+      });
+    /** One attempt in a worktree of its own, as the pass's steps make it. */
+    const attempt = (options = '') => {
+      const begun = begin(options);
+      const [, root = ''] = /attempt at (\S+) from \w+$/m.exec(begun.out) ?? [];
+      assert.ok(root && begun.status === 0, begun.out);
+      let gated = '';
+      const write = writer(root);
+      return {
+        root,
+        write,
+        /** The gate passes on the commit as it is now. */
+        gate: () => {
+          gated = git(root, 'rev-parse', 'HEAD');
+        },
+        /** The update, its one commit and the green gate on that commit. */
+        bump() {
+          write('package.json', NEW);
+          const tip = commit(root, 'package.json', NEW);
+          this.gate();
+          return tip;
+        },
+        end: (result: string, vars: Record<string, string> = {}) =>
+          c.sh(`${options}\n${recipe('pass-files')}${recipe('major-end')}`, {
+            ...own,
+            try: root,
+            gated,
+            result,
+            ...vars
+          })
+      };
+    };
+    /** Every file of the pass's worktree by its bytes, whatever Git says about it. */
+    const bytes = () =>
+      Object.fromEntries(
+        readdirSync(path, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name !== '.git')
+          .map((entry) => join(entry.parentPath, entry.name))
+          .toSorted()
+          .map((file) => [
+            relative(path, file),
+            readFileSync(file).toString('base64')
+          ])
+      );
+    return { ...c, path, before, own, mine, begin, attempt, bytes };
+  }
+
+  it('leaves the pass untouched by a failed major and keeps all of the attempt', () => {
+    const m = major();
+    const user = checkout(m.dir);
+    const files = m.bytes();
+    const a = m.attempt();
+    a.write('package.json', NEW);
+    rmSync(join(a.root, 'gone.txt'));
+    a.write('new/deep.js', 'x\n');
+    a.write('cache/deep/x.js', 'x\n');
+    // Staged against an ignore rule and unstaged again, as a hook that rejects a commit can do.
+    a.write('new.log', 'x\n');
+    git(a.root, 'add', '-f', 'new.log', 'package.json');
+    git(a.root, 'rm', '-q', '--cached', 'new.log');
+    const status = git(a.root, 'status', '--porcelain');
+    const done = a.end('red');
+    assert.equal(done.status, 0, done.out);
+    assert.match(
+      done.said.trim(),
+      new RegExp(`^held: .*attempt kept at ${a.root}$`)
+    );
+    for (const name of ['new/deep.js', 'cache/deep/x.js', 'new.log'])
+      assert.equal(readFileSync(join(a.root, name), 'utf8'), 'x\n');
+    assert.equal(git(a.root, 'status', '--porcelain'), status);
+    assert.doesNotMatch(git(m.dir, 'worktree', 'list'), /clean/);
+    assert.deepEqual(m.bytes(), files);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before);
+    assert.deepEqual(checkout(m.dir), user);
+    // The next one starts from the pass, not from what failed.
+    const tip = m.attempt().bump();
+    assert.notEqual(tip, m.before);
+  });
+
+  it('takes a green major over as its one commit', () => {
+    const m = major();
+    const files = m.bytes();
+    const a = m.attempt();
+    const tip = a.bump();
+    a.write('local.env', 'KEY=2\n');
+    const done = a.end('green');
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, new RegExp(`^took ${tip}$`, 'm'));
+    assert.equal(git(m.path, 'rev-parse', 'refs/heads/maintain/1'), tip);
+    assert.equal(existsSync(a.root), false);
+    assert.deepEqual(m.bytes(), {
+      ...files,
+      'package.json': Buffer.from(NEW).toString('base64')
+    });
+  });
+
+  it('works in a sparse checkout and under a shell that stops at errors', () => {
+    const m = major();
+    git(m.path, 'update-index', '--no-skip-worktree', 'gone.txt');
+    git(m.path, 'sparse-checkout', 'set', 'docs');
+    assert.equal(existsSync(join(m.path, 'dir')), false);
+    const a = m.attempt('set -eu');
+    assert.equal(existsSync(join(a.root, 'dir')), false);
+    const tip = a.bump();
+    const done = a.end('green');
+    assert.equal(done.status, 0, done.out);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
+  });
+
+  it('leaves an attempt that holds more than the commit taken over', () => {
+    const m = major();
+    const cases: [string, (a: Attempt) => void, string][] = [
+      ['a leftover file', (a) => a.write('left.js', 'x\n'), 'left.js'],
+      [
+        'a nested repository',
+        (a) => {
+          const path = join(a.root, 'vendored');
+          git(a.root, 'init', '-q', path);
+          writeFileSync(join(path, 'theirs.txt'), 'x\n');
+        },
+        'vendored/theirs.txt'
+      ],
+      [
+        'a new file only this clone ignores',
+        (a) => {
+          mkdirSync(join(m.dir, '.git/info'), { recursive: true });
+          writeFileSync(join(m.dir, '.git/info/exclude'), 'mine.js\n');
+          a.write('mine.js', 'x\n');
+        },
+        'mine.js'
+      ],
+      [
+        'a new file only this account ignores',
+        (a) => {
+          const own = join(m.box, '.gitignore');
+          writeFileSync(own, 'account.js\n');
+          git(m.dir, 'config', 'core.excludesFile', own);
+          a.write('account.js', 'x\n');
+        },
+        'account.js'
+      ],
+      [
+        'a name that a rule covers only without regard to case',
+        (a) => {
+          git(m.dir, 'config', 'core.ignoreCase', 'true');
+          a.write('Local.env', 'x\n');
+        },
+        'Local.env'
+      ],
+      [
+        'an edit that is hidden',
+        (a) => {
+          git(a.root, 'update-index', '--skip-worktree', 'run.sh');
+          a.write('run.sh', 'mine\n');
+        },
+        'run.sh'
+      ],
+      [
+        'a staged file the commit lacks',
+        (a) => {
+          a.write('new.log', 'x\n');
+          git(a.root, 'add', '-f', 'new.log');
+        },
+        'new.log'
+      ]
+    ];
+    for (const [index, [name, change, file]] of cases.entries()) {
+      const a = m.attempt();
+      const body = `{"vitest":"^3.${index}.0"}\n`;
+      const tip = commit(a.root, 'package.json', body);
+      a.gate();
+      change(a);
+      const done = a.end('green', { before: git(m.path, 'rev-parse', 'HEAD') });
+      assert.equal(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, new RegExp(`took ${tip}, attempt left at`), name);
+      assert.ok(existsSync(join(a.root, file)), name);
+      assert.equal(existsSync(join(m.path, 'left.js')), false);
+    }
+  });
+
+  /** What Git's settings keep out of a commit, though a user sees it. */
+  const UNSEEN: [string, (dir: string, root: string) => void, string][] = [
+    [
+      'a second file whose name differs only in case',
+      (dir, root) => {
+        git(dir, 'config', 'core.ignoreCase', 'true');
+        writeFileSync(join(root, 'Package.json'), 'mine\n');
+      },
+      'Package.json'
+    ],
+    [
+      'bytes that a clean filter rewrites',
+      (dir, root) => {
+        git(dir, 'config', 'filter.mirror.clean', 'sed s/mirror/public/g');
+        writeFileSync(join(root, 'pnpm-lock.yaml'), 'from: mirror\n');
+      },
+      'pnpm-lock.yaml'
+    ],
+    [
+      'an executable bit',
+      (dir, root) => {
+        git(dir, 'config', 'core.fileMode', 'false');
+        chmodSync(join(root, 'run.sh'), 0o755);
+      },
+      'run.sh'
+    ]
+  ];
+  const ATTRIBUTES = 'pnpm-lock.yaml filter=mirror\n';
+  for (const [name, change, file] of UNSEEN) {
+    it(`takes the commit over and leaves an attempt with ${name}`, () => {
+      const m = major();
+      m.mine('pnpm-lock.yaml', 'from: public\n');
+      const before = commit(m.path, '.gitattributes', ATTRIBUTES);
+      const a = m.attempt();
+      change(m.dir, a.root);
+      const seen = readFileSync(join(a.root, file), 'utf8');
+      const tip = a.bump();
+      const done = a.end('green', { before });
+      assert.equal(done.status, 0, done.out);
+      assert.match(done.out, new RegExp(`took ${tip}, attempt left at`));
+      assert.equal(readFileSync(join(a.root, file), 'utf8'), seen);
+    });
+
+    it(`keeps a pass without a commit but with ${name}`, () => {
+      const c = clone();
+      writeFileSync(join(c.dir, '.gitattributes'), ATTRIBUTES);
+      writeFileSync(join(c.dir, 'pnpm-lock.yaml'), 'from: public\n');
+      writeFileSync(join(c.dir, 'package.json'), '{}\n');
+      commit(c.dir, 'run.sh');
+      git(c.dir, 'push', '-q', '-f', 'origin', 'main:dev');
+      c.choose();
+      const { branch, path } = c.start();
+      assert.ok(existsSync(join(path, 'run.sh')));
+      change(c.dir, path);
+      const done = c.end(branch, path);
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /kept: maintain\/1 at /);
+      assert.ok(existsSync(join(path, file)));
+    });
+  }
+
+  it('holds a green major whose one commit is not what the gate passed on', () => {
+    const m = major();
+    const files = m.bytes();
+    const cases: [string, (a: Attempt) => void][] = [
+      ['no commit', (a) => a.gate()],
+      ['two commits', (a) => [commit(a.root, 'more.js', 'x\n'), a.bump()]],
+      [
+        'another commit after the gate',
+        (a) => [a.bump(), commit(a.root, 'more.js', 'x\n')]
+      ],
+      [
+        'a commit rewritten after the gate',
+        (a) => {
+          a.bump();
+          a.write('package.json', '{"vitest":"^9.0.0"}\n');
+          git(a.root, 'commit', '-qa', '--amend', '--no-edit');
+        }
+      ],
+      // The pass's own ignored file stands where the commit wants to write.
+      [
+        'an ignored file in the way',
+        (a) => {
+          a.write('old.log', 'new\n');
+          git(a.root, 'add', '-f', 'old.log');
+          a.bump();
+        }
+      ]
+    ];
+    for (const [name, change] of cases) {
+      const a = m.attempt();
+      change(a);
+      const done = a.end('green');
+      assert.equal(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /^held: commit \w+ .*attempt kept at/m, name);
+      assert.ok(existsSync(a.root), name);
+      assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before, name);
+      assert.deepEqual(m.bytes(), files, name);
+    }
+    assert.notEqual(m.attempt().end('green', { gated: '' }).status, 0);
+  });
+
+  for (const [name, body] of [
+    ['edits the pass', 'echo "{}" > package.json'],
+    [
+      'edits the pass and hides it',
+      'git update-index --skip-worktree package.json; echo "{}" > package.json'
+    ],
+    [
+      'adds a commit',
+      'echo "{}" > package.json && git commit -qam "chore: more"'
+    ],
+    ['leaves the branch', 'git switch -q --detach']
+  ] as const)
+    it(`stops after a takeover when a hook ${name}`, () => {
+      const m = major();
+      const a = m.attempt();
+      a.bump();
+      m.hook('post-merge', body);
+      const done = a.end('green');
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /stopped: .*attempt is at/);
+      assert.doesNotMatch(done.out, /took/);
+      assert.ok(existsSync(a.root));
+    });
+
+  it('stops where a hidden file of the pass differs from its last commit', () => {
+    const m = major();
+    const a = m.attempt();
+    a.write('package.json', NEW);
+    for (const flag of ['skip-worktree', 'assume-unchanged']) {
+      git(m.path, 'update-index', `--${flag}`, 'package.json');
+      m.mine('package.json', '{"vitest":"7"}\n');
+      const files = m.bytes();
+      for (const done of [a.end('red'), m.begin()]) {
+        assert.notEqual(done.status, 0, `${flag}: ${done.out}`);
+        assert.match(done.out, /stopped: /, flag);
+      }
+      assert.ok(existsSync(join(a.root, 'package.json')), flag);
+      assert.deepEqual(m.bytes(), files, flag);
+      m.mine('package.json', '{"vitest":"^2.0.5"}\n');
+      git(m.path, 'update-index', `--no-${flag}`, 'package.json');
+    }
+    m.hook('post-checkout', 'echo "{}" > package.json');
+    const begun = m.begin();
+    assert.notEqual(begun.status, 0, begun.out);
+    assert.match(begun.out, /starts with changes/);
+  });
+
+  it('stops when the pass itself changed during an attempt, and removes only attempts', () => {
+    const m = major();
+    writeFileSync(join(m.dir, 'README.md'), 'half an idea\n');
+    const user = checkout(m.dir);
+    const a = m.attempt();
+    a.write('package.json', '{"vitest":"^3.2.0"}\n');
+    for (const vars of [
+      { path: '' },
+      { branch: '' },
+      { before: '' },
+      { result: '' },
+      { path: m.dir },
+      { try: '' },
+      { try: m.dir },
+      { try: m.path }
+    ] as Record<string, string>[])
+      assert.notEqual(a.end('red', vars).status, 0, JSON.stringify(vars));
+    const stops = () => {
+      const done = a.end('red');
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /stopped: .* is not at \w+ without changes/);
+      assert.ok(existsSync(join(a.root, 'package.json')));
+    };
+    m.mine('stray.js', 'x\n');
+    stops();
+    rmSync(join(m.path, 'stray.js'));
+    git(m.path, 'switch', '-q', '--detach');
+    stops();
+    git(m.path, 'switch', '-q', 'maintain/1');
+    commit(m.path, 'other.js', 'x\n');
+    stops();
+    assert.deepEqual(checkout(m.dir), user);
+  });
+
+  it(
+    'goes on when Git cannot remove an attempt it took over',
+    { skip: process.getuid?.() === 0 && 'root writes everywhere' },
+    () => {
+      const m = major();
+      const a = m.attempt();
+      const tip = a.bump();
+      chmodSync(join(a.root, 'dir'), 0o555);
+      const done = a.end('green');
+      chmodSync(join(a.root, 'dir'), 0o755);
+      assert.equal(done.status, 0, done.out);
+      assert.match(done.out, new RegExp(`took ${tip}, attempt left at`));
+      assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
+    }
+  );
 
   it('is not due again once it ran, before and after its branch lands', () => {
     const c = clone();
