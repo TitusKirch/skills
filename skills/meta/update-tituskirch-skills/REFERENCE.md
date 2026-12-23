@@ -21,10 +21,10 @@ python3 "$tool" freshness "$@"
 
 **`tituskirch-core` is updated with the skills that run its scripts.** If doctor reports it missing:
 
-- `skills-global`, `skills-project` → add it unasked in the same scope and at the recorded `ref`: `skills add TitusKirch/skills[#<ref>] --skill tituskirch-core -y`, with `-g` if global. On failure report the command. The skills stay as they are.
-- Other types → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
+- `skills-global`, `skills-project` → add it unasked in the same scope at the recorded `ref`: `skills add TitusKirch/skills[#<ref>] --skill tituskirch-core -y`, with `-g` if global. If it fails, report it.
+- Others → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
 
-Leave links into `mise/skills/` to mise, though listed as `manual`. A real core folder without lock entry is a manual copy. Ask once, then replace it the same way.
+Leave links into `mise/skills/` to mise, even if `manual`. For a real core folder without lock entry ask once, then replace it the same way.
 
 Always pass the names. Without them the command updates all sources. You get what the recorded source and ref deliver now. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask. Verify each copy afterwards.
 

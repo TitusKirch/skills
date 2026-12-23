@@ -20,7 +20,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { boundByPermissions, ROOT } from './helpers.ts';
 import { finish } from './fixtures/finish.ts';
@@ -108,6 +108,7 @@ function world(t: TestContext, nest = '') {
   const checkout = (dir: string, url: string) => {
     skill(join(dir, 'skills/work'), 'workflow');
     write(join(dir, 'skills/work/workflow/evals/evals.json'), '{}');
+    write(join(skill(join(dir, 'cores'), 'core'), 'capabilities.tsv'), '');
     git(dir, 'init', '-q', '-b', 'dev');
     git(dir, 'add', '.');
     git(dir, 'commit', '-qm', 'installed');
@@ -116,6 +117,7 @@ function world(t: TestContext, nest = '') {
     write(join(dir, 'skills/work/workflow/REFERENCE.md'), 'new part');
     rmSync(join(dir, 'skills/work/workflow/dependencies.tsv'));
     skill(join(dir, 'skills/work'), 'added');
+    write(join(dir, 'cores/core/run.sh'), 'new script');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'release');
     git(dir, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
@@ -681,21 +683,22 @@ suite('installed copies', { concurrency: 4 }, () => {
   });
 
   test('a linked checkout moves forward without linking anything that was not selected', async (t) => {
-    const { root, home, call, git, checkout } = world(t);
+    const { root, home, call, git, inspect, checkout } = world(t);
     const repository = join(root, 'checkout');
     const { next, at } = checkout(
       repository,
       'https://github.com/TitusKirch/skills'
     );
     const source = join(repository, 'skills/work/workflow');
-    const link = (client: string) => {
-      const folder = join(home, client, 'skills/workflow');
+    const link = (client: string, from = source) => {
+      const folder = join(home, client, 'skills', basename(from));
       mkdirSync(folder, { recursive: true });
       for (const name of ['SKILL.md', 'dependencies.tsv'])
-        symlinkSync(join(source, name), join(folder, name));
+        symlinkSync(join(from, name), join(folder, name));
       return folder;
     };
     const selected = link('.claude');
+    const core = link('.claude', join(repository, 'cores/core'));
     const mixed = link('.cursor');
     write(join(mixed, 'notes.md'), 'mine');
     const forward = (...folders: string[]) =>
@@ -704,7 +707,15 @@ suite('installed copies', { concurrency: 4 }, () => {
         ...folders.flatMap((path) => ['--loaded', join(path, 'SKILL.md')])
       );
 
-    const moved = await forward(selected);
+    // The core lies one level higher than a skill, in the same checkout.
+    for (const entries of [[core], [selected, core]]) {
+      const [found, ...others] = await inspect(...entries);
+      assert.equal(found!.copy, repository);
+      assert.equal(found!.installation.type, 'linked');
+      assert.equal(found!.installation.hold, null);
+      assert.deepEqual(others, []);
+    }
+    const moved = await forward(selected, core);
     assert.equal(moved.status, 0, moved.stderr);
     assert.equal(at(), next);
     // The release added one part and dropped another. Fixtures stay out.
@@ -716,7 +727,14 @@ suite('installed copies', { concurrency: 4 }, () => {
       readlinkSync(join(selected, 'REFERENCE.md')),
       join(source, 'REFERENCE.md')
     );
-    assert.deepEqual(readdirSync(dirname(selected)), ['workflow']);
+    assert.deepEqual(readdirSync(dirname(selected)).sort(), [
+      'core',
+      'workflow'
+    ]);
+    assert.equal(
+      readlinkSync(join(core, 'run.sh')),
+      join(repository, 'cores/core/run.sh')
+    );
     assert.equal(existsSync(join(home, '.agents')), false);
     // The other client waits for its own turn, and a folder with own files is left alone.
     assert.equal(existsSync(join(mixed, 'REFERENCE.md')), false);

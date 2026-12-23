@@ -311,14 +311,16 @@ def local_git(root, *args, missing=False, raw=False, data=None):
     return None
 
 
+def checkout_root(folder):
+    """The folder holding skills/ or cores/."""
+    return [folder, *folder.parents][:3 if folder.parent.name == "cores" else 4][-1]
+
+
 def checkout_for(loaded):
-    if len(loaded.parents) >= 4 and loaded.parents[2].name == "skills":
-        root = loaded.parents[3]
-        if local_git(root, "rev-parse", "--show-prefix") != "":
-            return None
-        kind = local_git(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}")
-        if kind == "blob":
-            return root
+    root = checkout_root(loaded.parent)
+    if ({root / "cores", root / "skills"} & {*loaded.parents} and local_git(root, "rev-parse", "--show-prefix") == ""
+            and local_git(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}") == "blob"):
+        return root
     return None
 
 
@@ -674,7 +676,7 @@ def linked_source(entry):
 def forward(args):
     """Fast-forward one linked checkout to its fetched upstream, or leave it alone."""
     sources = {entry.parent: linked_source(entry) for entry in args.loaded}
-    root, *others = {source.parents[min(2, len(source.parents) - 1)] for source in sources.values()}
+    root, *others = {checkout_root(source) for source in sources.values()}
     found = assess(args.loaded[0], root, root)
     lock = local_git(root, "rev-parse", "--absolute-git-dir")
     reason = ("the entries belong to several checkouts" if others
