@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -31,9 +32,11 @@ INTEGRATIONS = {
 BOUNDS = {"pruneBranches.age", "work.concurrency", "work.review.maxRounds", "work.review.hardCap",
           "work.review.timeout", "work.loop.wait", "work.loop.maxWait",
           "work.lock.staleAfter"}
-# The only values a profile may hand to the root. Anything else is set there on purpose or ends.
+# What a profile may hand to the root besides a refusal. Anything else is set there on purpose or ends.
 PLAIN = {"$schema", "language", "commit.language", "commit.scopes", "commit.scopeVocab", "pr.language", "pr.title",
-         "issue.language", "issue.title", "docs.language", "docs.url", "links"}
+         "issue.language", "issue.title", "issue.template", "docs.language", "docs.url", "docs.locales", "links"}
+# Refusals that allow more: another check command, issues of other repositories, more merges.
+WIDER = {"verify", "work.labels.repo", "mergeDeps.zeroMinorIsMajor"}
 UNUSED = ("preset", "docs.preset", "docs.render", "work.admission", "work.loop.mode")
 ENDED = {"attended": "use TITUSKIRCH_SKILLS_UNATTENDED=1 per run",
          "launcher": "T3 Code only",
@@ -65,9 +68,9 @@ FORMER = {tuple(name.split(".")) for name in (
     *(f"agents.{name}.{key}" for name in (*WORKERS, *("roles." + role for role in ROLES))
       for key in ("run", "hard", "escalate", "rounds", "consensus")),
 )}
-ISSUE = re.compile(r"\d+-[^/]*\.md")
+ISSUE = re.compile(r"(\d+)(-[^/]*)?\.md")
 # States nobody works in. Any other state counts as a claim.
-RESTING = {"", "null", *LABELS, *ALIASES} - {"implementing", "working", "reviewing", "refining"}
+RESTING = {None, "", *LABELS, *ALIASES} - {"implementing", "working", "reviewing", "refining", "needsTriage", "hold"}
 # What a value can say besides a plain value: only the default, or nothing its setting can express.
 DEFAULT, LOST, MISSING = object(), object(), object()
 AUTO, ASK, KEPT, JOINED = "automatic", "question", "kept", "joined"
@@ -153,34 +156,62 @@ def entries(parent):
         return []
 
 
+def effective(doc, name=None):
+    """The tracker settings of the root or one profile under current names, for the preview and the confirmation."""
+    layer = {}
+    for part in (doc, dig(doc, ("profiles", name))):
+        part = {key: part[key] for key in ("work", "issue") if key in part} if isinstance(part, dict) else {}
+        labels = dig(part, LIFECYCLE)
+        if isinstance(labels, dict):
+            said = {}
+            for key, value in labels.items():
+                said.setdefault(ALIASES.get(key, key), []).append(value)
+            # Spellings that disagree stay a list, which is no name on any tracker.
+            part["work"] = part["work"] | {"labels": {
+                key: found[0] if all(same(found[0], value) for value in found) else found for key, found in said.items()}}
+        layer = over(layer, part)
+    return layer
+
+
 def mapped(doc, name=None):
-    """What each lifecycle label and the priority order mean for one profile or the root."""
-    parts = [{k: v for k, v in doc.items() if k != "profiles"}, dig(doc, ("profiles", name))]
-    parts = [part for part in parts if isinstance(part, dict)]
-    found = {"work.labels." + key: label for key, label in LABELS.items()}
-    for labels in (dig(part, LIFECYCLE) for part in parts):
-        for key in LABELS if isinstance(labels, dict) else ():
-            said = [value for old, value in labels.items() if ALIASES.get(old, old) == key]
-            if said:
-                # A disputed or unreadable name stays as written, so any change to it counts.
-                clear = (isinstance(said[0], str) or said[0] is False) and all(same(said[0], item) for item in said)
-                found["work.labels." + key] = said[0] if clear else said
-    layer = over(parts[0], parts[-1])
-    order = dig(layer, "work.priorityLabels")
-    found["work.priorityLabels"] = (PRIORITY if order is MISSING or tracker(layer) == "linear"
-                                    else ladder(order) or [order])
+    """What decides which issues a tracker run sees and how it reads them."""
+    layer = effective(doc, name)
+    if dig(layer, "work") is False:
+        return {"work": False}
+    where, order = tracker(layer), dig(layer, "work.priorityLabels")
+
+    def first(*names):
+        return next((value for value in (dig(layer, key) for key in names) if value not in (MISSING, None)), None)
+
+    found = {"work": True, "work.tracker": where, "work.priorityLabels": (
+        PRIORITY if where == "linear" or order is MISSING or refuses(order) else ladder(order) or [order])}
+    for key, label in LABELS.items():
+        if (where, key) not in (("gitlab", "hold"), ("local", "reviewing")):
+            value = first("work.labels." + key)
+            # Local files hold the key itself, so only a marker has a name there.
+            named = value is not None and (where != "local" or key in ("needsTriage", "hold") or not isinstance(value, str))
+            found["work.labels." + key] = value if named else label
+    if where == "linear":
+        found |= {name: first(name, name.replace("work", "issue")) for name in (
+            "work.labels.repo", "work.linear.workspace", "work.linear.team", "work.linear.statuses", "work.linear.states")}
+    elif where == "local":
+        found["work.local.dir"] = first("work.local.dir", "issue.local.dir") or ".agents/issues"
     return found
 
 
 def relabelled(doc, result):
-    """Every name that changes for the root or a profile, with what the tracker has to show for it."""
-    found, profiles = {}, doc.get("profiles")
-    for name in (None, *(profiles if isinstance(profiles, dict) else ())):
+    """Every tracker setting that changes, with what the tracker has to show for it, and where it changes."""
+    found, where, profiles = {}, [], doc.get("profiles")
+    for index, name in enumerate((None, *(profiles if isinstance(profiles, dict) else ()))):
         old, new = mapped(doc, name), mapped(result, name)
         for key, value in new.items():
-            if not same(old[key], value):
+            pair = [old.get(key, value), value]
+            if new.get("work.tracker") == "github":  # Label names there ignore case.
+                pair = [json.loads(encoded(item).lower()) for item in pair]
+            if not same(*pair):
                 require(same(found.setdefault(key, value), value), "a profile keeps another " + key + "; decide both")
-    return found
+                where.append(f"profile[{index}]" if index else "the root")
+    return found, list(dict.fromkeys(where))
 
 
 def leases(own=None):
@@ -215,21 +246,21 @@ def default_branch():
 def layers(doc):
     """The root and each profile over it, merged as the runtime did before profiles ended."""
     body, found = {k: v for k, v in doc.items() if k != "profiles"}, doc.get("profiles")
-    return [body] + [over(body, part) for part in (found.values() if isinstance(found, dict) else ())
-                     if isinstance(part, dict)]
+    return [body] + [over(body, part) if isinstance(part, dict) else body
+                     for part in (found.values() if isinstance(found, dict) else ())]
 
 
 def claims(doc):
-    """Issues of a committed local store that a run has claimed. None where only the tracker knows."""
+    """Issues of a committed local store that may be claimed. None where only the tracker knows."""
     if doc.get("work") is False:
-        return 0
+        return set()
     trees = run("git", "worktree", "list", "--porcelain", "-z").split(b"\0")
     if tracker(doc) != "local" or trees[1] == b"bare" or load(run("sh", RESOLVER, "--project")).get("mode") != "ordinary":
         return None
     main = Path(os.fsdecode(trees[0][9:]))
     named = [value for value in (dig(doc, "work.local.dir"), dig(doc, "issue.local.dir")) if isinstance(value, str)]
     store = main / (named + [".agents/issues"])[0]
-    texts = [path.read_bytes() for path in entries(store) if ISSUE.fullmatch(path.name)]
+    texts = {(path.name, path.read_bytes()) for path in entries(store) if ISSUE.fullmatch(path.name)}
     # The main tree can be on another branch while the claim is on the base, here or as last fetched.
     folder, base = os.path.normpath(store.relative_to(main)), dig(doc, "pr.base")
     names = [base] if isinstance(base, str) else [name for name in ("dev", default_branch()) if name]
@@ -243,9 +274,11 @@ def claims(doc):
         listed = run("git", "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit, "--", folder)
         for name in filter(None, os.fsdecode(listed).split("\0")):
             require(name != folder, "the issue folder is not a folder on the base branch")
-            if ISSUE.fullmatch(name.removeprefix(folder + "/")):
-                texts.append(run("git", "cat-file", "blob", f"{commit}:{name}"))
-    return sum(state(text) not in RESTING for text in texts)
+            file = name.removeprefix(folder + "/")
+            if ISSUE.fullmatch(file):
+                texts.add((file, run("git", "cat-file", "blob", f"{commit}:{name}")))
+    issue = runpy.run_path(str(HERE / "project-store.py"))["issue"] if texts else None
+    return {file for file, text in texts if state(issue, file, text) not in RESTING}
 
 
 def tip(ref):
@@ -253,12 +286,18 @@ def tip(ref):
     return found.stdout.decode().strip()
 
 
-def state(text):
-    """The lifecycle key of one issue file, or None if it cannot be read."""
-    head = re.match(rb"---\r?\n(.*?)\n---\s", text, re.S)
-    found = re.findall(rb"^state:[ \t]*([\"']?)(\w*)\1[ \t]*\r?$", head[1], re.M) if head else []
-    count = len(re.findall(rb"^state[ \t]*:", head[1], re.M)) if head else 0
-    return None if not head or count != len(found) or count > 1 else found[0][1].decode() if found else ""
+def state(issue, file, text):
+    """The lifecycle key of one issue file. False, which no state is, if the readers of the tracker refuse it."""
+    try:
+        return issue(text, int(ISSUE.fullmatch(file)[1]))["state"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        pass  # Committed files may hold more than the private store writes. Only the YAML reader knows them.
+    head = re.match(rb"---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
+    try:
+        found = decode(head[1], "yaml").get("state") if head else False
+        return found if found is None or isinstance(found, str) else False
+    except (ValueError, subprocess.CalledProcessError):
+        return False
 
 
 def revision():
@@ -344,6 +383,16 @@ def over(base, value):
 
 def refuses(value):
     return value is None or value is False
+
+
+def allows(schema, path, value):
+    """Whether a setting takes this refusal."""
+    node = schema
+    for key in path:
+        node = properties(schema, node).get(key, {})
+    kind = "null" if value is None else "boolean"
+    return any(part.get("const", MISSING) is value or any(item is value for item in part.get("enum", ()))
+               or kind in part.get("type", ()) for part in variants(schema, node))
 
 
 def interval(step):
@@ -570,9 +619,13 @@ class Inventory:
             said = False
         choices = {"take": (paths, target, DEFAULT)}
         reason = "the root says otherwise" if said is DEFAULT else "refusal" if refused else explain(name, spelled)
-        if (said is False if optional else name in PLAIN and not refused) and room(self.document, target):
-            choices = {"move": (paths, target, over(dig(self.document, target), said)), **choices}
-            reason = "take ends the refusal" if optional else "differs from the root"
+        moves = (said is False and optional or name not in WIDER and allows(self.schema, target, said) if refuses(said)
+                 else name in PLAIN and not refused)
+        if moves and room(self.document, target):
+            old = dig(self.document, target)
+            choices = {"move": (paths, target, over(old, said)), **choices}
+            reason = "differs from the root" if not refuses(said) else "take ends the refusal" + (
+                "" if old is MISSING else ", move ends what the root says")
         elif said is not LOST and said is not DEFAULT:
             reason = ("refusal " if refused else "") + "ends with the profile; to keep it, set it separately at the root"
         first, *others = map(".".join, spelled)
@@ -663,12 +716,12 @@ def tracker(doc):
 
 def idle(doc, default):
     """Valid settings that cannot take effect here. Reported, never rewritten."""
-    where, *others = {tracker(layer) for layer in layers(doc)}
-    where = None if others else where
+    where = tracker(doc)
     on = lambda name: dig(doc, name) not in (MISSING, None, False)
     off = lambda *names: any(dig(doc, name) is False for name in names)
-    if on("work.refine.append") and where in ("github", "gitlab"):
-        yield f"work.refine.append ({where} has no append; work.refine.replaceBody is a separate, wider permission)"
+    if on("work.refine.append") and where not in ("linear", "local"):
+        yield (f"work.refine.append ({where or 'an unset tracker'} has no append; "
+               "work.refine.replaceBody is a separate, wider permission)")
     if on("mergeDeps.zeroMinorIsMajor") and dig(doc, "mergeDeps.merge") not in ("grouped", "all"):
         yield "mergeDeps.zeroMinorIsMajor (needs mergeDeps.merge grouped or all)"
     if on("verifyCi") and (off("work") or where == "gitlab" or not on("verifyTiers")
@@ -684,7 +737,7 @@ def idle(doc, default):
         yield "release.promote (the release chain has no promotion edge)"
 
 
-def mapping(source, ref):
+def mapping(source, ref, name=None):
     """Private, exact project-only inputs to the tracker comparison, never grants."""
     run("sh", HERE / "check-dependencies.sh", HERE.parent)
     if source != "--mapping-candidate":
@@ -700,6 +753,13 @@ def mapping(source, ref):
         raw = read(path)
         cfg = decode(raw, ext)
         rev, layer = stamp(ext, raw.hex()), "candidate"
+    require(name is None or source != "--mapping-revision" or dig(cfg, ("profiles", name)) is not MISSING,
+            "no such profile")
+    cfg = effective(cfg, name)
+    labels = dig(cfg, LIFECYCLE)
+    for key, value in labels.items() if isinstance(labels, dict) else ():
+        require(value is None or value is False or isinstance(value, str),
+                f"work.labels.{key} has no single name; settle it in its own commit first")
     values, keys = {}, []
 
     def collect(value, path):
@@ -792,8 +852,12 @@ def main():
     for number, (scope, path, status, reason, choices) in enumerate(inv.rows, 1):
         options = " [" + "|".join(choices + ("keep",)) + "]" if status is ASK else ""
         print(f"{number} {scope} {shown(path)} {status} {reason}".rstrip() + options)
-    for line in idle(document, default_branch()):
-        print("No effect:", line)
+    notes, default = {}, default_branch()
+    for index, layer in enumerate(layers(document)):
+        for line in idle(layer, default):
+            notes.setdefault(line, []).append(index)
+    for line, where in notes.items():
+        print("No effect:", line + ("" if 0 in where else f" in profile{where}"))
     print("Local lease records:", count)
     questions = [n for n, row in enumerate(inv.rows, 1) if row[2] is ASK]
     print("Questions:", questions)
@@ -823,13 +887,15 @@ def main():
         # A finished lock proves little. The claim itself says whether somebody works by the old config.
         found = [claims(layer) for layer in layers(document)]
         require(None not in found or args.claims is not None, "read the active claims of the tracker and pass --claims")
-        require(not any(found) and not args.claims, "active claims or unreadable issues; finish them and preview again")
+        named = ", ".join(sorted({shown(file) for files in found for file in files or ()}))
+        require(not named and not args.claims, f"active claims or unreadable issues ({named or 'on the tracker'}); "
+                "finish them and preview again")
     require(not count, "live work leases; finish them and preview again")
     # Only a relabelling needs the tracker. Everything else is decided by the file alone.
-    mappings = relabelled(document, parsed)
+    mappings, where = relabelled(document, parsed)
     obs = None
     if mappings or args.observations:
-        require(args.observations, "observe the relabelled tracker first")
+        require(args.observations, "observe the relabelled tracker first, as seen by " + ", ".join(where))
         obs = load(read(args.observations))
         require(isinstance(obs, dict) and all(isinstance(obs.get(k), str) and obs[k].strip()
                 for k in ("scope", "revision")) and obs.get("complete") is True, "incomplete observations")
@@ -858,7 +924,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 3 and sys.argv[1] in ("--mapping-revision", "--mapping-candidate", "--mapping-read-back"):
+        if len(sys.argv) in (3, 4) and sys.argv[1] in ("--mapping-revision", "--mapping-candidate", "--mapping-read-back"):
             mapping(*sys.argv[1:])
         elif sys.argv[1:] == ["--check-json"]:
             load(sys.stdin.buffer.read())

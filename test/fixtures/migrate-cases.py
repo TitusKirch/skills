@@ -19,7 +19,7 @@ def inventory(doc, records):
 def attempt(doc, found, answers):
     try:
         result = found.project(answers)[0]
-        return [result, migrate.relabelled(doc, result)]
+        return [result, *migrate.relabelled(doc, result)[:1]]
     except SystemExit:
         return [None, None]
 

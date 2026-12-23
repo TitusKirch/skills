@@ -47,7 +47,7 @@ const ORDER = ['urgent', 'high', 'medium', 'low'];
 // A setting by its current name, with its former names. `same` maps a value, as JSON, to what it
 // says today. `true` and an absent key mean the same for a switch, but not for a schedule.
 // `on` is what remains when a custom value ends, `off` when a question also offers `false`, and
-// `moves` which values of a profile the root may take over. Without it, none may.
+// `moves` which values of a profile the root may take over. Without it, only a supported refusal may.
 interface Setting {
   former: string[];
   same: Record<string, Json>;
@@ -166,10 +166,94 @@ const PLAIN: Record<string, Json> = {
   'pr.title': { convention: 'plain' },
   'issue.language': 'de',
   'issue.title': { convention: 'plain' },
+  'issue.template': '.github/ISSUE_TEMPLATE/task.md',
   'docs.language': 'de',
   'docs.url': 'https://example.test/docs',
+  'docs.locales': ['de-DE'],
   links: { chat: 'https://example.test/chat' }
 };
+// Why every other setting stays behind. A key that is new in the schema has to join one of the lists.
+const BEHIND: Record<string, string> = {
+  verify: 'runs a command',
+  verifyRefs: 'part of the gate',
+  verifyTiers: 'part of the gate',
+  verifyCi: 'part of the gate',
+  trustedBots: 'permission',
+  grilling: 'on by default, so only the refusal says something',
+  preview: 'destination',
+  'commit.instructions': 'free text can permit anything',
+  'pr.base': 'destination',
+  'pr.instructions': 'free text can permit anything',
+  'release.promote': 'permission',
+  'release.stages': 'destination',
+  'release.timeout': 'limit',
+  'mergeDeps.merge': 'permission',
+  'mergeDeps.confirm': 'permission',
+  'mergeDeps.verify': 'runs a command',
+  'mergeDeps.cap': 'limit',
+  'mergeDeps.zeroMinorIsMajor': 'permission',
+  'mergeDeps.gitlab': 'permission',
+  'pruneBranches.protect': 'limit',
+  'maintainRepo.schedule': 'permission',
+  'issue.tracker': 'destination',
+  'issue.linear': 'destination',
+  'issue.local': 'destination',
+  'issue.labels': 'object',
+  'issue.github': 'object, and retired',
+  'issue.instructions': 'free text can permit anything',
+  'docs.instructions': 'free text can permit anything',
+  taskAllowance: 'limit',
+  'work.tracker': 'destination',
+  'work.cap': 'limit',
+  'work.branch': 'destination',
+  'work.feedback': 'destination',
+  'work.resolveConflicts': 'on by default, so only the refusal says something',
+  'work.diagnosingBugs': 'on by default, so only the refusal says something',
+  'work.labels': 'only the refusal is supported, and a scope is a limit',
+  'work.review.githubLabelMirror': 'permission',
+  'work.review.blockOn': 'part of the gate',
+  'work.review.hints': 'object',
+  'work.refine.append': 'permission',
+  'work.refine.replaceBody': 'permission',
+  'work.local': 'destination',
+  'work.linear': 'destination',
+  trust: 'permission',
+  triageInbox: 'permission',
+  superviseRepo: 'permission'
+};
+// Refusals that allow more than they forbid.
+const WIDER: Record<string, string> = {
+  verify: 'lets detection choose the check',
+  'work.labels.repo': 'opens the queue to issues of other repositories',
+  'mergeDeps.zeroMinorIsMajor': 'merges more without a question'
+};
+/** Every setting of the schema with the refusals it takes. */
+const SCHEMA = new Map<string, Set<Json>>();
+{
+  const schema = JSON.parse(
+    readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
+  ) as Doc;
+  const walk = (node: Doc, path: string) => {
+    const refusals = SCHEMA.get(path);
+    const types = [node.type].flat();
+    const values = [node.const, ...((node.enum ?? []) as Json[])];
+    if (types.includes('boolean') || values.includes(false))
+      refusals?.add(false);
+    if (types.includes('null') || values.includes(null)) refusals?.add(null);
+    if (typeof node.$ref === 'string')
+      walk((schema.$defs as Doc)[node.$ref.split('/').at(-1)!] as Doc, path);
+    for (const kind of ['oneOf', 'anyOf', 'allOf'])
+      for (const part of (node[kind] ?? []) as Doc[]) walk(part, path);
+    for (const [key, inner] of Object.entries((node.properties ?? {}) as Doc)) {
+      const at = path ? `${path}.${key}` : key;
+      if (!SCHEMA.has(at)) SCHEMA.set(at, new Set());
+      walk(inner as Doc, at);
+    }
+  };
+  walk(schema, '');
+}
+const handsOver = (path: string, refusal: Json) =>
+  Boolean(SCHEMA.get(path)?.has(refusal)) && !(path in WIDER);
 const current = (value: Json, more: Partial<Setting> = {}) =>
   setting([], [[value, value], [false, false]], undefined, { values: value ? [value, false] : [false], ...more }); // prettier-ignore
 for (const [key, value] of Object.entries(PLAIN))
@@ -185,6 +269,10 @@ for (const [key, value] of Object.entries<Json>({
   'work.tracker': 'gitlab',
   'maintainRepo.schedule': true,
   mergeDeps: false,
+  'mergeDeps.merge': 'all',
+  'mergeDeps.zeroMinorIsMajor': true,
+  docs: false,
+  issue: false,
   work: false,
   taskAllowance: 2,
   trustedBots: [{ id: 4, login: 'renovate' }],
@@ -330,7 +418,8 @@ for (const [path, rule] of Object.entries(SETTINGS)) {
       const answers: Case['answers'] = Object.fromEntries(answered(rest));
       if (!redundant) {
         answers['profile take'] = build(...kept);
-        const off = rule.moves === 'false' && refuses(at);
+        const off =
+          refuses(at) && (rule.moves === 'false' || handsOver(path, at.value));
         if (off || (rule.moves === 'plain' && !refuses(at))) {
           const value = off ? false : meant!;
           // An open question about this very key at the root comes first.
@@ -391,43 +480,49 @@ test('without an answer only what the issue calls automatic goes, and every answ
   }
 });
 
-test('no setting of the schema moves out of a profile unless the table lists it', () => {
-  const schema = JSON.parse(
-    readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
-  ) as Doc;
-  const settings = new Set<string>();
-  const walk = (node: Doc, path: string) => {
-    if (typeof node.$ref === 'string')
-      walk((schema.$defs as Doc)[node.$ref.split('/').at(-1)!] as Doc, path);
-    for (const kind of ['oneOf', 'anyOf', 'allOf'])
-      for (const part of (node[kind] ?? []) as Doc[]) walk(part, path);
-    for (const [key, inner] of Object.entries((node.properties ?? {}) as Doc)) {
-      settings.add(path + key);
-      walk(inner as Doc, `${path}${key}.`);
-    }
-  };
-  walk(schema, '');
-  assert.ok(settings.size > 100, String(settings.size));
-  // A part of a plain object moves with it. Everything else stays behind, whatever it holds.
+test('every setting of the schema has a place, and only a plain one or a refusal leaves a profile', () => {
+  assert.ok(SCHEMA.size > 100, String(SCHEMA.size));
+  const listed = [...Object.keys(PLAIN), ...Object.keys(BEHIND)];
+  const part = (path: string) => listed.some((name) => within(path, name));
+  const section = (path: string) => listed.some((name) => within(name, path));
+  assert.deepEqual(
+    [...SCHEMA.keys()].filter((path) => !part(path) && !section(path)),
+    [],
+    'neither plain nor left behind with a reason'
+  );
+  assert.deepEqual(
+    listed.filter((name) => !SCHEMA.has(name)),
+    []
+  );
+  // A part of a plain object moves with it. A part of another object stays behind with it.
   const plain = (path: string) =>
     Object.keys(PLAIN).some((name) => within(path, name));
-  const all = [...settings].flatMap((path) =>
-    ['x', true, { enabled: true }, 5].map((value) => ({ path, value }))
+  const whole = (path: string) =>
+    listed.includes(path) ||
+    !part(path) ||
+    /^(trust|triageInbox|superviseRepo|work\.labels)\./.test(path);
+  const all = [...SCHEMA.keys()].flatMap((path) =>
+    ['x', true, { enabled: true }, 5, false, null].map((value) => ({
+      path,
+      value
+    }))
   );
   const verdicts = judge(
     all.map(({ path, value }) => ({ doc: build({ path: `profiles.ci.${path}`, value }) })) // prettier-ignore
   );
+  let refusals = 0;
   for (const [index, verdict] of verdicts.entries()) {
-    if (verdict.gaps.length) continue;
     const { path, value } = all[index]!;
+    const refusal = whole(path) && (value === false || value === null);
+    // What `null` said for a switch is part of the table above.
+    if (verdict.gaps.length || (value === null && SETTINGS[path]?.moves === 'false')) continue; // prettier-ignore
     const { 'profile move': move } = offered(verdict);
-    assert.equal(
-      Boolean(move),
-      plain(path),
-      `${path}: ${JSON.stringify(value)}`
-    );
+    const expected = refusal ? handsOver(path, value) : plain(path);
+    assert.equal(Boolean(move), expected, `${path}: ${JSON.stringify(value)}`);
     if (move) assert.deepEqual(move.result, build({ path, value }));
+    if (move && refusal) refusals += 1;
   }
+  assert.ok(refusals > 30, String(refusals));
 });
 
 test('what belongs together in a profile is one question', () => {
@@ -502,7 +597,9 @@ test('an answer needs tracker evidence for exactly the names it changes', () => 
   const priority = 'work.priorityLabels';
   const labels = (value: Doc): Doc => ({ work: { labels: value } });
   const ci = (value: Doc): Doc => ({ profiles: { ci: value } });
+  const on = (tracker: string): Doc => ({ issue: { tracker } });
   const order = { work: { priorityLabels: ['P1'] } };
+  const hold = { 'work.labels.hold': LABELS.hold! };
   const standard = { [approved]: LABELS.approved! };
   const table: [Doc, Record<string, Doc>][] = [
     [
@@ -510,9 +607,10 @@ test('an answer needs tracker evidence for exactly the names it changes', () => 
       { 'root take': standard, 'root off': { [approved]: false } }
     ],
     [labels({ ready: 'go' }), { 'root take': standard }],
+    // `null` always meant the default, so only switching the label off changes anything.
     [
       labels({ approved: null }),
-      { 'root take': standard, 'root off': { [approved]: false } }
+      { 'root take': {}, 'root off': { [approved]: false } }
     ],
     // The same refusal under its current name changes nothing on the tracker.
     [labels({ ready: false }), { 'root take': {} }],
@@ -523,7 +621,47 @@ test('an answer needs tracker evidence for exactly the names it changes', () => 
     [ci(labels({ approved: 'go' })), { 'profile take': standard }],
     [order, { 'root take': { [priority]: ORDER } }],
     [ci(order), { 'profile take': { [priority]: ORDER } }],
-    [{ work: { concurrency: 2 } }, { 'root take': {} }]
+    [{ work: { concurrency: 2 } }, { 'root take': {} }],
+    // Every tracker has its own idea of what a setting does there.
+    [
+      { ...on('github'), ...ci(labels({ approved: 'AI: Approved' })) },
+      { 'profile take': {} }
+    ],
+    [
+      { ...on('gitlab'), ...ci(labels({ approved: 'AI: Approved' })) },
+      { 'profile take': standard }
+    ],
+    [{ ...on('gitlab'), ...ci(labels({ hold: 'pause' })) }, { 'profile take': {} }], // prettier-ignore
+    [
+      { ...on('local'), ...ci(labels({ hold: 'pause' })) },
+      { 'profile take': hold }
+    ],
+    [{ ...on('local'), ...ci(labels({ approved: 'go' })) }, { 'profile take': {} }], // prettier-ignore
+    [{ ...on('github'), ...ci(labels({ repo: 'a' })) }, { 'profile take': {} }], // prettier-ignore
+    [
+      { ...on('linear'), ...ci(labels({ repo: 'a' })) },
+      { 'profile take': { 'work.labels.repo': null } }
+    ],
+    // Linear ignored the order, so it goes without an answer.
+    [{ ...on('linear'), ...ci(order) }, {}],
+    // Another queue is another set of issues.
+    [
+      { ...on('github'), ...ci({ work: { tracker: 'gitlab' } }) },
+      { 'profile take': { 'work.tracker': 'github' } }
+    ],
+    [
+      { ...on('local'), ...ci({ work: { local: { dir: 'todo' } } }) },
+      { 'profile take': { 'work.local.dir': '.agents/issues' } }
+    ],
+    [
+      { ...on('github'), ...ci({ work: false }) },
+      { 'profile take': { work: true }, 'profile move': { work: false } }
+    ],
+    // A name the root still has under its former key is no change.
+    [
+      { work: { labels: { ready: 'go' } }, ...ci(labels({ approved: 'go' })) },
+      { 'root take': standard, 'profile take': {} }
+    ]
   ];
   for (const [index, verdict] of judge(
     table.map(([doc]) => ({ doc }))
