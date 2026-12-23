@@ -5,95 +5,64 @@ import { suite, test } from 'node:test';
 import { world } from './fixtures/migration.ts';
 
 suite('config changes', { concurrency: 4 }, () => {
-  test('a renamed profile setting is compared with the root before it goes', async (t) => {
+  test('a refusal in a profile can be kept, and its question says when it ends', async (t) => {
     const box = world(t);
-    const former = 'tituskirch-skills-setup';
-    const current = 'update-tituskirch-skills';
-    const profiles = { ci: { maintainRepo: { schedule: { [former]: true } } } };
-    const shown = await box.show({ profiles });
-    assert.equal(shown.questions.length, 1, shown.stdout);
-    assert.equal((await box.accepts({})).ok, false);
-    const root = { maintainRepo: { schedule: { [current]: true } } };
-    assert.equal(
-      (await box.accepts(root, { [shown.questions[0]!]: 'move' })).ok,
-      true
+    const labels = { ready: false };
+    const asked = await box.show({ profiles: { ci: { work: { labels } } } });
+    assert.match(
+      asked.stdout,
+      /labels\.ready question take ends the refusal → move: work\.labels\.approved: false; take: removed/
     );
-    assert.deepEqual((await box.show({ ...root, profiles })).questions, []);
-    assert.deepEqual(
-      (
-        await box.show({
-          grilling: false,
-          profiles: { ci: { grillWith: 'grilling' } }
-        })
-      ).questions.length,
-      1
-    );
-  });
+    const [row] = asked.questions as [number];
+    const off = { work: { labels: { approved: false } } };
+    assert.equal((await box.accepts(off, { [row]: 'move' })).ok, true);
+    assert.equal((await box.accepts({}, {})).ok, false);
 
-  test('former step names that disagree become one question that can wait', async (t) => {
-    const box = world(t);
-    const [setup, config] = [
-      'tituskirch-skills-setup',
-      'tituskirch-skills-config'
-    ];
-    const step = 'update-tituskirch-skills';
-    const held = {
-      maintainRepo: { schedule: { [setup]: true, [config]: false } }
-    };
-    const shown = await box.show(held);
-    assert.equal(shown.questions.length, 1, shown.stdout + shown.stderr);
-    const row = shown.questions[0]!;
-    assert.equal((await box.accepts(held)).ok, true);
-    for (const [choice, value] of [
-      ['take', true],
-      ['off', false]
-    ] as const)
-      assert.equal(
-        (
-          await box.accepts(
-            { maintainRepo: { schedule: { [step]: value } } },
-            { [row]: choice }
-          )
-        ).ok,
-        true,
-        choice
-      );
-    // Names that agree need no answer, also with a former interval of today's length.
-    const agreed = await box.show({
-      maintainRepo: { schedule: { [setup]: { days: 30 }, [config]: true } }
+    // A switched-off section replaces the root section, but no question that is still open there.
+    const root = { work: { cap: 2, concurrency: 3 } };
+    const whole = await box.show({
+      ...root,
+      profiles: { ci: { work: false } }
     });
-    assert.deepEqual(agreed.questions, [], agreed.stdout);
+    assert.match(
+      whole.stdout,
+      /replaces the whole root section → move: work: false/
+    );
+    const limit = whole.row('repo work.concurrency');
+    const section = whole.row('repo.profile[1] work');
+    const moved = { [section]: 'move' };
+    assert.match(
+      (await box.accepts({ work: false }, moved)).stderr,
+      /open question/
+    );
     assert.equal(
-      (await box.accepts({ maintainRepo: { schedule: { [step]: true } } })).ok,
+      (await box.accepts({ work: false }, { ...moved, [limit]: 'take' })).ok,
       true
     );
   });
 
-  test('an explicit false or null on a retired key is never redundant', async (t) => {
+  test('a profile is compared with an open refusal at the root', async (t) => {
     const box = world(t);
-    const doc = { grilling: false, grillWith: null, defaultProfile: null };
+    const doc = {
+      grillWith: false,
+      profiles: { ci: { grillWith: 'grilling' } }
+    };
     const shown = await box.show(doc);
     assert.equal(shown.questions.length, 2, shown.stdout);
-    assert.equal((await box.accepts(doc)).ok, true);
-    assert.equal((await box.accepts({ grilling: false })).ok, false);
-    const take = Object.fromEntries(
-      shown.questions.map((row) => [row, 'take'])
+    const row = shown.row('repo grillWith');
+    assert.equal(
+      (await box.accepts({ grilling: false }, { [row]: 'take' })).ok,
+      false
     );
-    assert.equal((await box.accepts({ grilling: false }, take)).ok, true);
-    const linear = { issue: { tracker: 'linear' } };
-    for (const retired of [
-      { work: { priorityLabels: false }, ...linear },
-      { work: { labels: { ready: false, approved: false } } },
-      { work: { loop: false } },
-      { work: { lock: 5 } },
-      { docs: { render: null } },
-      { profiles: null }
-    ])
-      assert.equal(
-        (await box.show(retired)).questions.length,
-        1,
-        JSON.stringify(retired)
-      );
+    assert.equal(
+      (
+        await box.accepts(
+          { grilling: false, profiles: doc.profiles },
+          { [row]: 'take' }
+        )
+      ).ok,
+      true
+    );
   });
 
   test('a former release route can become the matching stages in the same commit', async (t) => {

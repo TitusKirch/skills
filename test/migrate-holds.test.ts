@@ -60,6 +60,15 @@ suite('config holds', { concurrency: 4 }, () => {
         { work: { priorityLabels: [{ urgent: 'P0' }] } },
         'work.priorityLabels[0].urgent'
       ],
+      [
+        { agents: { 'implement-issue': { newLimit: 1 } } },
+        'agents.implement-issue.newLimit'
+      ],
+      [
+        { profiles: { ci: { agents: { roles: { review: { extra: 1 } } } } } },
+        'profile[1].agents.roles.review.extra'
+      ],
+      [{ syncTemplate: { tag: 'v1.0.0', extra: 1 } }, 'syncTemplate.extra'],
       // A retired text setting that holds a section is no setting this tool knows.
       [{ work: { admission: { limit: 3 } } }, 'work.admission.limit'],
       [
@@ -73,6 +82,15 @@ suite('config holds', { concurrency: 4 }, () => {
         `${name}\n${shown.stdout}${shown.stderr}`
       );
     }
+    const records = join(box.repo, '.tituskirch-skills.records.json');
+    for (const [history, reason] of [
+      ['{"extra":1}', /no migration rule for records\.extra/],
+      ['{"featuresOffered":7}', /records file is invalid/]
+    ] as const) {
+      writeFileSync(records, history);
+      assert.match((await box.show({ preset: 'x' })).stderr, reason);
+    }
+    rmSync(records);
     assert.match(
       (await box.show({ work: { cap: null }, preset: 'x' })).stderr,
       /does not match the schema/
@@ -117,6 +135,45 @@ suite('config holds', { concurrency: 4 }, () => {
     assert.equal((await box.accepts({}, {}, '--claims', '0')).ok, true);
   });
 
+  test('claims are read from the fetched base, and an unreadable base holds', async (t) => {
+    const box = world(t);
+    const issue = join(box.repo, '.agents/issues/0001-example.md');
+    const commit = (state: string) => {
+      mkdirSync(dirname(issue), { recursive: true });
+      writeFileSync(issue, `---\nnumber: 1\nstate: '${state}'\n---\n`);
+      box.git('add', '-A');
+      box.git('commit', '-qm', state);
+      box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    };
+    box.git('commit', '-qm', 'empty', '--allow-empty');
+    box.git('remote', 'add', 'origin', 'https://example.test/a/b');
+    const doc = { issue: { tracker: 'local' } };
+    const migrate = async (extra: object) => {
+      await box.show({ ...doc, ...extra, work: { parallel: true } });
+      return box.accepts({ ...doc, ...extra }, {}, '--claims', '0');
+    };
+    const pr = { pr: { base: 'dev' } };
+    // Nothing was fetched, so nothing is known about claims.
+    for (const extra of [pr, {}])
+      assert.match((await migrate(extra)).stderr, /cannot read issues/);
+    for (const [state, reason] of [
+      ['implementing', /active claims/],
+      ['approved', null]
+    ] as const) {
+      commit(state);
+      // The main checkout stays on another branch, without a local base branch.
+      box.git('reset', '-q', '--hard', 'HEAD~1');
+      for (const extra of [pr, {}]) {
+        const { ok, stderr } = await migrate(extra);
+        assert.equal(ok, reason === null, stderr);
+        if (reason) assert.match(stderr, reason);
+      }
+    }
+    // A base without the folder is read and has no claims.
+    box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    assert.equal((await migrate(pr)).ok, true);
+  });
+
   test('settings whose prerequisite is switched off are reported and kept', async (t) => {
     const box = world(t);
     const idle = async (doc: object) => {
@@ -153,5 +210,12 @@ suite('config holds', { concurrency: 4 }, () => {
       await idle({ pr: { base: 'dev' }, release: { promote: 'auto' } }),
       []
     );
+    const ci = {
+      verifyTiers: [{ name: 'a', paths: ['a'], verify: 'b' }],
+      verifyCi: { workflow: 'ci.yml', jobs: ['test'] }
+    };
+    assert.deepEqual(await idle(ci), []);
+    for (const off of [{ work: false }, { issue: { tracker: 'gitlab' } }])
+      assert.deepEqual(await idle({ ...ci, ...off }), ['verifyCi']);
   });
 });

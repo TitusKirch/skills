@@ -172,7 +172,7 @@ def doctor(args):
     paths = [path for view in visible.values() for path in view]
     providers = [path for path in paths if is_provider(path)]
     installed = [path for path in paths if path not in providers
-                 and (path.name == args.skill if args.skill else suite_workflow(path))]
+                 and (path.name in args.skill if args.skill else suite_workflow(path))]
     healthy = True
     inspected = {}
 
@@ -207,7 +207,7 @@ def doctor(args):
     if problems:
         print(*problems, sep="\n")
     elif not installed:
-        print(f"{args.skill or 'Skills'} missing. Install the selected release in the intended scope.")
+        print(f"{', '.join(args.skill) or 'Skills'} missing. Install the selected release in the intended scope.")
     if not healthy or problems:
         print("Repair the named scope with a compatible release or restore a complete standalone install.")
     return 2 if incomplete else int(not healthy or bool(problems) or not installed)
@@ -480,31 +480,50 @@ HASHES = {40: tree_hash, 64: content_hash}
 
 
 @lru_cache
-def client_folders(root):
-    """Every folder where the skills CLI can keep copies in one scope."""
-    patterns = [".*/skills", ".*/*/skills", ".*/*/*/skills"]
-    if root != Path.home():
-        patterns += ["skills", "agent/skills", "data/skills", "agent/subagents/*/skills"]
-    found = {path for pattern in patterns for path in root.glob(pattern)}
-    for key, value in os.environ.items():
-        if root == Path.home() and key.endswith(("_HOME", "_DIR")) and os.path.isabs(value):
-            found.update((Path(value) / "skills", *Path(value).glob("*/skills")))
-    return sorted(path for path in found if not {"plugins", ".cache", ".git"} & set(path.parts))
+def listed(folder):
+    """Names in a folder and whether each is a folder. Another user's folder is no place to update."""
+    try:
+        with os.scandir(folder) as found:
+            return {item.name: item.is_dir() for item in found}
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except OSError as error:
+        if folder.stat().st_uid != os.getuid():
+            return {}
+        raise InspectionError(f"{folder} cannot be read") from error
 
 
-def destinations(root, name):
-    return [path / name for path in client_folders(root) if present(path / name)]
+def subfolders(folder):
+    return [folder / name for name, inner in sorted(listed(folder).items()) if inner]
+
+
+def inventory(root, name):
+    """Every copy one update command would replace in this scope. Raises if one could be missed."""
+    parents = [root, root / "agent", root / "data"] if root != Path.home() else []
+    parents += [item for item in subfolders(root / "agent/subagents")] if parents else []
+    level = [item for item in subfolders(root) if item.name.startswith(".")]
+    for _ in range(3):
+        # Plugins and caches below this scope belong to others. Its own path says nothing.
+        level = [item for item in level if item.name not in ("plugins", ".cache", ".git")]
+        parents += level
+        level = [child for item in level for child in subfolders(item)]
+    if root == Path.home():
+        for key, value in os.environ.items():
+            if key.endswith(("_HOME", "_DIR")) and os.path.isabs(value):
+                parents += [Path(value), *subfolders(Path(value))]
+    folders = dict.fromkeys(parent / "skills" for parent in parents)
+    return [folder / name for folder in folders if name in listed(folder)]
 
 
 def skills_cli(entry):
-    """Return what the skills.sh CLI recorded about this copy, or None."""
+    """What the skills.sh CLI recorded about this copy, or None."""
     folder, home = entry.parent, Path.home()
     for root in folder.parents:
         file = root / "skills-lock.json"
         found = lock_entry(file, folder.name)
         if found:
             return "skills-project", root, file, found, "computedHash"
-    if folder.resolve() not in map(Path.resolve, destinations(home, folder.name)):
+    if folder.resolve() not in map(Path.resolve, inventory(home, folder.name)):
         return None
     state = os.environ.get("XDG_STATE_HOME")
     file = (Path(state) / "skills" if state else home / ".agents") / ".skill-lock.json"
@@ -512,12 +531,15 @@ def skills_cli(entry):
     return found and ("skills-global", home, file, found, "skillFolderHash")
 
 
-def unproven(kind, root, file, name, compute, expected):
+def unproven(kind, root, file, folder, compute, expected):
     """Why one update command could lose something in this scope. It replaces every copy of a name."""
-    own = root / ".agents/skills" / name
+    own = root / ".agents/skills" / folder.name
     if kind == "skills-project" and (root == Path.home() or root.resolve() not in file.resolve().parents):
         return f"{file} is shared with another scope"
-    for path in destinations(root, name):
+    copies = inventory(root, folder.name)
+    if folder.parent.resolve() not in [path.parent.resolve() for path in copies]:
+        return f"{folder} is no place the skills CLI updates in {root}"
+    for path in copies:
         real = path.resolve()
         if root.resolve() not in real.parents:
             return f"{path} leads out of {root}"
@@ -526,8 +548,8 @@ def unproven(kind, root, file, name, compute, expected):
         try:
             if compute(contents(real)).hex() != expected:
                 return f"{path} differs from its recorded hash"
-        except (InspectionError, OSError) as error:
-            return str(error)
+        except OSError:
+            return f"{path} cannot be read"
     return None
 
 
@@ -537,6 +559,11 @@ def from_suite(source, kind=None, url=None):
         return None
     short = kind == "github" and source.lower() == SOURCE
     return bool((short or SUITE_URL.fullmatch(source)) and (url is None or SUITE_URL.fullmatch(str(url))))
+
+
+def published(origin):
+    """Whether a receipt names a commit and branch of this suite's repository."""
+    return from_suite(origin.get("source")) if origin.get("ref") and origin.get("commit") else None
 
 
 def installed(kind, scope=None, source=None, ref=None, commit=None, suite=None, hold="its origin or edits cannot be proven"):
@@ -567,7 +594,7 @@ def assess(entry, copy, root):
     if found["status"] != "unknown":
         scope, _, origin = receipt(copy.parent)
         return found | {"installation": installed(
-            "managed", scope, origin.get("source"), None, origin.get("commit"), from_suite(origin.get("source")),
+            "managed", scope, origin.get("source"), origin.get("ref"), origin.get("commit"), published(origin),
             None if found["status"] == "pinned" else "edited locally")}
     record = skills_cli(entry)
     if not record:
@@ -580,7 +607,7 @@ def assess(entry, copy, root):
         observed = compute(contents(copy)).hex()
         found = notice(copy, "pinned" if observed == expected else "mismatch", observed, expected, str(file),
                        data.get("updatedAt")) | {"nextStep": None}
-        hold = unproven(kind, scope, file, entry.parent.name, compute, expected)
+        hold = unproven(kind, scope, file, entry.parent, compute, expected)
     else:
         hold = "no recorded hash"
     return found | {"installation": installed(
@@ -597,10 +624,15 @@ def freshness(args):
             copy = loaded.parent
             root = checkout_for(loaded)
             copy = root or copy
-            if copy not in assessments:
-                assessments[copy] = assess(entry, copy, root)
-        except (InspectionError, OSError, RuntimeError, ValueError):
-            assessments.setdefault(copy, notice(copy) | {"installation": installed("unknown")})
+            if root and copy in assessments:
+                continue
+            found = assess(entry, copy, root)
+        except (InspectionError, OSError, RuntimeError, ValueError) as error:
+            reason = {"hold": str(error)} if isinstance(error, InspectionError) else {}
+            found = notice(copy) | {"installation": installed("unknown", **reason)}
+        # Several aliases can load one copy. One that holds is enough.
+        if copy not in assessments or found["installation"]["hold"]:
+            assessments[copy] = found
     print(json.dumps(list(assessments.values())))
     return 0
 
@@ -681,7 +713,7 @@ def generation_issues(scope, selected):
         complete = (generation / ".complete").is_file()
         if not complete and not any(link_destination(scope / name) == generation / name for name in names):
             continue
-        for name in (name for name in names if not selected or name == selected):
+        for name in (name for name in names if not selected or name in selected):
             target = scope / name
             if not present(target):
                 yield f"{name}: missing from {scope}; reinstall {generation} or the original release."
@@ -839,14 +871,32 @@ def observe(path):
 
 
 def release_origin(paths):
-    """Address and commit of a clean suite checkout that supplied every path unchanged, or nothing."""
+    """Where a clean suite checkout got the commit that supplied every path, or nothing."""
     roots = {local_git(path, "rev-parse", "--show-toplevel") for path in paths}
     root = roots.pop()
+    if roots or not root or not from_suite(upstream(root)):
+        return {}
+    # Only a commit its upstream already has is published.
+    found = checkout_freshness(root)
+    ref = local_git(root, "for-each-ref", "--format=%(upstream:remoteref)", local_git(root, "symbolic-ref", "HEAD") or "none")
     # Ignored files are copied too, so status alone proves too little.
-    if (roots or not root or checkout_dirty(root) is not False or not from_suite(upstream(root))
+    if (found["dirty"] is not False or found["status"] not in ("current", "behind") or not ref
             or any(local_git(path, "ls-files", "--others") != "" or not local_git(path, "ls-files") for path in paths)):
         return {}
-    return {"source": upstream(root), "commit": local_git(root, "rev-parse", "--verify", "HEAD^{commit}")}
+    return {"source": upstream(root), "ref": ref.removeprefix("refs/heads/"), "commit": found["observed"]}
+
+
+def undecided(scope, changes, named):
+    """What an update would change beyond the skills it names."""
+    def ref(name):
+        copy = link_destination(scope / name)
+        origin = (copy and receipt(copy.parent) or [{}])[-1]
+        return origin["ref"] if published(origin) else None
+
+    refs = {ref(name) for name in named if present(scope / name)}
+    return {name: "has another origin" if before else "is not installed"
+            for name, (_, before, _) in changes.items()
+            if refs and name not in named and (not before or ref(name) not in refs)}
 
 
 def apply(scope, changes, scopes, workflows, selected, protected, registry):
@@ -908,8 +958,9 @@ def install(args):
     print(f"Install scope {scope}; staged releases under {releases}")
     try:
         source = release_entries(args.source)
-        selected = sorted(name for name, path in source.items() if not is_provider(path)) if args.all else [args.skill]
-        desired, selected = closure(selected, source, args.source, scopes)
+        named = sorted(source) if args.all else args.skill
+        desired, selected = closure([name for name in named if name not in source or not is_provider(source[name])],
+                                    source, args.source, scopes)
         if args.all:
             for name, path in sorted(source.items()):
                 desired.setdefault(name, path)
@@ -929,8 +980,14 @@ def install(args):
         return 1
     for name, (_, before, _) in changes.items():
         print(f"{'update' if before else 'install'} {name}")
+    open_names = undecided(scope, changes, named)
+    for name, reason in open_names.items():
+        print(f"Decide first: {name} {reason}. Add --skill {name} to include it.")
     if not changes:
         print("No changes.")
+    elif args.apply and open_names:
+        print("Plan blocked by open decisions. Nothing was changed.", file=sys.stderr)
+        return 1
     elif args.apply:
         return apply(scope, changes, scopes, workflows, selected, protected, registry)
     return 0
@@ -943,7 +1000,7 @@ def main():
     parser.add_argument("--loaded", type=scoped_path, action="append", default=[])
     parser.add_argument("--additional-scope", action="append", default=[], type=scoped_path)
     select = parser.add_mutually_exclusive_group()
-    select.add_argument("--skill", type=skill_name)
+    select.add_argument("--skill", type=skill_name, action="append", default=[])
     select.add_argument("--all", action="store_true")
     parser.add_argument("--source", type=scoped_path, action="append", default=[])
     parser.add_argument("--apply", action="store_true")

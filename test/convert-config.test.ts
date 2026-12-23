@@ -1056,7 +1056,7 @@ test('every key the resolver retires has a migration rule', (t) => {
       let at = doc;
       for (const part of path.slice(0, -1))
         at = (at[part] ??= {}) as Record<string, unknown>;
-      // A map that cannot be read is a gap, see migrate-config.
+      // A map that cannot be read is a gap, see migrate-holds.
       at[path.at(-1)!] = key === 'profiles' ? false : value;
     }
     writeFileSync(box.source, JSON.stringify(doc));
@@ -1067,12 +1067,7 @@ test('every key the resolver retires has a migration rule', (t) => {
         shown,
         /^(?:syncTemplate|featuresOffered)$/.test(key)
           ? new RegExp(`^\\d+ repo ${key} kept its owner`, 'm')
-          : typeof value === 'boolean' &&
-              /^(?:grilling|work\.resolveConflicts|work\.diagnosingBugs)$/.test(
-                key
-              )
-            ? new RegExp(`^\\d+ repo ${key} kept`, 'm')
-            : new RegExp(`^\\d+ repo ${key} (?:automatic|question) `, 'm'),
+          : new RegExp(`^\\d+ repo ${key} (?:question|joined) `, 'm'),
         key
       );
   }
@@ -1112,6 +1107,7 @@ test('settings without a loss disappear unattended in one commit and the label c
     })
   );
   box.commit();
+  execFileSync('git', ['branch', 'dev'], { cwd: box.repo });
   assert.equal(labels().status, 14);
   const shown = box.preview();
   assert.deepEqual(questions(shown), [], shown);
@@ -1525,7 +1521,11 @@ test('retiring offer history needs equal validated records and cannot retire the
   writeFileSync(box.source, JSON.stringify(current));
   assert.match(box.preview(), /syncTemplate kept its owner moves it/);
   assert.notEqual(box.submit('preview').status, 0);
+  // Equal copies are confirmed by an operator, so an unattended run leaves the key alone.
   writeFileSync(box.source, doc('0.31.0'));
+  assert.match(box.submit('preview').stderr, /changes decisions/);
+  const row = rowOf(box.preview(), 'featuresOffered');
+  writeFileSync(box.answers, JSON.stringify({ [row]: 'take' }));
   assert.match(box.submit('preview').stdout, /^Confirm:/m);
   assert.equal(readFileSync(records, 'utf8'), JSON.stringify(current));
 });

@@ -19,15 +19,11 @@ stop() {
   exit "$1"
 }
 
-case $0 in
-  */*) resolver_dir=${0%/*} ;;
-  *) resolver_dir=. ;;
-esac
+resolver_dir=.
+case $0 in */*) resolver_dir=${0%/*} ;; esac
 case ${resolver_dir##*/} in
   templates)
-    if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
-      stop 15 "missing checker. Restore the standalone skill."
-    fi
+    [ -r "$resolver_dir/check-dependencies.sh" ] || stop 15 "missing checker. Restore the standalone skill."
     sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=4 ||
       stop 15 "resolve-config validation failed."
     ;;
@@ -67,16 +63,7 @@ while :; do
     ;;
   --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
     [ -n "${2:-}" ] || usage "$1 needs a value"
-    case $1 in
-      --get) only get; key=$2 ;;
-      --repo) repo=$2 ;;
-      --revision) revision=$2 ;;
-      --remote) remote=$2 ;;
-      --target) target=$2 ;;
-      --role) role=$2 ;;
-      --provider) provider=$2 ;;
-      --expect) expect=$2 ;;
-    esac
+    if [ "$1" = --get ]; then only get; key=$2; else eval "${1#--}=\$2"; fi
     shift 2 ;;
   --single-url) single_url=true; shift ;;
   --no-remote) no_remote=true; shift ;;
@@ -133,13 +120,8 @@ else
   [ "$#" -eq 0 ] || usage "only --document or --comment-lines accepts a path"
 fi
 
-unreadable() {
-  stop 12 "cannot read the existing config."
-}
-
-revision_error() {
-  stop 1 "$1. Cannot read the revision."
-}
+unreadable() { stop 12 "cannot read the existing config."; }
+revision_error() { stop 1 "$1. Cannot read the revision."; }
 
 # Receipts catch a concurrent switch.
 conversion_stamp() (
@@ -462,11 +444,7 @@ if [ -n "$config" ]; then
         trap 'exit 1' HUP INT TERM
         project_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
       fi
-      data=$(read_yaml)
-      if [ -n "$commit" ]; then
-        rm -f "$input"
-        trap - EXIT HUP INT TERM
-      fi ;;
+      data=$(read_yaml) ;;
     *)
       json() {
         if [ -n "$commit" ]; then

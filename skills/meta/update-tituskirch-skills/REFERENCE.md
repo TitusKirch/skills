@@ -12,18 +12,18 @@ python3 "$tool" freshness "$@"
 
 - `skills-global` → `skills update <names> -g -y`.
 - `skills-project` → `skills update <names> -p -y` from `scope` in that project's worktree, as its own commit.
-- `managed` → fetch a release of the recorded source, plan `installation.py install`, repeat with `--apply`.
+- `managed` → clone the recorded `source` at its `ref`, plan `installation.py install --skill <name>` from there, repeat with `--apply`. `Decide first` names what the release adds or takes from elsewhere. Ask, then confirm each with its own `--skill`. Until then nothing is applied.
 - `linked` → `git fetch` there, then `python3 "$tool" forward` with `--loaded <entry>` for each skill to refresh. It fast-forwards the checkout and renews the links of these entries only.
 - `plugin` → the client's own updater, then a new session.
 - `manual` → replace the folder only on request.
 
-**Update without a question only entries with `suite: true` and `hold: null`.** Both together prove the origin and that nothing is lost. Everything else stays as it is and is listed with its `hold`, new catalogue entries too. Where only the evidence is missing (`manual`, no recorded origin or hash), ask before replacing the copy. One `skills update` replaces every copy of a name in its scope, so one held copy holds that name. Run `freshness` again in the worktree right before a project update.
+**Update without a question only entries with `suite: true` and `hold: null`.** List everything else with its `hold`, new catalogue entries too, and leave it. Where only the evidence is missing (`manual`, no recorded origin or hash), ask before replacing the copy. One `skills update` replaces every copy of a name in its scope, so one copy that is edited, unreadable or outside holds that name. Run `freshness` again in the worktree right before a project update.
 
-Always pass the names. Without them the command updates all sources. The version is what the recorded source and ref deliver now, usually the head of `main`. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask, and check its help for the scope flag. Verify each copy afterwards.
+Always pass the names. Without them the command updates all sources. You get what the recorded source and ref deliver now. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask. Verify each copy afterwards.
 
 ### Several repositories
 
-Take the named repositories, or every Git repository directly in a named folder. Update shared installations once. Each repository gets its own worktree and commit. Show one combined diff and group equal questions. A failure stops only its repository.
+Take the named repositories, or every Git repository directly in a named folder. Update shared installations once. Each repository gets its own worktree and commit. Group equal questions. A failure stops only its repository.
 
 ### Steps outside the config
 
@@ -116,7 +116,7 @@ Preserve Linear statuses, mappings and scope. Check automation against eligibili
 ## Reconcile & check — config exists
 
 1. Run the [config migration](#config-migration) first. Then check [records](#repository-records), schema, destinations, templates, URL, scopes and enabled integrations. Use `--explain` and `--check ACTION` on committed settings for provenance, notices and holds. Keep unrelated work moving.
-2. Report missing essentials, settings without effect and [undecided features](#features--offer-what-the-repo-has-not-decided) separately. The preview lists the settings without effect. Never rewrite them or switch on a wider permission instead. Preserve pins, explicit false, records and valid keys, also redundant ones such as a `work.tracker` equal to `issue.tracker`.
+2. Report missing essentials, settings without effect (the preview lists them) and [undecided features](#features--offer-what-the-repo-has-not-decided) separately. Never rewrite them or switch on a wider permission instead. Preserve pins, explicit false, records and valid keys, also redundant ones.
 3. Compare a deprecated `mergeDeps.verify` with root `verify`. Offer to remove it only if both are identical.
 
 **Sweep template labels.** Verify origin for the native tracker before querying. Split `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Match case-insensitively via `gh label list --repo "$qualified" --limit 1000 --json name`, `gh api --hostname "$host" "repos/$repository/labels" --paginate` or the Linear team cache. Report missing labels, templates and closest matches.
@@ -159,24 +159,24 @@ Offer removal only for reproducible intent without a known pin. Report and keep 
 
 ## Config migration
 
-[`migrate.py`](templates/migrate.py) owns the rules. They follow the content of the file, not a version. Run it from the worktree that will carry the commit, with the matching trusted schema.
+[`migrate.py`](templates/migrate.py) owns the rules. They follow its content, not a version. Run it from the worktree that will carry the commit, with the matching trusted schema.
 
 ```sh
 tool=$skill/templates/migrate.py
 python3 "$tool" preview "$schema"
 ```
 
-- `automatic` — the runtime ignores the key or the new spelling means the same. The update request covers it.
+- `automatic` — the runtime ignores the key or the new spelling means the same.
 - `question` — a limit, refusal, permission, custom name or contradiction would be lost. Choices follow in brackets.
 - `joined` — decided with the row it names.
-- `gap` — no rule and not in the schema, at any depth. The run ends. Leave that config byte for byte unchanged, name the key and go on elsewhere.
+- A gap has no rule and is not in the schema, at any depth of the config, a profile or the records file. The run ends. Leave that config unchanged, name the key and go on elsewhere.
 - `kept` — valid, or a record its [owner](#repository-records) moves first.
 - `inert` — in a personal file. Leave it private and untouched. Its limits and refusals stay questions until the operator removes them there.
 
 **Worktree.** For an update, create one from the freshly fetched base: `pr.base`, then `dev`, then the default branch. Under `maintain-repo` use its tree and leave the commit to it. Never edit the user's checkout or push without a request. A [private config](#private-project-store) keeps its own preview and confirmation.
 
 1. Write a private candidate in the same format with every `automatic` row applied. Keep questions, comments and annotations.
-2. Show the complete diff, then ask all questions together with a recommendation each. Without questions go on directly. `take` applies the printed result, `off` sets the new key to `false`, `move` writes a profile value to the root or a release route to `release.stages`. `keep`, also without an answer, leaves the key and the hold it causes. Name each lost limit.
+2. Show the complete diff, then ask all questions together with a recommendation each. Each choice prints what it writes. Name each limit or refusal `take` ends. `off` and `move` preserve it as `false` or in the project settings. `keep`, also without an answer, leaves the key and the hold it causes.
 3. Save answers as `{"<row>":"take"}` and update the candidate. Preview, confirm, replace the file in one step and read back. The tool never writes.
 
 ```sh
@@ -187,11 +187,11 @@ python3 "$tool" read-back "$schema" "$candidate" "$receipt" [--observations "$fa
 
 4. Run the repository's check and commit once. The resolver reads the committed file, so the old holds last until the commit reaches the branch being worked on. Say so.
 
-**Running work.** Live work locks of the clone hold the write. Pass `--run <id>` for locks the calling run holds itself. Other clones show only through their claims. Count the open issues in the implementing, reviewing and refining states, under the label names of the old config and over all pages, and add `--claims <count>` to preview and confirm. Any claim, or a failed read, holds the write. The tool reads committed local issues itself.
+**Running work.** Live work locks of the clone hold the write. Pass `--run <id>` for locks the calling run holds itself. Other clones show only through their claims. Count the open issues in the implementing, reviewing and refining states, under the label names of the old config and over all pages, and add `--claims <count>` to preview and confirm. Any claim, or a failed read, holds the write. The tool reads local issues itself, also on the last fetched base.
 
 **Labels.** Only taking a custom lifecycle label or another priority order needs the tracker. For **Tracker mapping preview** in `implement-issue` run `python3 -I "$tool" --mapping-revision "$old_sha"` as `current` and `--mapping-candidate "$absolute_candidate"` as `proposed`. After the commit use `--mapping-read-back "$new_sha"`. Relabel item by item on confirmation and read back. Then pass private observations: `scope`, `revision`, `complete: true` and `mappings` with each changed key and its observed value. Priorities are urgent, high, medium and low, bare or as `priority: high`, and native on Linear.
 
-**Interrupted or drifted.** Compare the file with the original and the candidate. Preview again if it is still the original. On any other state keep both copies and reconcile. To roll back, restore the previous commit and compatible skills together.
+**Interrupted or drifted.** Preview again if the file is still the original. Otherwise keep both copies and reconcile. To roll back, restore the previous commit and compatible skills together.
 
 ## Conversion
 
@@ -351,7 +351,7 @@ A key set in the project document, including `false`, is decided and stays out o
 - `mergeDeps.merge` needs a bot opening requests. `mergeDeps.zeroMinorIsMajor` needs a `"grouped"` or `"all"` merge ceiling.
 - `maintainRepo.schedule` needs an enabled `maintainRepo`.
 - `verifyCi` needs GitHub worktree PRs, equivalent exact-head CI and declared tiers.
-- `work.*` needs the work loop. `work.refine.append` needs enabled `work` and a Linear or local `work.tracker` or `issue.tracker`. GitHub and GitLab have no append, and `work.refine.replaceBody` is a separate, wider permission.
+- `work.*` needs the work loop. `work.refine.append` needs enabled `work` and a Linear or local `work.tracker` or `issue.tracker`. GitHub and GitLab have no append. `work.refine.replaceBody` is wider.
 - `triageInbox.comment` needs an enabled inbox and a tracker to post to, `work.tracker` then `issue.tracker`.
 - `superviseRepo.closeAccepted` needs a tracker that can close and enabled `work`, `superviseRepo` and `superviseRepo.review`.
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -13,6 +14,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -20,7 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { boundByPermissions, ROOT } from './helpers.ts';
 import { finish } from './fixtures/finish.ts';
 
 const tool = join(
@@ -34,6 +36,7 @@ interface Assessment {
   installation: {
     type: string;
     source: string | null;
+    ref: string | null;
     commit: string | null;
     suite: boolean | null;
     hold: string | null;
@@ -52,12 +55,12 @@ function skill(scope: string, name = 'mine') {
   return path;
 }
 
-function world(t: TestContext) {
+function world(t: TestContext, nest = '') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'update-')));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  const home = join(root, 'home');
-  const project = join(root, 'project');
-  mkdirSync(home);
+  const home = join(root, nest, 'home');
+  const project = join(root, nest, 'project');
+  mkdirSync(home, { recursive: true });
   mkdirSync(project);
   // Nothing of the machine: no Git identity, signing, hooks or client folders.
   const env = {
@@ -69,8 +72,14 @@ function world(t: TestContext) {
     GIT_COMMITTER_NAME: 'Fixture',
     GIT_COMMITTER_EMAIL: 'fixture@example.test'
   };
+  // Root would read a folder that is closed to its owner.
+  const [command = 'python3', ...bound] = boundByPermissions() ?? [];
   const call = (...args: string[]) =>
-    finish('python3', [tool, ...args], { env });
+    finish(
+      command,
+      [...bound, ...(bound.length ? ['python3'] : []), tool, ...args],
+      { env }
+    );
   const git = (dir: string, ...args: string[]) => {
     const result = spawnSync('git', ['-C', dir, ...args], {
       encoding: 'utf8',
@@ -131,76 +140,176 @@ function contentHash(path: string) {
 }
 
 suite('installed copies', { concurrency: 4 }, () => {
-  test('one edited or unverified copy holds every copy the same command would replace', async (t) => {
-    const { project, free, lock } = world(t);
-    const claude = skill(join(project, '.claude/skills'));
-    const cursor = join(project, '.cursor/skills/mine');
-    const nested = join(project, '.config/client/skills/mine');
-    for (const copy of [cursor, nested])
-      cpSync(claude, copy, { recursive: true });
-    const file = join(project, 'skills-lock.json');
-    const computedHash = contentHash(claude);
-    lock(file, 'mine', { ...github, computedHash });
-    assert.deepEqual(await free(claude, cursor), [true, true]);
-
-    // Interpreter caches are nobody's edit.
-    write(join(nested, 'templates/__pycache__/tool.pyc'), 'cache');
-    assert.deepEqual(await free(cursor), [true]);
-    write(join(nested, 'SKILL.md'), 'edited');
-    assert.deepEqual(await free(claude, cursor), [false, false]);
-    cpSync(claude, nested, { recursive: true });
-    write(join(claude, 'notes.md'), 'mine');
-    // Even when only the clean copy is loaded.
-    assert.deepEqual(await free(cursor), [false]);
-    rmSync(join(claude, 'notes.md'));
-
-    lock(file, 'mine', github);
-    assert.deepEqual(await free(claude, cursor), [false, false]);
-  });
-
-  test('a project update stays inside the project and follows only links to its own copy', async (t) => {
-    const { root, project, free, lock } = world(t);
-    const canonical = skill(join(project, '.agents/skills'));
-    const file = join(project, 'skills-lock.json');
-    const recorded = { ...github, computedHash: contentHash(canonical) };
-    lock(file, 'mine', recorded);
-    const alias = join(project, '.claude/skills/mine');
-    mkdirSync(dirname(alias), { recursive: true });
-    symlinkSync('../../.agents/skills/mine', alias);
-    assert.deepEqual(await free(alias), [true]);
-
-    const outside = join(root, 'outside/skills/mine');
-    cpSync(canonical, outside, { recursive: true });
-    rmSync(alias);
-    symlinkSync(outside, alias);
-    assert.deepEqual(await free(alias), [false]);
-    assert.deepEqual(await free(canonical), [false]);
-
-    // A link to another skill of the project carries that skill's contents.
-    rmSync(alias);
-    symlinkSync(skill(join(project, '.agents/skills'), 'other'), alias);
-    assert.deepEqual(await free(alias), [false]);
-
-    // The client folder itself can lead outside, and so can the lock file.
-    rmSync(dirname(alias), { recursive: true });
-    symlinkSync(dirname(outside), dirname(alias));
-    assert.deepEqual(await free(alias, canonical), [false, false]);
-    rmSync(dirname(alias));
-    assert.deepEqual(await free(canonical), [true]);
-    cpSync(file, join(root, 'lock.json'));
-    rmSync(file);
-    symlinkSync(join(root, 'lock.json'), file);
-    assert.deepEqual(await free(canonical), [false]);
-    rmSync(file);
-    lock(file, 'mine', recorded);
-
-    // A linked canonical copy would be replaced by a folder.
-    rmSync(canonical, { recursive: true });
-    const kept = join(project, 'vendor/skills/mine');
-    cpSync(outside, kept, { recursive: true });
-    symlinkSync(kept, canonical);
-    assert.deepEqual(await free(canonical), [false]);
-  });
+  // Two plain copies of one skill, recorded in the lock of their scope. Each
+  // state changes that, and every copy has to be free or hold for its reason.
+  interface Place {
+    scope: string;
+    outside: string;
+    own: string;
+    client: string;
+    lock: string;
+  }
+  const alias = (path: string, target: string) => {
+    rmSync(path, { force: true, recursive: true });
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(target, path);
+  };
+  const move = (from: string, to: string) => {
+    mkdirSync(dirname(to), { recursive: true });
+    renameSync(from, to);
+    symlinkSync(to, from);
+  };
+  const nested = (at: Place) => {
+    const path = join(at.scope, '.config/client/skills/mine');
+    cpSync(at.own, path, { recursive: true });
+    return path;
+  };
+  const states: Array<
+    [string, RegExp | null, (at: Place) => string[] | void, 'project'?]
+  > = [
+    ['clean copies', null, () => {}],
+    [
+      'an interpreter cache',
+      null,
+      (at) => write(join(at.client, 'templates/__pycache__/a.pyc'), 'cache')
+    ],
+    [
+      'a link to the own copy',
+      null,
+      (at) => alias(at.client, '../../.agents/skills/mine')
+    ],
+    [
+      'an edited copy',
+      /client\/skills\/mine differs/,
+      (at) => write(join(nested(at), 'SKILL.md'), 'edited')
+    ],
+    [
+      'an edited copy of a client that is not loaded',
+      /\.claude\/skills\/mine differs/,
+      (at) => {
+        write(join(at.client, 'notes.md'), 'mine');
+        return [at.own];
+      }
+    ],
+    [
+      'a folder that cannot be read',
+      /\.closed cannot be read/,
+      (at) => {
+        mkdirSync(join(at.scope, '.closed'));
+        chmodSync(join(at.scope, '.closed'), 0o000);
+      }
+    ],
+    [
+      'a file that cannot be read',
+      /(cannot be read|cannot be proven)/,
+      (at) => chmodSync(join(at.client, 'SKILL.md'), 0o000)
+    ],
+    [
+      'a copy outside the scope',
+      /leads out/,
+      (at) => move(at.client, join(at.outside, 'skills/mine'))
+    ],
+    [
+      'a client folder outside the scope',
+      /leads out/,
+      (at) => move(dirname(at.client), join(at.outside, 'skills'))
+    ],
+    [
+      'a link to another skill',
+      /would replace|differs/,
+      (at) => alias(at.client, skill(dirname(at.own), 'other'))
+    ],
+    [
+      'a linked own copy',
+      /would replace/,
+      (at) => move(at.own, join(at.scope, 'vendor/skills/mine'))
+    ],
+    [
+      'a lock file outside the scope',
+      /shared with another scope/,
+      (at) => move(at.lock, join(at.outside, 'lock.json')),
+      'project'
+    ],
+    [
+      'a copy the CLI does not know',
+      /no place/,
+      (at) => {
+        const path = join(at.scope, 'vendor/skills/mine');
+        cpSync(at.own, path, { recursive: true });
+        rmSync(at.own, { recursive: true });
+        rmSync(at.client, { recursive: true });
+        return [path];
+      },
+      'project'
+    ],
+    [
+      'no recorded hash',
+      /no recorded hash/,
+      (at) => write(at.lock, JSON.stringify({ skills: { mine: github } }))
+    ],
+    [
+      'an unreadable hash',
+      /no recorded hash/,
+      (at) =>
+        write(
+          at.lock,
+          JSON.stringify({
+            skills: {
+              mine: { ...github, computedHash: 'abc', skillFolderHash: 7 }
+            }
+          })
+        )
+    ]
+  ];
+  for (const nest of ['', 'plugins/.cache/.git'])
+    test(`one held copy holds every copy the same command would replace, below /${nest}`, async (t) => {
+      const cases = (['project', 'home'] as const).flatMap((kind) =>
+        states
+          .filter(([, , , only]) => !only || only === kind)
+          .map((state) => ({ kind, state }))
+      );
+      const wrong: string[] = [];
+      const probe = async () => {
+        for (let next = cases.pop(); next; next = cases.pop()) {
+          const [name, reason, change] = next.state;
+          if (/cannot be read/.test(name) && boundByPermissions() === null)
+            continue;
+          const { root, inspect, lock, ...scopes } = world(t, nest);
+          const scope = scopes[next.kind];
+          const own = skill(join(scope, '.agents/skills'));
+          const client = join(scope, '.claude/skills/mine');
+          cpSync(own, client, { recursive: true });
+          const file = join(
+            scope,
+            next.kind === 'project'
+              ? 'skills-lock.json'
+              : '.agents/.skill-lock.json'
+          );
+          const hash = contentHash(own);
+          lock(file, 'mine', {
+            ...github,
+            computedHash: hash,
+            skillFolderHash: hash
+          });
+          const loaded = change({
+            scope,
+            own,
+            client,
+            lock: file,
+            outside: join(root, 'outside')
+          }) ?? [own, client];
+          for (const { installation, copy } of await inspect(...loaded)) {
+            const { hold } = installation;
+            if (reason ? !reason.test(hold ?? '') : hold !== null)
+              wrong.push(`${next.kind}, ${name}: ${copy} → ${hold}`);
+          }
+          const closed = join(scope, '.closed');
+          if (existsSync(closed)) chmodSync(closed, 0o700);
+        }
+      };
+      await Promise.all([probe(), probe(), probe()]);
+      assert.deepEqual(wrong, []);
+    });
 
   test('only the repository on github.com counts as the source of this suite', async (t) => {
     const { root, project, git, free, call, lock, checkout } = world(t);
@@ -288,12 +397,6 @@ suite('installed copies', { concurrency: 4 }, () => {
       assert.deepEqual(await free(copy), [false]);
       skill(join(home, '.agents/skills'));
     }
-    // An unreadable digest proves neither a match nor an edit.
-    for (const skillFolderHash of ['', 'abc', 7]) {
-      lock(file, 'mine', { ...github, skillFolderHash });
-      assert.equal((await inspect(copy))[0]!.status, 'unknown');
-      assert.deepEqual(await free(copy), [false]);
-    }
   });
 
   test('a managed release records a verified origin or stays a question', async (t) => {
@@ -329,7 +432,20 @@ suite('installed copies', { concurrency: 4 }, () => {
     const release = join(repository, 'skills/work');
     const proven = await install(release, join(root, 'proven'), 'workflow');
     assert.deepEqual(await free(proven), [true]);
-    assert.equal((await inspect(proven))[0]!.installation.commit, head);
+    const { commit, ref } = (await inspect(proven))[0]!.installation;
+    assert.deepEqual({ commit, ref }, { commit: head, ref: 'dev' });
+
+    // Nobody else has a commit that was never pushed.
+    write(
+      join(release, 'workflow/SKILL.md'),
+      '---\nname: workflow\n---\nMine\n'
+    );
+    git(repository, 'commit', '-qam', 'local');
+    git(repository, 'branch', '-qf', 'published', head);
+    git(repository, 'update-ref', 'refs/remotes/origin/dev', 'published');
+    const local = await install(release, join(root, 'local'), 'workflow');
+    assert.deepEqual(await free(local), [false]);
+    git(repository, 'reset', '-q', '--hard', head);
 
     // A changed checkout is no longer the release its commit names.
     write(join(repository, 'draft.md'), 'mine');
@@ -348,6 +464,80 @@ suite('installed copies', { concurrency: 4 }, () => {
     git(repository, 'remote', 'set-url', 'origin', 'https://git.example/a/b');
     const foreign = await install(release, join(root, 'foreign'), 'workflow');
     assert.deepEqual(await free(foreign), [false]);
+  });
+
+  test('a managed update asks before it reaches beyond the named skill', async (t) => {
+    const { root, git, call, inspect, checkout } = world(t);
+    const repository = join(root, 'checkout');
+    checkout(repository, 'https://github.com/TitusKirch/skills.git');
+    const release = join(repository, 'skills/work');
+    const scope = join(root, 'scope');
+    const install = (...names: string[]) =>
+      call(
+        'install',
+        '--source',
+        release,
+        '--scope',
+        scope,
+        '--apply',
+        ...names.flatMap((name) => ['--skill', name])
+      );
+    const publish = (text: string) => {
+      for (const name of ['workflow', 'helper'])
+        write(
+          join(release, name, 'SKILL.md'),
+          `---\nname: ${name}\n---\n${text}\n`
+        );
+      write(join(release, 'helper/dependencies.tsv'), 'skill\thelper\n');
+      write(
+        join(release, 'workflow/dependencies.tsv'),
+        'skill\tworkflow\nrequired\thelper\n'
+      );
+      git(repository, 'add', '-A');
+      git(repository, 'commit', '-qm', text);
+      git(repository, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+      return git(repository, 'rev-parse', 'HEAD');
+    };
+    const commits = async (...names: string[]) =>
+      (await inspect(...names.map((name) => join(scope, name)))).map(
+        ({ installation }) => installation.commit
+      );
+    assert.equal((await install('workflow')).status, 0);
+    const [first] = await commits('workflow');
+
+    const second = publish('second');
+    const refused = await install('workflow');
+    assert.equal(refused.status, 1, refused.stdout);
+    assert.match(refused.stdout, /helper is not installed/);
+    assert.deepEqual(readdirSync(scope), ['workflow']);
+    assert.deepEqual(await commits('workflow'), [first]);
+    assert.equal((await install('workflow', 'helper')).status, 0);
+    assert.deepEqual(await commits('workflow', 'helper'), [second, second]);
+
+    // Both came from here, so the next release may carry both.
+    const third = publish('third');
+    assert.equal((await install('workflow')).status, 0);
+    assert.deepEqual(await commits('workflow', 'helper'), [third, third]);
+
+    // A helper from elsewhere is a decision of its own.
+    const bundle = join(root, 'bundle');
+    skill(bundle, 'helper');
+    const own = await call(
+      'install',
+      '--source',
+      bundle,
+      '--scope',
+      scope,
+      '--apply',
+      '--skill',
+      'helper'
+    );
+    assert.equal(own.status, 0, own.stderr);
+    publish('fourth');
+    const kept = await install('workflow');
+    assert.equal(kept.status, 1, kept.stdout);
+    assert.match(kept.stdout, /helper has another origin/);
+    assert.deepEqual(await commits('workflow', 'helper'), [third, null]);
   });
 
   test('a linked checkout moves forward without linking anything that was not selected', async (t) => {
