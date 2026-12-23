@@ -11,7 +11,9 @@ Partly supersedes [ADR-0065](/adr/0065-separate-project-decisions-from-worker-se
 
 ## Context
 
-Workers in other terminals gave the coordinator no trustworthy parent, no structured result and no signal when they finished. The skills rebuilt all three from terminal addresses, screen text and short waits, and each client needed its own repairs. T3 Code records who started whom, stores messages and wakes the parent. We checked that behaviour live with version 0.1.17.
+Workers in other terminals gave the coordinator no trustworthy parent, no structured result and no signal when they finished. The skills rebuilt all three from terminal addresses, screen text and short waits, and each client needed its own repairs. T3 Code records who started whom, stores messages and wakes the parent.
+
+We checked T3 Code 0.1.17 with real Claude and Codex workers. Nested starts work, but only in the coordinator's own project. A child can work in another clone without loading its instructions. Scheduled wakes survive Stop and cancellation. Cancelling ends every command of a Claude worker, but not of a Codex worker. Login state alone proves no billing route, and nobody tested an untrusted launch directory. Codex logs move to an archive. A coordinator can stay in its turn when scheduling fails. We accept without a test that a server restart may lose wakes.
 
 ## Decision
 

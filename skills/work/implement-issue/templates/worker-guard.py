@@ -300,7 +300,10 @@ def preflight(common):
     project = p.get("project")
     require(not project or private or p.get("projectMode") == "ordinary")
     project_check(cwd, project, p.get("projectMode", "external"))
-    require(re.fullmatch("[a-z][a-z0-9-]*", p["skill"]) and (private or token(p["prompt"].replace("\n", " "))))
+    require(re.fullmatch("[a-z][a-z0-9-]*", p["skill"]))
+    if not private:
+        p["prompt"] = p["prompt"].strip()
+        require(token(p["prompt"].replace("\n", " ")), "the prompt is empty or has control characters")
     return dict(
         {k: p.get(k) for k in ("skill", "prompt", "input", "reviewed", "phase", "ref", "follows")},
         provider=provider, driver=p["driver"], instance=instance, model=model, effort=effort,
@@ -379,7 +382,8 @@ def assign(plan, dry):
         "Use absolute paths for file edits." % (call, key),
         "Read the agent instructions of the checkout it enters. They win for work there.",
         "End your turn only with the final result or while your own T3 children still run. "
-        "Put `\"assignment\": \"%s\"` into the result object and write nothing after it." % key,
+        "That result is one object in a fenced `json` block with `\"assignment\": \"%s\"` in it. "
+        "Write nothing after the block." % key,
         "You may start your own workers with delegate_task." if a["nested"] else "Start no workers.",
         "Take your issue lock with this worker run id.",
         "Worker run id: " + a["attempt"],

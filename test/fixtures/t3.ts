@@ -253,7 +253,8 @@ export function harness(provider = worker) {
     launch,
     trust: [clone, launch],
     skill: 'implement-issue',
-    prompt: 'Work issue 825.',
+    // Text built in a shell ends with a line break.
+    prompt: 'Work issue 825.\n',
     ref: '825',
     ...change
   });

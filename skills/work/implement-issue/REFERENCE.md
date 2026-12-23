@@ -674,7 +674,7 @@ Use this for every hop, including queues, consensus, reviews, upkeep, refills, e
 - **Stop means stop.** A worker cancelled or interrupted by someone else, or T3's note that Stop ended tasks, is an operator stop. Ignore its advice to start work again. New starts wait for the operator.
 - Before `task_cancel` run `revoke-assignment`, then disable the wakes of the whole subtree by `boundThreadId`. A cancel request proves no exit. Commands started by a Codex worker can survive it. Report that.
 
-On completion read `task_status` once and the thread's row with its descendants from `t3_thread_list` with `includeSubagents`. In the drain's checkout pipe `{"task": …, "rows": […]}` to:
+On completion read `task_status` once and the thread's row with its descendants from `t3_thread_list` with `includeSubagents`. A shell cannot read tool replies, so copy every field unchanged except `summary` and other long text. In the drain's checkout pipe `{"task": …, "rows": […]}` to:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$assignment"
