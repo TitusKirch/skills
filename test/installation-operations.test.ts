@@ -112,6 +112,7 @@ function inspectFreshness(loaded: string[], env: NodeJS.ProcessEnv) {
       ref: string | null;
       commit: string | null;
       suite: boolean | null;
+      hold: string | null;
     };
   }>;
   assert.equal(assessments.length, 1);
@@ -207,7 +208,7 @@ test('freshness distinguishes dirty, ahead, behind, diverged and missing trackin
   assert.equal(commands.filter((cmd) => cmd.includes(' status ')).length, 1);
   assert.ok(
     commands.every((cmd) =>
-      /core\.fsmonitor=false (?:--config-env=filter\.[^ ]+ )*(rev-parse|cat-file|config|ls-files|check-attr|status|reflog|rev-list|symbolic-ref|for-each-ref) /.test(
+      /core\.fsmonitor=false (?:--config-env=filter\.[^ ]+ )*(rev-parse|cat-file|config|ls-files|check-attr|status|reflog|rev-list|symbolic-ref|for-each-ref|remote get-url) /.test(
         cmd
       )
     )
@@ -302,6 +303,7 @@ test('freshness tells the installation types apart and singles out this suite', 
   const globalLock = join(home, '.agents/.skill-lock.json');
   lock(globalLock, 'mine', {
     source: 'TitusKirch/skills',
+    sourceType: 'github',
     skillFolderHash: git(join(root, 'trees'), 'write-tree'),
     ref: 'v1.0.0',
     commit: 'abc'
@@ -317,13 +319,17 @@ test('freshness tells the installation types apart and singles out this suite', 
     source: 'TitusKirch/skills',
     ref: 'v1.0.0',
     commit: 'abc',
-    suite: true
+    suite: true,
+    hold: null
   });
   write(join(mine, 'SKILL.md'), 'edited');
   assert.equal(inspect(mine).status, 'mismatch');
 
   const foreign = skill(globals, 'foreign');
-  lock(globalLock, 'foreign', { source: 'octo/skills' });
+  lock(globalLock, 'foreign', {
+    source: 'octo/skills',
+    sourceType: 'github'
+  });
   assert.equal(inspect(foreign).installation.suite, false);
 
   // The same name in a project belongs to the project's own lock.
@@ -419,7 +425,7 @@ test('a linked checkout is only fast-forwarded when nothing of its own is at sta
   assert.equal(at(), own);
 
   git(repository, 'reset', '-q', '--hard', head);
-  forward(0, /Fast-forwarded/);
+  forward(0, /is current at/);
   assert.equal(at(), next);
   assert.equal(git(repository, 'branch', '--show-current'), 'dev');
 });

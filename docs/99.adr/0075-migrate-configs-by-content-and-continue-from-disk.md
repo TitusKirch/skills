@@ -5,7 +5,7 @@ status: 'accepted'
 date: '2026-12-23'
 ---
 
-# ADR-0074 — Migrate configs by content and continue from disk
+# ADR-0075 — Migrate configs by content and continue from disk
 
 ## Context
 
@@ -15,7 +15,9 @@ Skills and the config of a repository change together, but only the skills were 
 
 `update-tituskirch-skills` updates itself first, at most once per run. It checks the new copy, reads its `SKILL.md` and the named reference parts from disk, and continues with those and the new scripts. If that fails, or the client needs a restart, it stops before any other change and asks for a new session.
 
-Migration rules look at the content of the config. Each retired key is either changed automatically because nothing is lost, asked about because something is, or reported as a gap that leaves the file unchanged. A test compares the rules with the keys the resolver retires. [#855](https://github.com/TitusKirch/skills/issues/855)
+Migration rules look at the content of the config. Each retired key is either changed automatically because nothing is lost, asked about because something is, or reported as a gap that leaves the file unchanged. A test compares the rules with the keys the resolver retires.
+
+Both the config and the installations follow one closed list of what may be written without a question. For a config, that is a retired key with exactly the values its rule names. For an installation, it is a copy with a proven origin and no local edits, in every place one update command would replace. Anything else stays as it is and is reported or asked about. [#855](https://github.com/TitusKirch/skills/issues/855)
 
 ## Consequences
 

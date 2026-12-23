@@ -998,12 +998,20 @@ function migration(t: TestContext) {
       action,
       candidate,
       ...(receipt ? [receipt] : []),
+      '--claims',
+      '0',
       ...(existsSync(answers) ? ['--answers', answers] : []),
       ...(existsSync(observations) ? ['--observations', observations] : [])
     );
+  // The machine running this may have no Git identity, or one that signs.
   const commit = () => {
-    execFileSync('git', ['add', '-A'], { cwd: box.repo });
-    execFileSync('git', ['commit', '-qm', 'config'], { cwd: box.repo });
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: box.repo });
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
+    git('config', 'commit.gpgsign', 'false');
+    git('add', '-A');
+    git('commit', '-qm', 'config');
   };
   return {
     ...box,
@@ -1047,7 +1055,8 @@ test('every key the resolver retires has a migration rule', (t) => {
       let at = doc;
       for (const part of path.slice(0, -1))
         at = (at[part] ??= {}) as Record<string, unknown>;
-      at[path.at(-1)!] = value;
+      // A map that cannot be read is a gap, see migrate-config.
+      at[path.at(-1)!] = key === 'profiles' ? false : value;
     }
     writeFileSync(box.source, JSON.stringify(doc));
     const shown = box.preview();
@@ -1202,8 +1211,12 @@ test('a native append permission is reported without effect only where the track
     writeFileSync(
       box.source,
       JSON.stringify({
-        issue: { tracker },
-        work: { refine: { append: true } }
+        issue: { tracker, linear: { team: 'ENG' } },
+        work: {
+          refine: { append: true },
+          labels: { repo: 'repo: example' },
+          linear: { statuses: ['Todo'] }
+        }
       })
     );
     const shown = box.preview();
@@ -1303,8 +1316,6 @@ test('migration binds consent to answers, drained leases, observed relabelling, 
     scope: 'private-sentinel',
     revision: 'v1',
     complete: true,
-    drained: true,
-    leases: [] as string[],
     mappings: {
       'work.labels.implementing': 'ai: implementing',
       'work.priorityLabels': ['urgent', 'high', 'medium', 'low']
@@ -1315,11 +1326,7 @@ test('migration binds consent to answers, drained leases, observed relabelling, 
       box.observations,
       JSON.stringify({ ...evidence, ...changes })
     );
-  for (const bad of [
-    { complete: false },
-    { mappings: {} },
-    { leases: ['private-sentinel'] }
-  ]) {
+  for (const bad of [{ complete: false }, { mappings: {} }]) {
     observe(bad);
     const held = box.submit('preview');
     assert.notEqual(held.status, 0);

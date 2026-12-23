@@ -227,171 +227,171 @@ read_yaml() {
   comments=false diagnostics=3
   if [ "$mode" = comment-lines ]; then comments=true diagnostics=1; fi
   result=$(jq -Rsc --argjson comments "$comments" '
-    def has_comment: test("(^|[ \t])#");
-    def mark($at; $tail):
-      if $comments and ($tail | has_comment) then
-        . as $value | $at.line | debug | $value
-      else . end;
-    def fail($line; $column; $reason):
-      error({$line, $column, $reason});
-    def bad($at; $reason): fail($at.line; $at.indent + 1; $reason);
-    def space: sub("^[ \t]+"; "");
-    def uncomment: sub("(^|[ \t]+)#.*$"; "") | sub("[ \t]+$"; "");
-    def single: "\u0027(?:[^\u0027]|\u0027\u0027)*\u0027";
-    def double: "\"(?:[^\"\\\\]|\\\\.)*\"";
-    def quoted: double + "|" + single;
-    def trailing: "(?:[ \t]+#.*)?[ \t]*$";
-    def is_quoted: test("^[\"\u0027]");
+  def has_comment: test("(^|[ \t])#");
+  def mark($at; $tail):
+    if $comments and ($tail | has_comment) then
+      . as $value | $at.line | debug | $value
+    else . end;
+  def fail($line; $column; $reason):
+    error({$line, $column, $reason});
+  def bad($at; $reason): fail($at.line; $at.indent + 1; $reason);
+  def space: sub("^[ \t]+"; "");
+  def uncomment: sub("(^|[ \t]+)#.*$"; "") | sub("[ \t]+$"; "");
+  def single: "\u0027(?:[^\u0027]|\u0027\u0027)*\u0027";
+  def double: "\"(?:[^\"\\\\]|\\\\.)*\"";
+  def quoted: double + "|" + single;
+  def trailing: "(?:[ \t]+#.*)?[ \t]*$";
+  def is_quoted: test("^[\"\u0027]");
 
-    def hex: ascii_downcase | explode | reduce .[] as $c (0;
-      . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end));
-    def unescape($at):
-      if length > 2 then
-        (.[2:] | hex) as $cp
-        | if $cp <= 1114111 and ($cp < 55296 or $cp > 57343) then [$cp] | implode
-          else bad($at; "invalid Unicode escape") end
-      else
-        ({
-          "0":"\u0000", "a":"\u0007", "b":"\b", "t":"\t", "\t":"\t", "n":"\n",
-          "v":"\u000b", "f":"\f", "r":"\r", "e":"\u001b", " ":" ", "\"":"\"",
-          "/":"/", "\\":"\\", "N":"\u0085", "_":"\u00a0", "L":"\u2028", "P":"\u2029"
-        }[.[1:]] // bad($at; "unsupported double-quoted escape"))
-      end;
-    def decode($at):
-      if startswith("\u0027") then .[1:-1] | gsub("\u0027\u0027"; "\u0027")
-      else .[1:-1]
-        | [scan("[^\\\\]+|\\\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)")
-          | if startswith("\\") then unescape($at) else . end] | join("")
-      end;
+  def hex: ascii_downcase | explode | reduce .[] as $c (0;
+    . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end));
+  def unescape($at):
+    if length > 2 then
+      (.[2:] | hex) as $cp
+      | if $cp <= 1114111 and ($cp < 55296 or $cp > 57343) then [$cp] | implode
+        else bad($at; "invalid Unicode escape") end
+    else
+      ({
+        "0":"\u0000", "a":"\u0007", "b":"\b", "t":"\t", "\t":"\t", "n":"\n",
+        "v":"\u000b", "f":"\f", "r":"\r", "e":"\u001b", " ":" ", "\"":"\"",
+        "/":"/", "\\":"\\", "N":"\u0085", "_":"\u00a0", "L":"\u2028", "P":"\u2029"
+      }[.[1:]] // bad($at; "unsupported double-quoted escape"))
+    end;
+  def decode($at):
+    if startswith("\u0027") then .[1:-1] | gsub("\u0027\u0027"; "\u0027")
+    else .[1:-1]
+      | [scan("[^\\\\]+|\\\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)")
+        | if startswith("\\") then unescape($at) else . end] | join("")
+    end;
 
-    def plain($at):
-      {"&":"anchor", "*":"alias", "!":"tag", "|":"block scalar", ">":"block scalar", "%":"directive"}[.[:1]] as $error
-      | if . == "" then bad($at; "implicit empty value")
-      elif $error then bad($at; $error)
-      elif test("^(?:[?:-](?:[ \t]|$)|[,@\u0060\\[\\]{}])|:(?:[ \t]|$)") then
-        bad($at; "unsupported plain scalar")
-      elif IN("true","false","null") then fromjson
-      elif test("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$") then
-        tonumber | if isfinite then . else bad($at; "non-finite number") end
-      elif test("^[+-]?\\.(?:inf|nan)$"; "i") then bad($at; "non-finite number")
-      elif test("^(?:y|yes|n|no|on|off|true|false|null|~|=|<<)$"; "i")
-        or test("^[+-]?(?:0x[0-9a-f_]*[0-9a-f][0-9a-f_]*|0o[0-7]+|0b[01_]*[01][01_]*|[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\\.[0-9_]*)?|(?:[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)(?:e[+-]?[0-9]+)?)$"; "i")
-        or test("^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:$|[Tt \t])")
-        then bad($at; "ambiguous plain scalar; quote it or use canonical spelling")
-      else .
-      end;
+  def plain($at):
+    {"&":"anchor", "*":"alias", "!":"tag", "|":"block scalar", ">":"block scalar", "%":"directive"}[.[:1]] as $error
+    | if . == "" then bad($at; "implicit empty value")
+    elif $error then bad($at; $error)
+    elif test("^(?:[?:-](?:[ \t]|$)|[,@\u0060\\[\\]{}])|:(?:[ \t]|$)") then
+      bad($at; "unsupported plain scalar")
+    elif IN("true","false","null") then fromjson
+    elif test("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$") then
+      tonumber | if isfinite then . else bad($at; "non-finite number") end
+    elif test("^[+-]?\\.(?:inf|nan)$"; "i") then bad($at; "non-finite number")
+    elif test("^(?:y|yes|n|no|on|off|true|false|null|~|=|<<)$"; "i")
+      or test("^[+-]?(?:0x[0-9a-f_]*[0-9a-f][0-9a-f_]*|0o[0-7]+|0b[01_]*[01][01_]*|[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\\.[0-9_]*)?|(?:[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)(?:e[+-]?[0-9]+)?)$"; "i")
+      or test("^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:$|[Tt \t])")
+      then bad($at; "ambiguous plain scalar; quote it or use canonical spelling")
+    else .
+    end;
 
-    def scalar_part($pattern):
-      capture("^(?<value>" + $pattern + ")(?<rest>.*)$");
-    def check_tail($at; $kind):
-      if test("^" + trailing) then mark($at; .) else bad($at; "text after " + $kind) end;
-    def atom($at):
-      if is_quoted then
-        (scalar_part(quoted) // bad($at; "unterminated or multi-line quoted scalar")) as $part
-        | $part.rest | check_tail($at; "quoted scalar") | $part.value | decode($at)
-      else mark($at; .) | uncomment | plain($at) end;
+  def scalar_part($pattern):
+    capture("^(?<value>" + $pattern + ")(?<rest>.*)$");
+  def check_tail($at; $kind):
+    if test("^" + trailing) then mark($at; .) else bad($at; "text after " + $kind) end;
+  def atom($at):
+    if is_quoted then
+      (scalar_part(quoted) // bad($at; "unterminated or multi-line quoted scalar")) as $part
+      | $part.rest | check_tail($at; "quoted scalar") | $part.value | decode($at)
+    else mark($at; .) | uncomment | plain($at) end;
 
-    # Ignore quoted separators.
-    def flow($at):
-      def items($values):
-        space
-        | if startswith("]") then .[1:] | check_tail($at; "flow sequence") | $values
-          else
-            (scalar_part(quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*")
-              | select(.value | is_quoted or (has_comment | not)))
-              // bad($at; "nested, malformed or multi-line flow collection")
-            | (.value | atom($at)) as $value
-            | .rest | space
-            | if startswith(",") then .[1:]
-              elif startswith("]") then .
-              else bad($at; "malformed or multi-line flow sequence") end
-            | items($values + [$value])
-          end;
-      .[1:] | items([]);
-
-    def value($at):
-      if startswith("[") then flow($at)
-      elif test("^\\{\\}" + trailing) then mark($at; .) | {}
-      elif startswith("{") then bad($at; "non-empty or multi-line flow mapping")
-      else atom($at)
-      end;
-
-    def entry:
-      capture("^(?<key>" + quoted + "|[^\"\u0027].*?):(?<tail>[ \t].*|)$") // null;
-    def comment_in_key: .key | test("^[^\"\u0027].*[ \t]#");
-    def sequence: test("^-(?:[ \t]|$)");
-    def compact($at; $text):
-      $at + {indent: ($at.indent + ($at.text | length) - ($text | length)), text: $text};
-
-    def mapping_entry($line; $seen):
-      ($line.text | entry)
-      | if . == null then bad($line; "expected mapping entry; complex keys and multi-line scalars are unsupported")
-        elif comment_in_key then bad($line; "comment before mapping colon")
-        elif (.key | uncomment) == "<<" then bad($line; "merge key")
-        else .key |= atom($line)
-        | if (.key | type) != "string" then bad($line; "non-string key")
-          elif .key as $key | $seen | has($key) then bad($line; "duplicate key")
-          else . end
+  # Ignore quoted separators.
+  def flow($at):
+    def items($values):
+      space
+      | if startswith("]") then .[1:] | check_tail($at; "flow sequence") | $values
+        else
+          (scalar_part(quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*")
+            | select(.value | is_quoted or (has_comment | not)))
+            // bad($at; "nested, malformed or multi-line flow collection")
+          | (.value | atom($at)) as $value
+          | .rest | space
+          | if startswith(",") then .[1:]
+            elif startswith("]") then .
+            else bad($at; "malformed or multi-line flow sequence") end
+          | items($values + [$value])
         end;
+    .[1:] | items([]);
 
-    def block($lines; $start):
-      $lines[$start] as $at
-      | $at.indent as $base
-      | ($at.text | sequence) as $seq
-      | def take_value($idx; $text):
-          $lines[$idx] as $line
-          | ($idx + 1) as $next
-          | $lines[$next] as $child
-          | $text | space | compact($line; .) as $token
-          | if . == "" or startswith("#") then
-              mark($line; .)
-              | if $child.indent > $base
-                   or (($seq | not) and $child.indent == $base and ($child.text | sequence))
-                then block($lines; $next)
-                else bad($line; "implicit empty value") end
-            elif $seq and (sequence or ((test("^[\\[{]") | not)
-                  and (entry | . != null and (comment_in_key | not)))) then
-              block(($lines | .[$idx] = $token); $idx)
-            else value($token) as $scalar
-              | if $child.indent > $base then bad($child; "multi-line scalar or unexpected indentation")
-                else {next: $next, value: $scalar} end
-            end;
-        def siblings($idx; $value):
-          $lines[$idx] as $line
-          | if $line.indent > $base then bad($line; "unexpected indentation")
-            elif $line.indent != $base or ($line.text | sequence) != $seq then {next: $idx, value: $value}
-            else
-              (if $seq then {key: ($value | length), tail: $line.text[1:]}
-               else mapping_entry($line; $value) end) as $pair
-              | take_value($idx; $pair.tail) as $item
-              | siblings($item.next; $value | .[$pair.key] = $item.value)
-            end;
-        if $at.text | test("^(?:\\[\\]|\\{\\})" + trailing) then
-          {next: ($start + 1), value: ($at.text | value($at))}
-        else siblings($start; if $seq then [] else {} end) end;
+  def value($at):
+    if startswith("[") then flow($at)
+    elif test("^\\{\\}" + trailing) then mark($at; .) | {}
+    elif startswith("{") then bad($at; "non-empty or multi-line flow mapping")
+    else atom($at)
+    end;
 
-    def marker($name): .indent == 0 and (.text | uncomment) == $name;
-    def document:
-      gsub("\r\n?"; "\n") | split("\n") | to_entries
-      | map((.key + 1) as $line | .value
-        | if test("[\u0000-\u0008\u000b-\u001f\u007f-\u0084\u0086-\u009f]") then
-            fail($line; 1; "invalid control character")
-          elif test("^ *\t") then fail($line; 1; "tab in indentation")
-          else capture("^(?<pad> *)(?<text>.*)$") | {$line, indent: (.pad | length), text}
-          | if .text | startswith("#") then mark(.; .text) | empty else select(.text != "") end end)
-      | if .[0] | marker("---") then mark(.[0]; .[0].text) | .[1:] else . end
-      | if .[-1] | marker("...") then mark(.[-1]; .[-1].text) | .[:-1] else . end
-      | if length == 0 then fail(1; 1; "empty document") else . end
-      | (map(select(.text | test("^(?:---|\\.\\.\\.)(?:[ \t]|$)|^%"))) | first // null) as $marker
-      | if $marker != null then bad($marker; "directive or additional document") else . end
-      | . as $lines | block($lines; 0) as $parsed
-      | if $parsed.next < length then bad(.[$parsed.next]; "unexpected content after root mapping")
-        elif ($parsed.value | type) != "object" then bad(.[0]; "root must be a mapping")
-        else $parsed.value end;
+  def entry:
+    capture("^(?<key>" + quoted + "|[^\"\u0027].*?):(?<tail>[ \t].*|)$") // null;
+  def comment_in_key: .key | test("^[^\"\u0027].*[ \t]#");
+  def sequence: test("^-(?:[ \t]|$)");
+  def compact($at; $text):
+    $at + {indent: ($at.indent + ($at.text | length) - ($text | length)), text: $text};
 
-    (select(contains("\ufffd")) // null) as $raw
-    | try {value: (ltrimstr("\ufeff") | document), raw: $raw}
-      catch if type == "object" and has("reason") then {error: .} else {error: null} end
+  def mapping_entry($line; $seen):
+    ($line.text | entry)
+    | if . == null then bad($line; "expected mapping entry; complex keys and multi-line scalars are unsupported")
+      elif comment_in_key then bad($line; "comment before mapping colon")
+      elif (.key | uncomment) == "<<" then bad($line; "merge key")
+      else .key |= atom($line)
+      | if (.key | type) != "string" then bad($line; "non-string key")
+        elif .key as $key | $seen | has($key) then bad($line; "duplicate key")
+        else . end
+      end;
+
+  def block($lines; $start):
+    $lines[$start] as $at
+    | $at.indent as $base
+    | ($at.text | sequence) as $seq
+    | def take_value($idx; $text):
+        $lines[$idx] as $line
+        | ($idx + 1) as $next
+        | $lines[$next] as $child
+        | $text | space | compact($line; .) as $token
+        | if . == "" or startswith("#") then
+            mark($line; .)
+            | if $child.indent > $base
+                 or (($seq | not) and $child.indent == $base and ($child.text | sequence))
+              then block($lines; $next)
+              else bad($line; "implicit empty value") end
+          elif $seq and (sequence or ((test("^[\\[{]") | not)
+                and (entry | . != null and (comment_in_key | not)))) then
+            block(($lines | .[$idx] = $token); $idx)
+          else value($token) as $scalar
+            | if $child.indent > $base then bad($child; "multi-line scalar or unexpected indentation")
+              else {next: $next, value: $scalar} end
+          end;
+      def siblings($idx; $value):
+        $lines[$idx] as $line
+        | if $line.indent > $base then bad($line; "unexpected indentation")
+          elif $line.indent != $base or ($line.text | sequence) != $seq then {next: $idx, value: $value}
+          else
+            (if $seq then {key: ($value | length), tail: $line.text[1:]}
+             else mapping_entry($line; $value) end) as $pair
+            | take_value($idx; $pair.tail) as $item
+            | siblings($item.next; $value | .[$pair.key] = $item.value)
+          end;
+      if $at.text | test("^(?:\\[\\]|\\{\\})" + trailing) then
+        {next: ($start + 1), value: ($at.text | value($at))}
+      else siblings($start; if $seq then [] else {} end) end;
+
+  def marker($name): .indent == 0 and (.text | uncomment) == $name;
+  def document:
+    gsub("\r\n?"; "\n") | split("\n") | to_entries
+    | map((.key + 1) as $line | .value
+      | if test("[\u0000-\u0008\u000b-\u001f\u007f-\u0084\u0086-\u009f]") then
+          fail($line; 1; "invalid control character")
+        elif test("^ *\t") then fail($line; 1; "tab in indentation")
+        else capture("^(?<pad> *)(?<text>.*)$") | {$line, indent: (.pad | length), text}
+        | if .text | startswith("#") then mark(.; .text) | empty else select(.text != "") end end)
+    | if .[0] | marker("---") then mark(.[0]; .[0].text) | .[1:] else . end
+    | if .[-1] | marker("...") then mark(.[-1]; .[-1].text) | .[:-1] else . end
+    | if length == 0 then fail(1; 1; "empty document") else . end
+    | (map(select(.text | test("^(?:---|\\.\\.\\.)(?:[ \t]|$)|^%"))) | first // null) as $marker
+    | if $marker != null then bad($marker; "directive or additional document") else . end
+    | . as $lines | block($lines; 0) as $parsed
+    | if $parsed.next < length then bad(.[$parsed.next]; "unexpected content after root mapping")
+      elif ($parsed.value | type) != "object" then bad(.[0]; "root must be a mapping")
+      else $parsed.value end;
+
+  (select(contains("\ufffd")) // null) as $raw
+  | try {value: (ltrimstr("\ufeff") | document), raw: $raw}
+    catch if type == "object" and has("reason") then {error: .} else {error: null} end
   ' "$input" 3>/dev/null 2>&"$diagnostics") || result=
   # Debug emits comment line numbers before the result.
   parsed() { lines "$result" | jq -s "$@" 2>/dev/null; }

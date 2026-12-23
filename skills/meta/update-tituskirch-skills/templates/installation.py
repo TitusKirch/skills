@@ -15,6 +15,7 @@ import stat
 import subprocess
 import tempfile
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -22,6 +23,9 @@ CHECK = Path(__file__).with_name("check-dependencies.sh")
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 RECEIPT = "tituskirch-installation.json"
 SOURCE = "tituskirch/skills"
+# Only these addresses reach the suite's repository. Another host can serve the same path.
+SUITE_URL = re.compile(r"(?:https://(?:[^@/]+@)?|ssh://(?:[^@/]+@)?|[^@/:]+@)github\.com[/:]" + SOURCE
+                       + r"(?:\.git)?/?", re.I)
 
 
 class InspectionError(Exception):
@@ -281,7 +285,8 @@ def receipt(generation, scope=None):
     entries = data.get("entries")
     if (generation.parent == scope.parent and generation.name.startswith(generation_prefix(scope))
             and data.get("version") == 1 and data["scope"] == str(scope) and isinstance(entries, dict)):
-        return declared, entries
+        origin = data.get("origin")
+        return declared, entries, origin if isinstance(origin, dict) else {}
     return None
 
 
@@ -388,7 +393,7 @@ def release_freshness(copy):
     data = receipt(generation) if (generation / ".complete").is_file() else None
     if not data:
         return notice(copy)
-    scope, entries = data
+    scope, entries, _ = data
     activation = scope / copy.name
     expected = entries.get(copy.name)
     if link_destination(activation) != copy or not isinstance(expected, dict) or "SKILL.md" not in expected:
@@ -429,57 +434,122 @@ def lock_entry(file, name):
         return None
 
 
-def tree_hash(path):
-    """The Git tree ID a global lock records for a GitHub skill folder."""
+def contents(path):
+    """Regular files of one copy, without interpreter caches. A link proves nothing."""
+    found = {}
+    for item in sorted(path.iterdir()):
+        if item.is_symlink() or not (item.is_dir() or item.is_file()):
+            raise InspectionError(f"{item}: expected a regular file or directory")
+        if item.name != "__pycache__":
+            found[item.name] = contents(item) if item.is_dir() else item
+    return found
+
+
+def tree_hash(found):
+    """The Git tree ID a global lock records when GitHub supplied it."""
     lines = []
-    for item in path.iterdir():
-        if item.is_dir() and not item.is_symlink():
-            lines.append((item.name.encode() + b"/", b"40000 ", tree_hash(item)))
+    for name, item in found.items():
+        if isinstance(item, dict):
+            lines.append((name.encode() + b"/", b"40000 ", tree_hash(item)))
         else:
-            link = item.is_symlink()
-            data = os.fsencode(os.readlink(item)) if link else item.read_bytes()
-            mode = b"120000 " if link else b"100755 " if item.stat().st_mode & 0o100 else b"100644 "
-            lines.append((item.name.encode(), mode, hashlib.sha1(b"blob %d\0" % len(data) + data).digest()))
+            data = item.read_bytes()
+            mode = b"100755 " if item.stat().st_mode & 0o100 else b"100644 "
+            lines.append((name.encode(), mode, hashlib.sha1(b"blob %d\0" % len(data) + data).digest()))
     data = b"".join(mode + name.rstrip(b"/") + b"\0" + digest for name, mode, digest in sorted(lines))
     return hashlib.sha1(b"tree %d\0" % len(data) + data).digest()
 
 
-def content_hash(path):
-    """The digest a project lock records over names and normalized contents."""
+def content_hash(found):
+    """The digest the CLI records otherwise, over names and normalized contents."""
+    def flat(found, prefix=b""):
+        for name, item in found.items():
+            if isinstance(item, dict):
+                yield from flat(item, prefix + name.encode() + b"/")
+            else:
+                yield prefix + name.encode(), item.read_bytes()
+
     digest = hashlib.sha256()
-    files = {item.relative_to(path).as_posix().encode(): item for item in path.rglob("*") if item.is_file()}
-    for name, item in sorted(files.items()):
-        data = item.read_bytes()
+    for name, data in sorted(flat(found)):
         if b"\0" not in data:
             data = data.replace(b"\r\n", b"\n")
         digest.update(name + b"\0" + str(len(data)).encode() + b"\0" + data)
-    return digest.hexdigest()
+    return digest.digest()
 
 
-def skills_cli(entry, copy):
-    """Return the skills.sh evidence for this copy, or None if it proves nothing."""
-    for path in (entry.parent, copy):
-        for root in path.parents:
-            found = lock_entry(root / "skills-lock.json", path.name)
-            if found:
-                return "skills-project", root, root / "skills-lock.json", found, found.get("computedHash"), content_hash(copy)
-    home = Path.home()
+HASHES = {40: tree_hash, 64: content_hash}
+
+
+@lru_cache
+def client_folders(root):
+    """Every folder where the skills CLI can keep copies in one scope."""
+    patterns = [".*/skills", ".*/*/skills", ".*/*/*/skills"]
+    if root != Path.home():
+        patterns += ["skills", "agent/skills", "data/skills", "agent/subagents/*/skills"]
+    found = {path for pattern in patterns for path in root.glob(pattern)}
+    for key, value in os.environ.items():
+        if root == Path.home() and key.endswith(("_HOME", "_DIR")) and os.path.isabs(value):
+            found.update((Path(value) / "skills", *Path(value).glob("*/skills")))
+    return sorted(path for path in found if not {"plugins", ".cache", ".git"} & set(path.parts))
+
+
+def destinations(root, name):
+    return [path / name for path in client_folders(root) if present(path / name)]
+
+
+def skills_cli(entry):
+    """Return what the skills.sh CLI recorded about this copy, or None."""
+    folder, home = entry.parent, Path.home()
+    for root in folder.parents:
+        file = root / "skills-lock.json"
+        found = lock_entry(file, folder.name)
+        if found:
+            return "skills-project", root, file, found, "computedHash"
+    if folder.resolve() not in map(Path.resolve, destinations(home, folder.name)):
+        return None
     state = os.environ.get("XDG_STATE_HOME")
     file = (Path(state) / "skills" if state else home / ".agents") / ".skill-lock.json"
-    found = lock_entry(file, copy.name)
-    if found:
-        observed = tree_hash(copy).hex()
-        # Client folders can hold copies. Only matching contents prove one belongs to this install.
-        if (copy == (home / ".agents/skills" / copy.name).resolve()
-                or home in entry.parents and observed == found.get("skillFolderHash")):
-            return "skills-global", home, file, found, found.get("skillFolderHash"), observed
+    found = lock_entry(file, folder.name)
+    return found and ("skills-global", home, file, found, "skillFolderHash")
+
+
+def unproven(kind, root, file, name, compute, expected):
+    """Why one update command could lose something in this scope. It replaces every copy of a name."""
+    own = root / ".agents/skills" / name
+    if kind == "skills-project" and (root == Path.home() or root.resolve() not in file.resolve().parents):
+        return f"{file} is shared with another scope"
+    for path in destinations(root, name):
+        real = path.resolve()
+        if root.resolve() not in real.parents:
+            return f"{path} leads out of {root}"
+        if path.is_symlink() and (path == own or real != own.resolve()):
+            return f"{path} is a link that the update would replace"
+        try:
+            if compute(contents(real)).hex() != expected:
+                return f"{path} differs from its recorded hash"
+        except (InspectionError, OSError) as error:
+            return str(error)
     return None
 
 
-def installed(kind, scope=None, source=None, ref=None, commit=None):
-    source = re.sub(r"(?:^.*[/:](?=[^/]+/[^/]+$)|\.git$)", "", source) if source else None
-    return dict(type=kind, scope=scope and str(scope), source=source, ref=ref, commit=commit,
-                suite=source.lower() == SOURCE if source else None)
+def from_suite(source, kind=None, url=None):
+    """Whether recorded addresses name this suite's repository. None without a record."""
+    if not isinstance(source, str) or not source:
+        return None
+    short = kind == "github" and source.lower() == SOURCE
+    return bool((short or SUITE_URL.fullmatch(source)) and (url is None or SUITE_URL.fullmatch(str(url))))
+
+
+def installed(kind, scope=None, source=None, ref=None, commit=None, suite=None, hold="its origin or edits cannot be proven"):
+    """Only a copy without a hold may be updated unasked. Each caller has to clear it with evidence."""
+    hold = "another source" if suite is False else hold or (None if suite else "no recorded origin")
+    return dict(type=kind, scope=scope and str(scope), source=source, ref=ref, commit=commit, suite=suite, hold=hold)
+
+
+def upstream(root):
+    """The remote of the checked-out branch and the address Git really fetches from."""
+    branch = local_git(root, "symbolic-ref", "--quiet", "HEAD")
+    remote = local_git(root, "for-each-ref", "--format=%(upstream:remotename)", branch) if branch else None
+    return local_git(root, "remote", "get-url", remote or "origin")
 
 
 def assess(entry, copy, root):
@@ -488,22 +558,34 @@ def assess(entry, copy, root):
     if any(base and str(copy).startswith(str(Path(base).resolve() / "plugins") + os.sep) for base in plugins):
         return notice(copy) | {"installation": installed("plugin")}
     if root:
-        found = checkout_freshness(root)
-        remote = local_git(root, "config", "--get", f"remote.{found['source'].split('/')[2]}.url") if found["source"] else None
-        return found | {"installation": installed("linked", root, remote, found["source"], found["observed"])}
+        found, url = checkout_freshness(root), upstream(root)
+        hold = ("local changes or an unreadable status" if found["dirty"] is not False
+                else None if found["status"] in ("behind", "current") else found["status"])
+        return found | {"installation": installed(
+            "linked", root, url, found["source"], found["observed"], from_suite(url), hold)}
     found = release_freshness(copy)
     if found["status"] != "unknown":
-        scope, _ = receipt(copy.parent)
-        return found | {"installation": installed("managed", scope) | {"suite": True}}
-    record = skills_cli(entry, copy)
+        scope, _, origin = receipt(copy.parent)
+        return found | {"installation": installed(
+            "managed", scope, origin.get("source"), None, origin.get("commit"), from_suite(origin.get("source")),
+            None if found["status"] == "pinned" else "edited locally")}
+    record = skills_cli(entry)
     if not record:
         return found | {"installation": installed("manual")}
-    kind, scope, file, data, expected, observed = record
-    status = "unknown" if not expected else "pinned" if observed == expected else "mismatch"
-    found = notice(copy, status, observed, expected, str(file), data.get("updatedAt"))
-    if status == "mismatch":
-        found["nextStep"] = "Keep the local edits. Update this copy only on request."
-    return found | {"installation": installed(kind, scope, data.get("source"), data.get("ref"), data.get("commit"))}
+    kind, scope, file, data, field = record
+    expected, compute = data.get(field), None
+    if isinstance(expected, str) and re.fullmatch("[0-9a-f]+", expected):
+        compute = HASHES.get(len(expected))
+    if compute:
+        observed = compute(contents(copy)).hex()
+        found = notice(copy, "pinned" if observed == expected else "mismatch", observed, expected, str(file),
+                       data.get("updatedAt")) | {"nextStep": None}
+        hold = unproven(kind, scope, file, entry.parent.name, compute, expected)
+    else:
+        hold = "no recorded hash"
+    return found | {"installation": installed(
+        kind, scope, data.get("source"), data.get("ref"), data.get("commit"),
+        from_suite(data.get("source"), data.get("sourceType"), data.get("sourceUrl")), hold)}
 
 
 def freshness(args):
@@ -523,23 +605,54 @@ def freshness(args):
     return 0
 
 
+def relink(folder, source):
+    """Give one linked skill its current parts. Never add a skill or touch foreign entries."""
+    if not (source / "SKILL.md").is_file():
+        return "is no longer part of the release"
+    if folder.is_symlink() or folder == source:
+        return None
+    if any(link_destination(item) != source / item.name for item in folder.iterdir()):
+        return "holds entries of its own"
+    for item in folder.iterdir():
+        if not item.exists():
+            item.unlink()
+    for item in source.iterdir():
+        if item.name != "evals" and not present(folder / item.name):
+            (folder / item.name).symlink_to(item)
+    return None
+
+
+def linked_source(entry):
+    """The skill folder one linked entry stands for, also when the release dropped it."""
+    file = link_destination(entry)
+    return link_destination(entry.parent) or (file.parent if file else entry.parent)
+
+
 def forward(args):
     """Fast-forward one linked checkout to its fetched upstream, or leave it alone."""
-    root = checkout_for(args.loaded[0].resolve(strict=True))
-    found = assess(args.loaded[0], root, root) if root else {"installation": {}}
-    lock = local_git(root, "rev-parse", "--absolute-git-dir") if root else None
-    reason = ("not a linked checkout of this suite" if not found["installation"].get("suite")
-              else "local changes or an unreadable status" if found["dirty"] is not False
+    sources = {entry.parent: linked_source(entry) for entry in args.loaded}
+    root, *others = {source.parents[min(2, len(source.parents) - 1)] for source in sources.values()}
+    found = assess(args.loaded[0], root, root)
+    lock = local_git(root, "rev-parse", "--absolute-git-dir")
+    reason = ("the entries belong to several checkouts" if others
+              else "not a linked checkout of this suite"
+              if not found["installation"]["suite"] or local_git(root, "rev-parse", "--show-prefix") != ""
               else "an agent works in this checkout" if not lock or present(Path(lock, "tituskirch-skills/work/tree.lock"))
-              else None if found["status"] == "behind" else found["status"])
+              else found["installation"]["hold"])
+    if not reason and found["status"] == "behind":
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        if subprocess.run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", found["intended"]],
+                          cwd=root, env=env, capture_output=True, check=False).returncode:
+            reason = "Git refused the fast-forward"
     if reason:
-        print(f"Left {root or args.loaded[0]} alone: {reason}.")
-        return 0 if reason == "current" else 1
-    result = subprocess.run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", found["intended"]],
-                            cwd=root, capture_output=True, text=True, check=False)
-    print(f"Fast-forwarded {root} to {found['intended']}. Run pnpm skills:link there."
-          if result.returncode == 0 else f"Left {root} alone: Git refused the fast-forward.")
-    return int(result.returncode != 0)
+        print(f"Left {root} alone: {reason}.")
+        return 1
+    print(f"{root} is current at {found['intended']}.")
+    left = [(folder, relink(folder, source)) for folder, source in sources.items()]
+    for folder, reason in left:
+        if reason:
+            print(f"Left {folder} alone: it {reason}.")
+    return int(any(reason for _, reason in left))
 
 
 def entry_state(target, scope):
@@ -563,7 +676,7 @@ def generation_issues(scope, selected):
         data = receipt(generation, scope)
         if not data:
             continue
-        _, entries = data
+        entries = data[1]
         names = [name for name in entries if NAME.fullmatch(name)]
         complete = (generation / ".complete").is_file()
         if not complete and not any(link_destination(scope / name) == generation / name for name in names):
@@ -725,6 +838,17 @@ def observe(path):
     return evidence
 
 
+def release_origin(paths):
+    """Address and commit of a clean suite checkout that supplied every path unchanged, or nothing."""
+    roots = {local_git(path, "rev-parse", "--show-toplevel") for path in paths}
+    root = roots.pop()
+    # Ignored files are copied too, so status alone proves too little.
+    if (roots or not root or checkout_dirty(root) is not False or not from_suite(upstream(root))
+            or any(local_git(path, "ls-files", "--others") != "" or not local_git(path, "ls-files") for path in paths)):
+        return {}
+    return {"source": upstream(root), "commit": local_git(root, "rev-parse", "--verify", "HEAD^{commit}")}
+
+
 def apply(scope, changes, scopes, workflows, selected, protected, registry):
     expected = {name: change[2] for name, change in changes.items()}
     activated = []
@@ -732,6 +856,7 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
         scope.mkdir(parents=True, exist_ok=True)
         scope_info = scope.stat()
         generation = Path(tempfile.mkdtemp(prefix=generation_prefix(scope), dir=scope.parent))
+        origin = release_origin([source for source, _, _ in changes.values()])
         for name, (source, _, manifest) in changes.items():
             shutil.copytree(source, generation / name,
                             ignore=lambda directory, _: {"evals"} if Path(directory) == source else set())
@@ -740,7 +865,7 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
         replacements = {name: generation / name for name in changes}
         validate_candidate(scopes, workflows, replacements)
         (generation / RECEIPT).write_text(json.dumps({
-            "version": 1, "scope": str(scope), "entries": expected
+            "version": 1, "scope": str(scope), "entries": expected, "origin": origin
         }))
         for name, (_, before, manifest) in changes.items():
             target = scope / name
@@ -825,8 +950,8 @@ def main():
     args = parser.parse_args()
     if args.operation in ("freshness", "forward"):
         if (not args.loaded or any(path.name != "SKILL.md" for path in args.loaded) or args.scope or args.additional_scope
-                or args.source or args.skill or args.all or args.apply or args.operation == "forward" and args.loaded[1:]):
-            parser.error("freshness accepts only --loaded paths to SKILL.md, forward exactly one")
+                or args.source or args.skill or args.all or args.apply):
+            parser.error(f"{args.operation} accepts only --loaded paths to SKILL.md")
     elif args.scope is None or args.loaded:
         parser.error("doctor and install need --scope and do not accept --loaded")
     if args.operation == "install" and not (args.source and (args.skill or args.all)):

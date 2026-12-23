@@ -40,12 +40,13 @@ ENDED = {"attended": "use TITUSKIRCH_SKILLS_UNATTENDED=1 per run",
          "launcher": "T3 Code only",
          "agents": "limits and opt-outs end; record each one still wanted with the worker guard",
          "work.refine.scope": "permission ends",
-         "release.head": "route ends; set release.stages first to keep it",
-         "release.base": "route ends; set release.stages first to keep it"}
+         "release.head": "route ends", "release.base": "route ends"}
 STEP = "update-tituskirch-skills"
+BUSY = {"implementing", "working", "reviewing", "refining"}
 STEPS = {"tituskirch-skills-setup", "tituskirch-skills-config", "configure-tituskirch-skills"}
+SAME_DEFAULT = {"grilling", "resolveConflicts", "diagnosingBugs"}
 DROP, MISSING = object(), object()
-AUTO, ASK, KEPT, GAP = "automatic", "question", "kept", "gap"
+AUTO, ASK, KEPT, GAP, JOINED = "automatic", "question", "kept", "gap", "joined"
 
 
 def require(ok, reason):
@@ -147,6 +148,42 @@ def stamped(path):
         return []
 
 
+def default_branch():
+    try:
+        return os.fsdecode(run("git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD")).strip().partition("/")[2]
+    except subprocess.CalledProcessError:
+        return None
+
+
+def claims(doc):
+    """Issues of a committed local store that a run has claimed. None where only the tracker knows."""
+    if doc.get("work") is False:
+        return 0
+    trees = run("git", "worktree", "list", "--porcelain", "-z").split(b"\0")
+    if tracker(doc) != "local" or trees[1] == b"bare" or load(run("sh", RESOLVER, "--project")).get("mode") != "ordinary":
+        return None
+    main = Path(os.fsdecode(trees[0][9:]))
+    named = [value for value in (dig(doc, "work.local.dir"), dig(doc, "issue.local.dir")) if isinstance(value, str)]
+    store = main / (named + [".agents/issues"])[0]
+    texts = [path.read_bytes() for path in entries(store) if re.match(r"\d+-.*\.md$", path.name)]
+    # The main tree can be on another branch while the claim is on the base.
+    base = dig(doc, "pr.base")
+    base = base if isinstance(base, str) else default_branch()
+    listed = subprocess.run(["git", "-C", main, "ls-tree", "-z", "--name-only", f"{base}:{store.relative_to(main)}"],
+                            check=False, capture_output=True).stdout if base and main in store.parents else b""
+    texts += [run("git", "-C", main, "show", f"{base}:{store.relative_to(main)}/{name}")
+              for name in os.fsdecode(listed).split("\0") if re.match(r"\d+-.*\.md$", name)]
+    return sum(state(text) in BUSY | {None} for text in texts)
+
+
+def state(text):
+    """The lifecycle key of one issue file, or None if it cannot be read."""
+    head = re.match(rb"---\r?\n(.*?)\n---\s", text, re.S)
+    found = re.findall(rb"^state:[ \t]*([\"']?)(\w*)\1[ \t]*\r?$", head[1], re.M) if head else []
+    count = len(re.findall(rb"^state[ \t]*:", head[1], re.M)) if head else 0
+    return None if not head or count != len(found) or count > 1 else found[0][1].decode() if found else ""
+
+
 def revision():
     try:
         return run("git", "rev-parse", "--verify", "-q", "HEAD").strip().hex()
@@ -160,17 +197,35 @@ def ladder(values):
     return [v[10:] if isinstance(v, str) and v.startswith("priority: ") else v for v in values]
 
 
+def variants(schema, node):
+    """A schema node with everything it refers to."""
+    if isinstance(node, dict):
+        yield node
+        if "$ref" in node:
+            yield from variants(schema, schema["$defs"][node["$ref"].split("/")[-1]])
+        for kind in ("oneOf", "allOf", "anyOf"):
+            for branch in node.get(kind, []):
+                yield from variants(schema, branch)
+
+
 def properties(schema, node):
     """Only trusted schema names and fixed legacy names may appear in output."""
-    if not isinstance(node, dict):
-        return {}
-    result = dict(node.get("properties", {}))
-    if "$ref" in node:
-        result.update(properties(schema, schema["$defs"][node["$ref"].split("/")[-1]]))
-    for kind in ("oneOf", "allOf", "anyOf"):
-        for branch in node.get(kind, []):
-            result.update(properties(schema, branch))
-    return result
+    return {key: value for part in variants(schema, node) for key, value in part.get("properties", {}).items()}
+
+
+def strays(schema, value, node, path):
+    """Names below a known key that its schema does not list, also inside lists."""
+    if isinstance(value, list):
+        items = next((part["items"] for part in variants(schema, node) if "items" in part), {})
+        for index, item in enumerate(value):
+            yield from strays(schema, item, items, path[:-1] + (f"{path[-1]}[{index}]",))
+    elif isinstance(value, dict):
+        props = properties(schema, node)
+        for key, item in value.items():
+            if key in props:
+                yield from strays(schema, item, props[key], path + (key,))
+            else:
+                yield path + (key,)
 
 
 def shown(name):
@@ -197,9 +252,11 @@ def same(a, b):
 
 
 class Inventory:
-    def __init__(self, schema, document, offered=lambda value: False, origin=lambda: {}):
+    def __init__(self, schema, document, offered=lambda value: False, origin=lambda: {}, default=lambda: None):
         self.schema, self.document = schema, document
-        self.offered, self.origin = offered, origin
+        self.offered, self.origin, self.default = offered, origin, default
+        # Other keys a row decides with it, and the root setting its "move" writes. Both by path.
+        self.also, self.route = {}, {}
         self.tracker = tracker(document)
         self.rows, self.ops, self.gaps, self.retained = [], {}, [], []
         # work.labels.X or work.priorityLabels a row changes → the mapping to observe afterwards.
@@ -211,24 +268,39 @@ class Inventory:
         return len(self.rows)
 
     def rule(self, path, value, siblings, node):
-        """Return status, reason, target path and value, offered choices. None means no rule."""
+        """Return status, reason, target path and value, offered choices. None means no rule.
+
+        Automatic is a closed list of keys with exact values. Anything else about a known key is a question.
+        """
         name, key = ".".join(path), path[-1]
         refusal = value is None or value is False
         gone = (None, DROP)
         limit = f" ({value})" if type(value) is int else ""
         if name == "work.parallel" and value is not True or name in BOUNDS:
             return ASK, "limit ends without an equivalent" + limit, *gone, ("take",)
-        if name in UNUSED or name in ("work.loop", "work.lock") and not isinstance(value, dict):
-            return ASK if refusal else AUTO, "retired without effect", *gone, ("take",)
-        if name in ("work.loop", "work.lock") and not value:
-            return AUTO, "retired empty section", *gone, ()
+        if name in UNUSED:
+            return AUTO if value is True or isinstance(value, str) else ASK, "retired without effect", *gone, ("take",)
+        if name in ("work.loop", "work.lock"):
+            return (AUTO if value == {} else ASK, "retired section", *gone, ("take",)) if value == {} or not isinstance(
+                value, dict) else None
+        if name in ("release.head", "release.base"):
+            head, base = siblings.get("head", dig(self.document, "pr.base")), siblings.get("base", self.default())
+            if (isinstance(head, str) and isinstance(base, str) and "stages" not in siblings
+                    and all(isinstance(siblings.get(end, ""), str) for end in ("head", "base"))):
+                if key == "base" and "head" in siblings:
+                    return JOINED, "decided with head", None, value, ()
+                if key == "head" and "base" in siblings:
+                    self.also[path] = [("release", "base")]
+                stages = [head] if head == base else [head, base]
+                self.route[path] = ("release", "stages"), stages
+                return ASK, f"route ends; move writes release.stages {json.dumps(stages)}", *gone, ("move", "take")
         if name in ENDED:
             return ASK, ENDED[name], *gone, ("take",)
         if name in ("forge", "forgeHost"):
             match = not refusal and self.origin().get(name) == "matches; removable"
             return AUTO if match else ASK, ("matches" if match else "verify") + " the origin", *gone, ("take",)
         if name == "defaultProfile":
-            return AUTO, "selects a retired profile", *gone, ()
+            return AUTO if isinstance(value, str) else ASK, "selects a retired profile", *gone, ("take",)
         if name == "syncTemplate" or name == "featuresOffered" and not self.offered(value):
             self.retained.append(path)
             return KEPT, "its owner moves it to the records file first", None, value, ()
@@ -241,13 +313,13 @@ class Inventory:
             current = siblings.get(target[-1], MISSING) if name == old else MISSING
             meant = True if value == fixed else False if refusal else None
             if current is not MISSING:
-                return (AUTO, "same as " + new, *gone, ()) if meant is current else (
-                    ASK, "contradicts " + new, *gone, ("take",))
+                same_now = meant is True and current is True
+                return AUTO if same_now else ASK, ("same as " if same_now else "ends beside ") + new, *gone, ("take",)
             if meant is True:
                 return AUTO, "same as " + new, target, True, ()
             return ASK, "custom integrations end" if meant is None else "refusal", target, meant is None, ("take", "off")
         if name == "work.priorityLabels":
-            if self.tracker == "linear" or ladder(value) == PRIORITY:
+            if self.tracker == "linear" and not refusal or ladder(value) == PRIORITY:
                 return AUTO, "same as the fixed order", *gone, ()
             return ASK, "another order; relabel first", *gone, ("take",)
         if path[:-1] == ("work", "labels"):
@@ -261,7 +333,8 @@ class Inventory:
                 return KEPT, "opt-out", None, value, ()
             current = siblings.get(target, MISSING) if target != key else MISSING
             if current is not MISSING:
-                return (AUTO if same(current, value) else ASK, "duplicates or contradicts " + target, *gone, ("take",))
+                return (AUTO if same(current, value) and not refusal else ASK, "duplicates or contradicts " + target,
+                        *gone, ("take",))
             if value == LABELS[target]:
                 return AUTO, "same as the default", *gone, ()
             if value is False:
@@ -272,17 +345,21 @@ class Inventory:
             if target not in node.get("propertyNames", {}).get("enum", []):
                 return None
             days = 7 if key in ("merge-deps", "update-deps") else 30
-            fixed = True if same(value, {"days": days}) else value
-            if target != key:
-                other = siblings.get(target, MISSING)
-                if other is not MISSING:
-                    return AUTO if same(other, fixed) else ASK, "duplicates or contradicts " + target, *gone, ("take",)
-            elif type(value) is bool:
-                return KEPT, "", None, value, ()
             place = path[:-1] + (target,)
-            if type(fixed) is bool:
-                return AUTO, f"{target} every {days} days", place, fixed, ()
-            return ASK, f"interval ends; {target} runs every {days} days", place, True, ("take", "off")
+            # Every spelling of one step is decided together.
+            names = [other for other in siblings if (STEP if other in STEPS else other) == target]
+            if key != names[0]:
+                return JOINED, "decided with " + names[0], None, value, ()
+            if len(names) > 1:
+                self.also[path] = [path[:-1] + (other,) for other in names[1:]]
+            fixed = {encoded(True if same(siblings[other], {"days": days}) else siblings[other]) for other in names}
+            fixed = json.loads(fixed.pop()) if len(fixed) == 1 else MISSING
+            if type(fixed) is not bool:
+                reason = "former names disagree" if fixed is MISSING else "interval ends"
+                return ASK, f"{reason}; {target} runs every {days} days", place, True, ("take", "off")
+            if names == [target] and type(value) is bool:
+                return KEPT, "", None, value, ()
+            return AUTO, f"{target} every {days} days", place, fixed, ()
         return None
 
     def walk(self, doc, path=(), node=None):
@@ -290,17 +367,23 @@ class Inventory:
         node = self.schema if node is None else node
         props = properties(self.schema, node)
         for key, value in doc.items():
-            here = path + (key,)
+            here, name = path + (key,), ".".join(path + (key,))
             if "." in key:
                 yield here, value, (GAP, "no rule", None, value, ())
                 continue
             found = self.rule(here, value, doc, node)
             nested = isinstance(value, dict) and value
-            if found is None and nested and ".".join(here) not in GRANTS and (
-                    ".".join(here) in ("work.loop", "work.lock") or properties(self.schema, props.get(key))
+            if found is None and nested and name not in GRANTS and (
+                    name in ("work.loop", "work.lock") or properties(self.schema, props.get(key))
                     or here == ("maintainRepo", "schedule")):
                 yield from self.walk(value, here, props.get(key, {}))
                 continue
+            # Below a schedule step only its former interval is known. Records belong to their owners.
+            shape = props.get(key, {"properties": {"days": {}}} if path == ("maintainRepo", "schedule") else {})
+            unknown = strays(self.schema, value, shape, here) if name != "agents" and (
+                key in props or found and found[0] is not KEPT) else ()
+            for stray in unknown:
+                yield stray, value, (GAP, "no rule", None, value, ())
             if found is None and key in props:
                 found = KEPT, "", None, value, ()
             yield here, value, found or (GAP, "no rule", None, value, ())
@@ -318,7 +401,9 @@ class Inventory:
                 reason += " → " + ("removed" if new is DROP else f"{'.'.join(target)}: {json.dumps(new)}")
             row = self.report("repo", path, status, reason, choices)
             if changes:
-                self.ops[row] = [(path, target, new)]
+                self.ops[row] = [(path, target, new)] + [(other, None, DROP) for other in self.also.get(path, ())]
+            if path in self.route:
+                self.moves[row] = self.route[path]
             if status is ASK and name.startswith("work.") and (path[:-1] == ("work", "labels") or name == "work.priorityLabels"):
                 label = "work.labels." + ALIASES.get(path[-1], path[-1])
                 if name == "work.priorityLabels":
@@ -331,33 +416,56 @@ class Inventory:
         found = self.document.get("profiles", MISSING)
         if found is MISSING:
             return
-        if not isinstance(found, dict) or not all(isinstance(p, dict) for p in found.values()):
-            row = self.report("repo", ("profiles",), ASK, "retired; not a readable map", ("take",))
+        if found is None or found is False:
+            row = self.report("repo", ("profiles",), ASK, "refusal", ("take",))
             self.ops[row] = [(("profiles",), None, DROP)]
+            return
+        if not isinstance(found, dict):
+            self.gaps.append("profiles")
             return
         groups, order = {}, []
         for index, (name, profile) in enumerate(found.items(), 1):
-            for path, value, (status, reason, _, _, _) in self.walk(profile):
+            if profile is None or profile is False:
+                row = self.report(f"repo.profile[{index}]", ("profiles",), ASK, "refusal", ("take",))
+                self.ops[row] = [(("profiles", name), None, DROP)]
+                continue
+            if not isinstance(profile, dict):
+                self.gaps.append(f"profile[{index}]")
+                continue
+            self.also, self.route, self.tracker = {}, {}, tracker(profile) or tracker(self.document)
+            for path, value, (status, reason, target, new, _) in self.walk(profile):
                 if status is GAP:
                     self.gaps.append(f"profile[{index}]." + ".".join(path))
-                if status is AUTO or same(dig(self.document, ".".join(path)), value):
+                    continue
+                paths, route = [path, *self.also.get(path, ())], self.route.get(path)
+                known = all(same(dig(self.document, ".".join(old)), dig(profile, ".".join(old))) for old in paths)
+                if status is AUTO and new is not DROP:
+                    # The value lives on under its current name, so it is compared and moved like any other.
+                    path, value, current = target, new, dig(self.document, ".".join(target))
+                    known = known or same(current, new) or current is MISSING and target[-1] in SAME_DEFAULT
+                    status = KEPT
+                elif paths[1:]:
+                    value = [dig(profile, ".".join(old)) for old in paths]
+                if known or status in (AUTO, JOINED):
                     continue
                 key = (path, encoded(value))
                 if key not in groups:
-                    groups[key] = (value, status, reason, [])
+                    groups[key] = ((path, value) if status is KEPT else route, status, reason, [], [])
                     order.append(key)
-                groups[key][3].append((index, name))
+                groups[key][3].append(index)
+                groups[key][4].extend(("profiles", name) + old for old in paths)
+        self.tracker = tracker(self.document)
         for path, raw in order:
-            value, status, reason, where = groups[path, raw]
-            name, choices = ".".join(path), ("take",)
-            if name in GRANTS:
-                reason = "permission ends and never moves"
+            move, status, reason, where, paths = groups[path, raw]
+            if ".".join(path) in GRANTS:
+                move, reason = None, "permission ends and never moves"
             elif status is KEPT:
-                reason, choices = "retired context", ("move", "take")
-            row = self.report("repo.profile" + str([i for i, _ in where]).replace(" ", ""), path, ASK, reason, choices)
-            self.moves[row] = (path, value)
-            self.ops[row] = [(("profiles", name) + path, None, DROP) for _, name in where]
-        if not order:
+                reason = "retired context"
+            row = self.report("repo.profile" + str(where).replace(" ", ""), path, ASK, reason,
+                              ("move", "take") if move else ("take",))
+            self.moves[row] = move
+            self.ops[row] = [(old, None, DROP) for old in paths]
+        if not any(status is ASK and scope.startswith("repo.profile") for scope, _, status, _, _ in self.rows):
             self.report("repo", ("profiles",), AUTO, "every value is current or already at the root")
 
     def personal(self, doc, scope):
@@ -365,11 +473,14 @@ class Inventory:
         contexts = [(scope, doc)]
         extra = doc.get("profiles")
         if isinstance(extra, dict):
-            contexts += [(f"{scope}.profile[{i}]", p) for i, p in enumerate(extra.values(), 1) if isinstance(p, dict)]
+            contexts += [(f"{scope}.profile[{i}]", p) for i, p in enumerate(extra.values(), 1)]
         for name, part in contexts:
+            if not isinstance(part, dict):
+                self.report(name, ("profiles",), ASK, "limit or refusal ended with this file", ("take",))
+                continue
             for path, value, (status, _, _, _, _) in self.walk({k: v for k, v in part.items() if k != "profiles"}):
                 full = ".".join(path)
-                ended = value is False or full in BOUNDS | {"agents"}
+                ended = value is None or value is False or full in BOUNDS | {"agents"}
                 if status is GAP:
                     path = path[:-1] + ("[redacted]",)
                 if ended and not same(dig(self.document, full), value):
@@ -395,16 +506,11 @@ class Inventory:
                 put(writes, *self.moves[row])
         for path, value in writes.items():
             place(result, path, value)
-        profiles = result.get("profiles")
-        if isinstance(profiles, dict):
-            held = {path[1] for path in kept if path[0] == "profiles" and len(path) > 1}
-            result["profiles"] = {
-                name: only(profile, [p[2:] for p in kept if p[:2] == ("profiles", name)])
-                for name, profile in profiles.items() if name in held}
-            if not held:
-                del result["profiles"]
-            elif "defaultProfile" in self.document:
-                result["defaultProfile"] = self.document["defaultProfile"]
+        # An open question keeps its whole map, except for what was answered.
+        if not any(path[0] == "profiles" for path in kept):
+            result.pop("profiles", None)
+        elif isinstance(self.document.get("defaultProfile"), str):
+            result["defaultProfile"] = self.document["defaultProfile"]
         clean = json.loads(encoded(result))
         for path in kept + self.retained + ([("profiles",), ("defaultProfile",)] if "profiles" in result else []):
             remove(clean, path)
@@ -432,13 +538,6 @@ def remove(doc, path):
             del doc[path[0]]
 
 
-def only(profile, paths):
-    result = {}
-    for path in paths:
-        place(result, path, dig(profile, ".".join(path)))
-    return result
-
-
 def tracker(doc):
     for section in ("work", "issue"):
         value = dig(doc, section + ".tracker")
@@ -447,18 +546,24 @@ def tracker(doc):
     return None
 
 
-def idle(doc):
+def idle(doc, default):
     """Valid settings that cannot take effect here. Reported, never rewritten."""
     where = tracker(doc)
-    if dig(doc, "work.refine.append") is True and where in ("github", "gitlab"):
+    on = lambda name: dig(doc, name) not in (MISSING, None, False)
+    off = lambda *names: any(dig(doc, name) is False for name in names)
+    if on("work.refine.append") and where in ("github", "gitlab"):
         yield f"work.refine.append ({where} has no append; work.refine.replaceBody is a separate, wider permission)"
-    if dig(doc, "mergeDeps.zeroMinorIsMajor") is True and dig(doc, "mergeDeps.merge") not in ("grouped", "all"):
+    if on("mergeDeps.zeroMinorIsMajor") and dig(doc, "mergeDeps.merge") not in ("grouped", "all"):
         yield "mergeDeps.zeroMinorIsMajor (needs mergeDeps.merge grouped or all)"
-    if isinstance(dig(doc, "verifyCi"), dict) and dig(doc, "verifyTiers") is MISSING:
-        yield "verifyCi (needs verifyTiers)"
-    if dig(doc, "superviseRepo.closeAccepted") is True and (where == "local" or where == "linear"
-            and dig(doc, "work.linear.states.done") is MISSING):
-        yield "superviseRepo.closeAccepted (this tracker cannot close)"
+    if on("verifyCi") and (not on("verifyTiers") or str(dig(doc, "work.branch")).startswith("branch:")):
+        yield "verifyCi (needs verifyTiers and worktree requests)"
+    if on("superviseRepo.closeAccepted") and (where == "local" or off("work", "superviseRepo.review")
+            or where == "linear" and not on("work.linear.states.done")):
+        yield "superviseRepo.closeAccepted (needs enabled work and review, and a tracker that can close)"
+    stages = dig(doc, "release.stages")
+    if on("release.promote") and (len(stages) < 2 if isinstance(stages, list)
+                                  else not on("pr.base") or dig(doc, "pr.base") == default):
+        yield "release.promote (the release chain has no promotion edge)"
 
 
 def mapping(source, ref):
@@ -507,6 +612,7 @@ def main():
     parser.add_argument("--answers", type=Path)
     parser.add_argument("--observations", type=Path)
     parser.add_argument("--run", help="ignore the locks this run holds")
+    parser.add_argument("--claims", type=int, help="active claims read from the tracker, required unless it is local")
     args = parser.parse_args()
     root = Path(os.fsdecode(run("git", "rev-parse", "--show-toplevel").rstrip(b"\n")))
     schema = load(read(args.schema))
@@ -538,7 +644,7 @@ def main():
         except (ValueError, KeyError, TypeError, subprocess.CalledProcessError):
             return {}
 
-    inv = Inventory(schema, document, offered, origin)
+    inv = Inventory(schema, document, offered, origin, default_branch)
     if profile:
         print("Unset TITUSKIRCH_SKILLS_PROFILE before cutover.")
     inv.visit()
@@ -559,7 +665,7 @@ def main():
     for number, (scope, path, status, reason, choices) in enumerate(inv.rows, 1):
         options = " [" + "|".join(choices + ("keep",)) + "]" if status is ASK else ""
         print(f"{number} {scope} {shown(path)} {status} {reason}".rstrip() + options)
-    for line in idle(document):
+    for line in idle(document, default_branch()):
         print("No effect:", line)
     print("Local lease records:", count)
     questions = [n for n, row in enumerate(inv.rows, 1) if row[2] is ASK]
@@ -574,6 +680,10 @@ def main():
             require(row in questions and choice in inv.rows[row - 1][4] + ("keep",), "unknown answer")
             answers[row] = choice
     projected, clean = inv.project(answers)
+    try:
+        check(schema, clean, args.schema)
+    except subprocess.CalledProcessError:
+        require(False, "a kept value does not match the schema; leave this config unchanged")
     if same(projected, document):
         print("Config is current." if not questions else "Nothing changes without an answer.")
     if not args.candidate:
@@ -582,9 +692,12 @@ def main():
     require(source, "need repository source")
     candidate = read(args.candidate)
     parsed = decode(candidate, source.suffix[1:])
-    check(schema, clean, args.schema)
     if args.action != "read-back":
         require(same(projected, parsed), "candidate changes decisions; reconcile separately")
+        # A finished lock proves little. The claim itself says whether somebody works by the old config.
+        found = claims(document)
+        require(found is not None or args.claims is not None, "read the active claims of the tracker and pass --claims")
+        require(not found and not args.claims, "active claims or unreadable issues; finish them and preview again")
     require(not count, "live work leases; finish them and preview again")
     # Only a relabelling needs the tracker. Every other row is decided by the file alone.
     mappings = dict(inv.mappings[row] for row, choice in answers.items() if row in inv.mappings and choice != "keep")
@@ -593,9 +706,7 @@ def main():
         require(args.observations, "observe the relabelled tracker first")
         obs = load(read(args.observations))
         require(isinstance(obs, dict) and all(isinstance(obs.get(k), str) and obs[k].strip()
-                for k in ("scope", "revision")) and obs.get("complete") is True
-                and isinstance(obs.get("leases"), list), "incomplete observations")
-        require(not obs["leases"] and obs.get("drained") is True, "drain and re-read leases")
+                for k in ("scope", "revision")) and obs.get("complete") is True, "incomplete observations")
         seen = obs.get("mappings")
         if isinstance(seen, dict) and "work.priorityLabels" in seen:
             seen = {**seen, "work.priorityLabels": ladder(seen["work.priorityLabels"])}

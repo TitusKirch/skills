@@ -72,10 +72,10 @@ Keep explicit decisions in one optional config, ordinarily committed at root. Om
 
 The request covers ordinary updates and automatic config changes, here and in every [repository it names](REFERENCE.md#several-repositories). Each stage first checks whether its result already exists, stops on its own failure and keeps finished work. Never roll back on your own.
 
-1. **Inspect**, read-only. Sort every installed copy by [installation type](REFERENCE.md#installations) and preview the [config migration](REFERENCE.md#config-migration) of each repository. While one of them has live work locks, hold installation updates. Say that agents in other clones should finish first.
-2. **Update this skill**, at most once per run, the way its type says.
+1. **Inspect**, read-only. Sort every installed copy by [installation type](REFERENCE.md#installations) and preview the [config migration](REFERENCE.md#config-migration) of each repository. While one of them has live work locks or claimed issues, hold installation updates.
+2. **Update this skill**, at most once per run, the way its type says. If it is held, report why and go on with the loaded version.
 3. **Reload from disk.** Find the installed `SKILL.md`, run `doctor --skill update-tituskirch-skills` on its scope and read the new file with the reference parts it names. Continue with those and the new scripts only. If the file is unreadable, doctor fails or the client needs a restart, stop. Say that nothing else was changed and print `Start a new session and run update-tituskirch-skills again`.
-4. **Update the other installed skills.** Same selection, scope and method. Run doctor for the scope. A missing required sibling becomes a question.
+4. **Update the other installed skills** that nothing holds. Same selection, scope and method. Run doctor for the scope. A missing required sibling becomes a question.
 5. **Migrate each config** in its own worktree and commit. Show one complete diff, then ask every open question of the run at once, manual copies and missing siblings included. Apply directly if there is none.
 6. **Report** what is done, failed and pending, what was left alone and why, settings without effect, lost limits and [steps outside the config](REFERENCE.md#steps-outside-the-config). Skills already loaded keep their old text until a reload.
 

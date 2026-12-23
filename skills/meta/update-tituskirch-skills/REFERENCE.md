@@ -12,12 +12,14 @@ python3 "$tool" freshness "$@"
 
 - `skills-global` → `skills update <names> -g -y`.
 - `skills-project` → `skills update <names> -p -y` from `scope` in that project's worktree, as its own commit.
-- `managed` → fetch a release of the same source, plan `installation.py install`, repeat with `--apply`.
-- `linked` → `git fetch` there, `python3 "$tool" forward --loaded <entry>`, then `pnpm skills:link`. If it leaves the checkout alone, report why and use it as is.
+- `managed` → fetch a release of the recorded source, plan `installation.py install`, repeat with `--apply`.
+- `linked` → `git fetch` there, then `python3 "$tool" forward` with `--loaded <entry>` for each skill to refresh. It fast-forwards the checkout and renews the links of these entries only.
 - `plugin` → the client's own updater, then a new session.
-- `manual` → for a skill of this suite ask before replacing the folder. Neither origin nor local edits can be proven.
+- `manual` → replace the folder only on request.
 
-**Names** are the entries with `suite: true`. List and leave other sources, `mismatch` (edited locally) and new catalogue entries. An empty name list would update all sources. The version is what the recorded source and ref deliver now, usually the head of `main`. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask, and check its help for the scope flag. Verify each copy afterwards.
+**Update without a question only entries with `suite: true` and `hold: null`.** Both together prove the origin and that nothing is lost. Everything else stays as it is and is listed with its `hold`, new catalogue entries too. Where only the evidence is missing (`manual`, no recorded origin or hash), ask before replacing the copy. One `skills update` replaces every copy of a name in its scope, so one held copy holds that name. Run `freshness` again in the worktree right before a project update.
+
+Always pass the names. Without them the command updates all sources. The version is what the recorded source and ref deliver now, usually the head of `main`. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask, and check its help for the scope flag. Verify each copy afterwards.
 
 ### Several repositories
 
@@ -169,14 +171,15 @@ python3 "$tool" preview "$schema"
 
 - `automatic` — the runtime ignores the key or the new spelling means the same. The update request covers it.
 - `question` — a limit, refusal, permission, custom name or contradiction would be lost. Choices follow in brackets.
-- `gap` — no rule and not in the schema. The run ends. Leave that config byte for byte unchanged, name the key and go on elsewhere.
+- `joined` — decided with the row it names.
+- `gap` — no rule and not in the schema, at any depth. The run ends. Leave that config byte for byte unchanged, name the key and go on elsewhere.
 - `kept` — valid, or a record its [owner](#repository-records) moves first.
 - `inert` — in a personal file. Leave it private and untouched. Its limits and refusals stay questions until the operator removes them there.
 
 **Worktree.** For an update, create one from the freshly fetched base: `pr.base`, then `dev`, then the default branch. Under `maintain-repo` use its tree and leave the commit to it. Never edit the user's checkout or push without a request. A [private config](#private-project-store) keeps its own preview and confirmation.
 
 1. Write a private candidate in the same format with every `automatic` row applied. Keep questions, comments and annotations.
-2. Show the complete diff, then ask all questions together with a recommendation each. Without questions go on directly. `take` applies the printed result, `off` sets the new key to `false`, `move` writes a profile value to the root. `keep`, also without an answer, leaves the key and the hold it causes. Name each lost limit. For a release route offer the matching `release.stages`.
+2. Show the complete diff, then ask all questions together with a recommendation each. Without questions go on directly. `take` applies the printed result, `off` sets the new key to `false`, `move` writes a profile value to the root or a release route to `release.stages`. `keep`, also without an answer, leaves the key and the hold it causes. Name each lost limit.
 3. Save answers as `{"<row>":"take"}` and update the candidate. Preview, confirm, replace the file in one step and read back. The tool never writes.
 
 ```sh
@@ -187,11 +190,11 @@ python3 "$tool" read-back "$schema" "$candidate" "$receipt" [--observations "$fa
 
 4. Run the repository's check and commit once. The resolver reads the committed file, so the old holds last until the commit reaches the branch being worked on. Say so.
 
-**Locks.** Live work locks of the clone hold the write. Pass `--run <id>` for locks the calling run holds itself. Other clones are invisible, so ask that agents there finish first.
+**Running work.** Live work locks of the clone hold the write. Pass `--run <id>` for locks the calling run holds itself. Other clones show only through their claims. Count the open issues in the implementing, reviewing and refining states, under the label names of the old config and over all pages, and add `--claims <count>` to preview and confirm. Any claim, or a failed read, holds the write. The tool reads committed local issues itself.
 
 **Unattended** runs apply automatic rows, take no answers and list the questions.
 
-**Labels.** Only taking a custom lifecycle label or another priority order needs the tracker. For **Tracker mapping preview** in `implement-issue` run `python3 -I "$tool" --mapping-revision "$old_sha"` as `current` and `--mapping-candidate "$absolute_candidate"` as `proposed`. After the commit use `--mapping-read-back "$new_sha"`. Relabel item by item on confirmation and read back. Then pass private observations: `scope`, `revision`, `complete: true`, `drained: true`, `leases: []` and `mappings` with each changed key and its observed value. Priorities are urgent, high, medium and low, bare or as `priority: high`, and native on Linear.
+**Labels.** Only taking a custom lifecycle label or another priority order needs the tracker. For **Tracker mapping preview** in `implement-issue` run `python3 -I "$tool" --mapping-revision "$old_sha"` as `current` and `--mapping-candidate "$absolute_candidate"` as `proposed`. After the commit use `--mapping-read-back "$new_sha"`. Relabel item by item on confirmation and read back. Then pass private observations: `scope`, `revision`, `complete: true` and `mappings` with each changed key and its observed value. Priorities are urgent, high, medium and low, bare or as `priority: high`, and native on Linear.
 
 **Interrupted or drifted.** Compare the file with the original and the candidate. Preview again if it is still the original. On any other state keep both copies and reconcile. A second run finds nothing to do. To roll back, restore the previous commit and compatible skills together.
 
@@ -409,17 +412,15 @@ Removing a field or changing its meaning requires a new version.
 }
 ```
 
-| Field         | Holds                                                                                                                                         |
-| :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`     | `1`.                                                                                                                                          |
-| `id`          | Unique within the set. Keep the same id across exports and never reuse it. Preserve source ids, otherwise use a lowercase slug (`[a-z0-9-]`). |
-| `question`    | The decision as the run named it, in the configured language.                                                                                 |
-| `options`     | Use stable ids (original letters or ids where supplied) and `text` phrased as a decision taken. Empty for prose questions.                    |
-| `recommended` | The id of the recommended option, or `null` where there is none.                                                                              |
-| `dependsOn`   | Prerequisite decision ids, empty if none.                                                                                                     |
-| `status`      | `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.                                                             |
-| `target`      | Where the answer is written back — `issue`, `artifact` or `terminal` (below).                                                                 |
-| `answer`      | `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.                                    |
+- `version` — `1`.
+- `id` — Unique within the set. Keep the same id across exports and never reuse it. Preserve source ids, otherwise use a lowercase slug (`[a-z0-9-]`).
+- `question` — The decision as the run named it, in the configured language.
+- `options` — Use stable ids (original letters or ids where supplied) and `text` phrased as a decision taken. Empty for prose questions.
+- `recommended` — The id of the recommended option, or `null` where there is none.
+- `dependsOn` — Prerequisite decision ids, empty if none.
+- `status` — `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.
+- `target` — Where the answer is written back — `issue`, `artifact` or `terminal` (below).
+- `answer` — `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.
 
 **Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
 form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
@@ -437,11 +438,9 @@ commit does not change when its file is edited and left uncommitted, so it canno
 human read from the one that stands now. That is why an artifact's revision is the hash of its
 contents.
 
-| `type`     | Further fields                                                                                                                                                                                                                                                |
-| :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `issue`    | `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below) |
-| `artifact` | `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not                                                        |
-| `terminal` | none — nothing is written back; the answer lives in the report                                                                                                                                                                                                |
+- `issue` — `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below)
+- `artifact` — `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not
+- `terminal` — none — nothing is written back; the answer lives in the report
 
 ### Where the records live
 
