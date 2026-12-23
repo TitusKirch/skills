@@ -997,16 +997,21 @@ describe('a pass runs in a worktree of its own', () => {
           ...vars
         }
       });
-      return { status: done.status, out: done.stdout + done.stderr };
+      return {
+        status: done.status,
+        out: done.stdout + done.stderr,
+        said: done.stdout
+      };
     };
     const show = '\nprintf "%s|%s|%s\\n" "$base" "$source" "$from"';
     const choose = (named = '') =>
       sh(`${recipe('pass-base')}${show}`, { named });
     const start = (base = 'dev') => {
       const done = sh(`${recipe('pass-worktree')}\nprintf '%s' "$branch"`, {
-        from: `refs/remotes/origin/${base}`
+        from: `refs/remotes/origin/${base}`,
+        base
       });
-      const branch = done.out.trim().split('\n').pop() ?? '';
+      const branch = done.said.trim().split('\n').pop() ?? '';
       const path = join(
         dir,
         '.git/tituskirch-skills/work',
@@ -1016,7 +1021,15 @@ describe('a pass runs in a worktree of its own', () => {
     };
     const end = (branch: string, path: string) =>
       sh(recipe('pass-end'), { branch, path, from: 'refs/remotes/origin/dev' });
-    return { box, dir, origin, dev, land, sh, choose, start, end };
+    /** What `git clone --single-branch -b main` leaves: every fetch brings `main` alone. */
+    const narrow = () =>
+      git(
+        dir,
+        'config',
+        'remote.origin.fetch',
+        '+refs/heads/main:refs/remotes/origin/main'
+      );
+    return { box, dir, origin, dev, land, sh, choose, start, end, narrow };
   }
 
   /** Everything a user would notice in their checkout, byte for byte. */
@@ -1080,6 +1093,24 @@ describe('a pass runs in a worktree of its own', () => {
     assert.equal(blocked.start().status, 1);
   });
 
+  it('skips a published number that a single-branch clone never fetched', () => {
+    const c = clone();
+    c.narrow();
+    c.land('maintain/1');
+    const chosen = c.choose();
+    assert.match(chosen.out, new RegExp(`dev \\(remote dev\\) at ${c.dev}`));
+    // The base moves between the plan and the start, and a plain fetch would not show it.
+    const moved = c.land('dev', 'docs/b.md');
+    const first = c.start();
+    assert.equal(first.branch, 'maintain/2', first.out);
+    assert.equal(git(first.path, 'rev-parse', 'HEAD'), moved);
+    // Without the remote the names known here decide, and the output says so.
+    git(c.dir, 'remote', 'set-url', 'origin', join(c.box, 'nowhere.git'));
+    const offline = c.start();
+    assert.equal(offline.branch, 'maintain/1', offline.out);
+    assert.match(offline.out, /origin cannot be read/);
+  });
+
   it('takes a merged request by fast-forward only', () => {
     assert.ok(forward, 'the fast-forward is gone');
     const c = clone();
@@ -1107,6 +1138,70 @@ describe('a pass runs in a worktree of its own', () => {
     assert.equal(c.end(second.branch, second.path).status, 0);
     assert.equal(existsSync(second.path), false);
     assert.equal(git(c.dir, 'branch', '--list', second.branch), '');
+  });
+
+  it('keeps branch and worktree together when Git refuses to remove either', () => {
+    const c = clone();
+    c.choose();
+    const { branch, path } = c.start();
+    const whole = () => {
+      const done = c.end(branch, path);
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /kept: maintain\/1 at /);
+      assert.equal(git(c.dir, 'rev-parse', branch), c.dev);
+      assert.equal(git(path, 'symbolic-ref', 'HEAD'), `refs/heads/${branch}`);
+      assert.equal(git(path, 'status', '--porcelain'), '');
+    };
+    const lock = join(c.dir, `.git/refs/heads/${branch}.lock`);
+    writeFileSync(lock, '');
+    whole();
+    rmSync(lock);
+    git(c.dir, 'worktree', 'lock', path);
+    whole();
+    git(c.dir, 'worktree', 'unlock', path);
+    assert.equal(c.end(branch, path).status, 0);
+    assert.equal(existsSync(path), false);
+  });
+
+  it('runs under the deny rules this repository gives its clients', () => {
+    const settings = JSON.parse(
+      readFileSync(join(ROOT, '.claude/settings.json'), 'utf8')
+    ) as { permissions: { deny: string[] } };
+    const denied = settings.permissions.deny
+      .map((rule) => /^Bash\((git .*)\)$/.exec(rule)?.[1])
+      .filter((rule) => rule !== undefined)
+      .map(
+        (rule) =>
+          new RegExp(
+            rule
+              .replace(/:\*$/, '')
+              .split('*')
+              .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+              .join('.*')
+          )
+      );
+    assert.ok(denied.length > 0);
+    for (const name of ['pass-base', 'pass-worktree', 'pass-end'])
+      for (const rule of denied) assert.doesNotMatch(recipe(name), rule);
+  });
+
+  it('stops where the config of the base commit names another base', () => {
+    const c = clone();
+    const publish = (value: Config) => {
+      git(c.dir, 'switch', '-q', '-C', 'edit', 'refs/remotes/origin/dev');
+      commit(c.dir, '.tituskirch-skills.json', JSON.stringify(value));
+      git(c.dir, 'push', '-q', 'origin', 'edit:dev');
+      git(c.dir, 'switch', '-q', 'main');
+    };
+    c.choose();
+    publish({ pr: { base: 'main' } });
+    for (const named of ['', 'dev']) {
+      const done = c.choose(named);
+      assert.equal(done.status, 1, `named '${named}': ${done.out}`);
+      assert.match(done.out, /names another base/);
+    }
+    publish({ pr: { base: 'dev' } });
+    assert.match(c.choose('dev').out, /dev\|request\|/);
   });
 
   it('stops on a configured base the remote lacks, and falls back where dev was deleted', () => {

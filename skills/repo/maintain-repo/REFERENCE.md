@@ -71,8 +71,8 @@ else
 fi
 start=$(git rev-parse -q --verify "$from^{commit}") || { echo "${base:-no base} is not in this clone" >&2; exit 1; }
 policy=$(sh "$skill/templates/resolve-config.sh" --revision "$start" --committed-only) || exit 1
-printf '%s' "${policy:-null}" | jq -e --arg base "$base" --arg source "$source" '
-  .maintainRepo? != false and ($source == "request" or (.pr.base? // $base) == $base)' >/dev/null ||
+printf '%s' "${policy:-null}" | jq -e --arg base "$base" '
+  .maintainRepo? != false and (.pr.base? // $base) == $base' >/dev/null ||
   { echo "the config at $base disables the pass or names another base" >&2; exit 1; }
 echo "base: $base ($source) at $start"
 
@@ -95,11 +95,18 @@ sh "$skill/templates/verify-run.sh" --tree -- true
 
 ## The maintenance worktree
 
-Every pass gets a new branch and worktree. The plan names the number that is free now.
+Every pass gets a new branch and worktree. The plan names the number that is free now by the same checks.
 
 ```sh
 # pass-worktree:begin
-# After the confirmation, with $from from the preflight recipe, fetched again.
+# After the confirmation, with $from and $base from the preflight recipe.
+live=
+if [ "$from" = "refs/remotes/origin/$base" ]; then
+  # Both by name: a single-branch clone fetches neither the base nor earlier maintenance branches.
+  if live=$(git ls-remote origin 'refs/heads/maintain/*'); then
+    git fetch -q origin "+refs/heads/$base:$from" || exit 1
+  else echo 'origin cannot be read: using the last fetched base and the branch names known here'; fi
+fi
 start=$(git rev-parse --verify "$from^{commit}") || exit 1
 work=$(git rev-parse --path-format=absolute --git-common-dir)/tituskirch-skills/work
 n=0 branch=
@@ -107,6 +114,7 @@ while [ -z "$branch" ]; do
   n=$((n + 1)) path=$work/maintain-$n
   [ ! -e "$path" ] && [ ! -L "$path" ] || continue
   [ -z "$(git for-each-ref "refs/heads/maintain/$n" "refs/remotes/origin/maintain/$n")" ] || continue
+  ! printf '%s\n' "$live" | grep -qE "[[:space:]]refs/heads/maintain/$n(/|\$)" || continue
   # Creating the branch is atomic. Another pass that was faster keeps the number.
   if git branch --no-track "maintain/$n" "$start"; then branch=maintain/$n
   else git show-ref -q --verify "refs/heads/maintain/$n" || exit 1; fi
@@ -119,14 +127,23 @@ echo "$branch at $path from $start"
 - **Settings and gate** come from the worktree's HEAD. It holds no installed dependencies. Install from its committed lockfile [inside the runner](#running-the-repos-checks) with each gate and copy nothing from the user's checkout.
 - **After a bot merge** run `git -C "$path" fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" && git -C "$path" merge -q --ff-only "origin/$base"`, then the gate. A refusal stops the pass.
 - **After each step** require one commit by the pass and a clean tree. Leftovers or an unexpected commit stop it.
-- **At the end** list the commits with `git log --oneline "$start..$branch"`, or from `origin/<base>` after a fast-forward. A pass that ends clean without a commit removes what it created. If Git refuses, both stay and are reported.
+- **At the end** list the commits with `git log --oneline "$start..$branch"`, or from `origin/<base>` after a fast-forward. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report the printed state.
 
 ```sh
 # pass-end:begin
 # In the user's checkout. $from is the base ref, $branch and $path are this pass's own.
 tip=$(git rev-parse --verify "refs/heads/$branch") || exit 1
 if git merge-base --is-ancestor "$tip" "$from"; then
-  git worktree remove "$path" && git update-ref -d "refs/heads/$branch" "$tip"
+  left=$(git -C "$path" status --porcelain --untracked-files=normal) && [ -z "$left" ] ||
+    { echo "kept: $branch at $path, not clean" >&2; exit 1; }
+  # Detached at its own tip, the worktree lets Git delete the branch without force. A later commit is refused.
+  git -C "$path" switch -q --detach "$tip" && git -C "$path" branch -q -d "$branch" &&
+    git worktree remove "$path" || {
+    git show-ref -q --verify "refs/heads/$branch" || git branch --no-track "$branch" "$tip"
+    git -C "$path" switch -q "$branch"
+    echo "kept: $branch at $path, Git refused to remove it" >&2
+    exit 1
+  }
 fi
 # pass-end:end
 ```
@@ -319,7 +336,7 @@ One decision needed: the held major below. Secret scanning unknown.
 
 ## Config
 
-Read [resolved settings](#reading-the-config) at the checkout's HEAD to choose the base and at the worktree's HEAD for everything else. `maintainRepo: false` in either stops the pass. Use the base for the log scope, `verify` and `verifyRefs` for the [gate](#running-the-repos-checks) and `language` for plans and reports. Each step reads its own settings.
+Read [resolved settings](#reading-the-config) at the checkout's HEAD to choose the base and at the worktree's HEAD for everything else. `maintainRepo: false` in either stops the pass. So does another `pr.base` in the base commit, also when the request names the base. Use the base for the log scope, `verify` and `verifyRefs` for the [gate](#running-the-repos-checks) and `language` for plans and reports. Each step reads its own settings.
 
 `maintainRepo: false` disables the skill. With no settings the ordinary pass remains available. Only [scheduled modes](#schedule) use the local run log. For example, to schedule two steps:
 
