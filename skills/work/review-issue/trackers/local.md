@@ -1,6 +1,6 @@
 # Tracker — local (files)
 
-Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE when external storage is possible. For confirmed `resolve.issues`, apply **Private delivery** and **Publication proof** in `implement-issue`'s `trackers/local.md` before all ordinary review and sweep rules. Keep the review lease off for both stores.
+Follow **Private project store** in `update-tituskirch-skills`'s REFERENCE when external storage is possible. For confirmed `resolve.issues`, apply **Private delivery** and **Publication proof** in `implement-issue`'s `trackers/local.md` before all ordinary review and sweep rules. Keep the review lease off for both stores.
 
 ## Private review
 

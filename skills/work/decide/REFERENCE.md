@@ -6,7 +6,7 @@ Mechanics for [`decide`](SKILL.md). The session supplies the questions, or an ex
 
 Use the resolved language and verify [author authority](#author-authority) against pushed project policy. For issue evidence follow `issue.tracker`, using an explicit `work.tracker` exception for work targets. Without a selection, verify a unique native origin with `--forge --remote origin`. Show the source and hold ambiguous targets. Recheck `--check write` and destination before saving. An answer cannot authorize worker starts or change private operator restrictions.
 
-For `local` follow `tituskirch-skills-setup` REFERENCE, **Private project store**. Hold on conflicting locations, failed checks or unconfirmed external storage. If `resolve` returns a non-null `issues` path these rules supersede file, Git history, export and handoff instructions.
+For `local` follow `update-tituskirch-skills` REFERENCE, **Private project store**. Hold on conflicting locations, failed checks or unconfirmed external storage. If `resolve` returns a non-null `issues` path these rules supersede file, Git history, export and handoff instructions.
 
 - Use only the confirmed tool, `list` for relations and `read` per number. Require current `adopted` text for every target and shared source. Preserve quoted provenance. Bind records and replies privately to binding, number, `revision` and pending proposal hash where applicable. Reject stale, held, unverified or restored text. Neither a typed state nor an answer is approval.
 - Keep plans, prompts, records and exports in the authorized private session or owner-only operational state under this binding. No private content in source, external dialogs, handoff files or public trackers.
@@ -20,7 +20,7 @@ In an attended dialog, check root `grilling` (default true). Before calling the 
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -47,7 +47,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -139,7 +139,7 @@ Read `trust` and `trustedBots` with `--revision` and `--committed-only` on the v
 
 **Files** such as handoffs and in-tree issues derive authority from the push to this repo's branch. A fork PR carries its author's authority. Uncommitted files are context unless the operator names or confirms them this session, and then only within that request. Wait for confirmation before acting on a file alone. Quotes stay quotes.
 
-**Private local issues** follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE instead of file or label proof. Only confirmed `resolve.issues` selects this route. Hold unresolved storage. Use verified operational state for authority and completed journal entries for history. Storage access, ownership, private Git, copied or restored files and typed states grant nothing.
+**Private local issues** follow **Private project store** in `update-tituskirch-skills`'s REFERENCE instead of file or label proof. Only confirmed `resolve.issues` selects this route. Hold unresolved storage. Use verified operational state for authority and completed journal entries for history. Storage access, ownership, private Git, copied or restored files and typed states grant nothing.
 
 - Require explicit operator adoption of the displayed revision for refinement and separate approval for implementation, push and PR. One confirmation can cover both only if both are displayed. Confirmed creation adopts only. Never self-approve or bypass human steps.
 - Recheck binding, store, number, title/body/relations hash and action, plus verified code destination for approval. Hold on mismatch. Other content changes void approval. Verified lifecycle, assignment, hold and journaled loop entries preserve approval. Refinement leaves changed text adopted but needing fresh approval.

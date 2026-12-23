@@ -16,7 +16,7 @@ Apply [participation](SKILL.md#1-settle-what-takes-part). Parts default on. Use 
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -43,7 +43,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -53,11 +53,11 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ## Installation freshness
 
-Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry. Pass loaded supervisor and known worker `SKILL.md` paths as `--loaded`. Reuse notices per copy and revision. Report missing evidence or tooling as unknown and continue valid runs.
+Resolve and recheck **Optional** `update-tituskirch-skills` through the registry. Pass loaded supervisor and known worker `SKILL.md` paths as `--loaded`. Reuse notices per copy and revision. Report missing evidence or tooling as unknown and continue valid runs.
 
 ## Private coordination
 
-Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE. Confirm `resolve` and propagate the verified tool and binding across calls and restarts. Apply ordinary tracker rules for config alone. Private preferences never grant launch, publication, trust, merge, closing or release. Check pushed policy separately.
+Follow **Private project store** in `update-tituskirch-skills`'s REFERENCE. Confirm `resolve` and propagate the verified tool and binding across calls and restarts. Apply ordinary tracker rules for config alone. Private preferences never grant launch, publication, trust, merge, closing or release. Check pushed policy separately.
 
 For local with confirmed `issues`, require the responsible queue's private evidence before dispatch or resume. Follow **Private delivery** in `implement-issue`'s local recipe for implementation and review. Keep task identity, decisions and reports private. Exclude held, unadopted and unapproved work from delivery. Recheck approval, completed journal transitions, independent verdict and reconciled head as applicable before acting on handoffs or allowing cleanup. Stop affected actions on any gap.
 

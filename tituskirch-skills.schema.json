@@ -751,7 +751,7 @@
               "triage-security",
               "merge-deps",
               "update-deps",
-              "tituskirch-skills-setup",
+              "update-tituskirch-skills",
               "sync-manifest-links",
               "write-agent-instructions",
               "write-contributing",

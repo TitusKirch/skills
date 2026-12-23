@@ -21,6 +21,7 @@ from pathlib import Path
 CHECK = Path(__file__).with_name("check-dependencies.sh")
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 RECEIPT = "tituskirch-installation.json"
+SOURCE = "tituskirch/skills"
 
 
 class InspectionError(Exception):
@@ -419,6 +420,92 @@ def notice(copy, status="unknown", observed=None, intended=None, source=None, da
                 mismatch=status in ("ahead", "behind", "diverged", "mismatch"))
 
 
+def lock_entry(file, name):
+    """One skill recorded by the skills.sh CLI, read as data."""
+    try:
+        entry = json.loads(file.read_text())["skills"][name]
+        return entry if isinstance(entry, dict) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def tree_hash(path):
+    """The Git tree ID a global lock records for a GitHub skill folder."""
+    lines = []
+    for item in path.iterdir():
+        if item.is_dir() and not item.is_symlink():
+            lines.append((item.name.encode() + b"/", b"40000 ", tree_hash(item)))
+        else:
+            link = item.is_symlink()
+            data = os.fsencode(os.readlink(item)) if link else item.read_bytes()
+            mode = b"120000 " if link else b"100755 " if item.stat().st_mode & 0o100 else b"100644 "
+            lines.append((item.name.encode(), mode, hashlib.sha1(b"blob %d\0" % len(data) + data).digest()))
+    data = b"".join(mode + name.rstrip(b"/") + b"\0" + digest for name, mode, digest in sorted(lines))
+    return hashlib.sha1(b"tree %d\0" % len(data) + data).digest()
+
+
+def content_hash(path):
+    """The digest a project lock records over names and normalized contents."""
+    digest = hashlib.sha256()
+    files = {item.relative_to(path).as_posix().encode(): item for item in path.rglob("*") if item.is_file()}
+    for name, item in sorted(files.items()):
+        data = item.read_bytes()
+        if b"\0" not in data:
+            data = data.replace(b"\r\n", b"\n")
+        digest.update(name + b"\0" + str(len(data)).encode() + b"\0" + data)
+    return digest.hexdigest()
+
+
+def skills_cli(entry, copy):
+    """Return the skills.sh evidence for this copy, or None if it proves nothing."""
+    for path in (entry.parent, copy):
+        for root in path.parents:
+            found = lock_entry(root / "skills-lock.json", path.name)
+            if found:
+                return "skills-project", root, root / "skills-lock.json", found, found.get("computedHash"), content_hash(copy)
+    home = Path.home()
+    state = os.environ.get("XDG_STATE_HOME")
+    file = (Path(state) / "skills" if state else home / ".agents") / ".skill-lock.json"
+    found = lock_entry(file, copy.name)
+    if found:
+        observed = tree_hash(copy).hex()
+        # Client folders can hold copies. Only matching contents prove one belongs to this install.
+        if (copy == (home / ".agents/skills" / copy.name).resolve()
+                or home in entry.parents and observed == found.get("skillFolderHash")):
+            return "skills-global", home, file, found, found.get("skillFolderHash"), observed
+    return None
+
+
+def installed(kind, scope=None, source=None, ref=None, commit=None):
+    source = re.sub(r"(?:^.*[/:](?=[^/]+/[^/]+$)|\.git$)", "", source) if source else None
+    return dict(type=kind, scope=scope and str(scope), source=source, ref=ref, commit=commit,
+                suite=source.lower() == SOURCE if source else None)
+
+
+def assess(entry, copy, root):
+    """How this copy was installed decides how it may be updated. Never guess it."""
+    plugins = [os.environ.get("CLAUDE_CONFIG_DIR", ""), str(Path.home() / ".claude")]
+    if any(base and str(copy).startswith(str(Path(base).resolve() / "plugins") + os.sep) for base in plugins):
+        return notice(copy) | {"installation": installed("plugin")}
+    if root:
+        found = checkout_freshness(root)
+        remote = local_git(root, "config", "--get", f"remote.{found['source'].split('/')[2]}.url") if found["source"] else None
+        return found | {"installation": installed("linked", root, remote, found["source"], found["observed"])}
+    found = release_freshness(copy)
+    if found["status"] != "unknown":
+        scope, _ = receipt(copy.parent)
+        return found | {"installation": installed("managed", scope) | {"suite": True}}
+    record = skills_cli(entry, copy)
+    if not record:
+        return found | {"installation": installed("manual")}
+    kind, scope, file, data, expected, observed = record
+    status = "unknown" if not expected else "pinned" if observed == expected else "mismatch"
+    found = notice(copy, status, observed, expected, str(file), data.get("updatedAt"))
+    if status == "mismatch":
+        found["nextStep"] = "Keep the local edits. Update this copy only on request."
+    return found | {"installation": installed(kind, scope, data.get("source"), data.get("ref"), data.get("commit"))}
+
+
 def freshness(args):
     assessments = {}
     for entry in args.loaded:
@@ -429,11 +516,30 @@ def freshness(args):
             root = checkout_for(loaded)
             copy = root or copy
             if copy not in assessments:
-                assessments[copy] = checkout_freshness(root) if root else release_freshness(copy)
+                assessments[copy] = assess(entry, copy, root)
         except (InspectionError, OSError, RuntimeError, ValueError):
-            assessments.setdefault(copy, notice(copy))
+            assessments.setdefault(copy, notice(copy) | {"installation": installed("unknown")})
     print(json.dumps(list(assessments.values())))
     return 0
+
+
+def forward(args):
+    """Fast-forward one linked checkout to its fetched upstream, or leave it alone."""
+    root = checkout_for(args.loaded[0].resolve(strict=True))
+    found = assess(args.loaded[0], root, root) if root else {"installation": {}}
+    lock = local_git(root, "rev-parse", "--absolute-git-dir") if root else None
+    reason = ("not a linked checkout of this suite" if not found["installation"].get("suite")
+              else "local changes or an unreadable status" if found["dirty"] is not False
+              else "an agent works in this checkout" if not lock or present(Path(lock, "tituskirch-skills/work/tree.lock"))
+              else None if found["status"] == "behind" else found["status"])
+    if reason:
+        print(f"Left {root or args.loaded[0]} alone: {reason}.")
+        return 0 if reason == "current" else 1
+    result = subprocess.run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", found["intended"]],
+                            cwd=root, capture_output=True, text=True, check=False)
+    print(f"Fast-forwarded {root} to {found['intended']}. Run pnpm skills:link there."
+          if result.returncode == 0 else f"Left {root} alone: Git refused the fast-forward.")
+    return int(result.returncode != 0)
 
 
 def entry_state(target, scope):
@@ -707,7 +813,7 @@ def install(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("doctor", "install", "freshness"))
+    parser.add_argument("operation", choices=("doctor", "install", "freshness", "forward"))
     parser.add_argument("--scope", type=scoped_path)
     parser.add_argument("--loaded", type=scoped_path, action="append", default=[])
     parser.add_argument("--additional-scope", action="append", default=[], type=scoped_path)
@@ -717,21 +823,20 @@ def main():
     parser.add_argument("--source", type=scoped_path, action="append", default=[])
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    if args.operation == "freshness":
-        if (not args.loaded or any(path.name != "SKILL.md" for path in args.loaded)
-                or args.scope or args.additional_scope or args.source or args.skill or args.all or args.apply):
-            parser.error("freshness only accepts one or more --loaded paths to SKILL.md")
-        return freshness(args)
-    if args.scope is None or args.loaded:
+    if args.operation in ("freshness", "forward"):
+        if (not args.loaded or any(path.name != "SKILL.md" for path in args.loaded) or args.scope or args.additional_scope
+                or args.source or args.skill or args.all or args.apply or args.operation == "forward" and args.loaded[1:]):
+            parser.error("freshness accepts only --loaded paths to SKILL.md, forward exactly one")
+    elif args.scope is None or args.loaded:
         parser.error("doctor and install need --scope and do not accept --loaded")
     if args.operation == "install" and not (args.source and (args.skill or args.all)):
         parser.error("install needs --source and either --skill or --all")
     if args.operation == "doctor" and (args.source or args.apply or args.all):
         parser.error("doctor only accepts scope and skill selection")
     try:
-        if not CHECK.is_file():
+        if args.scope and not CHECK.is_file():
             raise InspectionError("restore the standalone setup folder and its dependency checker")
-        return doctor(args) if args.operation == "doctor" else install(args)
+        return {"doctor": doctor, "install": install, "freshness": freshness, "forward": forward}[args.operation](args)
     except INSPECTION_ERRORS as error:
         print(f"Inspection incomplete: {error}", file=sys.stderr)
         return 2

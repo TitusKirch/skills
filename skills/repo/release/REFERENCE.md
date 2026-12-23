@@ -61,7 +61,7 @@ The tool grant covers scoped ref, tag, repository and PR reads, including `git d
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -88,7 +88,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -312,7 +312,7 @@ A pre-production repo can promote along `dev → staging → main`. Consecutive 
 { "release": { "promote": "auto", "stages": ["dev", "staging", "main"] } }
 ```
 
-Without `stages`, resolve `pr.base` and the forge default branch each run. Use them in that order if they differ. Otherwise release directly. Explicit stages override the inferred chain. Require distinct, literal branch names on the verified remote and at least one branch. [Fetch](#gh-recipes) to verify them. Stop on invalid config or unresolved refs. Removed endpoint keys require `tituskirch-skills-setup reconcile`.
+Without `stages`, resolve `pr.base` and the forge default branch each run. Use them in that order if they differ. Otherwise release directly. Explicit stages override the inferred chain. Require distinct, literal branch names on the verified remote and at least one branch. [Fetch](#gh-recipes) to verify them. Stop on invalid config or unresolved refs. Removed endpoint keys require `update-tituskirch-skills reconcile`.
 
 Promote the named edge or the topmost pending edge, nearest the release branch. Each invocation handles one edge and uses a merge commit with separate confirmation. The last stage owns release versions and manifests. Staging prereleases are outside this model.
 

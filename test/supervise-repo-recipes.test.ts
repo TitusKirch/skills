@@ -1207,7 +1207,7 @@ describe('repository visits', () => {
   const unattended = { TITUSKIRCH_SKILLS_UNATTENDED: '1' };
   const setup = join(
     ROOT,
-    'skills/meta/tituskirch-skills-setup/templates/project-store.py'
+    'skills/meta/update-tituskirch-skills/templates/project-store.py'
   );
   const current = { TITUSKIRCH_PROJECT_TOOL: setup };
   function world(config: object = { work: { tracker: 'github' } }) {

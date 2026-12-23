@@ -1076,7 +1076,7 @@ describe('maintenance is opt-in with fixed intervals', () => {
         'triage-security': true,
         'merge-deps': false,
         'update-deps': true,
-        'tituskirch-skills-setup': true,
+        'update-tituskirch-skills': true,
         'sync-manifest-links': false,
         'write-agent-instructions': true,
         'write-contributing': true,

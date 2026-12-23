@@ -70,7 +70,7 @@ function localRecipe(names: string[], skill: string, reference: string) {
     instructions.push(
       'Use `read_config` for every bundled resolver call, even in returned guidance.'
     );
-  if (sharedResolver || skill === 'tituskirch-skills-setup')
+  if (sharedResolver || skill === 'update-tituskirch-skills')
     instructions.push(
       'On resume and before reads or writes, recheck private selections with the operator-verified resolver (`--project`). Hold if unconfirmed or changed.'
     );

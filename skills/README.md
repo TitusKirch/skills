@@ -77,7 +77,7 @@ Two things that list makes visible and a per-client reading does not. **"Claude-
 
 ## Shared config
 
-Skills read one optional project config. The default is `.tituskirch-skills.{json,yaml,yml}` committed at the project root. A [confirmed private file](../docs/8.configure-and-check/1.tituskirch-skills-setup.md#keep-a-customer-checkout-clean) replaces it for preferences only. Keep the tracker selection independent. Add only settings that differ from detected or built-in defaults. See the [schema](../tituskirch-skills.schema.json) and point `$schema` at the raw URL for editor autocomplete.
+Skills read one optional project config. The default is `.tituskirch-skills.{json,yaml,yml}` committed at the project root. A [confirmed private file](../docs/8.configure-and-check/1.update-tituskirch-skills.md#keep-a-customer-checkout-clean) replaces it for preferences only. Keep the tracker selection independent. Add only settings that differ from detected or built-in defaults. See the [schema](../tituskirch-skills.schema.json) and point `$schema` at the raw URL for editor autocomplete.
 
 ```json
 {
@@ -126,9 +126,9 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `trustedBots` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language` (owns no section of its own)
 
-`tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+`update-tituskirch-skills` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 
-`tituskirch-skills-setup` and `sync-template` share the [records schema](../tituskirch-skills.records.schema.json) outside config resolution. Read and write `.tituskirch-skills.records.json` at the [selected location](../docs/8.configure-and-check/1.tituskirch-skills-setup.md#repository-records). Use setup to migrate legacy keys before retiring the previous reader.
+`update-tituskirch-skills` and `sync-template` share the [records schema](../tituskirch-skills.records.schema.json) outside config resolution. Read and write `.tituskirch-skills.records.json` at the [selected location](../docs/8.configure-and-check/1.update-tituskirch-skills.md#repository-records). Give every key the resolver retires a rule in [`migrate.py`](meta/update-tituskirch-skills/templates/migrate.py). A test compares both.
 
 Batch skills share the optional root `taskAllowance` across a task's stages and restarts. Explicit
 `work.cap` and `triageInbox.cap` values remain as scoped ceilings. Dependency merge submissions
@@ -169,7 +169,7 @@ Two consequences worth knowing before editing a skill:
 
 For committed settings the resolver reads HEAD or the revision named by `--revision`. Ordinary config reads require `jq`. Use `--get KEY --default VALUE` to distinguish absence from an explicit `false`, `--detect` for advisory values and sources, `--explain` for decisions and `--check ACTION` before relevant work. Stop on any nonzero exit. Add coverage in [the resolver tests](../test/resolve-config.test.ts) when these rules change.
 
-Only the committed project can supply standing grants. Verify them at the pushed revision for the selected destination. Detection, global settings and private files grant nothing. Before upgrading, drain active runs and use [setup](meta/tituskirch-skills-setup/REFERENCE.md) to review retired settings and any lost bounds privately. Clear `TITUSKIRCH_SKILLS_PROFILE` before resuming.
+Only the committed project can supply standing grants. Verify them at the pushed revision for the selected destination. Detection, global settings and private files grant nothing. Before upgrading, drain active runs and let [`update-tituskirch-skills`](meta/update-tituskirch-skills/REFERENCE.md#config-migration) migrate retired settings and ask about lost bounds. Clear `TITUSKIRCH_SKILLS_PROFILE` before resuming.
 
 Use `TITUSKIRCH_SKILLS_UNATTENDED=1` for an explicitly unattended invocation and propagate it through retries, workers and restarts. `--attended` reports the choice. CI alone makes no decision. Follow the [shared allowlist](../scripts/config-block.md). Skip and report actions that still need confirmation.
 

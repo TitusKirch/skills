@@ -51,7 +51,7 @@ Stop there. Report state, proof, open steps and owners.
 | Security alerts    | **Optional** `triage-security`          | Report existing GitHub alerts and coverage only            |
 | Bot requests       | **Optional** `merge-deps`               | Assess and merge dependency bot requests                   |
 | Dependencies       | **Optional** `update-deps`              | Update in the default range and report holds               |
-| Skills config      | **Optional** `tituskirch-skills-setup`  | Reconcile drift and offer undecided features               |
+| Skills config      | **Optional** `update-tituskirch-skills` | Config part only, automatic changes applied, rest reported |
 | Manifest links     | **Optional** `sync-manifest-links`      | Reconcile package links from config and local Git metadata |
 | Agent instructions | **Optional** `write-agent-instructions` | Reconcile, migrate or compact                              |
 | Contributor guide  | **Optional** `write-contributing`       | Reconcile                                                  |
@@ -91,7 +91,7 @@ Run here or delegate only through [T3 Code](REFERENCE.md#steps-as-workers).
 ### 1. Preflight — read-only
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Show the source of `pr.base`. If unresolved, name the remote branches and ask or hold unattended.
-- If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
+- If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
 - **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip bot requests if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
@@ -120,7 +120,7 @@ Before bot requests, recheck the base. Pass `merge-deps` this run’s Dependabot
 
 For each step that runs:
 
-1. **Pass the scoped request and all limits** to each step or delegated product operation, here or via its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass the upkeep branch for bot requests and any inherited tree lock for manifest links. Return local edits to the caller for its gate and commit. Forward plans and confirmations unchanged. Continue after a decline if the tree is clean.
+1. **Pass the scoped request and all limits** to each step or delegated product operation, here or via its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass the upkeep branch for bot requests and any inherited tree lock for manifest links and the skills config (`--run`). Return local edits to the caller for its gate and commit. Forward plans and confirmations unchanged. Continue after a decline if the tree is clean.
 2. **Gate every changed tree**, even after a worker. Use [`templates/verify-run.sh --tree`](templates/verify-run.sh) or an equivalent runner record. Reuse a green result only if it records this exact tree's source identity, the same gate command, a runner and exit 0. Otherwise rerun.
 3. **Green → commit the step** once through **Optional** `atomic-commit`, under the pass's confirmation. If unavailable, end here with the edits uncommitted.
 4. **Continue only with a clean tree and exactly the pass's commit.** A declined, failed, partial or unexpected commit, or any leftover file, stops the pass.

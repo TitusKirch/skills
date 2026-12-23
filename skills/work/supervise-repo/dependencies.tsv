@@ -13,4 +13,4 @@ optional	implement-issue-queue	implement-issue-queue	sibling
 optional	maintain-repo	maintain-repo	sibling
 optional	refine-issue-queue	refine-issue-queue	sibling
 optional	review-issue-queue	review-issue-queue	sibling
-optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling
+optional	update-tituskirch-skills	update-tituskirch-skills	sibling

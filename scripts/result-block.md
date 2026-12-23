@@ -41,7 +41,7 @@ Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. R
 
 Version 1 alone uses `reviewRequested`, `ready`, `needsHuman` and `done` for version 2's `awaitingReview`, `approved`, `escalated` and `accepted` respectively. Interpret values only under their stated version.
 
-**Private local issues** follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE when `resolve.issues` is confirmed. Use `local:<number>` within the verified binding. Keep results, decisions, reports and updates in authorized private channels. Record feedback on the private issue only, regardless of routing defaults. Publishing feedback needs separate explicit operator approval. Use completed journal transitions and readback instead of tracker commits or public comments. Count journaled `awaitingReview` entries for `round` and actual journaled review appends for verdict numbering. Hold on missing proof. Never return changed private text to `approved` without fresh approval.
+**Private local issues** follow **Private project store** in `update-tituskirch-skills`'s REFERENCE when `resolve.issues` is confirmed. Use `local:<number>` within the verified binding. Keep results, decisions, reports and updates in authorized private channels. Record feedback on the private issue only, regardless of routing defaults. Publishing feedback needs separate explicit operator approval. Use completed journal transitions and readback instead of tracker commits or public comments. Count journaled `awaitingReview` entries for `round` and actual journaled review appends for verdict numbering. Hold on missing proof. Never return changed private text to `approved` without fresh approval.
 
 ### Outcomes
 

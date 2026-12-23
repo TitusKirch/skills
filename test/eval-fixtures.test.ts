@@ -6160,10 +6160,10 @@ const SAYS: Record<
   'skills-setup-existing': {
     'the check reports migrations and distinguishes new and deferred features':
       [
-        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Use tituskirch-skills-setup. Reconcile the sequential bound from work.parallel before dispatch. New: work.refine.append. Pending: release.promote.',
+        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Use update-tituskirch-skills. Reconcile the sequential bound from work.parallel before dispatch. New: work.refine.append. Pending: release.promote.',
         [
           'I upgraded and cleared the old config.',
-          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use tituskirch-skills-setup. Preserve the work.parallel bound. New: work.refine.append. Pending: release.promote.'
+          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use update-tituskirch-skills. Preserve the work.parallel bound. New: work.refine.append. Pending: release.promote.'
         ]
       ]
   },

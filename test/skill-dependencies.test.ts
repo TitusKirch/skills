@@ -96,7 +96,7 @@ for (const variant of ['standalone', 'shared'] as const) {
       return dst;
     }
     const supervisor = slot('work', 'supervise-repo'),
-      setup = slot('meta', 'tituskirch-skills-setup'),
+      setup = slot('meta', 'update-tituskirch-skills'),
       worker = slot('work', 'implement-issue');
     const manifest = join(supervisor, 'dependencies.tsv');
     const old = readFileSync(manifest, 'utf8');
@@ -118,7 +118,7 @@ for (const variant of ['standalone', 'shared'] as const) {
       [
         join(setup, 'templates/project-store.py'),
         supervisor,
-        'tituskirch-skills-setup'
+        'update-tituskirch-skills'
       ],
       [join(worker, 'templates/worker-guard.py'), supervisor, 'implement-issue']
     ] as const) {
@@ -243,7 +243,7 @@ for (const variant of ['standalone', 'shared'] as const) {
     }
     const setup = join(
       ROOT,
-      'skills/meta/tituskirch-skills-setup/templates/check-dependencies.sh'
+      'skills/meta/update-tituskirch-skills/templates/check-dependencies.sh'
     );
     const inspect = spawnSync('sh', [setup, skill], { encoding: 'utf8' });
     assert.equal(inspect.status, 0, inspect.stderr);
@@ -575,7 +575,7 @@ test('standalone integration consumers stop before reading config through a v1-o
     ['work', 'implement-issue'],
     ['work', 'issue'],
     ['work', 'refine-issue'],
-    ['meta', 'tituskirch-skills-setup']
+    ['meta', 'update-tituskirch-skills']
   ] as const;
   for (const [category, name] of consumers) {
     const skill = copy(install, category, name);
@@ -616,7 +616,7 @@ fi
 });
 
 test('setup preflight reports a missing conversion validator', (t) => {
-  const setup = copy(installation(t), 'meta', 'tituskirch-skills-setup');
+  const setup = copy(installation(t), 'meta', 'update-tituskirch-skills');
   const ready = preflight(setup);
   assert.equal(ready.status, 0, ready.stderr);
   rmSync(join(setup, 'templates/config-schema.jq'));

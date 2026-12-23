@@ -1026,7 +1026,7 @@ describe('the grant is read from the config that governs the destination', () =>
       const result = run(r.main, ['grant']);
       assert.equal(result.status, 14);
       assert.equal(result.stdout, '');
-      assert.match(result.stderr, /tituskirch-skills-setup/);
+      assert.match(result.stderr, /update-tituskirch-skills/);
     }
   });
 

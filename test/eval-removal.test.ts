@@ -133,7 +133,7 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   const file = 'skills/work/implement-issue/REFERENCE.md';
   const planPath = 'evals/removal/notice.json';
   const sentence =
-    'Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
+    'Direct workers and drains announce `verifyCi` and `update-tituskirch-skills` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
   const survivor = 'Workers stay quiet. Keep defaults without config writes.';
   const declared = {
     version: 1,

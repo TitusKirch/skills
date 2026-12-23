@@ -1,6 +1,6 @@
 # Tracker — local (files)
 
-For `local` (`work.tracker`, then `issue.tracker`), follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE when external storage is possible. Only use its trusted matching tool (`python3 -I "$TITUSKIRCH_PROJECT_TOOL" COMMAND`, private JSON stdin). Check `status` and require successful `resolve` before normal operations. On interrupted writes follow setup recovery first. A confirmed `issues` path selects [private delivery](#private-delivery). Otherwise use [committed files](#which-tree-is-the-tracker) only after ruling out unresolved choices, external paths and external config selecting local without a bound store. Hold on error, unsafe paths or conflicting directories. Never create a fallback.
+For `local` (`work.tracker`, then `issue.tracker`), follow **Private project store** in `update-tituskirch-skills`'s REFERENCE when external storage is possible. Only use its trusted matching tool (`python3 -I "$TITUSKIRCH_PROJECT_TOOL" COMMAND`, private JSON stdin). Check `status` and require successful `resolve` before normal operations. On interrupted writes follow setup recovery first. A confirmed `issues` path selects [private delivery](#private-delivery). Otherwise use [committed files](#which-tree-is-the-tracker) only after ruling out unresolved choices, external paths and external config selecting local without a bound store. Hold on error, unsafe paths or conflicting directories. Never create a fallback.
 
 ## Private delivery
 

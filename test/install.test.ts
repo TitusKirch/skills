@@ -140,7 +140,7 @@ describe('one inventory for every installation', () => {
 
   test('the installed freshness inspector keeps independent copies without provenance unknown', () => {
     const installed = copied();
-    const setup = join(installed, 'tituskirch-skills-setup');
+    const setup = join(installed, 'update-tituskirch-skills');
     const other = mkdtempSync(join(tmpdir(), 'skills-freshness-copy-'));
     dirs.push(other);
     cpSync(setup, other, { recursive: true });

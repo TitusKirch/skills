@@ -71,7 +71,7 @@
       "description": "Configure the skills themselves, per repo.",
       "skills": [
         "report-skill-friction",
-        "tituskirch-skills-setup",
+        "update-tituskirch-skills",
         "validate-skills"
       ]
     }

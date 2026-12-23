@@ -60,12 +60,12 @@ candidate	supervise-repo
 candidate	supervise-workspace
 candidate	sync-manifest-links
 candidate	sync-template
-candidate	tituskirch-skills-setup
 candidate	tldr
 candidate	triage-inbox
 candidate	triage-security
 candidate	unslop
 candidate	update-deps
+candidate	update-tituskirch-skills
 candidate	validate-skills
 candidate	verify-behavior
 candidate	write-adr

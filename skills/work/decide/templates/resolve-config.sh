@@ -37,8 +37,7 @@ gh_error() {
   jq -Rs "$@" --arg host "$host" '
     def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
     ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
-    if http("404") then "404 absent or hidden, check path and access"
-    elif http("410") then "410 absent or hidden, check path and access"
+    if http("404") or http("410") then (if http("404") then "404" else "410" end)+" absent or hidden, check path and access"
     elif http("401") then "401, authenticate"
     elif http("429") or test("(?:^|\\n)retry-after: *[0-9]+\\b|secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
       ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
@@ -109,7 +108,7 @@ case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in
   *) usage "TITUSKIRCH_SKILLS_UNATTENDED must be 0 or 1" ;;
 esac
 [ -z "${TITUSKIRCH_SKILLS_PROFILE+x}" ] ||
-  stop 11 "unset TITUSKIRCH_SKILLS_PROFILE and migrate with tituskirch-skills-setup."
+  stop 11 "unset TITUSKIRCH_SKILLS_PROFILE."
 if [ "$mode" = forge ]; then
   role=${role:-fetch}
   case $role in fetch|push) ;; *) usage "unknown forge role" ;; esac
@@ -201,7 +200,7 @@ elif commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HE
 elif [ -n "$revision" ]; then
   revision_error "cannot resolve repo config revision $revision"
 elif project_git rev-parse --git-dir >/dev/null 2>&1; then
-  # Distinguish an unborn HEAD from an existing but unreadable commit.
+  # An unborn HEAD is no unreadable commit.
   ref=$(project_git symbolic-ref -q HEAD) || revision_error "invalid HEAD"
   status=0
   project_git show-ref --verify --quiet "$ref" || status=$?
@@ -215,15 +214,15 @@ if ! command -v jq >/dev/null 2>&1; then
 resolve-config: jq is not installed. Install it, then run this again:
   Windows: winget install jqlang.jq
   macOS:   brew install jq
-  Linux:   sudo apt-get install jq, or the same package through dnf, pacman, zypper or apk
+  Linux:   sudo apt-get install jq, or your package manager
 EOF
-  stop 10 "reading project settings takes jq."
+  stop 10 "jq is missing."
 fi
 
-# Avoid stray CRs with native Windows jq.
+# Native Windows jq adds CRs.
 [ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 
-# Expose YAML locations but suppress jq errors containing private input.
+# jq errors can contain private input.
 read_yaml() {
   comments=false diagnostics=3
   if [ "$mode" = comment-lines ]; then comments=true diagnostics=1; fi
@@ -246,7 +245,6 @@ read_yaml() {
 
     def hex: ascii_downcase | explode | reduce .[] as $c (0;
       . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end));
-    # The scanner only takes extra digits for valid hexadecimal escapes.
     def unescape($at):
       if length > 2 then
         (.[2:] | hex) as $cp
@@ -395,14 +393,14 @@ read_yaml() {
     | try {value: (ltrimstr("\ufeff") | document), raw: $raw}
       catch if type == "object" and has("reason") then {error: .} else {error: null} end
   ' "$input" 3>/dev/null 2>&"$diagnostics") || result=
-  # Debug emits only comment line numbers before the final parse result.
+  # Debug emits comment line numbers before the result.
   parsed() { lines "$result" | jq -s "$@" 2>/dev/null; }
   if ! parsed -e 'last | has("value")' >/dev/null; then
     issue=$(parsed -r 'last.error | objects | "\(.line):\(.column): \(.reason)"') || issue=
     echo "resolve-config: repo config $config:${issue:-1:1: unreadable YAML document}" >&2
     unreadable
   fi
-  # Detect jq replacing invalid UTF-8 but accept literal U+FFFD.
+  # jq replaces invalid UTF-8. Accept literal U+FFFD.
   if parsed -e 'last.raw != null' >/dev/null && ! parsed -j 'last.raw' | cmp -s "$input" -; then
     echo "resolve-config: repo config $config:1:1: invalid UTF-8" >&2
     unreadable
@@ -413,7 +411,7 @@ read_yaml() {
 }
 
 input=$config data=
-# Only the trusted launch may supply the setup helper. A sibling is data.
+# Trust only the launch's setup helper, never a sibling.
 project() (
   tool=${TITUSKIRCH_PROJECT_TOOL-}
   if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
@@ -446,7 +444,7 @@ for f in k,k+".selected",f"{s.st_dev}-{s.st_ino}.binding":
 )
 layer=repo
 if ! document_mode && [ "$mode" != forge ] && [ "$committed_only" = false ]; then
-  selected=$(project) || stop 15 "check the private selection with tituskirch-skills-setup and pass its verified tool."
+  selected=$(project) || stop 15 "unverified private selection. Run update-tituskirch-skills."
   if [ "$mode" = project ]; then
     [ -n "$selected" ] || selected='{"mode":"ordinary"}'
     lines "$selected"
@@ -475,7 +473,7 @@ if [ -n "$config" ]; then
           project_git cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
         else cat -- "$input" || printf '\nfalse\n'; fi
       }
-      # Stream before decoding. The closing event detects repeated containers.
+      # The closing event detects repeated containers.
       if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
          ! lines "$data" | jq --stream -se '
            map(if length==1 then .[0][:-1] else .[0] end)
@@ -593,7 +591,7 @@ resolve() {
   | def retired:
       def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
         | select($raw | present($path)) | {$action,$path};
-      rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait"),
+      rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
       rule("launch";"agents launcher"),
       ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
         | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
@@ -611,11 +609,10 @@ resolve() {
        | {action:"labels",path:["work","labels",.key]}),
       (.maintainRepo.schedule? | objects | to_entries[]
        | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
-         "tituskirch-skills-setup","sync-manifest-links","write-agent-instructions","write-contributing",
+         "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
          "compact-readme","write-docs")|not))
        | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
-      (rule("all";"profiles") | select($raw.profiles!={})),
-      rule("";"forge forgeHost");
+      (rule("all";"profiles") | select($raw.profiles!={}));
     def bad_command: type!="string" or (test("[^[:space:]]") | not);
     (if $raw | any((.verify | select(.!=null)), (.verifyTiers | arrays | .[] | .verify),
                    (.mergeDeps.verify? | select(.!=null)); bad_command)
@@ -628,9 +625,9 @@ resolve() {
   | def checked($a): $actions | index("all") or index($a) or ($a=="all" and length>0);
     if checked("write") and ([($raw.issue,$raw.work)|objects|.local.dir?|select(.!=null)]|unique|length>1)
     then "conflicting local tracker directories" | stop else . end
-  | ($migration.notices[] | "resolve-config: retired \(.) ignored; reconcile with tituskirch-skills-setup" | note),
+  | ($migration.notices[] | "resolve-config: retired \(.) ignored; run update-tituskirch-skills" | note),
     ($migration.holds | to_entries[] | .key as $a
-      | ("HOLD \($a) for \(.value|join(", ")); reconcile with tituskirch-skills-setup")
+      | ("HOLD \($a) for \(.value|join(", ")); run update-tituskirch-skills")
       | if checked($a) then stop else "resolve-config: "+. | note end),
     (
     ($raw | delpaths([$retired[].path]) | del(.profiles) | if (.work|type)=="object" then del(.work.loop,.work.lock) else . end) as $repo
