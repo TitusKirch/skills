@@ -1523,7 +1523,7 @@ describe('implementation plans in the existing refinement write paths', () => {
   const cases = [
     {
       mode: 'attended',
-      plan: '- **Implementation plan.** Keep zero-count categories visible. Remove the positive-count filter. The list shows a zero-count category with the label “0”.',
+      plan: '- **agent-decided: The label reuses the badge component.** Other counts use it.\n- **Implementation plan.** Keep zero-count categories visible. Remove the positive-count filter. The list shows a zero-count category with the label “0”.',
       markers: [
         'zero-count categories visible',
         'positive-count filter',
@@ -1562,14 +1562,12 @@ describe('implementation plans in the existing refinement write paths', () => {
 
   for (const { mode, plan, markers } of cases) {
     const proposal = (day: string) => {
-      const header =
-        mode === 'attended' ? 'grilling pass' : `${mode} refine-issue pass`;
       const source = mode === 'attended' ? '' : ', agent-decided';
       const open =
         mode === 'consensus'
           ? `\n\nOpen questions (consensus refine-issue pass, ${day}):\n\n${disputedRows}`
           : '';
-      return `Decided (${header}, ${day}${source}):\n\n${plan}${open}\n`;
+      return `Decided (${mode} refine-issue pass, ${day}${source}):\n\n${plan}${open}\n`;
     };
 
     it(`${mode}: the issue retains the plan, prior answer and applicable open choice`, () => {
@@ -1595,6 +1593,10 @@ describe('implementation plans in the existing refinement write paths', () => {
         1
       );
       if (mode === 'attended') {
+        assert.match(
+          stored,
+          /^Decided \(attended refine-issue pass, [^,]+\):$/m
+        );
         assert.match(stored, /^- \*\*Implementation plan\.\*\*/m);
       } else {
         assert.match(stored, /^Decided \(.+, agent-decided\):$/m);
