@@ -1,6 +1,6 @@
 skill	maintain-repo
 core	resolve-config	4	shared	tituskirch-core
-core	work-loop	3	shared	tituskirch-core
+core	work-loop	4	shared	tituskirch-core
 core	verify-run	1	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
@@ -8,7 +8,6 @@ file	templates/resolve-config.sh
 file	templates/schedule.sh
 file	templates/verify-run.sh
 file	templates/work-loop.sh
-file	templates/worker-guard.py
 optional	atomic-commit	atomic-commit	sibling
 optional	compact-readme	compact-readme	sibling
 optional	implement-issue	implement-issue	sibling

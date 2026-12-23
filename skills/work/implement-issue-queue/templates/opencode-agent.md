@@ -9,4 +9,4 @@ permission:
     general: deny
 ---
 
-Run `implement-issue-queue` once with `TITUSKIRCH_SKILLS_UNATTENDED=1`. Use a fresh authorized hc worker per issue for `implement-issue`. Never prompt. Return its documented outcome for human decisions. With `labels.approved: false` and no named issues, preview only.
+Run `implement-issue-queue` once with `TITUSKIRCH_SKILLS_UNATTENDED=1`. Use a fresh authorized T3 Code worker per issue for `implement-issue`. Never prompt. Return its documented outcome for human decisions. With `labels.approved: false` and no named issues, preview only.

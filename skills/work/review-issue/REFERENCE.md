@@ -1,6 +1,6 @@
 # review-issue / review-issue-queue — Reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 
 Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same config, tracker recipes and [verified destination](#the-forge-and-its-host) as implementation. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
@@ -201,7 +201,7 @@ Branch on exit status. `2` means call failure. Held and orphaned reports include
 - Held issue → stop and report the holder if named. For self-selection or queue intake skip to the next. Never lease, label or comment on it.
 - Held tree → stop before tracker writes and report the holder's issue. Drains and unattended runs stop without leasing. A direct attended `implement-issue` offers a separate worktree, explaining the full install cost. Only on yes use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy. Lock that tree before installing or editing, then lock the issue. After confirmed handoff clean up from the original checkout under both locks per **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
 
-**Orphans.** The 14400-second window must cover the longest step. Within it a lock is held, beyond it orphaned. Malformed stamps count as live. For drain, issue, tree and store, `acquire` and `judge` also report orphaned when hc confirms the recorded terminal finished on the same host and core. Other observations (including agent status) and all gate and push records use the window.
+**Orphans.** The 14400-second window must cover the longest step. Within it a lock is held, beyond it orphaned. Malformed stamps count as live. No thread or agent state orphans a lock earlier, because a finished T3 turn can wake again.
 
 Treat an orphan as held except for gate and push pacing below. Never reclaim automatically. A suspended holder may resume and competing removers can both enter. Report **probably orphaned** with host, run, issue, age, path and printed removal command. Unattended, skip that issue in a drain and stop on a drain or tree lock. Attended, offer removal. Only on explicit yes run the printed command and acquire again. Another run may win.
 
@@ -219,12 +219,12 @@ A unit or reconcile ending `implementing` or `reviewing` removes only the assign
 
 Stamp `heartbeat <loop>:<ref> <worker run> <ref> <proof>`. Later heartbeats retain `claim=`. Implement and review workers include a confirmed start event ID as optional `usageEvent` in the [unit result](#unit-result).
 
-**Witnessed exit.** Only the launching drain that directly observed that worker's exit status or signal through `hc` without a unit result may recover immediately, once per issue before finishing. Silence, waiting for input, timeout, failed lookup, malformed or conflicting result, reported `error` or exit of a second consensus worker do not qualify. No later drain inherits this evidence. Otherwise keep the window.
+**Early recovery is off.** A finished, cancelled or failed worker keeps its window. Report its thread and state so a human can decide sooner. Only for a client whose exit is proven by a repository decision may the launching drain recover once per issue, in this order: assignment revoked, `task_cancel` finished rather than requested, no active run, child work or background task, and `accept` refusing the revoked assignment. No later drain inherits this evidence.
 
-1. Use `reap <loop>:<ref> <worker run>` and on shared branches reap its `push:` or `gate:` record. Reap only matching host and worker. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read leaving the lock intact. Never reap tree, store or drain locks.
-2. Reconcile under issue lock. Reread issue, claim history and artifact. Bypass age and assignee guards only if reaped `claim=` matches the current claim with no replacement during the worker's life and no later lifecycle transition. Otherwise use ordinary guards. **Private claims never transfer.** Neither age nor exit proves ownership. Only the proven original run may resume or release a private claim. Otherwise hold for operator reconciliation.
+1. Use `reap <loop>:<ref> <worker run>`. Reap only matching host and worker. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read leaving the lock intact. Never reap tree, store, drain, gate or push records.
+2. Reconcile under issue lock. Reread issue, claim history and artifact. Bypass age and assignee guards only if reaped `claim=` matches the current claim with no replacement during the worker's life and no later lifecycle transition. Otherwise use ordinary guards. **Private claims never transfer.** Neither age nor a finished turn proves ownership. Only the proven original run may resume or release a private claim. Otherwise hold for operator reconciliation.
 
-Failed required reads, writes or readbacks stop recovery for that issue without retry this run. Keep unpublished work. Report per issue the observed exit, each reaped owner and confirmed tracker state. On failure name the step, lock disposition, last confirmed state and, after failed readback, unknown current state.
+Failed required reads, writes or readbacks stop recovery for that issue without retry this run. Keep unpublished work. Report per issue the evidence, each reaped owner and confirmed tracker state. On failure name the step, lock disposition, last confirmed state and, after failed readback, unknown current state.
 
 **Other machines** may work only under a coordinating claim. The coordinator locks the issue and takes any lease first, heartbeats throughout and releases after handoff. Remote workers never lock, write leases or reconcile. Stop before another tracker write on released or orphaned claims. Private workers must also verify the same binding and operational state. Independent clones are unsupported even on one host. Never rely on detection or reconcile guards to protect against them.
 
@@ -1221,7 +1221,7 @@ so a pre-write read can only narrow the race.
 }
 ```
 
-Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
+Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. A delegated worker adds `assignment` with its assignment ID, here and in every other step or consensus result. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.

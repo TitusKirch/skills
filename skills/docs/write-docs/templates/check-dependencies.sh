@@ -235,7 +235,7 @@ EOF
       core/*)
         case $key in
           resolve-config) current=4; need_resolver= ;;
-          work-loop | worklock) current=3 ;;
+          work-loop | worklock) current=4 ;;
           verify-run) current=1 ;;
           *) full || continue; current=$version ;;
         esac

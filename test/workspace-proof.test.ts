@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   world,
-  terminal,
+  observed,
   completion,
   type Visit
 } from './fixtures/workspace.ts';
@@ -26,7 +26,7 @@ test('even unchanged remembered selections require fresh authority, and state va
   };
   const auth = {
     run: w.call('confirm', q).run,
-    core: q.core,
+    t3: q.t3,
     authority: q.authority
   };
   close(auth);
@@ -88,20 +88,21 @@ test('preview cannot seed a prior probe, extend the promised clock or dispatch o
     authority: 'new',
     token: w.call('preview', plan).token
   });
-  const auth = { run, authority: 'new', core: plan.core };
+  const auth = { run, authority: 'new', t3: plan.t3 };
   const d = w.dispatch(auth);
   const ticket: Visit = w.call('begin', {
     ...d,
     pre: { ...d.pre, deadline: w.preview.until }
   });
   assert.equal(ticket.deadline, cutoff);
-  const { terminal: get, receipt } = terminal(ticket);
-  w.call('receipt', { ...auth, receipt, terminal: get });
+  const { receipt, thread } = observed(ticket);
+  w.call('receipt', { ...auth, receipt, thread });
   const op = {
     ...auth,
-    terminal: { ...get, state: 'live' },
+    thread: { ...thread, activeRunId: receipt.run },
     supervisor: ticket.supervisor
   };
+  w.call('stop', { ...op, thread }, false);
   w.call('stop', op);
   w.call('entry', op, false);
   w.call('settle', { ...auth, ...completion(ticket) });
@@ -134,10 +135,10 @@ test('only named issues land, in order, and a queue cannot shift accepted work t
     authority: 'new',
     token: w.call('preview', preview).token
   });
-  const auth = { run, authority: 'new', core: preview.core };
+  const auth = { run, authority: 'new', t3: preview.t3 };
   const d = w.dispatch(auth),
     a: Visit = w.call('begin', d);
-  w.call('receipt', { ...auth, ...terminal(a) });
+  w.call('receipt', { ...auth, ...observed(a) });
   for (const merged of [['18'], ['15'], ['15', '12']])
     w.call('settle', { ...auth, ...completion(a, { merged }) }, false);
   w.call('settle', {
@@ -148,7 +149,7 @@ test('only named issues land, in order, and a queue cannot shift accepted work t
   const next = w.call('begin', { ...d, pre: { ...d.pre, used } });
   assert.deepEqual(next.merges, ['15']);
   assert.deepEqual(next.delivery, delivery);
-  w.call('receipt', { ...auth, ...terminal(next) });
+  w.call('receipt', { ...auth, ...observed(next) });
   w.call('settle', { ...auth, ...completion(next, { merged: ['15'] }) });
   assert.equal(w.call('finish', { ...auth, ...clean }).totals.merged, 2);
 });
@@ -177,22 +178,30 @@ test('one unknown observation is enough to prevent an empty-queue claim after an
     );
   }
   const first: Visit = w.call('begin', d);
-  const { receipt, terminal: live } = terminal(first);
-  const observed = { ...auth, receipt, terminal: { ...live, parent: null } };
-  w.call('receipt', observed, false);
-  w.call('receipt', { ...observed, launcherEnded: true });
-  w.call('entry', { ...auth, supervisor: first.supervisor }, false);
-  w.call(
-    'settle',
-    { ...auth, ...completion(first), terminal: { ...live, parent: 't23' } },
-    false
-  );
-  w.call('settle', {
-    ...auth,
-    ...completion(first),
-    terminal: observed.terminal,
-    launcherEnded: true
-  });
+  const { receipt, thread, status } = observed(first);
+  for (const change of [
+    { parentThreadId: null },
+    { parentThreadId: 'other' },
+    { relationshipToParent: null },
+    { projectId: 'other' },
+    { threadId: 'other' }
+  ])
+    w.call(
+      'receipt',
+      { ...auth, receipt, thread: { ...thread, ...change } },
+      false
+    );
+  w.call('receipt', { ...auth, receipt, thread });
+  const done = { ...auth, ...completion(first) };
+  // A finished turn with live child work, another task or an active run is not the end.
+  for (const change of [
+    { status: { ...status, hasPendingChildRuns: true } },
+    { status: { ...status, workState: 'waiting_for_children' } },
+    { status: { ...status, taskId: 'node:other' } },
+    { thread: { ...thread, activeRunId: receipt.run } }
+  ])
+    w.call('settle', { ...done, ...change }, false);
+  w.call('settle', done);
 });
 
 test('revoking an action during a visit prevents a new launch under its prior permission', () => {
@@ -225,7 +234,7 @@ for (const rule of [{ actions: ['review'] }, { limits: { starts: 0 } }]) {
         ...key,
         ...clean,
         notStarted: true,
-        absence: 'checked no terminal or charge'
+        absence: 'checked no thread or charge'
       });
       assert.equal(w.call('finish', { ...auth, ...clean }).totals.skipped, 1);
     }
@@ -257,9 +266,9 @@ function delivery(merges = ['12', '15']) {
     authority: 'confirmed',
     token: w.call('preview', plan).token
   });
-  const auth = { run, core: plan.core, authority: 'confirmed' };
+  const auth = { run, t3: plan.t3, authority: 'confirmed' };
   const a: Visit = w.call('begin', w.dispatch(auth));
-  w.call('receipt', { ...auth, ...terminal(a) });
+  w.call('receipt', { ...auth, ...observed(a) });
   return {
     w,
     auth,

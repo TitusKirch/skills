@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   world,
-  terminal,
+  observed,
   completion,
   type Visit
 } from './fixtures/workspace.ts';
@@ -33,7 +33,7 @@ test('a peer proceeds immediately and a changed trust check resumes only the par
     pre: { ...d.pre, evidence: ['trust'] }
   };
   call('recheck', clear, false);
-  call('receipt', { ...auth, ...terminal(peer) });
+  call('receipt', { ...auth, ...observed(peer) });
   call('settle', { ...auth, ...completion(peer) });
   call('begin', d, false);
   call('recheck', { ...clear, change: '' }, false);
@@ -275,7 +275,7 @@ test('one smaller grant changes a live ticket and expiry survives settlement', (
     operator: true,
     authority
   });
-  const auth = { run, authority, core: preview.core };
+  const auth = { run, authority, t3: preview.t3 };
   const a: Visit = call('begin', w.dispatch(auth));
   const edit = { ...auth, repo: a.repo, operator: true };
   const changes = {
@@ -300,8 +300,8 @@ test('one smaller grant changes a live ticket and expiry survives settlement', (
   assert.ok(b.deadline <= a.started + 10);
   call('narrow', { ...auth, until: 1, operator: true });
   call('entry', access, false);
-  const { receipt, terminal: get } = terminal(a);
-  call('receipt', { ...auth, receipt, terminal: get });
+  const { receipt, thread } = observed(a);
+  call('receipt', { ...auth, receipt, thread });
   call('settle', { ...auth, ...completion(a, { merged: ['12', '3'] }) });
   assert.equal(call('report', auth).totals.merged, 2);
   call('begin', w.dispatch(auth, 1), false);
@@ -353,7 +353,7 @@ test('crossing the start ceiling leaves one due upkeep turn on the same ledger',
   const auth = w.confirm(),
     d = w.dispatch(auth);
   const e: Visit = w.call('begin', d);
-  w.call('receipt', { ...auth, ...terminal(e) });
+  w.call('receipt', { ...auth, ...observed(e) });
   w.call('settle', {
     ...auth,
     ...completion(e, { outcome: 'limit', remaining: ['next', 'upkeep'] })
@@ -372,7 +372,7 @@ test('crossing the start ceiling leaves one due upkeep turn on the same ledger',
   const visit = w.call('begin', q);
   assert.equal(visit.deadline, e.deadline);
   assert.equal(visit.used.starts, 1);
-  w.call('receipt', { ...auth, ...terminal(visit) });
+  w.call('receipt', { ...auth, ...observed(visit) });
   w.call('settle', {
     ...auth,
     ...completion(visit, {
@@ -401,7 +401,7 @@ test('a visit at the start ceiling admits due upkeep once, never a new issue', (
     w.call('entry', { ...auth, supervisor: entry.supervisor }).turn,
     'upkeep'
   );
-  w.call('receipt', { ...auth, ...terminal(entry) });
+  w.call('receipt', { ...auth, ...observed(entry) });
   const result = completion(entry, {
     used: { ...entry.used, seconds: 1, upkeep: 1 }
   });

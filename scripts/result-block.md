@@ -31,7 +31,7 @@ Its open questions are decision records, so every carrier also carries the
 }
 ```
 
-Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
+Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. A delegated worker adds `assignment` with its assignment ID, here and in every other step or consensus result. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.

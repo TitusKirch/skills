@@ -79,7 +79,7 @@ test('confirmation binds a complete ordered snapshot, delivery and billing witho
   const auth = w.confirm();
   const dispatch = w.dispatch(auth);
   for (const override of [
-    { core: 'other' },
+    { t3: { environment: 'env-a', project: 'other' } },
     { authority: 'replacement' },
     { reconciled: false },
     { client: { ...w.client, billing: 'api' } },

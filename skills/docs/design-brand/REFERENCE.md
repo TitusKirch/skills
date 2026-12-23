@@ -1,6 +1,6 @@
 # design-brand — Reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 
 ## Config
 
@@ -47,12 +47,11 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ### Launching
 
-Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. Require its `task-v2` guard to match this copy. If unavailable, require a trusted coordinator to verify the whole pair's reservation and run the same current preflight with the [guard](templates/worker-guard.py). Hold the pair on missing support or proof.
+Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. It owns the guard, so hold the pair without it or on any missing proof.
 
-- Before admission and each start recheck the original delegation for this run and design through the proven parent. Check restrictions, expiry, revocation and actual billing for both. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap or hold unattended and report the remedy.
-- Require `--check launch`, exact checkout trust, supported absolute executables and private restriction checks in the coordinating clone for run and attempt. Explain client, model and effort. Recheck `hc run --help` and both clients. Require the checked launch table and explicit attendance. No substitutes, permission overrides or profile flags.
-- Verify the operator-confirmed coordinator's `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Use guarded `hc run --json --bg --parent "$parent"` with scratch cwd, fresh run label, unique short name and client argv. Match address, name, parent and run label against `hc get --json "$address"`. On doubt hold dispatch through restarts and keep attempts for reconciliation. Never retry or close uncertain workers.
-- Start both before bounded waits. Read by returned address. Report addresses and failures. Missing, blocked or malformed results stop before writing. Keep the pair throughout. Close only owned, settled workers.
+- Before admission and each start recheck the original delegation for this run and design through the parent. Check restrictions, expiry, revocation and actual billing for both. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap or hold unattended and report the remedy.
+- Explain client, model and effort. Give the coordinator's scratch directory as `checkout` and `scratch`, `design` as `use` and the round as `phase`. No substitutes or permission overrides.
+- Start both, then end the turn. Read each with `worker-result`. Each round is a follow-up turn on the same worker with `follows`, sent once the previous one is settled. Report thread links and failures. On doubt keep attempts for reconciliation and never retry. Missing, blocked or malformed results stop before writing. Keep the pair throughout.
 
 ## Proposal and critique
 

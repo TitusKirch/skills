@@ -15,6 +15,7 @@ export const program = join(
   'skills/work/supervise-workspace/templates/workspace.py'
 );
 export const used = { starts: 0, seconds: 0, upkeep: 0 };
+export const t3 = { environment: 'env-a', project: 'project-a' };
 export const limits = { starts: 10, seconds: 14400 };
 export function world(names = ['work']) {
   const tmp = mkdtempDisposableSync(join(tmpdir(), 'workspace '));
@@ -105,7 +106,7 @@ export function world(names = ['work']) {
     merges: [],
     pre: pre[i]
   }));
-  const preview = { source, choices, until, core: 'core1' };
+  const preview = { source, choices, until, t3 };
   function call(cmd: string, input: unknown, expected = true, dir = cwd) {
     const r = spawnSync('python3', ['-I', program, cmd], {
       env,
@@ -134,7 +135,7 @@ export function world(names = ['work']) {
       operator: true,
       authority: 'approved scope'
     });
-    return { run, core: 'core1', authority: 'approved scope' };
+    return { run, t3, authority: 'approved scope' };
   }
   function dispatch(auth: object, i = 0) {
     return {
@@ -142,7 +143,7 @@ export function world(names = ['work']) {
       source,
       pre: pre[i],
       repo: pre[i]!.repo,
-      launcher: 't1',
+      launcher: 'main',
       reconciled: true,
       client
     };
@@ -180,36 +181,35 @@ export type Visit = {
   deadline: number;
   started: number;
   kind: string;
-  name: string;
   used: typeof used;
 };
-export function terminal(e: Visit) {
-  const persistent = e.kind === 'supervisor';
+// What the guard's receipt, t3 thread show and task_status say about a finished visit.
+export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
   const receipt = {
-    core: 'core1',
-    run: e.supervisor,
-    name: e.name,
-    issue: e.task,
-    address: 't23',
-    created_ms: e.started * 1000 + 120,
-    launcher: e.launcher,
-    persistent
+    assignment: 'c'.repeat(24),
+    task: 'node:' + thread,
+    run: `run:${thread}:ordinal:1`,
+    thread
   };
-  const terminal = {
-    address: receipt.address,
-    created_ms: receipt.created_ms,
-    labels: { issue: e.task, run: e.supervisor },
-    parent: e.launcher,
-    cwd: e.path,
-    name: e.name,
-    state: 'finished',
-    die_with_parent: !persistent,
-    finished_ms: receipt.created_ms + 500
+  return {
+    receipt,
+    thread: {
+      threadId: thread,
+      parentThreadId: e.launcher,
+      relationshipToParent: 'subagent',
+      projectId: t3.project,
+      activeRunId: null as string | null
+    },
+    status: {
+      taskId: receipt.task,
+      childThreadId: thread,
+      workState: 'result_available',
+      hasPendingChildRuns: false
+    }
   };
-  return { receipt, terminal };
 }
 export function completion(e: Visit, over: object = {}) {
-  const { terminal: ended } = terminal(e);
+  const { thread, status } = observed(e);
   const { repo, workspace, supervisor, task } = e;
   const result = {
     repo,
@@ -234,7 +234,8 @@ export function completion(e: Visit, over: object = {}) {
     ...over
   };
   return {
-    terminal: ended,
+    thread,
+    status,
     supervisor: e.supervisor,
     reconciled: true,
     workers: [],

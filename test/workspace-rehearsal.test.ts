@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { renameSync } from 'node:fs';
 import { test } from 'node:test';
-import { terminal, world } from './fixtures/workspace.ts';
+import { observed, world } from './fixtures/workspace.ts';
 
 const clean = { workers: [], locks: [], charges: [], reconciled: true };
 
@@ -68,9 +68,14 @@ test('one preview binds the independent description and groups all five trust ga
   assert.deepEqual(recovered.intent, ticket);
   assert.equal(call('report', auth).rehearsal.outcome, 'unresolved');
   call('rehearse', start, false);
-  const received = terminal(ticket);
+  const received = observed(ticket);
   call('receipt', { ...auth, ...received });
-  const done = { ...key, ...clean, terminal: received.terminal };
+  const done = {
+    ...key,
+    ...clean,
+    thread: received.thread,
+    status: received.status
+  };
   const result = { evidence: 'private description' };
   call('settle', { ...done, result: { ...result, merged: ['1'] } }, false);
   call('settle', { ...done, result, charges: ['outstanding'] }, false);
@@ -96,7 +101,7 @@ test('a late launch hold parks the ticket only after a proven non-start', () => 
     ...auth,
     ...clean,
     supervisor: ticket.supervisor,
-    absence: 'no terminal or charge in the launch ledger',
+    absence: 'no thread or charge in the launch ledger',
     notStarted: true,
     hold: 'verify checkout trust'
   };
@@ -113,13 +118,14 @@ test('a late launch hold parks the ticket only after a proven non-start', () => 
   assert.equal(state.parked[d.repo].task, ticket.task);
   call('finish', { ...auth, ...clean }, false);
   const rehearsal = call('rehearse', start);
-  const received = terminal(rehearsal);
+  const received = observed(rehearsal);
   call('receipt', { ...auth, ...received });
   call('settle', {
     ...auth,
     ...clean,
     supervisor: rehearsal.supervisor,
-    terminal: received.terminal,
+    thread: received.thread,
+    status: received.status,
     result: { evidence: 'simulation' }
   });
   call('rehearse', start, false);

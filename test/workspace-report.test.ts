@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   world,
-  terminal,
+  observed,
   completion,
   type Visit
 } from './fixtures/workspace.ts';
@@ -14,12 +14,12 @@ test('a silent visit gets one stop request, never times out into a new start', (
   const { call } = w,
     auth = w.confirm(),
     e: Visit = call('begin', w.dispatch(auth));
-  const { receipt, terminal: get } = terminal(e),
-    live = { ...get, state: 'live' };
-  call('receipt', { ...auth, receipt, terminal: live });
-  const request = { ...auth, supervisor: e.supervisor, terminal: live };
+  const { receipt, thread: get } = observed(e),
+    live = { ...get, activeRunId: receipt.run };
+  call('receipt', { ...auth, receipt, thread: live });
+  const request = { ...auth, supervisor: e.supervisor, thread: live };
   const stop = call('stop', request);
-  assert.equal(stop.address, receipt.address);
+  assert.equal(stop.task, receipt.task);
   assert.ok(
     stop.observeUntil >= e.started && stop.observeUntil <= e.started + 310
   );
@@ -72,7 +72,7 @@ test('missing results and unstarted visits remain visible and do not replay', ()
   call('absent', { ...proof, notStarted: false }, false);
   call('absent', proof);
   const b: Visit = call('begin', w.dispatch(auth, 1));
-  call('receipt', { ...auth, ...terminal(b) });
+  call('receipt', { ...auth, ...observed(b) });
   call('absent', { ...proof, supervisor: b.supervisor }, false);
   const finish = { ...auth, ...completion(b) };
   for (const wrong of [
@@ -91,7 +91,7 @@ test('missing results and unstarted visits remain visible and do not replay', ()
   }
   call('settle', { ...finish, result: null });
   const c: Visit = call('begin', w.dispatch(auth, 2));
-  call('receipt', { ...auth, ...terminal(c) });
+  call('receipt', { ...auth, ...observed(c) });
   call('settle', {
     ...auth,
     ...completion(c, {
@@ -128,7 +128,7 @@ test('a completed fresh read retires the prior turn’s remaining work without l
     auth = w.confirm(),
     d = w.dispatch(auth);
   const e = call('begin', d);
-  call('receipt', { ...auth, ...terminal(e) });
+  call('receipt', { ...auth, ...observed(e) });
   call('settle', {
     ...auth,
     ...completion(e, { outcome: 'yield', remaining: ['#2'], approvals: 4 })
@@ -157,7 +157,7 @@ test('a cancelled continuation retains the last charged turn in the report', () 
   const { call } = w,
     auth = w.confirm(),
     a: Visit = call('begin', w.dispatch(auth));
-  call('receipt', { ...auth, ...terminal(a) });
+  call('receipt', { ...auth, ...observed(a) });
   call('settle', {
     ...auth,
     ...completion(a, { outcome: 'yield', remaining: ['2'], approvals: 4 })

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -103,7 +109,15 @@ test('one worker start keeps the cumulative Codex counters once, even on failure
       prompt,
       snapshot({ ...usage, output_tokens: 90 })
     ]);
-    command(dir, ['usage-end', run, 'complete', '-', 'codex', dir]);
+    // Codex archives the log of a finished T3 worker. The others stay in sessions.
+    const sessions = join(dir, 'codex/sessions');
+    const archive = join(dir, 'codex/archived_sessions');
+    for (const path of [sessions, archive])
+      mkdirSync(path, { recursive: true });
+    renameSync(log, join(archive, 'rollout.jsonl'));
+    for (const other of ['approval.jsonl', 'unrelated.jsonl'])
+      renameSync(join(dir, other), join(sessions, other));
+    command(dir, ['usage-end', run, 'complete', '-', 'codex', sessions]);
     const text = command(dir, ['usage-records']);
     const result = JSON.parse(text);
     assert.equal(result.records.length, 1);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   world,
-  terminal,
+  observed,
   completion,
   type Visit
 } from './fixtures/workspace.ts';
@@ -24,23 +24,23 @@ test('a survivor and unresolved child retain their turn until a checked settleme
   const auth = w.confirm(),
     call = w.call;
   const a: Visit = call('begin', w.dispatch(auth));
-  const { receipt, terminal: get } = terminal(a);
-  const live = { ...get, state: 'live' };
-  const seen = { ...auth, receipt, terminal: live };
-  call('receipt', { ...seen, receipt: { ...receipt, launcher: 't99' } }, false);
+  const { receipt, thread: get } = observed(a);
+  const live = { ...get, activeRunId: receipt.run };
+  const seen = { ...auth, receipt, thread: live };
+  call('receipt', { ...seen, receipt: { ...receipt, thread: 'other' } }, false);
   call(
     'receipt',
-    { ...seen, terminal: { ...live, cwd: w.rows[1]!.localPath } },
+    { ...seen, thread: { ...live, parentThreadId: 'other' } },
     false
   );
   call('receipt', seen);
   const b = { ...auth, ...completion(a) };
   call('settle', { ...b, workers: ['t88'] }, false);
   call('settle', { ...b, locks: ['tree'] }, false);
-  call('settle', { ...b, terminal: live }, false);
+  call('settle', { ...b, thread: live }, false);
   call('settle', { ...b, charges: ['unresolved'] }, false);
   call('begin', w.dispatch(auth, 1), false);
-  assert.equal(call('status', auth).receipt.address, 't23');
+  assert.equal(call('status', auth).receipt.thread, receipt.thread);
   const outcome = call('settle', b);
   assert.equal(outcome.outcome, 'quiet');
   call('settle', b, false);
@@ -61,8 +61,12 @@ test('one pass for each repository precedes a second admission from a long queue
       pre: { ...d.pre, used: c.pre.used }
     });
     turns.push(a);
-    const { receipt, terminal: seen } = terminal(a);
-    call('receipt', { ...auth, receipt, terminal: { ...seen, state: 'live' } });
+    const { receipt, thread: seen } = observed(a);
+    call('receipt', {
+      ...auth,
+      receipt,
+      thread: { ...seen, activeRunId: receipt.run }
+    });
     const more = turns.length === 1;
     call('settle', {
       ...auth,

@@ -24,9 +24,6 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { boundByPermissions, ROOT } from './helpers.ts';
 
-// A terminal of the machine running the tests would otherwise be recorded in their locks.
-delete process.env.HC_TERMINAL_ID;
-
 const SCRIPT = join(ROOT, 'scripts', 'worklock.sh');
 const HOUR = 3600;
 
@@ -277,83 +274,25 @@ exec mkdir "$@"
 });
 
 describe('a held lock gets one judgement, and the same one twice', () => {
-  it('reports the finished hc owner before its heartbeat expires', () => {
+  it('keeps the lock of a coordinator whose turn has ended until the window is over', () => {
     repo((dir) => {
+      // An older helper recorded a terminal here. It proves nothing any more.
       const bin = join(dir, 'bin');
       mkdirSync(bin);
-      writeFileSync(
-        join(bin, 'hc'),
-        `#!/bin/sh
-case "$*" in
-'server status --json') printf '{"core":{"id":"%s"}}\n' "$HC_TEST_CORE" ;;
-'get --json t42')
-  [ "$HC_TEST_STATE" != missing ] || exit 3
-  printf '{"address":"t42","state":"%s","created_ms":%s,"status":{"state":"done"}}\n' "$HC_TEST_STATE" "$HC_TEST_CREATED" ;;
-*) exit 1 ;;
-esac`,
-        { mode: 0o755 }
-      );
+      writeFileSync(join(bin, 'hc'), '#!/bin/sh\ntouch "$0.called"\nexit 3\n', {
+        mode: 0o755
+      });
       const env = {
         PATH: `${bin}:${process.env.PATH ?? ''}`,
-        HC_TERMINAL_ID: 't42',
-        HC_TEST_STATE: 'live',
-        HC_TEST_CORE: 'local-core',
-        HC_TEST_CREATED: '42'
+        HC_TERMINAL_ID: 't42'
       };
-      const finished = { ...env, HC_TEST_STATE: 'finished' };
       assert.equal(lock(dir, ['acquire', 'refine', 'owner'], env).status, 0);
-      assert.equal(
-        lock(dir, ['heartbeat', 'refine', 'owner'], {
-          ...env,
-          HC_TERMINAL_ID: 't99'
-        }).status,
-        0
-      );
-      for (const inconclusive of [
-        env,
-        { ...finished, HC_TEST_CORE: 'other-core' },
-        { ...finished, HC_TEST_CREATED: '43' },
-        { ...finished, HC_TEST_STATE: 'missing' }
-      ]) {
-        assert.equal(lock(dir, ['judge', 'refine'], inconclusive).status, 10);
-      }
-      for (const args of [
-        ['judge', 'refine'],
-        ['acquire', 'refine', 'other']
-      ]) {
-        const result = lock(dir, args, finished);
-        assert.deepEqual([result.status, result.verdict], [11, 'orphaned']);
-        assert.match(result.out, /\ncause=hc terminal t42 finished\n/);
-        assert.match(result.out, /\nrun=owner\n/);
-        assert.match(result.out, /\nremove=rm -rf '/);
-      }
+      const owner = join(dir, '.git/tituskirch-skills/work/refine.lock/owner');
+      writeFileSync(owner, readFileSync(owner, 'utf8') + 'terminal=t42\n');
+      const other = lock(dir, ['acquire', 'refine', 'other'], env);
+      assert.deepEqual([other.status, other.verdict], [10, 'held']);
+      assert.equal(existsSync(join(bin, 'hc.called')), false);
       assert.equal(lock(dir, ['release', 'refine', 'owner'], env).status, 0);
-      for (const name of [
-        'implement',
-        'review',
-        'refine:42',
-        'tree',
-        'store',
-        'gate:dev',
-        'push:branch'
-      ]) {
-        assert.equal(
-          lock(dir, ['acquire', name, 'owner'], env).status,
-          0,
-          name
-        );
-        const shared = name.startsWith('gate:') || name.startsWith('push:');
-        assert.equal(
-          lock(dir, ['judge', name], finished).status,
-          shared ? 10 : 11,
-          name
-        );
-        assert.equal(
-          lock(dir, ['release', name, 'owner'], env).status,
-          0,
-          name
-        );
-      }
     });
   });
 

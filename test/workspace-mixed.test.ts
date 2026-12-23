@@ -3,14 +3,19 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { herdr, install, names, snapshot } from './fixtures/workspace-mixed.ts';
+import {
+  install,
+  names,
+  snapshot,
+  threads
+} from './fixtures/workspace-mixed.ts';
 import { completion, limits, used, world } from './fixtures/workspace.ts';
 
 it('resumes one confirmed pass across five repositories without replaying a charge or leaking another checkout', () => {
   using w = world([...names]);
   const [work, quiet, busy, committed, sibling] = names;
   const repo = install(w);
-  const hc = herdr(w);
+  const t3 = threads();
   const original = snapshot(w);
   const id = (name: string) => 'github:team/' + name;
   function isolated(name: string, bytes: Buffer) {
@@ -70,9 +75,9 @@ it('resumes one confirmed pass across five repositories without replaying a char
   assert.equal(choices[3]!.pre.limits.starts, 1);
   assert.equal(choices[4]!.pre.sources.implement, undefined);
   assert.deepEqual(snapshot(w), original);
-  assert.equal(hc.starts.length, 0);
+  assert.equal(t3.starts.length, 0);
 
-  const grant = { authority: 'review only ' + preview.token, core: plan.core };
+  const grant = { authority: 'review only ' + preview.token, t3: plan.t3 };
   const auth = {
     ...grant,
     ...w.call('confirm', {
@@ -95,7 +100,7 @@ it('resumes one confirmed pass across five repositories without replaying a char
       source: { ...w.source, listing: w.list() },
       pre,
       repo: id(name),
-      launcher: hc.starts.length ? 't2' : 't1',
+      launcher: 'main',
       reconciled: true,
       client: w.client
     };
@@ -114,25 +119,22 @@ it('resumes one confirmed pass across five repositories without replaying a char
     assert.deepEqual(ticket.merges, []);
     isolated(name, Buffer.from(JSON.stringify(ticket)));
     assert.doesNotMatch(JSON.stringify(ticket), /\.tkstack/);
-    const receipt = hc.start(ticket);
-    const { address } = receipt;
+    const receipt = t3.start(ticket);
     assert.deepEqual(
-      w.call('receipt', { ...auth, receipt, terminal: hc.get(address) }),
+      w.call('receipt', { ...auth, receipt, thread: t3.get(receipt.thread) }),
       receipt
     );
     const entry = w.call('entry', { ...auth, supervisor });
     assert.equal(
-      local.enter(
-        entry,
-        { ...input, limits: entry.limits, deadline: entry.deadline },
-        address
-      ),
+      local.enter(entry, {
+        ...input,
+        limits: entry.limits,
+        deadline: entry.deadline
+      }),
       supervisor
     );
     const owner = local.owner();
-    assert.ok(owner.includes('terminal=' + address));
-    assert.ok(owner.includes('core=' + receipt.core));
-    assert.ok(owner.includes('created=' + receipt.created_ms));
+    assert.ok(owner.includes('run=' + supervisor));
     const resume = entry.used.starts > 0;
     const ledger = resume
       ? local.task('continue', task)
@@ -159,28 +161,20 @@ it('resumes one confirmed pass across five repositories without replaying a char
     );
     assert.equal(admitted.state, 'admitted');
 
-    // The launcher disappears after the first admission. Its persistent child
-    // and charge survive. A fresh coordinator must observe both before advancing.
+    // The coordinator loses its context after the first admission. Child and
+    // charge survive. A fresh coordinator must observe both before advancing.
     const interrupted = name === work && !resume;
-    const proof = interrupted ? { launcherEnded: true } : {};
     if (interrupted) {
-      hc.observe(address, { ...hc.get(address), parent: null });
       const recovered = w.call('status', auth);
       assert.deepEqual(recovered.intent, ticket);
       assert.deepEqual(recovered.receipt, receipt);
       assert.deepEqual(w.call('entry', { ...auth, supervisor }), entry);
-      const live = hc.get(recovered.receipt.address);
       w.call('receipt', {
         ...auth,
-        ...proof,
-        terminal: live,
+        thread: t3.get(recovered.receipt.thread),
         receipt: recovered.receipt
       });
-      w.call('entry', { ...auth, supervisor }, false);
-      assert.match(
-        w.call('begin', { ...dispatch, launcher: 't2' }, false),
-        /unresolved launch/
-      );
+      assert.match(w.call('begin', dispatch, false), /unresolved launch/);
       const held = local.visit('preflight', input);
       assert.equal(held.lock.owner, supervisor);
       const open = local.task('continue', recovered.intent.task);
@@ -221,18 +215,12 @@ it('resumes one confirmed pass across five repositories without replaying a char
       }).result
     });
     local.release(supervisor);
-    const live = hc.get(address);
-    const terminal = hc.observe(address, {
-      ...live,
-      state: 'finished',
-      finished_ms: live.created_ms + 500
-    });
+    const ended = t3.finish(receipt.thread);
     w.call('settle', {
       ...auth,
       ...settled,
-      ...proof,
+      ...ended,
       supervisor,
-      terminal,
       result
     });
   }
@@ -242,12 +230,12 @@ it('resumes one confirmed pass across five repositories without replaying a char
     id(sibling) + '#51',
     id(work) + '#12'
   ]);
-  const [first, , , last] = hc.starts;
+  const [first, , , last] = t3.starts;
   assert.equal(last!.task, first!.task);
   assert.equal(last!.deadline, first!.deadline);
   assert.equal(last!.used.starts, 1);
   assert.ok(last!.used.seconds >= 1);
-  assert.equal(new Set(hc.starts.map((e) => e.supervisor)).size, 4);
+  assert.equal(new Set(t3.starts.map((e) => e.supervisor)).size, 4);
 
   const report = w.call('finish', { ...auth, ...settled });
   assert.equal(report.reason, 'complete');

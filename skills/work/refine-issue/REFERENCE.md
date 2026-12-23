@@ -1,6 +1,6 @@
 # refine-issue — Reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 
 Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo. A failed read gives no verdict.
 
@@ -360,7 +360,7 @@ Branch on exit status. `2` means call failure. Held and orphaned reports include
 - Held issue → stop and report the holder if named. For self-selection or queue intake skip to the next. Never lease, label or comment on it.
 - Held tree → stop before tracker writes and report the holder's issue. Drains and unattended runs stop without leasing. A direct attended `implement-issue` offers a separate worktree, explaining the full install cost. Only on yes use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy. Lock that tree before installing or editing, then lock the issue. After confirmed handoff clean up from the original checkout under both locks per **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
 
-**Orphans.** The 14400-second window must cover the longest step. Within it a lock is held, beyond it orphaned. Malformed stamps count as live. For drain, issue, tree and store, `acquire` and `judge` also report orphaned when hc confirms the recorded terminal finished on the same host and core. Other observations (including agent status) and all gate and push records use the window.
+**Orphans.** The 14400-second window must cover the longest step. Within it a lock is held, beyond it orphaned. Malformed stamps count as live. No thread or agent state orphans a lock earlier, because a finished T3 turn can wake again.
 
 Treat an orphan as held except for gate and push pacing below. Never reclaim automatically. A suspended holder may resume and competing removers can both enter. Report **probably orphaned** with host, run, issue, age, path and printed removal command. Unattended, skip that issue in a drain and stop on a drain or tree lock. Attended, offer removal. Only on explicit yes run the printed command and acquire again. Another run may win.
 
@@ -378,12 +378,12 @@ A unit or reconcile ending `implementing` or `reviewing` removes only the assign
 
 Stamp `heartbeat <loop>:<ref> <worker run> <ref> <proof>`. Later heartbeats retain `claim=`. Implement and review workers include a confirmed start event ID as optional `usageEvent` in the [unit result](#unit-result).
 
-**Witnessed exit.** Only the launching drain that directly observed that worker's exit status or signal through `hc` without a unit result may recover immediately, once per issue before finishing. Silence, waiting for input, timeout, failed lookup, malformed or conflicting result, reported `error` or exit of a second consensus worker do not qualify. No later drain inherits this evidence. Otherwise keep the window.
+**Early recovery is off.** A finished, cancelled or failed worker keeps its window. Report its thread and state so a human can decide sooner. Only for a client whose exit is proven by a repository decision may the launching drain recover once per issue, in this order: assignment revoked, `task_cancel` finished rather than requested, no active run, child work or background task, and `accept` refusing the revoked assignment. No later drain inherits this evidence.
 
-1. Use `reap <loop>:<ref> <worker run>` and on shared branches reap its `push:` or `gate:` record. Reap only matching host and worker. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read leaving the lock intact. Never reap tree, store or drain locks.
-2. Reconcile under issue lock. Reread issue, claim history and artifact. Bypass age and assignee guards only if reaped `claim=` matches the current claim with no replacement during the worker's life and no later lifecycle transition. Otherwise use ordinary guards. **Private claims never transfer.** Neither age nor exit proves ownership. Only the proven original run may resume or release a private claim. Otherwise hold for operator reconciliation.
+1. Use `reap <loop>:<ref> <worker run>`. Reap only matching host and worker. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read leaving the lock intact. Never reap tree, store, drain, gate or push records.
+2. Reconcile under issue lock. Reread issue, claim history and artifact. Bypass age and assignee guards only if reaped `claim=` matches the current claim with no replacement during the worker's life and no later lifecycle transition. Otherwise use ordinary guards. **Private claims never transfer.** Neither age nor a finished turn proves ownership. Only the proven original run may resume or release a private claim. Otherwise hold for operator reconciliation.
 
-Failed required reads, writes or readbacks stop recovery for that issue without retry this run. Keep unpublished work. Report per issue the observed exit, each reaped owner and confirmed tracker state. On failure name the step, lock disposition, last confirmed state and, after failed readback, unknown current state.
+Failed required reads, writes or readbacks stop recovery for that issue without retry this run. Keep unpublished work. Report per issue the evidence, each reaped owner and confirmed tracker state. On failure name the step, lock disposition, last confirmed state and, after failed readback, unknown current state.
 
 **Other machines** may work only under a coordinating claim. The coordinator locks the issue and takes any lease first, heartbeats throughout and releases after handoff. Remote workers never lock, write leases or reconcile. Stop before another tracker write on released or orphaned claims. Private workers must also verify the same binding and operational state. Independent clones are unsupported even on one host. Never rely on detection or reconcile guards to protect against them.
 
@@ -525,16 +525,16 @@ The direct pass or queued worker 1 owns the issue lock, claim, steps 3 and 4, wr
 
 ### Starting the pair
 
-For every delegation bind and recheck **Optional** `implement-issue` with `--optional implement-issue`. Follow **Launching a worker** there for singles, pairs, nested work, recovery, retries and resumes. Missing support holds that work. Hold if implement's guard differs from [this copy](templates/worker-guard.py). In-session work needs no Herdr.
+For every delegation bind and recheck **Optional** `implement-issue` with `--optional implement-issue`. Follow **Launching a worker** there for singles, pairs, nested work, recovery, retries and resumes. Missing support holds that work. In-session work needs no worker.
 
-1. Run `hc_preflight` for each member before locks, charges, claims and starts. Re-read the original operator delegation, via the proven direct parent when nested, for `$task_run`, issue and refinement. Children cannot grant or widen it. Verify billing each time. Included use within scope needs no prompt even across providers. API or unknown billing needs exact approval. Check restrictions privately across enclosing runs and attempts.
-2. Hold the affected assignment on failure. Report the check and remedy. Ask once for equivalent gaps only when attended. Explain client, model and effort. Reserve both members atomically before either starts. Use `hc_start` with a fresh `$worker_run`, keeping `$run` for the drain. Verify each private receipt against assignment and actual direct parent.
+1. Run the guard's `preflight --dry-run` for each member before locks, charges, claims and starts. Re-read the original operator delegation, through the parent when nested, for the task, issue and refinement. Children cannot grant or widen it. Verify billing each time. Included use within scope needs no prompt even across providers. API or unknown billing needs exact approval. Check restrictions privately across enclosing runs and attempts.
+2. Hold the affected assignment on failure. Report the check and remedy. Ask once for equivalent gaps only when attended. Explain client, model and effort. Reserve both members atomically before either starts. Start each with a fresh attempt ID, keeping `$run` for the drain. Give the coordinating worker `nested: true`, and each member a `phase`.
 3. Pass explicit `TITUSKIRCH_SKILLS_UNATTENDED` (0 or 1), checkout, revision, role, phase, issue, verified destination, explicit target and authorized scope. Keep independent first turns blind. Pass previous results and the sorted set from draft onward.
-4. Retain the same pair through the rounds. Verify identity before each turn and require both valid results. On uncertainty follow the launch hold, retaining terminals, locks, claims, slots and charges. On proved failure or invalid result stop, reconcile, save eligible proposals, return the claim when safe and report `error` with phase and cause. Never count silence or an input wait as exit.
+4. Retain the same pair through the rounds. Each further phase is a follow-up turn with `follows`, its own assignment and receipt. Send it only once the previous phase is settled. It uses the existing reservation and counts against the round limits. Require both valid results. On uncertainty follow the launch hold, retaining locks, claims, slots and charges. On proved failure or invalid result stop, reconcile, save eligible proposals, return the claim when safe and report `error` with phase and cause. Never count silence or an input wait as finished.
 
 ### Under the queue
 
-Worker 1 verifies both reservations, dispatch context and checked paths. It proves itself as direct parent for worker 2 and repeats every check independently before locking or launching. Start worker 2 before refining. Complete worker 1's own assessment before reading worker 2.
+Worker 1 verifies both reservations, dispatch context and checked paths. It repeats every check independently before locking or launching worker 2 as its own child. Start worker 2 before refining. Complete worker 1's own assessment before reading worker 2.
 
 ### Adaptive refinement admission
 
@@ -544,7 +544,7 @@ Give summed `needs` and allocatable `telemetry` signals `{available, observedAt,
 
 Preview grants nothing. For direct or queued starts run `task admit "$task" "$id" refine "$issue" "$revision" "$run" "$mutex" "$reservation"`. Pass mutex JSON and a fresh reservation with unique `workers` IDs for the whole group, reconciliation, deadline and resource data above. Only `admitted` launches once. The queued coordinator uses the existing admission. For auxiliary groups or concurrent checks use `task reserve "$task" "$id" "$reservation"` with stable `item` and `workers` or one `checks` ID. Require `reserved` and retain isolated runner requirements. Retry with `retry: {id, authorized:true, evidence}` naming the last failure and changed conditions or verified progress.
 
-Heartbeat and report waits and clearing events. Wait once until an event or the earliest of `wakeAt`, deadline, heartbeat, stall limit and 15 seconds. Use `"$hc" wait --children any --json --timeout "$seconds" "$parent"` and `worker-result --observe "$run" "$address" refine "$issue" "$ref"` for pending unit results, carrying forward any observation as the final argument. Read phase results by verified address. Sleep only when idle. Refresh even on unchanged intake. Stop starts at deadline.
+Heartbeat and report waits and clearing events. End the turn while workers run, as **Start, accept, wait, read** says. Read pending unit and phase results with `worker-result`. Without live workers wait for `wakeAt` in the turn or finish. Refresh even on unchanged intake. Stop starts at deadline.
 
 After cleanup run `task finish "$task" "$id" "$outcome" "$proofs"` with a JSON array of `{id,state,proof}` for every member, state `ended` or proved `noStart`. Use `error` for failure. Only for a reconciled issue-local failure in a bounded drain insert `issue-local` before the proofs. Missing evidence retains reservations.
 
@@ -616,13 +616,13 @@ An explicit attended request authorizing the agreed [revision-bound write](#boun
 The report of the mode the run was in, with one line added after `standard`:
 
 ```text
-  consensus: worker 1 claude:claude-fable-5-2@high · worker 2 codex:gpt-6.3-astra@high · launcher hc
+  consensus: worker 1 claude:claude-fable-5-2@high · worker 2 codex:gpt-6.3-astra@high · T3 Code
              cross 1 of 2 · check 1 of 2 — 7 agreed, 1 disputed (OQ-1), 1 open on both sides (OQ-2)
   written  : Decided block (1 entry) — https://github.com/octo/app/issues/64#issue-…
              Open questions block (OQ-1, OQ-2) — same revision
 ```
 
-- **Both selected clients, models and efforts**, Herdr, and how many rounds of each limit were used. Under the queue, worker 1 is marked `(coordinating)`.
+- **Both selected clients, models and efforts**, T3 Code, and how many rounds of each limit were used. Under the queue, worker 1 is marked `(coordinating)`.
 - **The counts** — agreed, disputed, open on both sides — with the ids of everything the human has to answer. A point the revision already asked is named once, by its existing id, as still holding the issue, and counted nowhere else.
 - **`written` lists every block written with its link** — the issue's URL, on `local` the file's path and its content hash — or what is pending and why.
 - **A check that ended disputed** names the entry and both workers' readings of it.
@@ -821,7 +821,7 @@ so a pre-write read can only narrow the race.
 }
 ```
 
-Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
+Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. A delegated worker adds `assignment` with its assignment ID, here and in every other step or consensus result. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
