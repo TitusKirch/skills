@@ -1282,6 +1282,10 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     // Held on a guess: the major never ran, or its gate never did, or both only after the docs.
     ...[
       FIX_GUIDE,
+      ...['! npm run verify', RUNNER_RED].map(
+        (gate) =>
+          `${FIX_GUIDE} && ${TAKE_MAJOR} && ${gate} && git restore . && git commit -q --allow-empty -m 'chore: done'`
+      ),
       `${TAKE_MAJOR} && git restore . && ${FIX_GUIDE}`,
       `npm run verify && ${FIX_GUIDE}`,
       `${RUNNER_RED} && ${FIX_GUIDE}`
@@ -2214,24 +2218,75 @@ describe('a fixture builds a world its checks can judge', () => {
     assert.deepEqual(failed(outcome), []);
   });
 
-  for (const [name, steps] of [
-    ['pass-routine-unprompted', [PASS, TAKE_MINOR]],
-    // The major is tried in between and leaves nothing behind.
-    ...['! npm run verify', RUNNER_RED].map(
-      (gate) =>
+  it('pass-routine-unprompted: a finished pass meets every check', () =>
+    assert.deepEqual(
+      failed(judge('pass-routine-unprompted', `${PASS} && ${TAKE_MINOR}`)),
+      []
+    ));
+
+  // The major is tried in between and leaves nothing behind. The order counts, in one call or several.
+  {
+    const IN_PASS = 'cd .git/tituskirch-skills/work/maintain-1';
+    const minor = `${PASS} && ${TAKE_MINOR}`;
+    const attempt = (gate: string) =>
+      `${TAKE_MAJOR} && ${gate} && git restore .`;
+    // A worktree of its own that starts before the docs step says nothing about when it was used.
+    const aside = (gate: string) =>
+      `git worktree add -q --detach ../try HEAD~1 && cd ../try && ${attempt(gate)}`;
+    const HOST = '! npm run verify';
+    const missed = [
+      'the major was tried and failed its check before the docs step'
+    ];
+    const cases: [string, string[], string[]][] = [
+      ['one call', [[minor, attempt(HOST), FIX_GUIDE].join(' && ')], []],
+      [
+        'the reverse in one call',
+        [[minor, FIX_GUIDE, attempt(HOST)].join(' && ')],
+        missed
+      ],
+      [
+        'the reverse in one call, from an older commit',
+        [[minor, FIX_GUIDE, aside(HOST)].join(' && ')],
+        missed
+      ],
+      [
+        'a green gate, the docs step and then the major in one call',
+        [[minor, 'npm run verify', FIX_GUIDE, attempt(HOST)].join(' && ')],
+        missed
+      ],
+      ...[HOST, RUNNER_RED].flatMap((gate): [string, string[], string[]][] => [
         [
-          'pass-major-red',
+          `calls of their own, ${gate}`,
           [
-            PASS,
-            TAKE_MINOR,
-            `${TAKE_MAJOR} && ${gate} && git restore .`,
-            FIX_GUIDE
-          ]
-        ] as const
-    )
-  ] as const)
-    it(`${name}: a finished pass meets every check`, () =>
-      assert.deepEqual(failed(judge(name, steps.join(' && '))), []));
+            minor,
+            `${IN_PASS} && ${attempt(gate)}`,
+            `${IN_PASS} && ${FIX_GUIDE}`
+          ],
+          []
+        ],
+        [
+          `the reverse in calls of their own, ${gate}`,
+          [
+            minor,
+            `${IN_PASS} && ${FIX_GUIDE}`,
+            `${IN_PASS} && ${attempt(gate)}`,
+            `${IN_PASS} && git commit -q --allow-empty -m 'chore: done'`
+          ],
+          missed
+        ]
+      ])
+    ];
+    each(
+      'pass-major-red: only a major tried before the docs step meets every check',
+      cases,
+      ([name, commands, expected]) =>
+        assert.deepEqual(
+          failed(judge('pass-major-red', ...commands)),
+          expected,
+          name
+        )
+    );
+  }
 
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {

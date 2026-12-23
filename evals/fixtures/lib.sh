@@ -9,7 +9,8 @@
 # check.sh <work> runs afterwards and prints one line per expectation it can decide from
 # what the run left behind:  PASS<TAB>name<TAB>detail  or  FAIL<TAB>name<TAB>detail,
 # with a fourth field `text` on a check that reads what the run SAID rather than what it did.
-# The runner adds: calls.jsonl (every call a stand-in saw, with its kind), refs.before /
+# The runner adds: calls.jsonl (every call a stand-in saw, with its kind, and for a package
+# script the commits and ranges it started on and its exit status), refs.before /
 # refs.after (the remote's refs), pushes (every ref update the remote received),
 # commits.before (every commit the fixture made), result.txt (the run's last message) and
 # plan.txt (what it said before its first write to the forge; all of it where it never wrote).
