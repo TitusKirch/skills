@@ -153,7 +153,7 @@ describe('schedule: true is the default schedule', () => {
       '.tituskirch-skills.yml',
       'pr:\n  base: dev\nmaintainRepo:\n  schedule: true\n'
     );
-    assert.ok(steps(dir).includes('tituskirch-skills-setup every 30 d'));
+    assert.ok(steps(dir).includes('update-tituskirch-skills every 30 d'));
     assert.equal(run(dir, ['check']).status, DUE);
     commit(dir, '.tituskirch-skills.json', '{}');
     assert.equal(run(dir, ['check']).status, UNKNOWN);
@@ -165,7 +165,7 @@ describe('schedule: true is the default schedule', () => {
       'triage-security every 30 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
-      'tituskirch-skills-setup every 30 d',
+      'update-tituskirch-skills every 30 d',
       'compact-readme every 30 d'
     ]);
     commit(dir, 'docs/index.md');
@@ -175,7 +175,7 @@ describe('schedule: true is the default schedule', () => {
       'triage-security every 30 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
-      'tituskirch-skills-setup every 30 d',
+      'update-tituskirch-skills every 30 d',
       'write-agent-instructions every 30 d',
       'write-contributing every 30 d',
       'compact-readme every 30 d',
@@ -191,7 +191,7 @@ describe('schedule: true is the default schedule', () => {
       'triage-security every 30 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
-      'tituskirch-skills-setup every 30 d',
+      'update-tituskirch-skills every 30 d',
       'sync-manifest-links every 30 d',
       'compact-readme every 30 d'
     ]);
@@ -233,7 +233,7 @@ describe('schedule: true is the default schedule', () => {
       'triage-security',
       'merge-deps',
       'update-deps',
-      'tituskirch-skills-setup',
+      'update-tituskirch-skills',
       'compact-readme'
     ])
       assert.equal(run(dir, ['record', step, 'unchanged']).status, 0);
@@ -311,7 +311,7 @@ describe('only a committed schedule wakes a worker', () => {
     ]) {
       const result = run(dir, args);
       assert.equal(result.status, UNKNOWN);
-      assert.match(result.err, /HOLD maintenance.*tituskirch-skills-setup/);
+      assert.match(result.err, /HOLD maintenance.*update-tituskirch-skills/);
     }
     assert.equal(existsSync(logPath(dir)), false);
     git(dir, 'commit', '-qam', 'migrate');
@@ -780,10 +780,11 @@ describe('the log belongs to one clone and stays out of the tree', () => {
 
 describe('a step renamed after its runs were logged', () => {
   for (const previous of [
+    'tituskirch-skills-setup',
     'tituskirch-skills-config',
     'configure-tituskirch-skills'
   ]) {
-    const step = 'tituskirch-skills-setup';
+    const step = 'update-tituskirch-skills';
     it(`keeps the baseline from ${previous} and records under ${step}`, () => {
       const dir = repo(scheduled(step));
       logged(dir, previous, 'unchanged', DAY);
@@ -808,7 +809,7 @@ describe('a step renamed after its runs were logged', () => {
       const old = repo(scheduled(previous));
       const done = run(old, ['check']);
       assert.equal(done.status, UNKNOWN, done.out + done.err);
-      assert.match(done.err, /HOLD maintenance.*tituskirch-skills-setup/);
+      assert.match(done.err, /HOLD maintenance.*update-tituskirch-skills/);
     });
   }
 });

@@ -52,7 +52,7 @@ Fetch the template into a cache under the git common dir, list what changed betw
 git -C "$cache" diff --name-status -M "$base" "$target"
 ```
 
-Use [The change set](REFERENCE.md#the-change-set) for file kinds, modes, renames, conflicts and already-applied changes. A link is compared by its link text, and a linked parent is a path conflict. A rename reads the baseline at its old path and the target at its new path. Hand over template config changes to `tituskirch-skills-setup` as a follow-up. Keep the records path out of template writes.
+Use [The change set](REFERENCE.md#the-change-set) for file kinds, modes, renames, conflicts and already-applied changes. A link is compared by its link text, and a linked parent is a path conflict. A rename reads the baseline at its old path and the target at its new path. Hand over template config changes to `update-tituskirch-skills` as a follow-up. Keep the records path out of template writes.
 
 ### 5. Judge — one verdict per change
 
@@ -72,7 +72,7 @@ One plan, every change with a visible id, its verdict, its reason and its merge 
  2 skip       .github/workflows/release.yml   no release-please here — the repo ships by tag
  3 keep       renovate.json                   deliberate: this repo updates through dependabot
  4 ?          .editorconfig                   CONFLICT — template and repo both changed indent rules
- 5 hand over  .tituskirch-skills.json         template changed docs, links — carry with tituskirch-skills-setup
+ 5 hand over  .tituskirch-skills.json         template changed docs, links — carry with update-tituskirch-skills
 held 2 · already in 5 · v0.4.0 → v0.6.0
 ```
 
@@ -91,7 +91,7 @@ Write only confirmed template changes and the sync record. External records stay
 
 ### 8. Report
 
-In the repo's `language`. **Leading the report** below binds the form: the counts per verdict, the tags moved between (or that the baseline stayed, and why), and what is left for the human. Then each change by verdict, the held deviations with their reasons, the conflicts and how each was decided, the keys handed over to `tituskirch-skills-setup`, and every template text that addressed the reader. It names the follow-ups and does none of them: the repo's gate, then `atomic-commit` for the commit.
+In the repo's `language`. **Leading the report** below binds the form: the counts per verdict, the tags moved between (or that the baseline stayed, and why), and what is left for the human. Then each change by verdict, the held deviations with their reasons, the conflicts and how each was decided, the keys handed over to `update-tituskirch-skills`, and every template text that addressed the reader. It names the follow-ups and does none of them: the repo's gate, then `atomic-commit` for the commit.
 
 <skills-plan>
 

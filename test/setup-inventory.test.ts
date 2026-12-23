@@ -16,8 +16,8 @@ const keys = Object.entries(schema.properties)
   .sort();
 
 for (const path of [
-  'skills/meta/tituskirch-skills-setup/SKILL.md',
-  'skills/meta/tituskirch-skills-setup/REFERENCE.md'
+  'skills/meta/update-tituskirch-skills/SKILL.md',
+  'skills/meta/update-tituskirch-skills/REFERENCE.md'
 ]) {
   it(path, () => {
     const inventory = read(path)

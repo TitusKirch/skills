@@ -10,7 +10,7 @@
       "type": "string"
     },
     "declinedProductSkills": {
-      "description": "Product skill IDs explicitly declined for this repository. Written by tituskirch-skills-setup.",
+      "description": "Product skill IDs explicitly declined for this repository. Written by update-tituskirch-skills.",
       "type": "array",
       "uniqueItems": true,
       "items": {
@@ -20,7 +20,7 @@
     },
     "featuresOffered": {
       "$ref": "tituskirch-skills.schema.json#/$defs/featureOfferRecord",
-      "description": "Highest catalogue version shown in a confirmed attended offer. Written by tituskirch-skills-setup."
+      "description": "Highest catalogue version shown in a confirmed attended offer. Written by update-tituskirch-skills."
     },
     "syncTemplate": {
       "$ref": "tituskirch-skills.schema.json#/$defs/syncTemplateRecord",

@@ -25,7 +25,7 @@ import { ROOT, sandbox, resolve, type Sandbox } from './helpers.ts';
 const schema = join(ROOT, 'tituskirch-skills.schema.json');
 
 function fixture(t: TestContext) {
-  const box = sandbox(null, 'meta/tituskirch-skills-setup');
+  const box = sandbox(null, 'meta/update-tituskirch-skills');
   t.after(box.cleanup);
   return converter(box);
 }
@@ -36,6 +36,7 @@ function converter(box: Sandbox) {
   const script = join(box.skill, 'templates/convert-config.sh');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    TITUSKIRCH_SKILLS_UNATTENDED: '0',
     XDG_CONFIG_HOME: box.xdg,
     CI: 'false',
     TITUSKIRCH_SKILLS_PROFILE: undefined
@@ -409,7 +410,7 @@ const switchBoundaries = [
 // interruption a fresh Git repo and XDG tree at those paths, linking only
 // the read-only input. Each apply still revalidates the preview itself.
 function interruptions(layer: (typeof configLayers)[number]) {
-  const seed = sandbox(null, 'meta/tituskirch-skills-setup');
+  const seed = sandbox(null, 'meta/update-tituskirch-skills');
   after(seed.cleanup);
   const pristine = join(seed.repo, '..', 'pristine');
   const input = join(seed.repo, '..', 'original');
@@ -979,6 +980,7 @@ function migration(t: TestContext) {
   const paths = layerPaths(box);
   const helper = join(box.skill, 'templates/migrate.py');
   const observations = join(box.xdg, 'observations');
+  const answers = join(box.xdg, 'answers');
   const candidate = join(box.xdg, 'candidate');
   const source = paths.repo + '.json';
   const inspect = (...args: string[]) =>
@@ -997,18 +999,21 @@ function migration(t: TestContext) {
       action,
       candidate,
       ...(receipt ? [receipt] : []),
-      '--observations',
-      observations
+      '--claims',
+      '0',
+      ...(existsSync(answers) ? ['--answers', answers] : []),
+      ...(existsSync(observations) ? ['--observations', observations] : [])
     );
-  const evidence = (mappings: object = {}) => ({
-    scope: 'private-sentinel',
-    revision: 'v1',
-    complete: true,
-    drained: true,
-    leases: [] as string[],
-    mappings,
-    resolved: JSON.parse(/retiring: (\[.*\])/.exec(preview())![1]!) as number[]
-  });
+  // The machine running this may have no Git identity, or one that signs.
+  const commit = () => {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: box.repo });
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.test');
+    git('config', 'commit.gpgsign', 'false');
+    git('add', '-A');
+    git('commit', '-qm', 'config');
+  };
   return {
     ...box,
     paths,
@@ -1016,11 +1021,212 @@ function migration(t: TestContext) {
     source,
     candidate,
     observations,
+    answers,
     inspect,
     submit,
-    evidence
+    commit
   };
 }
+
+const questions = (shown: string) =>
+  JSON.parse(/^Questions: (\[.*\])$/m.exec(shown)![1]!) as number[];
+
+// Row number of one path, with its scope where personal files or profiles share it.
+const rowOf = (shown: string, path: string, scope = 'repo') => {
+  const line = shown
+    .split('\n')
+    .find(
+      (entry) => entry.split(' ').slice(1, 3).join(' ') === `${scope} ${path}`
+    );
+  assert.ok(line, `${scope} ${path}\n${shown}`);
+  return Number.parseInt(line, 10);
+};
+
+test('every key the resolver retires has a migration rule', (t) => {
+  const box = migration(t);
+  const script = readFileSync(box.resolver, 'utf8');
+  const retired = [...script.matchAll(/rule\([^\n]*?;"([^"\n]+)"\)/g)].flatMap(
+    (match) => match[1]!.split(' ')
+  );
+  assert.ok(retired.length > 25, retired.join(' '));
+  for (const value of [3, false]) {
+    const doc: Record<string, unknown> = {};
+    for (const key of retired) {
+      const path = key.split('.');
+      let at = doc;
+      for (const part of path.slice(0, -1))
+        at = (at[part] ??= {}) as Record<string, unknown>;
+      // A map that cannot be read is a gap, see migrate-holds.
+      at[path.at(-1)!] = key === 'profiles' ? false : value;
+    }
+    writeFileSync(box.source, JSON.stringify(doc));
+    const shown = box.preview();
+    // The records owners move these two themselves.
+    for (const key of retired)
+      assert.match(
+        shown,
+        /^(?:syncTemplate|featuresOffered)$/.test(key)
+          ? new RegExp(`^\\d+ repo ${key} kept its owner`, 'm')
+          : new RegExp(`^\\d+ repo ${key} (?:question|joined) `, 'm'),
+        key
+      );
+  }
+});
+
+test('settings without a loss disappear unattended in one commit and the label check passes', (t) => {
+  const box = migration(t);
+  const labels = () => resolve(box, {}, box.resolver, ['--check', 'labels']);
+  const kept = {
+    pr: { base: 'dev' },
+    issue: { tracker: 'local' },
+    work: { tracker: 'local', labels: { reviewing: false } }
+  };
+  writeFileSync(
+    box.source,
+    JSON.stringify({
+      ...kept,
+      defaultProfile: 'private-sentinel',
+      profiles: { 'private-sentinel': { pr: { base: 'dev' } } },
+      grillWith: 'grilling',
+      work: {
+        ...kept.work,
+        parallel: true,
+        admission: 'rolling',
+        loop: { mode: 'drain' },
+        priorityLabels: ['urgent', 'high', 'medium', 'low'].map(
+          (name) => 'priority: ' + name
+        ),
+        labels: { ...kept.work.labels, ready: 'ai: approved' }
+      },
+      maintainRepo: {
+        schedule: {
+          'tituskirch-skills-setup': true,
+          'merge-deps': { days: 7 }
+        }
+      }
+    })
+  );
+  box.commit();
+  execFileSync('git', ['branch', 'dev'], { cwd: box.repo });
+  assert.equal(labels().status, 14);
+  const shown = box.preview();
+  assert.deepEqual(questions(shown), [], shown);
+  assert.doesNotMatch(shown, /private-sentinel/);
+  const bytes = JSON.stringify({
+    ...kept,
+    grilling: true,
+    maintainRepo: {
+      schedule: { 'update-tituskirch-skills': true, 'merge-deps': true }
+    }
+  });
+  writeFileSync(box.candidate, bytes);
+  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '1';
+  const confirmed = box.submit('confirm', token(box.submit('preview').stdout));
+  assert.equal(confirmed.status, 0, confirmed.stderr);
+  const receipt = /^Read-back: (\w+)$/m.exec(confirmed.stdout)![1]!;
+  assert.notEqual(box.submit('read-back', receipt).status, 0);
+  writeFileSync(box.source, bytes);
+  assert.equal(box.submit('read-back', receipt).status, 0);
+  // The resolver reads HEAD, so the hold ends with the commit.
+  assert.equal(labels().status, 14);
+  box.commit();
+  assert.equal(labels().status, 0, labels().stderr);
+  const again = box.preview();
+  assert.match(again, /^Config is current\.$/m);
+  assert.doesNotMatch(again, / (?:automatic|question) /);
+  assert.equal(readFileSync(box.source, 'utf8'), bytes);
+});
+
+test('another order, a lost limit and a profile value stay questions while other changes apply', (t) => {
+  const box = migration(t);
+  const held = {
+    profiles: {
+      'private-sentinel': { docs: { language: 'de' }, trustedBots: ['bot'] }
+    },
+    work: { concurrency: 2, priorityLabels: ['high', 'urgent'] }
+  };
+  writeFileSync(
+    box.source,
+    JSON.stringify({
+      ...held,
+      work: { ...held.work, admission: 'rolling', parallel: true }
+    })
+  );
+  const shown = box.preview();
+  assert.match(shown, /concurrency question .*\(2\)/);
+  assert.match(shown, /priorityLabels question /);
+  assert.match(
+    shown,
+    /profile\[1\] docs\.language question .*\[move\|take\|keep\]/
+  );
+  assert.match(
+    shown,
+    /profile\[1\] trustedBots question .*separately.*\[take\|keep\]/
+  );
+  assert.equal(questions(shown).length, 4);
+  // Unanswered questions keep their key.
+  writeFileSync(box.candidate, JSON.stringify(held));
+  assert.match(box.submit('preview').stdout, /^Confirm:/m);
+  writeFileSync(box.candidate, JSON.stringify({ work: { concurrency: 2 } }));
+  assert.match(box.submit('preview').stderr, /changes decisions/);
+
+  writeFileSync(
+    box.answers,
+    JSON.stringify({
+      [rowOf(shown, 'docs.language', 'repo.profile[1]')]: 'move',
+      [rowOf(shown, 'trustedBots', 'repo.profile[1]')]: 'take',
+      [rowOf(shown, 'work.concurrency')]: 'take'
+    })
+  );
+  const decided = {
+    docs: { language: 'de' },
+    work: { priorityLabels: held.work.priorityLabels }
+  };
+  writeFileSync(box.candidate, JSON.stringify(decided));
+  const plan = box.submit('preview');
+  assert.match(plan.stdout, /^Confirm:/m, plan.stderr);
+  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '1';
+  assert.match(
+    box.submit('confirm', token(plan.stdout)).stderr,
+    /operator required/
+  );
+});
+
+test('an unknown key holds the whole config even beside automatic changes', (t) => {
+  const box = migration(t);
+  const original = '{"work":{"parallel":true,"paralel":true}}';
+  writeFileSync(box.source, original);
+  writeFileSync(box.candidate, '{"work":{"paralel":true}}');
+  const held = box.submit('preview');
+  assert.equal(held.status, 1);
+  assert.match(held.stderr, /no migration rule for work\.paralel/);
+  assert.doesNotMatch(held.stdout, /Confirm:/);
+  assert.equal(readFileSync(box.source, 'utf8'), original);
+});
+
+test('a native append permission is reported without effect only where the tracker has none', (t) => {
+  const box = migration(t);
+  for (const [tracker, idle] of [
+    ['github', true],
+    ['gitlab', true],
+    ['linear', false]
+  ] as const) {
+    writeFileSync(
+      box.source,
+      JSON.stringify({
+        issue: { tracker, linear: { team: 'ENG' } },
+        work: {
+          refine: { append: true },
+          labels: { repo: 'repo: example' },
+          linear: { statuses: ['Todo'] }
+        }
+      })
+    );
+    const shown = box.preview();
+    assert.equal(/^No effect: work\.refine\.append/m.test(shown), idle, shown);
+    assert.match(shown, /^Config is current\.$/m);
+  }
+});
 
 test('migration inventories every context without disclosing names, commands, model or grant values', (t) => {
   const box = migration(t);
@@ -1054,18 +1260,15 @@ test('migration inventories every context without disclosing names, commands, mo
   );
   const shown = box.preview();
   assert.doesNotMatch(shown, /private-sentinel/);
-  assert.match(shown, /global.*append.*permission ends/);
-  assert.match(
-    shown,
-    /repo.*review\.hints\.followUp.*permission: revalidate pushed scope/
-  );
-  assert.match(shown, /global.*profile.*temporary restriction/);
-  assert.match(shown, /global.*rounds unresolved.*bound/);
-  assert.match(shown, /local.*concurrency unresolved.*bound/);
-  assert.match(shown, /repo.profile.*triageInbox.cap unresolved/);
+  // Whatever a personal file alone says is named, not only what is known as a limit.
+  assert.match(shown, /global.*append question ended with this file/);
+  assert.match(shown, /repo.*review\.hints kept/);
+  assert.match(shown, /global\[1\]\.profile\[1\] agents question/);
+  assert.match(shown, /local.*concurrency question/);
+  assert.match(shown, /repo\.profile\[1\] triageInbox\.cap question/);
   assert.match(shown, /parallel automatic/);
   for (const key of ['maxRounds', 'hardCap', 'timeout'])
-    assert.ok(shown.includes('work.review.' + key + ' unresolved'));
+    assert.ok(shown.includes('work.review.' + key + ' question'));
   assert.equal(box.preview(), shown);
   writeFileSync(local, 'private-sentinel: [broken');
   const broken = box.preview();
@@ -1075,7 +1278,7 @@ test('migration inventories every context without disclosing names, commands, mo
   assert.equal(readFileSync(local, 'utf8'), 'private-sentinel: [broken');
 });
 
-test('migration binds consent to resolved bounds, drained leases, observed mappings, opt-outs and exact bytes', (t) => {
+test('migration binds consent to answers, drained leases, observed relabelling, opt-outs and exact bytes', (t) => {
   const box = migration(t);
   const keep = {
     taskAllowance: 2,
@@ -1097,32 +1300,34 @@ test('migration binds consent to resolved bounds, drained leases, observed mappi
     }
   });
   writeFileSync(box.source, original);
-  writeFileSync(
-    box.paths.global + '.json',
-    '{"work":{"refine":{"replaceBody":true}}}'
-  );
   const records = join(box.repo, '.tituskirch-skills.records.json');
   const history =
     '{"featuresOffered":"0.31.0","syncTemplate":{"tag":"v1.0.0"}}';
   writeFileSync(records, history);
-  const evidence = box.evidence({
-    'work.labels.implementing': 'ai: implementing',
-    'work.labels.reviewing': false,
-    'work.labels.repo': false,
-    'work.priorityLabels': ['urgent', 'high', 'medium', 'low']
-  });
+  const shown = box.preview();
+  const answer = (rows: number[]) =>
+    writeFileSync(
+      box.answers,
+      JSON.stringify(Object.fromEntries(rows.map((row) => [row, 'take'])))
+    );
+  answer(questions(shown));
+  writeFileSync(box.candidate, JSON.stringify(keep));
+  assert.match(box.submit('preview').stderr, /observe the relabelled tracker/);
+  const evidence = {
+    scope: 'private-sentinel',
+    revision: 'v1',
+    complete: true,
+    mappings: {
+      'work.labels.implementing': 'ai: implementing',
+      'work.priorityLabels': ['urgent', 'high', 'medium', 'low']
+    }
+  };
   const observe = (changes: object = {}) =>
     writeFileSync(
       box.observations,
       JSON.stringify({ ...evidence, ...changes })
     );
-  writeFileSync(box.candidate, JSON.stringify(keep));
-  for (const bad of [
-    { complete: false },
-    { resolved: [] },
-    { mappings: {} },
-    { leases: ['private-sentinel'] }
-  ]) {
+  for (const bad of [{ complete: false }, { mappings: {} }]) {
     observe(bad);
     const held = box.submit('preview');
     assert.notEqual(held.status, 0);
@@ -1131,7 +1336,6 @@ test('migration binds consent to resolved bounds, drained leases, observed mappi
   observe();
   for (const changed of [
     { ...keep, taskAllowance: 3 },
-    { ...keep, work: { ...keep.work, cap: 10 } },
     { ...keep, work: { ...keep.work, labels: {} } },
     {
       ...keep,
@@ -1139,7 +1343,7 @@ test('migration binds consent to resolved bounds, drained leases, observed mappi
     }
   ]) {
     writeFileSync(box.candidate, JSON.stringify(changed));
-    assert.notEqual(box.submit('preview').status, 0);
+    assert.match(box.submit('preview').stderr, /changes decisions/);
   }
   const bytes = JSON.stringify(keep);
   writeFileSync(box.candidate, bytes);
@@ -1148,14 +1352,12 @@ test('migration binds consent to resolved bounds, drained leases, observed mappi
   const consent = token(plan.stdout);
   const lock = join(box.repo, '.git/tituskirch-skills/work/review/1.lock');
   mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, 'owner'), 'run=other-1\n');
   assert.match(box.submit('confirm', consent).stderr, /leases/);
   rmSync(lock, { recursive: true });
   observe({ revision: 'v2' });
   assert.notEqual(box.submit('confirm', consent).status, 0);
   observe();
-  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '1';
-  assert.notEqual(box.submit('confirm', consent).status, 0);
-  delete box.env.TITUSKIRCH_SKILLS_UNATTENDED;
   const confirmed = box.submit('confirm', consent);
   assert.equal(confirmed.status, 0, confirmed.stderr);
   assert.equal(readFileSync(box.source, 'utf8'), original);
@@ -1168,44 +1370,6 @@ test('migration binds consent to resolved bounds, drained leases, observed mappi
   assert.equal(readFileSync(records, 'utf8'), history);
   writeFileSync(records, history + '\n');
   assert.notEqual(box.submit('read-back', receipt).status, 0);
-  writeFileSync(box.source, original);
-  assert.equal(box.preview().includes('work.review.timeout'), true);
-});
-
-test('redundant tracker and prefixed priorities can retire without renaming labels or dropping a tracker exception', (t) => {
-  const box = migration(t);
-  const ladder = ['urgent', 'high', 'medium', 'low'].map(
-    (name) => 'priority: ' + name
-  );
-  const candidate = {
-    issue: { tracker: 'github', language: 'de' },
-    pr: { base: 'dev' }
-  };
-  const doc = (tracker: string) =>
-    JSON.stringify({
-      ...candidate,
-      work: { tracker, priorityLabels: ladder }
-    });
-  writeFileSync(box.source, doc('github'));
-  writeFileSync(box.candidate, JSON.stringify(candidate));
-  assert.match(box.preview(), /equivalent ladder.*no relabel/);
-  const verify = (priorityLabels: string[]) => {
-    writeFileSync(
-      box.observations,
-      JSON.stringify(box.evidence({ 'work.priorityLabels': priorityLabels }))
-    );
-    return box.submit('preview');
-  };
-  assert.notEqual(verify(ladder.toReversed()).status, 0);
-  assert.match(verify(ladder).stdout, /^Confirm:/m);
-  writeFileSync(box.source, doc('local'));
-  assert.match(verify(ladder).stderr, /changes decisions/);
-  writeFileSync(
-    box.candidate,
-    JSON.stringify({ ...candidate, work: { tracker: 'local' } })
-  );
-  assert.match(verify(ladder).stdout, /^Confirm:/m);
-  assert.equal(readFileSync(box.source, 'utf8'), doc('local'));
 });
 
 test('mixed setup and resolver versions stop after preview, before conversion or migration', (t) => {
@@ -1213,12 +1377,11 @@ test('mixed setup and resolver versions stop after preview, before conversion or
   const original = '{"work":false}';
   writeFileSync(box.source, original);
   writeFileSync(box.candidate, original);
-  writeFileSync(box.observations, JSON.stringify(box.evidence()));
   const consent = token(box.checked('plan', 'repo', 'yaml'));
   const migrationToken = token(box.submit('preview').stdout);
   box.env.TITUSKIRCH_SKILLS_UNATTENDED = '1';
   assert.match(box.run('apply', 'repo', 'yaml', consent).stderr, /operator/);
-  delete box.env.TITUSKIRCH_SKILLS_UNATTENDED;
+  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '0';
   const resolver = readFileSync(box.resolver, 'utf8');
   writeFileSync(
     box.resolver,
@@ -1307,10 +1470,10 @@ test('legacy YAML intervals, integration declines and authorization are distinct
   const file = box.paths.repo + '.yaml';
   writeFileSync(file, original);
   const report = box.preview();
-  assert.match(report, /merge-deps unresolved.*7 days/);
-  assert.match(report, /triage-security unresolved.*30 days/);
-  assert.match(report, /profile.*append.*permission ends/);
-  assert.match(report, /work.diagnoseWith unresolved.*diagnosingBugs/);
+  assert.match(report, /merge-deps question.*7 days/);
+  assert.match(report, /triage-security question.*30 days/);
+  assert.match(report, /profile.*append question .*set it separately/);
+  assert.match(report, /work.diagnoseWith question.*diagnosingBugs/);
   assert.doesNotMatch(report, /secret-profile-name/);
   const candidate =
     [
@@ -1324,7 +1487,12 @@ test('legacy YAML intervals, integration declines and authorization are distinct
       '    merge-deps: true',
       '    triage-security: true'
     ].join('\n') + '\n';
-  writeFileSync(box.observations, JSON.stringify(box.evidence()));
+  writeFileSync(
+    box.answers,
+    JSON.stringify(
+      Object.fromEntries(questions(report).map((row) => [row, 'take']))
+    )
+  );
   writeFileSync(box.candidate, candidate);
   const plan = box.submit('preview');
   assert.equal(plan.status, 0, plan.stderr);
@@ -1347,7 +1515,6 @@ test('retiring offer history needs equal validated records and cannot retire the
   const doc = (featuresOffered: string) => JSON.stringify({ featuresOffered });
   writeFileSync(box.source, doc('0.31.0'));
   writeFileSync(box.candidate, '{}');
-  writeFileSync(box.observations, JSON.stringify(box.evidence()));
   assert.notEqual(box.submit('preview').status, 0);
   writeFileSync(records, doc('0.17.0'));
   assert.notEqual(box.submit('preview').status, 0);
@@ -1356,8 +1523,13 @@ test('retiring offer history needs equal validated records and cannot retire the
   assert.notEqual(box.submit('preview').status, 0);
   writeFileSync(records, JSON.stringify(current));
   writeFileSync(box.source, JSON.stringify(current));
-  assert.match(box.submit('preview').stderr, /sync-template/);
+  assert.match(box.preview(), /syncTemplate kept its owner moves it/);
+  assert.notEqual(box.submit('preview').status, 0);
+  // Equal copies are confirmed by an operator, so an unattended run leaves the key alone.
   writeFileSync(box.source, doc('0.31.0'));
+  assert.match(box.submit('preview').stderr, /changes decisions/);
+  const row = rowOf(box.preview(), 'featuresOffered');
+  writeFileSync(box.answers, JSON.stringify({ [row]: 'take' }));
   assert.match(box.submit('preview').stdout, /^Confirm:/m);
   assert.equal(readFileSync(records, 'utf8'), JSON.stringify(current));
 });

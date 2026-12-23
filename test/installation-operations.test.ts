@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   chmodSync,
@@ -22,7 +23,7 @@ import { ROOT, bindRuntime, copyStandalone, landRegistry } from './helpers.ts';
 
 const tool = join(
   ROOT,
-  'skills/meta/tituskirch-skills-setup/templates/installation.py'
+  'skills/meta/update-tituskirch-skills/templates/installation.py'
 );
 
 function fixture(t: TestContext) {
@@ -104,6 +105,15 @@ function inspectFreshness(loaded: string[], env: NodeJS.ProcessEnv) {
     dirty: boolean | null;
     mismatch: boolean;
     nextStep: string | null;
+    installation: {
+      type: string;
+      scope: string | null;
+      source: string | null;
+      ref: string | null;
+      commit: string | null;
+      suite: boolean | null;
+      hold: string | null;
+    };
   }>;
   assert.equal(assessments.length, 1);
   const [assessment] = assessments;
@@ -198,7 +208,7 @@ test('freshness distinguishes dirty, ahead, behind, diverged and missing trackin
   assert.equal(commands.filter((cmd) => cmd.includes(' status ')).length, 1);
   assert.ok(
     commands.every((cmd) =>
-      /core\.fsmonitor=false (?:--config-env=filter\.[^ ]+ )*(rev-parse|cat-file|config|ls-files|check-attr|status|reflog|rev-list|symbolic-ref|for-each-ref) /.test(
+      /core\.fsmonitor=false (?:--config-env=filter\.[^ ]+ )*(rev-parse|cat-file|config|ls-files|check-attr|status|reflog|rev-list|symbolic-ref|for-each-ref|remote get-url) /.test(
         cmd
       )
     )
@@ -263,6 +273,161 @@ test('freshness ignores unused global filters and never invokes an applicable dr
     readFileSync(attrs, 'utf8'),
     'skills/work/workflow/SKILL.md filter=lfs\n'
   );
+});
+
+test('freshness tells the installation types apart and singles out this suite', (t) => {
+  const root = realpathSync(fixture(t));
+  const home = join(root, 'home');
+  const project = join(root, 'project');
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_STATE_HOME: '',
+    CLAUDE_CONFIG_DIR: ''
+  };
+  const inspect = (path: string) =>
+    inspectFreshness([join(path, 'SKILL.md')], env);
+  const lock = (file: string, name: string, entry: object) => {
+    const skills = existsSync(file)
+      ? JSON.parse(readFileSync(file, 'utf8')).skills
+      : {};
+    write(file, JSON.stringify({ skills: { ...skills, [name]: entry } }));
+  };
+
+  const globals = join(home, '.agents/skills');
+  const mine = skill(globals, 'mine');
+  // Git itself supplies the tree ID that the global lock records.
+  git(root, 'init', '-q', 'trees');
+  cpSync(mine, join(root, 'trees'), { recursive: true });
+  git(join(root, 'trees'), 'add', '-A');
+  const globalLock = join(home, '.agents/.skill-lock.json');
+  lock(globalLock, 'mine', {
+    source: 'TitusKirch/skills',
+    sourceType: 'github',
+    skillFolderHash: git(join(root, 'trees'), 'write-tree'),
+    ref: 'v1.0.0',
+    commit: 'abc'
+  });
+  const alias = join(home, '.claude/skills/mine');
+  mkdirSync(dirname(alias), { recursive: true });
+  symlinkSync(mine, alias);
+  const global = inspect(alias);
+  assert.equal(global.status, 'pinned');
+  assert.deepEqual(global.installation, {
+    type: 'skills-global',
+    scope: home,
+    source: 'TitusKirch/skills',
+    ref: 'v1.0.0',
+    commit: 'abc',
+    suite: true,
+    hold: null
+  });
+  write(join(mine, 'SKILL.md'), 'edited');
+  assert.equal(inspect(mine).status, 'mismatch');
+
+  const foreign = skill(globals, 'foreign');
+  lock(globalLock, 'foreign', {
+    source: 'octo/skills',
+    sourceType: 'github'
+  });
+  assert.equal(inspect(foreign).installation.suite, false);
+
+  // The same name in a project belongs to the project's own lock.
+  const local = skill(join(project, '.agents/skills'), 'mine');
+  const digest = createHash('sha256');
+  for (const name of ['SKILL.md', 'dependencies.tsv']) {
+    const data = readFileSync(join(local, name));
+    digest.update(`${name}\0${data.length}\0`).update(data);
+  }
+  lock(join(project, 'skills-lock.json'), 'mine', {
+    source: 'TitusKirch/skills',
+    computedHash: digest.digest('hex')
+  });
+  const scoped = inspect(local);
+  assert.equal(scoped.status, 'pinned');
+  assert.equal(scoped.installation.type, 'skills-project');
+  assert.equal(scoped.installation.scope, project);
+
+  const manual = inspect(skill(join(root, 'elsewhere'), 'mine'));
+  assert.equal(manual.installation.type, 'manual');
+  assert.equal(manual.installation.suite, null);
+
+  const plugin = inspect(skill(join(home, '.claude/plugins/suite'), 'mine'));
+  assert.equal(plugin.installation.type, 'plugin');
+
+  const release = join(root, 'release');
+  skill(release, 'mine');
+  const scope = join(root, 'managed');
+  status(
+    0,
+    'install',
+    '--source',
+    release,
+    '--scope',
+    scope,
+    '--skill',
+    'mine',
+    '--apply'
+  );
+  const managed = inspect(join(scope, 'mine'));
+  assert.equal(managed.installation.type, 'managed');
+  assert.equal(managed.installation.scope, scope);
+
+  const repository = join(root, 'checkout');
+  const linked = checkout(repository);
+  git(
+    repository,
+    'config',
+    'remote.origin.url',
+    'git@github.com:TitusKirch/skills.git'
+  );
+  const link = inspect(linked);
+  assert.equal(link.installation.type, 'linked');
+  assert.equal(link.installation.scope, repository);
+  assert.equal(link.installation.suite, true);
+});
+
+test('a linked checkout is only fast-forwarded when nothing of its own is at stake', (t) => {
+  const root = realpathSync(fixture(t));
+  const repository = join(root, 'checkout');
+  const loaded = join(checkout(repository), 'SKILL.md');
+  const head = git(repository, 'rev-parse', 'HEAD');
+  git(
+    repository,
+    'config',
+    'remote.origin.url',
+    'https://github.com/TitusKirch/skills'
+  );
+  const at = () => git(repository, 'rev-parse', 'HEAD');
+  const forward = (expected: number, reason: RegExp) =>
+    assert.match(status(expected, 'forward', '--loaded', loaded), reason);
+  forward(0, /current/);
+
+  write(join(repository, 'next.txt'), 'upstream');
+  git(repository, 'add', 'next.txt');
+  git(repository, 'commit', '-qm', 'upstream');
+  const next = at();
+  forward(1, /ahead/);
+  assert.equal(at(), next);
+  git(repository, 'reset', '-q', '--hard', head);
+  git(repository, 'update-ref', 'refs/remotes/origin/dev', next);
+
+  write(join(repository, 'draft.txt'), 'mine');
+  forward(1, /local changes/);
+  rmSync(join(repository, 'draft.txt'));
+  const lock = join(repository, '.git/tituskirch-skills/work/tree.lock');
+  mkdirSync(lock, { recursive: true });
+  forward(1, /an agent works/);
+  rmSync(lock, { recursive: true });
+  git(repository, 'commit', '-q', '--allow-empty', '-m', 'own');
+  const own = at();
+  forward(1, /diverged/);
+  assert.equal(at(), own);
+
+  git(repository, 'reset', '-q', '--hard', head);
+  forward(0, /is current at/);
+  assert.equal(at(), next);
+  assert.equal(git(repository, 'branch', '--show-current'), 'dev');
 });
 
 test('freshness compares a managed copy with its selected release receipt', (t) => {
@@ -376,7 +541,14 @@ test('the release installer activates the shared closure and can replace it with
   assert.match(resolved.stdout, /^(true|false)\n$/);
 
   const standalone = standaloneExport();
-  status(0, ...selected, '--source', standalone, '--apply');
+  const exported = ['--source', standalone, '--apply'];
+  // Neither source has a proven origin, so no sibling changes unnamed.
+  assert.match(status(1, ...selected, ...exported), /Decide first/);
+  const siblings = ['implement-issue', 'review-issue'].flatMap((name) => [
+    '--skill',
+    name
+  ]);
+  status(0, ...selected, ...siblings, ...exported);
   assert.match(status(0, ...active), /verify-run.*standalone/);
   const clean = join(root, 'return');
   status(
@@ -948,7 +1120,16 @@ test('updating a core protects another consumer and reports incomplete activatio
   const bind = 'core\tresolve-config\t1\tshared\tcore-one\n';
   skill(first, 'app', bind);
   core(first, 'core-one', '1');
-  const install = ['install', '--scope', scope, '--skill', 'app', '--apply'];
+  const install = [
+    'install',
+    '--scope',
+    scope,
+    '--apply',
+    '--skill',
+    'app',
+    '--skill',
+    'core-one'
+  ];
   status(0, ...install, '--source', first);
   const earlier = readlinkSync(join(scope, 'app'));
   skill(scope, 'independent', bind);

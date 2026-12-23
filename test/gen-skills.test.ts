@@ -195,7 +195,7 @@ describe('what a write actually puts on disk', () => {
     const { root } = open();
     const dir = join(root, 'docs', '8.configure-and-check');
     mkdirSync(dir, { recursive: true });
-    const guide = join(dir, '1.tituskirch-skills-setup.md');
+    const guide = join(dir, '1.update-tituskirch-skills.md');
     writeFileSync(
       guide,
       'Before\n\n<!-- worker-roles:start -->\n\n- routine\n\n<!-- worker-roles:end -->\n\nAfter\n'

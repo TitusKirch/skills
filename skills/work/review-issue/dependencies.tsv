@@ -15,4 +15,4 @@ file	trackers/gitlab.md
 file	trackers/linear.md
 file	trackers/local.md
 required	implement-issue
-optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling
+optional	update-tituskirch-skills	update-tituskirch-skills	sibling

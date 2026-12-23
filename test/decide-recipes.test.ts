@@ -29,7 +29,7 @@ it('an artifact’s revision is the hash of its contents as read, whatever git f
   );
   // The config's own records are checked by the block's command, so they name no other.
   const config = readFileSync(
-    join(ROOT, 'skills/meta/tituskirch-skills-setup/REFERENCE.md'),
+    join(ROOT, 'skills/meta/update-tituskirch-skills/REFERENCE.md'),
     'utf8'
   );
   assert.equal(config.split('git hash-object --no-filters').length, 2);

@@ -136,7 +136,7 @@ def preflight(d):
     try:
         if tool:
             plan = run("sh", HERE / "check-dependencies.sh", HERE.parent,
-                       "--optional", "tituskirch-skills-setup").stdout.decode()
+                       "--optional", "update-tituskirch-skills").stdout.decode()
             path = Path(tool).resolve()
             need(Path.cwd() not in path.parents and f"\t{path}\t" in plan)
         head = git("rev-parse", "--verify", "HEAD").strip()

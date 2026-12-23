@@ -2,9 +2,9 @@
 
 ## Repository records
 
-Ordinarily commit [`.tituskirch-skills.records.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) at the worktree root. External projects use main HEAD records as per-key defaults. Write only beside external config or, for tracker alone, in private project state. No checkout or Git writes for external records.
+Commit [`.tituskirch-skills.records.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) at the worktree root. External projects read main HEAD records as per-key defaults and write only beside external config or, for tracker alone, in private project state, never to a checkout or Git.
 
-Set `resolver=$skill/templates/resolve-config.sh`. Run `read_record KEY [ordinary-snapshot-dir]` from source outside preference resolution. Only legacy keys fall back to the selected unmerged document. Setup check reads every entry. Recheck the loaded installation and tool before use. Before each dependent action repeat the live read and compare with the preview including any private token. Stop on errors or drift, including transfers.
+Set `resolver=$skill/templates/resolve-config.sh`. Run `read_record KEY [ordinary-snapshot-dir]` outside preference resolution. Only legacy keys fall back to the selected unmerged document. Recheck the installation and tool before use. Before each dependent action repeat the live read and compare it with the preview, including any private token. Stop on errors or drift.
 
 ```sh
 # records-read:begin
@@ -85,13 +85,13 @@ project_record() (
 # records-read:end
 ```
 
-**External only.** After separate attended confirmation use `write_private_record KEY TOKEN JSON_VALUE`. Under the project lock the tool checks binding, ownership, token and documents, preserves other keys and atomically replaces and verifies the owner-only file. Never remove source keys.
+**External only.** After separate attended confirmation use `write_private_record KEY TOKEN JSON_VALUE`. The tool checks, locks and verifies the write. Never remove source keys.
 
-In both modes change only the owner's entry. Check and unattended runs report legacy keys and owners. Unrelated preferences may proceed. On interruption or collision preserve copies, report what landed and replan. Show readable copies or the error. For corrupt or unequal copies confirm the recovery source or revision with the maintainer.
+Change only the owner's entry. Check and unattended runs report legacy keys and owners. On interruption or collision preserve copies, report what landed and replan. For corrupt or unequal copies confirm the recovery source with the maintainer.
 
-**Ordinary projects only from here.** Confirm both move diffs separately in an attended plan. Validate and read back the destination before removing the legacy key. For equal copies confirm only removal.
+**Ordinary projects only from here.** Confirm both move diffs separately while attended. Read back the destination before removing the legacy key. For equal copies confirm only removal.
 
-**Apply against the preview.** Hold this worktree lock from fresh comparison through read-back. If busy, stop. After interruption, inspect both files and verify the writer ended before clearing its lock.
+**Apply against the preview.** Hold this lock from fresh comparison through read-back. If busy, stop. After interruption inspect both files and verify the writer ended before clearing it.
 
 ```sh
 # records-lock:begin
@@ -112,8 +112,6 @@ with_records_lock() (
 # records-lock:end
 ```
 
-Under the lock, recheck revision, path discovery, kinds, modes, bytes and relevant preferences. Compare each live file again just before replacing it. On drift preserve the edit and reconfirm.
+Under the lock recheck revision, paths, modes, bytes and relevant preferences, and each live file again just before replacing it. On drift preserve the edit and reconfirm. Validate both candidates via schema or reader. Preserve everything else, including modes, format and comments. Stage beside destinations, rename and compare each read-back with its candidate. Reconcile failures before retrying.
 
-Validate full records and replacement via schema or reader. Preserve other entries, schema pointer, modes, legacy format, comments and unrelated keys. Decode and validate config changes too. Stage beside destinations, rename after validation and compare each read-back with its candidate. Reconcile failures before retrying.
-
-**Restore for an older client.** With the same lock and checks, confirm the inverse diff from the current record. Validate and read back the base config before removing the entry from the records file. Reverting the migration commit also restores the legacy layout at that revision.
+**Restore for an older client.** With the same lock and checks, confirm the inverse diff. Read back the base config before removing the record. Reverting the migration commit does the same at that revision.

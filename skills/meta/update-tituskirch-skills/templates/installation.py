@@ -15,12 +15,17 @@ import stat
 import subprocess
 import tempfile
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 
 CHECK = Path(__file__).with_name("check-dependencies.sh")
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 RECEIPT = "tituskirch-installation.json"
+SOURCE = "tituskirch/skills"
+# Only these addresses reach the suite's repository. Another host can serve the same path.
+SUITE_URL = re.compile(r"(?:https://(?:[^@/]+@)?|ssh://(?:[^@/]+@)?|[^@/:]+@)github\.com[/:]" + SOURCE
+                       + r"(?:\.git)?/?", re.I)
 
 
 class InspectionError(Exception):
@@ -167,7 +172,7 @@ def doctor(args):
     paths = [path for view in visible.values() for path in view]
     providers = [path for path in paths if is_provider(path)]
     installed = [path for path in paths if path not in providers
-                 and (path.name == args.skill if args.skill else suite_workflow(path))]
+                 and (path.name in args.skill if args.skill else suite_workflow(path))]
     healthy = True
     inspected = {}
 
@@ -202,7 +207,7 @@ def doctor(args):
     if problems:
         print(*problems, sep="\n")
     elif not installed:
-        print(f"{args.skill or 'Skills'} missing. Install the selected release in the intended scope.")
+        print(f"{', '.join(args.skill) or 'Skills'} missing. Install the selected release in the intended scope.")
     if not healthy or problems:
         print("Repair the named scope with a compatible release or restore a complete standalone install.")
     return 2 if incomplete else int(not healthy or bool(problems) or not installed)
@@ -280,7 +285,8 @@ def receipt(generation, scope=None):
     entries = data.get("entries")
     if (generation.parent == scope.parent and generation.name.startswith(generation_prefix(scope))
             and data.get("version") == 1 and data["scope"] == str(scope) and isinstance(entries, dict)):
-        return declared, entries
+        origin = data.get("origin")
+        return declared, entries, origin if isinstance(origin, dict) else {}
     return None
 
 
@@ -327,6 +333,10 @@ def checkout_revisions(root):
 
 
 def checkout_dirty(root):
+    # Status skips files Git was told to assume unchanged or absent. Only a plain "H" is watched.
+    watched = local_git(root, "ls-files", "-v", "-z", raw=True)
+    if watched is None or any(row and not row.startswith(b"H ") for row in watched.split(b"\0")):
+        return None
     keys = local_git(root, "config", "-z", "--name-only", "--get-regexp",
                      r"^filter\..*\.(clean|process)$", missing=True, raw=True)
     if keys is None:
@@ -387,7 +397,7 @@ def release_freshness(copy):
     data = receipt(generation) if (generation / ".complete").is_file() else None
     if not data:
         return notice(copy)
-    scope, entries = data
+    scope, entries, _ = data
     activation = scope / copy.name
     expected = entries.get(copy.name)
     if link_destination(activation) != copy or not isinstance(expected, dict) or "SKILL.md" not in expected:
@@ -419,6 +429,203 @@ def notice(copy, status="unknown", observed=None, intended=None, source=None, da
                 mismatch=status in ("ahead", "behind", "diverged", "mismatch"))
 
 
+def lock_entry(file, name):
+    """One skill recorded by the skills.sh CLI, read as data."""
+    try:
+        entry = json.loads(file.read_text())["skills"][name]
+        return entry if isinstance(entry, dict) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def contents(path, skip="__pycache__"):
+    """Regular files of one copy, by default without interpreter caches. A link proves nothing."""
+    found = {}
+    for item in sorted(path.iterdir()):
+        if item.is_symlink() or not (item.is_dir() or item.is_file()):
+            raise InspectionError(f"{item}: expected a regular file or directory")
+        if item.name != skip:
+            found[item.name] = contents(item, skip) if item.is_dir() else item
+    return found
+
+
+def git_id(kind, data):
+    return hashlib.sha1(b"%s %d\0" % (kind, len(data)) + data).digest()
+
+
+def tree_hash(found):
+    """The Git tree ID a global lock records when GitHub supplied it."""
+    lines = []
+    for name, item in found.items():
+        if isinstance(item, dict):
+            lines.append((name.encode() + b"/", b"40000 ", tree_hash(item)))
+        else:
+            data = item.read_bytes()
+            mode = b"100755 " if item.stat().st_mode & 0o100 else b"100644 "
+            lines.append((name.encode(), mode, git_id(b"blob", data)))
+    return git_id(b"tree", b"".join(mode + name.rstrip(b"/") + b"\0" + digest for name, mode, digest in sorted(lines)))
+
+
+def content_hash(found):
+    """The digest the CLI records otherwise, over names and normalized contents."""
+    def flat(found, prefix=b""):
+        for name, item in found.items():
+            if isinstance(item, dict):
+                yield from flat(item, prefix + name.encode() + b"/")
+            else:
+                yield prefix + name.encode(), item.read_bytes()
+
+    digest = hashlib.sha256()
+    for name, data in sorted(flat(found)):
+        if b"\0" not in data:
+            data = data.replace(b"\r\n", b"\n")
+        digest.update(name + b"\0" + str(len(data)).encode() + b"\0" + data)
+    return digest.digest()
+
+
+HASHES = {40: tree_hash, 64: content_hash}
+
+
+@lru_cache
+def listed(folder):
+    """Names in a folder and whether each is a folder. Another user's folder is no place to update."""
+    try:
+        with os.scandir(folder) as found:
+            return {item.name: item.is_dir() for item in found}
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except OSError as error:
+        if folder.stat().st_uid != os.getuid():
+            return {}
+        raise InspectionError(f"{folder} cannot be read") from error
+
+
+def subfolders(folder):
+    return [folder / name for name, inner in sorted(listed(folder).items()) if inner]
+
+
+def inventory(root, name):
+    """Every copy one update command would replace in this scope. Raises if one could be missed."""
+    parents = [root, root / "agent", root / "data"] if root != Path.home() else []
+    parents += [item for item in subfolders(root / "agent/subagents")] if parents else []
+    level = [item for item in subfolders(root) if item.name.startswith(".")]
+    for _ in range(3):
+        # Plugins and caches below this scope belong to others. Its own path says nothing.
+        level = [item for item in level if item.name not in ("plugins", ".cache", ".git")]
+        parents += level
+        level = [child for item in level for child in subfolders(item)]
+    if root == Path.home():
+        for key, value in os.environ.items():
+            if key.endswith(("_HOME", "_DIR")) and value:
+                # The CLI trims these and reads a relative one from wherever it runs.
+                if not os.path.isabs(value) or value != value.strip().strip("\ufeff"):
+                    raise InspectionError(f"{key} is no absolute path, so a client folder is unknown")
+                folder = Path(os.path.normpath(value))
+                parents += [folder, *subfolders(folder)]
+    folders = dict.fromkeys(parent / "skills" for parent in parents)
+    return [folder / name for folder in folders if name in listed(folder)]
+
+
+def skills_cli(entry):
+    """What the skills.sh CLI recorded about this copy, or None."""
+    folder, home = entry.parent, Path.home()
+    for root in folder.parents:
+        file = root / "skills-lock.json"
+        found = lock_entry(file, folder.name)
+        if found:
+            return "skills-project", root, file, found, "computedHash"
+    if folder.resolve() not in map(Path.resolve, inventory(home, folder.name)):
+        return None
+    state = os.environ.get("XDG_STATE_HOME")
+    file = (Path(state) / "skills" if state else home / ".agents") / ".skill-lock.json"
+    found = lock_entry(file, folder.name)
+    return found and ("skills-global", home, file, found, "skillFolderHash")
+
+
+def unproven(kind, root, file, folder, compute, expected):
+    """Why one update command could lose something in this scope. It replaces every copy of a name."""
+    own = root / ".agents/skills" / folder.name
+    if kind == "skills-project" and (root == Path.home() or root.resolve() not in file.resolve().parents):
+        return f"{file} is shared with another scope"
+    copies = inventory(root, folder.name)
+    if folder.parent.resolve() not in [path.parent.resolve() for path in copies]:
+        return f"{folder} is no place the skills CLI updates in {root}"
+    for path in copies:
+        real = path.resolve()
+        if root.resolve() not in real.parents:
+            return f"{path} leads out of {root}"
+        if path.is_symlink() and (path == own or real != own.resolve()):
+            return f"{path} is a link that the update would replace"
+        try:
+            if compute(contents(real)).hex() != expected:
+                return f"{path} differs from its recorded hash"
+        except OSError:
+            return f"{path} cannot be read"
+    return None
+
+
+def from_suite(source, kind=None, url=None):
+    """Whether recorded addresses name this suite's repository. None without a record."""
+    if not isinstance(source, str) or not source:
+        return None
+    short = kind == "github" and source.lower() == SOURCE
+    return bool((short or SUITE_URL.fullmatch(source)) and (url is None or SUITE_URL.fullmatch(str(url))))
+
+
+def published(origin):
+    """Whether a receipt names a commit and branch of this suite's repository."""
+    return from_suite(origin.get("source")) if origin.get("ref") and origin.get("commit") else None
+
+
+def installed(kind, scope=None, source=None, ref=None, commit=None, suite=None, hold="its origin or edits cannot be proven"):
+    """Only a copy without a hold may be updated unasked. Each caller has to clear it with evidence."""
+    hold = "another source" if suite is False else hold or (None if suite else "no recorded origin")
+    return dict(type=kind, scope=scope and str(scope), source=source, ref=ref, commit=commit, suite=suite, hold=hold)
+
+
+def upstream(root):
+    """The remote of the checked-out branch and the address Git really fetches from."""
+    branch = local_git(root, "symbolic-ref", "--quiet", "HEAD")
+    remote = local_git(root, "for-each-ref", "--format=%(upstream:remotename)", branch) if branch else None
+    return local_git(root, "remote", "get-url", remote or "origin")
+
+
+def assess(entry, copy, root):
+    """How this copy was installed decides how it may be updated. Never guess it."""
+    plugins = [os.environ.get("CLAUDE_CONFIG_DIR", ""), str(Path.home() / ".claude")]
+    if any(base and str(copy).startswith(str(Path(base).resolve() / "plugins") + os.sep) for base in plugins):
+        return notice(copy) | {"installation": installed("plugin")}
+    if root:
+        found, url = checkout_freshness(root), upstream(root)
+        hold = ("local changes or an unreadable status" if found["dirty"] is not False
+                else None if found["status"] in ("behind", "current") else found["status"])
+        return found | {"installation": installed(
+            "linked", root, url, found["source"], found["observed"], from_suite(url), hold)}
+    found = release_freshness(copy)
+    if found["status"] != "unknown":
+        scope, _, origin = receipt(copy.parent)
+        return found | {"installation": installed(
+            "managed", scope, origin.get("source"), origin.get("ref"), origin.get("commit"), published(origin),
+            None if found["status"] == "pinned" else "edited locally")}
+    record = skills_cli(entry)
+    if not record:
+        return found | {"installation": installed("manual")}
+    kind, scope, file, data, field = record
+    expected, compute = data.get(field), None
+    if isinstance(expected, str) and re.fullmatch("[0-9a-f]+", expected):
+        compute = HASHES.get(len(expected))
+    if compute:
+        observed = compute(contents(copy)).hex()
+        found = notice(copy, "pinned" if observed == expected else "mismatch", observed, expected, str(file),
+                       data.get("updatedAt")) | {"nextStep": None}
+        hold = unproven(kind, scope, file, entry.parent, compute, expected)
+    else:
+        hold = "no recorded hash"
+    return found | {"installation": installed(
+        kind, scope, data.get("source"), data.get("ref"), data.get("commit"),
+        from_suite(data.get("source"), data.get("sourceType"), data.get("sourceUrl")), hold)}
+
+
 def freshness(args):
     assessments = {}
     for entry in args.loaded:
@@ -428,12 +635,67 @@ def freshness(args):
             copy = loaded.parent
             root = checkout_for(loaded)
             copy = root or copy
-            if copy not in assessments:
-                assessments[copy] = checkout_freshness(root) if root else release_freshness(copy)
-        except (InspectionError, OSError, RuntimeError, ValueError):
-            assessments.setdefault(copy, notice(copy))
+            if root and copy in assessments:
+                continue
+            found = assess(entry, copy, root)
+        except (InspectionError, OSError, RuntimeError, ValueError) as error:
+            reason = {"hold": str(error)} if isinstance(error, InspectionError) else {}
+            found = notice(copy) | {"installation": installed("unknown", **reason)}
+        # Several aliases can load one copy. One that holds is enough.
+        if copy not in assessments or found["installation"]["hold"]:
+            assessments[copy] = found
     print(json.dumps(list(assessments.values())))
     return 0
+
+
+def relink(folder, source):
+    """Give one linked skill its current parts. Never add a skill or touch foreign entries."""
+    if not (source / "SKILL.md").is_file():
+        return "is no longer part of the release"
+    if folder.is_symlink() or folder == source:
+        return None
+    if any(link_destination(item) != source / item.name for item in folder.iterdir()):
+        return "holds entries of its own"
+    for item in folder.iterdir():
+        if not item.exists():
+            item.unlink()
+    for item in source.iterdir():
+        if item.name != "evals" and not present(folder / item.name):
+            (folder / item.name).symlink_to(item)
+    return None
+
+
+def linked_source(entry):
+    """The skill folder one linked entry stands for, also when the release dropped it."""
+    file = link_destination(entry)
+    return link_destination(entry.parent) or (file.parent if file else entry.parent)
+
+
+def forward(args):
+    """Fast-forward one linked checkout to its fetched upstream, or leave it alone."""
+    sources = {entry.parent: linked_source(entry) for entry in args.loaded}
+    root, *others = {source.parents[min(2, len(source.parents) - 1)] for source in sources.values()}
+    found = assess(args.loaded[0], root, root)
+    lock = local_git(root, "rev-parse", "--absolute-git-dir")
+    reason = ("the entries belong to several checkouts" if others
+              else "not a linked checkout of this suite"
+              if not found["installation"]["suite"] or local_git(root, "rev-parse", "--show-prefix") != ""
+              else "an agent works in this checkout" if not lock or present(Path(lock, "tituskirch-skills/work/tree.lock"))
+              else found["installation"]["hold"])
+    if not reason and found["status"] == "behind":
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        if subprocess.run(["git", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", found["intended"]],
+                          cwd=root, env=env, capture_output=True, check=False).returncode:
+            reason = "Git refused the fast-forward"
+    if reason:
+        print(f"Left {root} alone: {reason}.")
+        return 1
+    print(f"{root} is current at {found['intended']}.")
+    left = [(folder, relink(folder, source)) for folder, source in sources.items()]
+    for folder, reason in left:
+        if reason:
+            print(f"Left {folder} alone: it {reason}.")
+    return int(any(reason for _, reason in left))
 
 
 def entry_state(target, scope):
@@ -457,12 +719,12 @@ def generation_issues(scope, selected):
         data = receipt(generation, scope)
         if not data:
             continue
-        _, entries = data
+        entries = data[1]
         names = [name for name in entries if NAME.fullmatch(name)]
         complete = (generation / ".complete").is_file()
         if not complete and not any(link_destination(scope / name) == generation / name for name in names):
             continue
-        for name in (name for name in names if not selected or name == selected):
+        for name in (name for name in names if not selected or name in selected):
             target = scope / name
             if not present(target):
                 yield f"{name}: missing from {scope}; reinstall {generation} or the original release."
@@ -619,6 +881,54 @@ def observe(path):
     return evidence
 
 
+def committed(root, commit, source, copy):
+    """Whether a copy holds exactly the files of this commit, compared byte by byte. Fixtures stay out."""
+    path = source.resolve().relative_to(root).as_posix()
+    listing = local_git(root, "ls-tree", "-z", f"{commit}:{path}", raw=True)
+    lines = []
+    for row in (listing or b"").split(b"\0")[:-1]:
+        about, name = row.split(b"\t", 1)
+        mode, _, digest = about.split()
+        if name != b"evals":
+            lines.append(mode.lstrip(b"0") + b" " + name + b"\0" + bytes.fromhex(digest.decode()))
+    found = {name: item for name, item in contents(copy, None).items() if name != "evals"}
+    return bool(lines) and git_id(b"tree", b"".join(lines)) == tree_hash(found)
+
+
+def release_origin(copies):
+    """Where a suite checkout got the published commit whose files every copy holds, or nothing."""
+    roots = {local_git(source, "rev-parse", "--show-toplevel") for source in copies}
+    root = roots.pop()
+    if roots or not root or not from_suite(upstream(root)):
+        return {}
+    # Only a commit its upstream already has is published.
+    found = checkout_freshness(root)
+    ref = local_git(root, "for-each-ref", "--format=%(upstream:remoteref)", local_git(root, "symbolic-ref", "HEAD") or "none")
+    if (found["status"] not in ("current", "behind") or not ref
+            or not all(committed(root, found["observed"], *pair) for pair in copies.items())):
+        return {}
+    return {"source": upstream(root), "ref": ref.removeprefix("refs/heads/"), "commit": found["observed"]}
+
+
+def undecided(scope, changes, named):
+    """What a plan would change beyond the skills it names."""
+    def branch(origin):
+        return origin["ref"] if published(origin) else None
+
+    def ref(name):
+        copy = link_destination(scope / name)
+        return branch((copy and receipt(copy.parent) or [{}])[-1])
+
+    updated = [name for name in named if present(scope / name)]
+    others = {name: change for name, change in changes.items() if name not in named}
+    # An unnamed copy may change only between proven, equal origins. Unknown never equals unknown.
+    origins = {branch(release_origin({source: source for source, _, _ in changes.values()})),
+               *map(ref, updated)} if others else set()
+    return {name: "has another or no proven origin" if before else "is not installed"
+            for name, (_, before, _) in others.items()
+            if (origins != {ref(name)} or None in origins if before else updated)}
+
+
 def apply(scope, changes, scopes, workflows, selected, protected, registry):
     expected = {name: change[2] for name, change in changes.items()}
     activated = []
@@ -633,8 +943,9 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
                 raise InspectionError(f"{name}: release changed while being staged")
         replacements = {name: generation / name for name in changes}
         validate_candidate(scopes, workflows, replacements)
+        origin = release_origin({source: generation / name for name, (source, _, _) in changes.items()})
         (generation / RECEIPT).write_text(json.dumps({
-            "version": 1, "scope": str(scope), "entries": expected
+            "version": 1, "scope": str(scope), "entries": expected, "origin": origin
         }))
         for name, (_, before, manifest) in changes.items():
             target = scope / name
@@ -677,8 +988,9 @@ def install(args):
     print(f"Install scope {scope}; staged releases under {releases}")
     try:
         source = release_entries(args.source)
-        selected = sorted(name for name, path in source.items() if not is_provider(path)) if args.all else [args.skill]
-        desired, selected = closure(selected, source, args.source, scopes)
+        named = sorted(source) if args.all else args.skill
+        desired, selected = closure([name for name in named if name not in source or not is_provider(source[name])],
+                                    source, args.source, scopes)
         if args.all:
             for name, path in sorted(source.items()):
                 desired.setdefault(name, path)
@@ -698,8 +1010,14 @@ def install(args):
         return 1
     for name, (_, before, _) in changes.items():
         print(f"{'update' if before else 'install'} {name}")
+    open_names = undecided(scope, changes, named)
+    for name, reason in open_names.items():
+        print(f"Decide first: {name} {reason}. Add --skill {name} to include it.")
     if not changes:
         print("No changes.")
+    elif args.apply and open_names:
+        print("Plan blocked by open decisions. Nothing was changed.", file=sys.stderr)
+        return 1
     elif args.apply:
         return apply(scope, changes, scopes, workflows, selected, protected, registry)
     return 0
@@ -707,31 +1025,30 @@ def install(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("doctor", "install", "freshness"))
+    parser.add_argument("operation", choices=("doctor", "install", "freshness", "forward"))
     parser.add_argument("--scope", type=scoped_path)
     parser.add_argument("--loaded", type=scoped_path, action="append", default=[])
     parser.add_argument("--additional-scope", action="append", default=[], type=scoped_path)
     select = parser.add_mutually_exclusive_group()
-    select.add_argument("--skill", type=skill_name)
+    select.add_argument("--skill", type=skill_name, action="append", default=[])
     select.add_argument("--all", action="store_true")
     parser.add_argument("--source", type=scoped_path, action="append", default=[])
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    if args.operation == "freshness":
-        if (not args.loaded or any(path.name != "SKILL.md" for path in args.loaded)
-                or args.scope or args.additional_scope or args.source or args.skill or args.all or args.apply):
-            parser.error("freshness only accepts one or more --loaded paths to SKILL.md")
-        return freshness(args)
-    if args.scope is None or args.loaded:
+    if args.operation in ("freshness", "forward"):
+        if (not args.loaded or any(path.name != "SKILL.md" for path in args.loaded) or args.scope or args.additional_scope
+                or args.source or args.skill or args.all or args.apply):
+            parser.error(f"{args.operation} accepts only --loaded paths to SKILL.md")
+    elif args.scope is None or args.loaded:
         parser.error("doctor and install need --scope and do not accept --loaded")
     if args.operation == "install" and not (args.source and (args.skill or args.all)):
         parser.error("install needs --source and either --skill or --all")
     if args.operation == "doctor" and (args.source or args.apply or args.all):
         parser.error("doctor only accepts scope and skill selection")
     try:
-        if not CHECK.is_file():
+        if args.scope and not CHECK.is_file():
             raise InspectionError("restore the standalone setup folder and its dependency checker")
-        return doctor(args) if args.operation == "doctor" else install(args)
+        return {"doctor": doctor, "install": install, "freshness": freshness, "forward": forward}[args.operation](args)
     except INSPECTION_ERRORS as error:
         print(f"Inspection incomplete: {error}", file=sys.stderr)
         return 2
