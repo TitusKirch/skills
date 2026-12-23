@@ -682,7 +682,7 @@ On completion read `task_status` once and the thread's row with its descendants 
 sh "$skill/templates/work-loop.sh" worker-result "$assignment"
 ```
 
-A wake for locks passes only `rows`. Each needs every page of the thread's subtree. The helper reads that run's last message, requires one final JSON block with this assignment's ID and prints `{state, reason?, task, run, result?}`. On `working` end the turn again. `unread` means the run has ended: read `task_status` once and pass it too. `indeterminate` gives a reason: `waiting-for-input`, `failed`, `interrupted`, `cancelled`, `silent`, `missing-result` or `malformed-result`.
+A wake for locks passes only `rows`. Each needs every page of the thread's subtree. The helper reads that run's last message, requires one final JSON block with this assignment's ID and prints `{state, reason?, task, run, result?}`. On `working` end the turn again. `unread` means the run and everything under it have ended: read `task_status` once and pass it too. `indeterminate` gives a reason: `waiting-for-input`, `failed`, `interrupted`, `cancelled`, `silent`, `missing-result` or `malformed-result`.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 

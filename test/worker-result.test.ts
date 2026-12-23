@@ -70,6 +70,16 @@ describe('when a worker counts as finished', () => {
       const seen = s.ok(s.run({ rows: [{ ...s.idle, updatedAt }] }));
       assert.deepEqual([seen.state, seen.reason], ['unread', undefined]);
     }
+    // While anything under it still works, that wake must not send anyone to poll the task.
+    const live = { ...child, status: 'running' };
+    const command = { pendingBackgroundTasks: [{ taskId: 'shell-1' }] };
+    for (const rows of [
+      [s.idle, live],
+      [{ ...s.idle, ...command }, live],
+      [{ ...s.idle, ...command }],
+      [s.idle, child, busy]
+    ])
+      assert.equal(s.ok(s.run({ rows })).state, 'working');
     // A missing row proves nothing.
     assert.equal(s.ok(s.run({ task: s.done, rows: [] })).state, 'working');
   });
