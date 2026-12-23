@@ -17,7 +17,7 @@
 | `language` (root)      | the language the comment and the report are written in                                                                                                                              |
 | `trustedBots` (root)   | the apps and bots whose text and pull requests count as an authorized author's ([Author authority](#author-authority))                                                              |
 | `work.tracker`         | the tracker whose issue links bind a [work-loop pull request](#work-loop-pull-requests); absent → `issue.tracker`. `work: false` → no pull request is the loop's                    |
-| `pr.base` (root)       | the base a work-loop pull request targets; absent → the repository's default branch                                                                                                 |
+| `pr.base` (root)       | the base a work-loop pull request targets; absent → `dev` on the remote, else the default branch                                                                                    |
 | `mergeDeps.gitlab.bot` | the GitLab identity whose requests are `merge-deps`' ([scope](#scope)); read even where `mergeDeps` is `false`                                                                      |
 
 ```sh
@@ -34,6 +34,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit 1
 # "off" when the work loop is switched off: then no pull request is the loop's.
 tracker=$(printf '%s' "$resolved" | jq -r 'if .work == false then "off" else (.work.tracker? // .issue.tracker? // empty) end') || exit 1
 loop_base=$(printf '%s' "$resolved" | jq -r '.pr.base // empty') || exit 1
+[ -n "$loop_base" ] || ! git rev-parse -q --verify refs/remotes/origin/dev >/dev/null || loop_base=dev
 if [ -z "$loop_base" ]; then
   case $forge in
     github) loop_base=$(gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name) || exit 1 ;;
@@ -223,7 +224,7 @@ If `work: false`, there is no work-loop binding. Otherwise require all four fact
 
 1. The head and base repositories match.
 2. The head is `ai/<ref>-…` with the issue ref followed by a hyphen.
-3. The base is `pr.base`, defaulting to the default branch.
+3. The base is `pr.base`, defaulting to `dev` on the remote, then the default branch.
 4. The request is the sole match among this issue's tracker-linked requests.
 
 Use GitHub's same-repository request cross-references from every timeline page, GitLab's related merge requests, Linear's repository-bound attachments or the local tracker's issue branch. A title, branch name or issue reference in a description alone proves nothing. Lifecycle labels and local issue state play no part.
