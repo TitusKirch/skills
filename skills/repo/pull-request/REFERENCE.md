@@ -88,26 +88,36 @@ A hash hit still requires checking current rules. Reuse complete history observa
 
 ### Existing PR / MR (and who owns it)
 
+A push changes **every** open request from that branch, whatever its base. List them in the base and push repositories and, for a fork, its parent. `$push` is the verified push repository (GitHub `owner/name`, GitLab numeric project ID), `$head` the branch pushed there.
+
 ```bash
 # GitHub
 me=$(gh api --hostname "$host" user --jq .login)
-# Only a PR whose head lives in THIS repo is this branch's PR: a fork can carry a branch of
-# the same name, and its PR is somebody else's work, not a duplicate of the one to open.
-gh pr list --repo "$qualified" --head "$(git branch --show-current)" --state open \
-  --json number,author,isDraft,title,isCrossRepository \
-  --jq '[.[] | select(.isCrossRepository == false)] | .[0]'
+# github-requests:begin
+gh pr list --repo "$qualified" --head "$head" --state open --limit 100 \
+  --json number,author,isDraft,title,baseRefName,headRepository,headRepositoryOwner |
+  jq -cs --arg push "$push" '(.[0] // error("no list"))
+    | if length > 99 then error("list may be cut off") else . end
+    | map(select("\(.headRepositoryOwner.login)/\(.headRepository.name)" == $push)
+        | {number, author: .author.login, draft: .isDraft, title, base: .baseRefName})'
+# github-requests:end
 
-# GitLab — the head branch is the *source* branch, and `draft` is a title prefix, not a field
+# GitLab
 me=$(glab api --hostname "$host" user | jq -r .username)   # `glab api` has no `--jq`
-glab mr list --repo "$webUrl" --source-branch "$(git branch --show-current)" --output json \
-  | jq '[.[] | select(.source_project_id == .target_project_id)
-        | {number: .iid, author: .author.username, draft, title}] | .[0]'
+# gitlab-requests:begin
+glab mr list --repo "$webUrl" --source-branch "$head" --per-page 100 --output json |
+  jq -cs --arg push "$push" '(.[0] // error("no list"))
+    | if length > 99 then error("list may be cut off") else . end
+    | map(select("\(.source_project_id)" == $push)
+        | {number: .iid, author: .author.username, draft, title, base: .target_branch})'
+# gitlab-requests:end
 ```
 
-- No result → **create**. A same-named branch's PR from a **fork** is not a result here: it is filtered out above, so it neither blocks this PR nor gets touched.
-- A result → its author against `$me` decides [step 5](SKILL.md), before any push.
+- **None** → create. A same-named branch in an unrelated fork drops out.
+- **Any by someone other than `$me`, several, or a failed lookup** → stop before any push.
+- **One of yours** → update it. If its base or repository differs from the plan, that is a real difference ([step 5](SKILL.md)). Once confirmed, keep its base and redo step 2 against it.
 
-**On GitLab read `iid`**, the per-project number, and show it as `!42`. Never pass the global `id` to `glab mr`.
+On GitLab `number` is the `iid`, shown as `!42`.
 
 ### Creating and updating
 
@@ -117,7 +127,7 @@ glab mr list --repo "$webUrl" --source-branch "$(git branch --show-current)" --o
 | Update your own description | `gh pr edit --repo "$qualified" <n> --body-file <f>`                               | `glab mr update --repo "$webUrl" <iid> --description "${body%x}"`                                             |
 | Open as a draft             | `--draft`                                                                          | `--draft`                                                                                                     |
 
-**`glab` has no `--body-file`**, so `$body` is read from the same temporary file the GitHub path writes, in the same call as the command that sends it. **Ready by default** on both; draft only if asked.
+**`glab` has no `--body-file`**, so `$body` is read from the same temporary file the GitHub path writes, in the same call as the command that sends it.
 
 ```sh
 # glab-description:begin
@@ -386,7 +396,7 @@ Run: git push -u origin feat/cache
      gh pr create --repo "$qualified" --base main --head feat/cache --title "…" --body-file <tmp>
 ```
 
-For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit --repo "$qualified" 42 --body-file <tmp>`. For a PR owned by someone else: `existing : #42 by github-actions[bot] → leaving untouched` and stop.
+For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit --repo "$qualified" 42 --body-file <tmp>`.
 
 On a [stacked branch](#stacked-branches) the base line carries the PR below, so the human reads the merge order off the plan:
 

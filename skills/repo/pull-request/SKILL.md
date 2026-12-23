@@ -69,7 +69,7 @@ Stop there. Report state, proof, open steps and owners.
 - **Stacked branch?** — without an explicit base, find the nearest open same-repo PR whose head this branch builds on. Stop on ambiguous or out-of-sync parents. Skip forks, missing remote heads and heads already on the trunk. See [Stacked branches](REFERENCE.md#stacked-branches) for the read-only recipe and plan notes.
 - **Template** — the forge's own convention first, the other forge's only when that yields nothing ([paths](REFERENCE.md#merge-request-template)). Use the file verbatim as the body skeleton; if none, fall back to Summary / Changes / Related issues.
 - **Title convention** — read the enforced rules and selected template first. Then apply compatible guidance and exceptions, infer from commit conventions, or default to Conventional. Show the sources and conflicts in the plan. [Recipe](REFERENCE.md#title-convention).
-- **Existing PR / MR** — `gh pr list --repo "$qualified" --head <branch> --state open`, or `glab mr list --repo "$webUrl" --source-branch <branch>`, and check its author (step 5).
+- **Existing PR / MR** — list every open one from the pushed branch with its author and actual base ([lookup](REFERENCE.md#existing-pr--mr-and-who-owns-it)).
 - **Config** — resolve the optional root config via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config), [keys](REFERENCE.md#config)).
 
 Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-conventions).
@@ -96,7 +96,7 @@ Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-co
 Check in this order:
 
 - **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen") win over any approval: print the exact push and create/edit commands for the resolved forge and stop.
-- **An open one by anyone else or by automation** (e.g. a `dev → main` rollup) → **leave it untouched**, and push nothing to its head. Report its number and author, then stop.
+- **Any open one from this branch by anyone else or by automation** (e.g. a `dev → main` rollup), **several, or a failed lookup** → leave them untouched, push nothing to their head, report number, author and base, then stop.
 - **Approval** — covers the push plus the create or body edit for this repository and branch, and ends with that PR. Exactly one of:
   - one confirmation of the shown plan. A bare "open a PR" or `/pull-request` gets this question.
   - a direct request to open it without asking.
@@ -105,14 +105,14 @@ Check in this order:
 
   Under the last three, show the plan and publish without another question.
 
-- **A real difference** asks again: another repository, account, base or head, commits outside the task, a clearly larger scope, or a failed fetch that leaves this unchecked. An unnamed base covers the resolved one, including a uniquely detected stack parent. An unnamed repository covers the verified destination, unless base and push repositories differ (a fork). Title and body wording, a newer base tip and further commits for the same task are no difference.
+- **A real difference** asks again: another repository, account, base (also an existing request's) or head, commits outside the task, a clearly larger scope, or a failed fetch that leaves this unchecked. An unnamed base covers the resolved one, including a uniquely detected stack parent. An unnamed repository covers the verified destination, unless base and push repositories differ (a fork). Title and body wording, a newer base tip and further commits for the same task are no difference.
 - **Unattended** without an approval, or on a real difference: report the plan and the reason, write nothing.
 
-Then publish. Recheck destination, account and head before each write. A change needs a fresh plan, judged against the approval again.
+Then publish. Recheck destination, account, head and existing requests before each write. A change needs a fresh plan, judged against the approval again.
 
 - **Push** only the planned SHA to its branch. A rejected push stops the run.
-- **No existing one** → `gh pr create --repo "$qualified" --base <base> --head <branch> --title … --body-file …`, or `glab mr create --repo "$webUrl" --target-branch <base> --source-branch <branch> --title … --description …`. Use `--draft` for a draft request. Otherwise use the ready default. If this fails after the push, keep the branch and name the missing step. A retry looks for an existing PR first.
-- **An open one you opened** (author == `gh api --hostname "$host" user --jq .login` / `glab api --hostname "$host" user | jq -r .username`) → **update its body**, never open a duplicate: `gh pr edit --repo "$qualified" <n> --body-file …` or `glab mr update --repo "$webUrl" <iid> --description …`. Keep text others added to the live body. Don't change its title, base, or draft state unless asked.
+- **No existing one** → [create it](REFERENCE.md#creating-and-updating), ready unless a draft was requested. If this fails after the push, keep the branch and name the missing step. A retry looks for an existing PR first.
+- **An open one you opened** (author == `$me` of the lookup) → **update its body**, never open a duplicate. Keep text others added to the live body. Don't change its title, base, or draft state unless asked.
 
 <skills-plan>
 
