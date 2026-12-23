@@ -15,10 +15,8 @@ Resolve [the committed config](#reading-the-config). `pruneBranches: false` disa
 }
 ```
 
-| Key                     | Effect                                                                                                        |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------ |
-| `pr.base` _(shared)_    | The integration branch every merge check runs against, and the protected branch. Default: the repo's default. |
-| `pruneBranches.protect` | Extra protected-branch globs, **added to** the built-in set. Default: `[]`.                                   |
+- `pr.base` _(shared)_: The integration branch every merge check runs against, and the protected branch. Default: `dev` after the refresh, else the forge default branch, never a cached `origin/HEAD`.
+- `pruneBranches.protect`: Extra protected-branch globs, **added to** the built-in set. Default: `[]`.
 
 Also reads the shared root `language` (report wording).
 
@@ -34,7 +32,7 @@ Also reads the shared root `language` (report wording).
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -61,7 +59,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -147,7 +145,7 @@ fi
 
 ```sh
 remote=origin              # the run's single remote
-base=dev                   # the integration branch, short name — pr.base or the default branch
+base=dev                   # the integration branch, short name — pr.base, dev or the default branch
 baseref="refs/remotes/$remote/$base"
 branch=feature/x
 
@@ -187,7 +185,7 @@ Apply every protection source on both sides. Count each protected side and ref o
 | Source                  | GitHub                                                                                               | GitLab                                                            |
 | :---------------------- | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
 | Forge default branch    | `gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$webUrl" --output json \| jq -r .default_branch` |
-| Integration branch      | `pr.base`, else the default branch                                                                   | same                                                              |
+| Integration branch      | `pr.base`, else `dev` on the remote, else the default branch                                         | same                                                              |
 | Worktree checkouts      | `git worktree list --porcelain -z` — every `branch refs/heads/…`, current HEAD too                   | same                                                              |
 | Forge branch protection | `gh api --hostname "$host" "repos/$repository/branches?protected=true" --paginate --jq '.[].name'`   | `$protected`, read below                                          |
 | Open requests' heads    | `gh pr list --repo "$qualified" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `$open`, read below                                               |
@@ -219,7 +217,7 @@ rows=$(glab mr list --repo "$webUrl" --per-page 100 --output json) && # follow t
 
 ## The forge and its host
 
-For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain conflicting requests and stop that operation. Outside actions inherit no approval and cannot count as completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
+For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain and stop conflicting requests. Outside actions inherit no approval and prove no completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
 
 Start with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep JSON `destination`. Bind `provider`, `host`, `repository`, `qualified`, `webUrl`, `remote` and encoded `project` from it. Show `fork`. Resolve differing base/head/push separately (`--role push` for pushes). Honor required remotes and `--single-url`. Pin `--provider` for native trackers or provider-specific work. Ask for a remote, qualified path or URL on gaps or ambiguity, stop unattended. If SSH and web hosts differ, verify an explicit web target. Reserve `--no-remote` for explicit remote-free operations. Pass selection to workers and before work-loop.sh verbs as `--forge-target`.
 
@@ -234,7 +232,7 @@ actor() (
 bound=$(actor) || exit 1
 ```
 
-Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after confirmation, wait, retry or hand-off repeat resolution with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
+Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after each confirmation, wait, retry or hand-off resolve again with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
 
 ```sh
 same_github() (
@@ -248,7 +246,11 @@ same_github && [ "$approved" = yes ] || exit 1
 
 Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
 
-Verify each write by direct reads at the original destination as the bound account. On uncertainty check returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
+Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. On any uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write) at once, also without a planned retry.
+
+### After an uncertain write
+
+Check the returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
 
 ```sh
 same_github || exit 1
@@ -263,7 +265,7 @@ printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" 
   | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
 ```
 
-Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Reuse one verified match. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks. Keep stricter rules, locks and approval checks.
+Reuse one verified match. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks.
 
 </skills-forge>
 
@@ -272,7 +274,7 @@ Match PR repositories, base, head, SHA and ownership. Match comments/reviews by 
 **Refresh, and prune only the tracking refs.** The refspec is what limits it to them: without one, `fetch.pruneTags` deletes local tags too.
 
 ```sh
-git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
+git fetch --prune --refmap= "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```
 
 **Pin forge reads to the verified fetch repository.**

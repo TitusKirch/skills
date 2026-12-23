@@ -12,8 +12,8 @@ const resolver = 'templates/resolve-config.sh';
 const checker = 'templates/check-dependencies.sh';
 const revisions: Record<Helper, number> = {
   'resolve-config': 4,
-  'work-loop': 3,
-  worklock: 3,
+  'work-loop': 4,
+  worklock: 4,
   'verify-run': 1
 };
 const skillName = '[a-z0-9]+(?:-[a-z0-9]+)*';
@@ -53,6 +53,13 @@ function operationalFiles(code: string): string[] {
   );
 }
 
+/** The files that hold a skill's instructions and its mirrored blocks. */
+export const documentNames: readonly string[] = [
+  'SKILL.md',
+  'REFERENCE.md',
+  'COORDINATION.md'
+];
+
 export function syncDependencies(
   paths: Paths,
   skills: Skill[],
@@ -63,7 +70,7 @@ export function syncDependencies(
   const declarations = new Map(
     skills.map((skill) => {
       const base = join(paths.skills, skill.path);
-      const code = ['SKILL.md', 'REFERENCE.md']
+      const code = documentNames
         .map((file) => read(join(base, file)) ?? '')
         .join('\n');
       const required: string[] = [];

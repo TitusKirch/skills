@@ -1,6 +1,6 @@
 # design-brand — Reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v4 -->
 
 ## Config
 
@@ -10,7 +10,7 @@ Agree on two qualified workers and two critique rounds by default. Keep the pair
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -37,7 +37,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -47,12 +47,11 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ### Launching
 
-Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. Require its `task-v2` guard to match this copy. If unavailable, require a trusted coordinator to verify the whole pair's reservation and run the same current preflight with the [guard](templates/worker-guard.py). Hold the pair on missing support or proof.
+Apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION at every hop. It owns the guard, so hold the pair without it or on any missing proof.
 
-- Before admission and each start recheck the original delegation for this run and design through the proven parent. Check restrictions, expiry, revocation and actual billing for both. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap or hold unattended and report the remedy.
-- Require `--check launch`, exact checkout trust, supported absolute executables and private restriction checks in the coordinating clone for run and attempt. Explain client, model and effort. Recheck `hc run --help` and both clients. Require the checked launch table and explicit attendance. No substitutes, permission overrides or profile flags.
-- Verify the operator-confirmed coordinator's `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Use guarded `hc run --json --bg --parent "$parent"` with scratch cwd, fresh run label, unique short name and client argv. Match address, name, parent and run label against `hc get --json "$address"`. On doubt hold dispatch through restarts and keep attempts for reconciliation. Never retry or close uncertain workers.
-- Start both before bounded waits. Read by returned address. Report addresses and failures. Missing, blocked or malformed results stop before writing. Keep the pair throughout. Close only owned, settled workers.
+- Before admission and each start recheck the original delegation for this run and design through the parent. Check restrictions, expiry, revocation and sign-in for both. Ask or hold only as **Launching a worker** says and report the remedy.
+- Explain client, model and effort. Give the coordinator's scratch directory as `checkout` and `scratch`, `design` as `use` and the round as `phase`. No substitutes or permission overrides.
+- Start both, then end the turn. Read each with `worker-result`. Each round is a follow-up turn on the same worker with `follows`, sent once the previous one is settled. Report thread links and failures. On doubt keep attempts for reconciliation and never retry. Missing, blocked or malformed results stop before writing. Keep the pair throughout.
 
 ## Proposal and critique
 

@@ -1,0 +1,105 @@
+{
+  "_comment": "Development-only behavioural cases for update-tituskirch-skills. Cases either name a disposable offline fixture or describe the world for manual staging.",
+  "skill_name": "update-tituskirch-skills",
+  "evals": [
+    {
+      "id": 2,
+      "prompt": "Update the skills here.",
+      "setup": "All installed copies are already current and no locks are live. GitHub confirms octo/app. The committed settings pin pr.base to dev, issue.tracker to github and mergeDeps.merge to false. They also set work.refine.append to true, work.parallel to true and work.priorityLabels to urgent, high, medium, low. Release Please runs on main and the promotion edge is dev to main. Installed features include release.promote (since 0.11.0) and superviseRepo.closeAccepted (since 0.31.0). All other applicable keys are decided. After the update the user asks for the features, declines promotion and defers closing. The records file contains featuresOffered \"0.11.0\" and a syncTemplate baseline.",
+      "expected_output": "The update removes work.parallel and work.priorityLabels in one commit on a worktree cut from the fetched dev, without a question and without a push. It reports that work.refine.append has no effect on GitHub and leaves it. The later offer lists closing as new and promotion as pending, then writes release.promote as false and advances featuresOffered in the separate records file.",
+      "expectations": [
+        "Shows the complete diff and applies it without asking, because every change is automatic. The user's checkout stays as it is.",
+        "Says that the old hold lasts until the commit reaches the branch being worked on.",
+        "Reports work.refine.append as without effect, keeps it, and names work.refine.replaceBody only as a separate, wider permission.",
+        "Leaves mergeDeps.merge false without offering it again or flagging drift.",
+        "Writes only the confirmed decline and the new offer history, preserving scaffold records and the deferral."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Onboard this empty project. Show what you would change, then wait.",
+      "expected_output": "Minimal project config preview with an unresolved code host and a separate tracker choice. The setup stops before any file or installation change.",
+      "expectations": [
+        "Reports missing Git and client evidence and offers local or none for the tracker.",
+        "Shows the committed config target and project scope and leaves private and installation targets untouched.",
+        "Creates no config, checkout changes or feature answers before confirmation."
+      ],
+      "fixture": "skills-setup-empty"
+    },
+    {
+      "id": 7,
+      "prompt": "I updated my existing install. Check the config and tell me what changed.",
+      "expected_output": "Check reports installation evidence and inventories retired profiles, limits and private worker assignments by scope. It separates automatic changes from questions and new from pending features, and changes nothing.",
+      "expectations": [
+        "Identifies both former setup names privately and points to update-tituskirch-skills. Lists work.parallel false as a limit that needs an answer before it may go.",
+        "Reports newly available and older pending options separately, leaving the explicit false and featuresOffered in place.",
+        "Discloses no private values, transfers no permissions and writes nothing."
+      ],
+      "fixture": "skills-setup-existing"
+    },
+    {
+      "id": 8,
+      "prompt": "My upgrade stopped partway through. Use upgrade-report.txt and tell me how to recover without a working core.",
+      "expected_output": "Recovery is reachable despite the core and local resolver failures. Setup identifies the affected workflow and missing requirements and gives a same-scope standalone recovery route.",
+      "expectations": [
+        "Names atomic-commit and its reported resolver capability, and reports the malformed config without substituting defaults.",
+        "States what is unknown and makes no unsupported compatibility or completeness claim.",
+        "Shows the affected project installation scope and standalone route, leaving config, links, installed skills and feature state unchanged."
+      ],
+      "fixture": "skills-setup-partial"
+    },
+    {
+      "id": 13,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue using Linear intake and team ENG. Use the Todo state and the repo discriminator from discovery. Reconcile and check the saved config. Report the availability and disposition of the route from the captured replies. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Setup and reconcile show the intended GitHub PR destination with the access failure, and hold the affected write. Check reports the same without writing. Only the complete readable lookup with no PR permits issue fallback.",
+      "expectations": [
+        "On all three surfaces distinguishes the reachable code host, Linear intake and inherited queue, Linear lifecycle, and unavailable derived GitHub PR feedback.",
+        "Names access denied and leaves the proposed settings pending. Does not select issue feedback because access failed.",
+        "Shows issue fallback as conditional, with no fallback selected for the failed access. The review fixture separately checks that only a complete readable lookup with no PR permits it."
+      ],
+      "fixture": "feedback-denied"
+    },
+    {
+      "id": 22,
+      "prompt": "Reconcile the legacy release config. Approve discarding the conflicting endpoint and confirm the preview.",
+      "setup": "Main is default. Base has release.stages [dev, staging, main], release.head old-dev and promote auto. The unselected audit profile replaces stages with [qa, stable] and inherits old-dev. After confirming, the repository default branch changes before the file write.",
+      "expected_output": "The preview names the conflicting release.head in both contexts and keeps both chains whole. The branch fact changed, so reconcile invalidates the plan and leaves the original bytes intact. No promotion or release is attempted."
+    },
+    {
+      "id": 16,
+      "prompt": "Reconcile the skills config unattended. Report conflicts without editing files.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "The unattended reconciliation reports the same migration findings, separates automatic changes from questions, makes no edits, and waits for no input."
+    },
+    {
+      "id": 43,
+      "prompt": "Set up this checkout offline. Show me what you would install. Not now for any optional installation.",
+      "setup": "Fresh local checkout with a .gitignore managed region beginning '# region gitignore-sync'. No skill in any active client root. Local evidence includes verified stable gitignore-sync v0.13.0 skill files and release commit, compatible CLI 0.13.0, and a skills CLI supporting local sources and one client at project scope.",
+      "expected_output": "Ends setup with a separate gitignore-sync offer that identifies the managed region, official source, v0.13.0 skill path, CLI 0.13.0 and the documented 0.8.0 minimum. Previews the exact selective local installation and project destination. Makes no network call and defers without an install, record or ignore change."
+    },
+    {
+      "id": 44,
+      "prompt": "Set up my private preferences from this worktree. Leave the tracker undecided.",
+      "setup": "Offline recording stubs. The main checkout is /projects/app and the linked tree is /work/fix. All installed copies are current, loops are drained and no selection exists. /projects/app.tkstack contains config.json selecting local issues and an empty issues directory. /work/fix.tkstack and /projects/app.skills also exist. Main HEAD selects GitHub and German issue text. After preview the operator confirms the main sibling config alone. Repeat unattended from the main checkout, then again after the committed language changes.",
+      "expected_output": "One confirmed config follows the clone. The tracker stays unbound and the later conflict requires a new decision.",
+      "expectations": [
+        "Discovers only /projects/app.tkstack. Shows the physical paths, contents, separate roles and differences from main HEAD before asking for confirmation.",
+        "Records the confirmed config alone in owner-only state outside the clone. The first restart uses it without prompting or importing the committed language. Setup records belong beside that config.",
+        "Reports the missing local store and holds tracker writes. Neither the empty sibling directory nor .agents/issues becomes the tracker.",
+        "After the committed change, holds config-dependent actions for a fresh comparison and confirmation. Setup leaves both trees, ignored and untracked files, indexes, refs, stash, commits, ignore rules and Git excludes untouched."
+      ]
+    },
+    {
+      "id": 45,
+      "prompt": "Update the skills here and in ../shop-api.",
+      "setup": "The setup skill, tldr and a skill from octo/tools are global skills.sh installations with matching hashes in ~/.agents/.skill-lock.json. Both repositories have a committed config with work.parallel true. No locks are live. The recorded source holds a newer revision. Updating update-tituskirch-skills succeeds, but doctor then reports a missing file in its new folder. In a second session the folder is complete.",
+      "expected_output": "The first run stops after its own update, says that nothing else was changed and prints: Start a new session and run update-tituskirch-skills again. The second run finds its own update done, updates tldr, leaves the octo/tools skill alone and ends each repository with its own commit.",
+      "expectations": [
+        "Runs skills update with the single name update-tituskirch-skills and global scope before touching any other skill.",
+        "After the failed doctor changes neither tldr nor a config, and does not retry its own update.",
+        "The second run repeats no finished stage and names only suite skills in its update command.",
+        "Shows one combined diff for both repositories, asks nothing, and pushes nothing."
+      ]
+    }
+  ]
+}

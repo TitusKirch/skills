@@ -87,34 +87,47 @@ esac
   );
 
   git('remote', 'rename', 'upstream', 'origin');
-  writeFileSync(
-    join(box.repo, '.tituskirch-skills.json'),
-    JSON.stringify({
-      pr: { base: 'dev' },
-      work: { tracker: 'gitlab' },
-      superviseRepo: { closeAccepted: true }
-    })
-  );
-  git('add', '.tituskirch-skills.json');
-  git(
-    '-c',
-    'user.name=Fixture',
-    '-c',
-    'user.email=fixture@example.test',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '-qm',
-    'Configure GitLab'
-  );
+  const configure = (settings: object) => {
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({
+        ...settings,
+        work: { tracker: 'gitlab' },
+        superviseRepo: { closeAccepted: true }
+      })
+    );
+    git('add', '.tituskirch-skills.json');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Configure GitLab'
+    );
+  };
+  configure({});
   const forge_target = 'code.example.test:8443/group/tools/kit';
   const env = {
     PATH: `${bin}:${process.env.PATH}`,
     GITLAB_HOST: 'other.example.test',
     HOME: box.repo,
     TMPDIR: tmpdir(),
-    forge_target
+    forge_target,
+    // The project's own repository, behind the SSH address above.
+    GIT_SSH_COMMAND: `sh ${join(bin, 'ssh')}`,
+    GIT_SSH_VARIANT: 'ssh'
   };
+  const published = join(bin, 'published.git');
+  git('init', '-q', '--bare', '-b', 'main', published);
+  git('push', '-q', published, 'HEAD:refs/heads/main');
+  writeFileSync(
+    join(bin, 'ssh'),
+    `#!/bin/sh\nexec git upload-pack '${published}'\n`
+  );
   const snippet = (skill: string, marker: string) => {
     const text = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
     const start = text.indexOf(`# ${marker}:begin`);
@@ -146,16 +159,27 @@ esac
     ),
     '[]'
   );
-  assert.equal(
+  const loopBase = () =>
     printed(
       'repo/review-external-pr',
       (skill) => `
-resolved=$(sh "$skill/templates/resolve-config.sh" | jq 'del(.pr.base)') || exit 1
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
 ${snippet(skill, 'review-target')}
 printf '%s\\n' "$loop_base"`
-    ),
-    'main'
-  );
+    );
+  // The resolver only knows fetched refs. A dev this clone still remembers is gone on the
+  // remote, then one it never fetched is there.
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  assert.equal(loopBase(), 'main');
+  git('push', '-q', published, 'HEAD:refs/heads/dev');
+  git('branch', '-q', '-d', '-r', 'origin/dev');
+  assert.equal(loopBase(), 'dev');
+  // A configured base wins over the live dev.
+  configure({ pr: { base: 'next' } });
+  assert.equal(loopBase(), 'next');
+  configure({ pr: { base: 'dev' } });
   assert.equal(
     printed(
       'work/supervise-repo',
@@ -931,7 +955,7 @@ describe('installed in isolation', () => {
       'work/review-issue-queue',
       'repo/merge-deps',
       'docs/write-docs',
-      'meta/tituskirch-skills-setup'
+      'meta/update-tituskirch-skills'
     ];
     const results = paths.map((p) => {
       const box = open('with-profiles.json', p);
@@ -1449,6 +1473,38 @@ describe('project detection', () => {
     assert.equal(existsSync(join(box.repo, 'ran')), false);
   });
 
+  test('dev on the remote is the detected base, whatever the remote HEAD names', () => {
+    const box = open(null);
+    snapshot(box);
+    const ref = (name: string) => `refs/remotes/origin/${name}`;
+    const base = (...args: string[]) => {
+      const { values, sources } = detect(box, ...args);
+      return [values['pr.base'] ?? null, sources['pr.base'] ?? null];
+    };
+    fixtureGit(box, 'remote', 'add', 'origin', 'git@github.com:org/repo.git');
+    fixtureGit(box, 'update-ref', ref('main'), 'HEAD');
+    fixtureGit(box, 'update-ref', ref('dev/next'), 'HEAD');
+    assert.deepEqual(base(), [null, null]);
+    fixtureGit(box, 'symbolic-ref', ref('HEAD'), ref('main'));
+    assert.deepEqual(base(), ['main', 'remote HEAD']);
+    fixtureGit(box, 'update-ref', '-d', ref('dev/next'));
+    fixtureGit(box, 'update-ref', ref('dev'), 'HEAD');
+    assert.deepEqual(base(), ['dev', 'remote dev']);
+    assert.deepEqual(base('--committed-only'), [null, null]);
+    fixtureGit(box, 'symbolic-ref', '-d', ref('HEAD'));
+    assert.deepEqual(base(), ['dev', 'remote dev']);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      '{"pr":{"base":"next"}}'
+    );
+    snapshot(box);
+    assert.deepEqual(base(), ['next', 'repo']);
+    writeFileSync(join(box.repo, '.tituskirch-skills.json'), '{}');
+    snapshot(box);
+    fixtureGit(box, 'remote', 'add', 'fork', 'git@github.com:me/repo.git');
+    assert.deepEqual(base(), [null, null]);
+  });
+
   test('attendance requires an explicit invocation signal even on CI', () => {
     const box = open(null);
     const ask = (env: Record<string, string>) =>
@@ -1587,7 +1643,7 @@ describe('migration boundaries', () => {
       );
       assert.equal(run.status, 14, run.stderr);
       assert.equal(run.stdout, '');
-      assert.match(run.stderr, /HOLD.*tituskirch-skills-setup/);
+      assert.match(run.stderr, /HOLD.*update-tituskirch-skills/);
       assert.doesNotMatch(run.stderr, /secret|custom/);
     }
     const ok = read(

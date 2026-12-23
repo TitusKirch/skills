@@ -2,7 +2,7 @@
 
 The **GitLab CI** branch of `update-deps` — reached when step 1 detects a `.gitlab-ci.yml` carrying `include:` or `component:` references. Everything a run needs whatever its ecosystem stays in `REFERENCE.md`.
 
-**A `.gitlab-ci.yml` pins third-party code three ways, and only one of them is new here.** A pipeline definition references **container images**, **remote CI fragments** held in other projects, and **catalog components** — all third-party, all stale-able, and none of them declared with a range or recorded in a lockfile. Two of the three resolve with machinery this skill already has, which is why this ecosystem is mostly assembly:
+**A `.gitlab-ci.yml` pins third-party code three ways, and only one of them is new here.** A pipeline definition references **container images**, **remote CI fragments** held in other projects, and **catalog components** — all third-party, all stale-able, and none of them declared with a range or recorded in a lockfile.
 
 | Reference                           | Resolves against     | Model                                                                       |
 | :---------------------------------- | :------------------- | :-------------------------------------------------------------------------- |
@@ -10,11 +10,9 @@ The **GitLab CI** branch of `update-deps` — reached when step 1 detects a `.gi
 | `include:` with `project:` + `ref:` | a project's git tags | the action ref model (`ecosystems/github-actions.md`), via `glab api`       |
 | `include:` with `component:`        | the CI/CD Catalog    | this section — the one new resolution path                                  |
 
-**The image tags are reported with the container ecosystem, not here.** Same registry, same tag semantics, same digest-pin handling, so routing them anywhere else would write one model twice and risk counting one reference in two sections — exactly the call `uses: docker://…` already gets. What that leaves for this section is the two **forge-resolved** kinds, which share a resolver, a host and a write site with each other and with nothing else.
+**The image tags are reported with the container ecosystem, not here.** That leaves the two **forge-resolved** kinds.
 
 ## The five `include:` forms, and which three are dependencies
-
-`include:` is one key with five forms, and telling them apart is most of the work:
 
 | Form                                          | Example                                            | This run                                                                            |
 | :-------------------------------------------- | :------------------------------------------------- | :---------------------------------------------------------------------------------- |
@@ -27,10 +25,10 @@ The **GitLab CI** branch of `update-deps` — reached when step 1 detects a `.gi
 | `component:`                                  | `- component: $CI_SERVER_FQDN/g/p/n@1.4.2`         | **moves** — the catalog's newest released version in range                          |
 | `component:` at `@~latest` or a branch        | `@~latest`, `@main`                                | **held — floating**, reported and never rewritten                                   |
 
-- **A `local:` include is a manifest, not a dependency.** It names a file in this repo, so counting it would report the repo to itself — the same answer a `uses: ./…` action ref and a Compose `build:` service already get. What it **does** do is extend the file set this ecosystem reads: follow it transitively, because an included file may include more.
-- **A `template:` include is versioned with the instance.** GitLab ships those files, and their version is the GitLab version the pipeline runs on — there is no ref to move and no upgrade for this skill to perform. Do not report it as held; it is not a dependency at all.
+- **A `local:` include is a manifest, not a dependency.** It extends the file set this ecosystem reads. Follow it transitively, because an included file may include more.
+- **A `template:` include is versioned with the instance.** There is no ref to move. Do not report it as held; it is not a dependency at all.
 - **A missing `ref:` is floating, not pinned, and that is the trap in this ecosystem.** `include: {project: g/p, file: /ci.yml}` looks pinned because it names one file in one project, but GitLab resolves it against that project's **default branch** — so it silently runs whatever was last merged there. It gets the floating answer: reported, never rewritten. Adding a `ref:` where a repo left one out is a **pinning-policy change**, not an update.
-- **A branch `ref:` is the same fact stated explicitly**, and it earns the same call a GitHub Actions `@main` gets: name the exposure, and do not decide that a repo pinning to a branch meant to pin a tag.
+- **A branch `ref:` is the same fact stated explicitly**. As with a GitHub Actions `@main`, name the exposure and leave the ref.
 - **A SHA `ref:` is readable only if a tag matches it.** Unlike an action ref, a GitLab include carries **no version comment** to pair the SHA with — there is nowhere in the syntax to put one — so a SHA that no tag resolves to is held with the SHA reported. Where a tag does match it exactly, say which, and treat the pair the way a SHA pin and its comment (`ecosystems/github-actions.md`) are treated: both halves or neither.
 - **A `remote:` include is a URL to any host**, GitLab or not. Where its path carries a readable `/-/raw/<ref>/` segment, report the ref it names — but do not rewrite the URL: a version-looking path segment on an unknown host is a guess, and this ecosystem's whole resolution story rests on knowing which instance is being asked.
 
@@ -39,8 +37,8 @@ The **GitLab CI** branch of `update-deps` — reached when step 1 detects a `.gi
 **A component reference is `<fqdn>/<group>/<project>/<name>@<version>`**, and everything left of the `@` is identity. Three things about the version make this the one new path:
 
 - **A component's versions are the component project's _releases_, not its tags.** A version reaches the CI/CD Catalog when a **release** is created from a tag, so a tag that was never released is not a version anyone can use. Read `glab api projects/<url-encoded-path>/releases` rather than the tag list — offering a version the catalog cannot serve is worse than offering none. The project path is URL-encoded (`group%2Fproject`), which is the shape GitLab's API needs and `gh`'s does not.
-- **`@~latest` is GitLab's own floating form**, and it means the newest **released** version rather than the newest tag. It resolves on every pipeline run by design, so pinning it narrows what the repo left open: report it, and move it only if a human asks for something this skill does not do.
-- **`$CI_SERVER_FQDN` is not an unresolvable interpolation, and this is the one place the skill reads through a variable.** It is a predefined variable whose value **is** the instance the pipeline runs on — which is the host the ladder below just resolved — so substituting it is reading the reference, not rewriting through an indirection. That is the opposite call an `ARG`-interpolated image tag (`ecosystems/container-images.md`) gets, for a concrete reason: an `ARG` can be overridden at build time by CI the run cannot see, while `$CI_SERVER_FQDN` is fixed by the instance. **Any other variable in the prefix is held**, exactly as the image tag is.
+- **`@~latest` is GitLab's own floating form**, and it means the newest **released** version rather than the newest tag. Report it and leave it.
+- **`$CI_SERVER_FQDN` is not an unresolvable interpolation, and this is the one place the skill reads through a variable.** Its value **is** the instance the pipeline runs on, the host resolved below, and nothing can override it. **Any other variable in the prefix is held**, as in an `ARG`-interpolated image tag (`ecosystems/container-images.md`).
 
 ## Resolving and writing, on the instance this repo resolves to
 

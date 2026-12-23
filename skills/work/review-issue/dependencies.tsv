@@ -1,8 +1,9 @@
 skill	review-issue
 core	resolve-config	4	shared	tituskirch-core
-core	work-loop	3	shared	tituskirch-core
-core	worklock	3	shared	tituskirch-core
+core	work-loop	4	shared	tituskirch-core
+core	worklock	4	shared	tituskirch-core
 core	verify-run	1	shared	tituskirch-core
+file	COORDINATION.md
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/resolve-config.sh
@@ -14,4 +15,4 @@ file	trackers/gitlab.md
 file	trackers/linear.md
 file	trackers/local.md
 required	implement-issue
-optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling
+optional	update-tituskirch-skills	update-tituskirch-skills	sibling

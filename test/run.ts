@@ -32,7 +32,11 @@ const SLOW: Record<string, string> = {
   'link-destinations': 'links every skill into real client folders',
   'maintain-schedule': 'installs and removes timers for every scheduler',
   'merge-deps-recipes': 'assesses dependency requests in fixture repositories',
+  'migrate-holds':
+    'previews about 100 configs through the migration tool and the readers it starts',
   'optional-probes': 'starts a nested run with every optional client',
+  'parallel-delivery':
+    'replays a whole delivery with about 1,800 processes in a row',
   'project-store':
     'restarts local workflows across linked checkouts and private Git stores',
   'prune-adrs': 'rewrites references across generated ADR logs',
@@ -51,6 +55,8 @@ const SLOW: Record<string, string> = {
   'task-allowance': 'replays drains that compete for one allowance',
   'triage-inbox-recipes': 'commits issue files and pages an inbox',
   'update-deps-recipes': 'runs stub package managers over fixture projects',
+  'update-installations':
+    'inspects installed copies in every state with a real Git and the update tool',
   'verify-run': 'starts sandboxed gates and cuts them off',
   'work-loop-effort': 'races shells for the last reservation',
   'work-loop-landing': 'lands work across real remotes',

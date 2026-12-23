@@ -176,7 +176,7 @@ What is left past 500 words is a decision with genuinely many forces, or several
 
 ### Lifecycle — append-only
 
-**A record is a draft until the change adding it lands on the integration branch** (`pr.base`, else the default branch). It carries `status: accepted` from the first draft — the merge is the acceptance, so nobody has to flip the status afterwards, and a change that never merges takes its draft with it. `proposed` is for a record deliberately put up for decision on its own — or an import `prune-adrs` landed incomplete — never for a draft waiting on its change. Before landing it is edited freely, and refining a decision means editing its draft, never opening a second record in the same change. Once it has landed it is **immutable**: the log records what was decided and when, so a superseded decision has to survive intact.
+**A record is a draft until the change adding it lands on the integration branch** (`pr.base`, else `dev`, else the default branch). It carries `status: accepted` from the first draft — the merge is the acceptance, so nobody has to flip the status afterwards, and a change that never merges takes its draft with it. `proposed` is for a record deliberately put up for decision on its own — or an import `prune-adrs` landed incomplete — never for a draft waiting on its change. Before landing it is edited freely, and refining a decision means editing its draft, never opening a second record in the same change. Once it has landed it is **immutable**: the log records what was decided and when, so a superseded decision has to survive intact.
 
 - **Overturning or materially revising a decision writes a new ADR.** The old one keeps its prose and only flips `status` to `superseded`, gains a `Superseded by ADR-NNNN` pointer under its H1, and updates `date`. The new ADR points back (`Supersedes ADR-NNNN`).
 - **Overturning part of a decision writes a new ADR too — a partial supersede.** Where one part of a record stops holding and the rest still stands, the new record opens with `Partly supersedes ADR-NNNN:` and one sentence naming what stands and what does not. The old record keeps its prose, its `status` and its `date` — it is still in force — and gains one pointer under its H1, `> **Partly superseded by** ADR-NNNN:` with the same sentence. Both in one change. A later record that only builds on an earlier one, overturning nothing, needs no pointer: a link in its Context is enough.
@@ -243,7 +243,7 @@ This skill keeps **no cache** — its only inputs are the live `docs/99.adr/` tr
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -270,7 +270,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 

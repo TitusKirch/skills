@@ -14,7 +14,7 @@ disallowed-tools:
 
 # implement-issue-queue
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v4 -->
 
 Drain approved and changes-requested issues through fresh `implement-issue` workers and hand them to `review-issue-queue` in `awaitingReview`. Use a repeating driver for continuous operation.
 
@@ -33,21 +33,21 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Apply **The forge and its host** in `implement-issue`’s REFERENCE before any GitHub call, including the queue’s own reads, claims and reconciliation. Use only `gh`. Pass destination and account through every handoff.
 - Resolve [config](templates/resolve-config.sh) per the unit’s **Reading the config**. Use `work.tracker`, then `issue.tracker`. Verify native repositories. Carry explicit targets across reads and launches.
-- **Local** — resolve storage before locks, sweeps or selection. For confirmed external issues follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE and **Private delivery** in `implement-issue`'s `trackers/local.md`. These override conflicting steps throughout. Require matching worker binding. Use `list` on every pass and withhold held, conflicting, unadopted or unapproved revisions before caps. Repeat `check` and verify journal and applicable linkage at dispatch, refill and result confirmation. Report gaps privately.
+- **Local** — resolve storage before locks, sweeps or selection. For confirmed external issues follow **Private project store** in `update-tituskirch-skills`'s REFERENCE and **Private delivery** in `implement-issue`'s `trackers/local.md`. These override conflicting steps throughout. Require matching worker binding. Use `list` on every pass and withhold held, conflicting, unadopted or unapproved revisions before caps. Repeat `check` and verify journal and applicable linkage at dispatch, refill and result confirmation. Report gaps privately.
 - **Committed local files only**, including previews — `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
-- Report applicable unset `verifyCi` once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
+- Report applicable unset `verifyCi` once per drain, including unattended. Name `update-tituskirch-skills`. Workers stay quiet. Keep defaults without config writes.
 - With `work.labels.approved: false`, preview only unless the request explicitly names issues to implement. Work only those named. Issue approval alone grants no delegation.
 - Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the implement drain would do and how to request it.
 - Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- Require `task-v2` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `implement` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
-- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE for heartbeats, scope and release.
+- Require `task-v4` and apply **Launching a worker** in implement's COORDINATION before locks, claims, charges and each start, retry or resume. Recheck sign-in, restrictions and the original delegation for `$task_run`, issue and `implement` through the parent when nested. Explain client, model and effort. Ask or hold only as it says. Keep evidence private.
+- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE and **Coordinating the locks** in implement's COORDINATION for heartbeats, scope and release.
 
 ### 2. Reconcile — reclaim crashed implementations
 
 **Private tracker** — preview without locks, writes or cleanup. On live runs recover interrupted writes through setup. Require same-run claim proof. Reconcile linked work and authenticated publication before advance or cleanup. Never infer ownership from age, assignee or exit. Only for starts in the drain-locked tree pass its verified owner as `treeRun` separately from the worker run.
 
-**Ordinary** — under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Check newer bound artifacts, including any required GitHub declaration, without repair before advancing. Otherwise apply the assignee/age guard only where reclaim is allowed. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
+**Ordinary** — under the drain lock, follow **Reconcile**, **Sweeping worktrees at startup** and **Between issues** in implement's COORDINATION before selection. Match outstanding admissions to launch records and live claims for **Rolling admission** there. Check newer bound artifacts, including any required GitHub declaration, without repair before advancing. Otherwise apply the assignee/age guard only where reclaim is allowed. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
 
 ### 3. Build the queue
 
@@ -55,11 +55,11 @@ Run the **Selection query** in implement's REFERENCE for all `approved` or `chan
 
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
-- **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
+- **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
 - **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. Keep the ordered selection whole and apply the cap at dispatch.
-- Use **Parallel-batch mutex** in implement's REFERENCE. Read GitHub `mutex: <group>` labels and Linear `related` relations from the selection and prerequisite responses. Preserve mutexes even with one worker.
+- Use **Parallel-batch mutex** in implement's COORDINATION. Read GitHub `mutex: <group>` labels and Linear `related` relations from the selection and prerequisite responses. Preserve mutexes even with one worker.
 
 ### 4. Announce the batch — then drain
 
@@ -72,19 +72,19 @@ With approval, announce order, dependencies, limits, branch strategy, capacity, 
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's REFERENCE using this queue's `templates/work-loop.sh`, stage `implement` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Before reserving effort follow **Integrating contributions** in the implementer's REFERENCE for split work. Reserve the owner and contributors together. Confirm private returns separately from unit results. Route each return promptly to the claim owner. Keep its issue active through integration. Only a confirmed owner handoff reaches review.
+Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's COORDINATION using this queue's `templates/work-loop.sh`, stage `implement` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Before reserving effort follow **Integrating contributions** there for split work. Reserve the owner and contributors together. Confirm private returns separately from unit results. Route each return promptly to the claim owner. Keep its issue active through integration. Only a confirmed owner handoff reaches review.
 
 Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
 
-Use `hc_start` with a fresh `$worker_run`. Verify the direct parent on readback. On uncertainty freeze dispatch and retain charges, locks and work. Reconcile before `task finish` with every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
+Start with **Start, accept, wait, read** there and a fresh attempt ID. On uncertainty hold that item and retain charges, locks and work. Reconcile before `task finish` with every member's finished-task or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
 Start one fresh `implement-issue` worker per admitted issue. Re-fetch on every refill. Overlap only in isolated worktrees, including with shared read-only setup. Recheck mutexes under both strategies. Keep shared-branch push and review gates. After confirmed return apply **Cleaning up worktrees** to trees added by this drain.
 
-At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
+At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort** and, in implement's COORDINATION, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 
-**Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Use `worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and verified-claim reconciliation. `gateUnavailable` and `error` stop even without tracker confirmation.
+**Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Use `worker-result` (**Start, accept, wait, read** in implement's COORDINATION). Reconcile indeterminate results in step 2 without relaunching on that basis. Without a result the claim keeps its ordinary window. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Lock tree before issue before lease.** A serial drain holds its tree lock across starts. Workers lock other trees themselves. A busy issue returns `skipped`. Heartbeat the drain and any drain tree lock every iteration and release explicitly at step 6.
 
@@ -112,7 +112,7 @@ Name each contradiction from selection or claim with both labels. Explain which 
 
 Requery after release. Report `exhausted` first (settle admissions, give ledger totals, outstanding work, binding limit and continuation criteria), then `work remaining`, review `backpressure` or confirmed `quiescent`. Include eligible `brief changed` returns. Exclude withheld, held, deferred, skipped and other self-returned work. Report stale locks and unattended counts.
 
-Between drains release locks and follow **Queue state** in `implement-issue`'s REFERENCE. Wake on events or the next bounded refresh. Stop at deadline and report stalls.
+Between drains release locks and follow **Queue state** in implement's COORDINATION. Wake on events or the next bounded refresh. Stop at deadline and report stalls.
 
 ## Config
 
@@ -182,4 +182,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-Use `implement-issue`'s REFERENCE for shared mechanics. The review half is `review-issue-queue`. Why it is shaped this way: `implement-issue`'s DESIGN.
+Use `implement-issue`'s REFERENCE for shared mechanics and its COORDINATION for the drain's own. The review half is `review-issue-queue`. Why it is shaped this way: `implement-issue`'s DESIGN.

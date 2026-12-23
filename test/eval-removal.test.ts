@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -58,6 +59,54 @@ function assess(root: string, plan: string, ...args: string[]) {
   );
 }
 
+test('every skill that names a section of a COORDINATION.md counts as its reader', () => {
+  const entries = globSync('skills/*/*/SKILL.md').map((file) =>
+    file.split('/').slice(1, 3).join('/')
+  );
+  const sources = globSync('skills/*/*/**/*.md')
+    .filter((file) => !file.split('/').includes('evals'))
+    .map((file) => ({
+      entry: file.split('/').slice(1, 3).join('/'),
+      file,
+      text: readFileSync(file, 'utf8')
+    }));
+  const units = sources.filter(({ file }) => file.endsWith('/COORDINATION.md'));
+  assert.ok(units.length >= 3);
+  // Units share some titles, and a reader of any of them is one. A title that a SKILL.md has too
+  // can mean that one, and a skill that never names the file uses the word on its own.
+  const elsewhere = sources
+    .filter(({ file }) => file.endsWith('/SKILL.md'))
+    .map(({ text }) => text)
+    .join('\n');
+  const readers = new Map<string, Set<string>>();
+  for (const { entry, file, text } of units) {
+    const headings = [...text.matchAll(/^#{2,6} (.+)$/gm)];
+    for (const [at, { index, 1: title = '' }] of headings.entries()) {
+      if (elsewhere.includes(`# ${title}\n`)) continue;
+      const cut = {
+        skill: entry,
+        file,
+        name: 'COORDINATION.md',
+        before: text,
+        after: '',
+        removed: [{ from: index, to: headings[at + 1]?.index ?? text.length }]
+      };
+      const known = readers.get(title) ?? new Set();
+      for (const reader of standaloneReaders(sources, cut, entries).keys())
+        known.add(reader);
+      readers.set(title, known);
+    }
+  }
+  const missed = sources.flatMap(({ entry, file, text }) =>
+    (text.includes('COORDINATION') ? [...readers] : [])
+      .filter(([title, known]) => {
+        return text.includes(`**${title}**`) && !known.has(entry);
+      })
+      .map(([title]) => `${file}: ${title}`)
+  );
+  assert.deepEqual(missed, []);
+});
+
 test('a cut to the shared hold rule requires paths from readers outside its skill', (t) => {
   const root = snapshot(t);
   const file = 'skills/work/implement-issue/REFERENCE.md';
@@ -93,11 +142,9 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   const run = assess(root, planPath);
   assert.equal(run.status, 0, run.stderr);
   const readers = [
-    'repo/maintain-repo',
     'work/implement-issue-queue',
     'work/review-issue',
-    'work/review-issue-queue',
-    'work/supervise-repo'
+    'work/review-issue-queue'
   ];
   const implicit = JSON.parse(run.stdout).paths;
   for (const entry of readers) {
@@ -133,7 +180,7 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   const file = 'skills/work/implement-issue/REFERENCE.md';
   const planPath = 'evals/removal/notice.json';
   const sentence =
-    'Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
+    'Direct workers and drains announce `verifyCi` and `update-tituskirch-skills` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
   const survivor = 'Workers stay quiet. Keep defaults without config writes.';
   const declared = {
     version: 1,

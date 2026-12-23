@@ -14,7 +14,7 @@ disallowed-tools:
 
 # refine-issue-queue
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v4 -->
 
 Delegate each eligible issue to a fresh autonomous `refine-issue` worker. The brief and open
 questions go to `awaitingApproval` for a human. Report issues that could not be recorded.
@@ -35,15 +35,15 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Apply `refine-issue` step 1 to all GitHub operations here, including reads. Use only `gh`. Hand off destination and account.
 - Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Only if the tracker is unresolved and the operator explicitly chooses GitHub or GitLab for proposals, pass `native_tracker` to every preflight. Otherwise unset it.
-- For unset `work.refine.append` report the opt-in once, without prompting or writing. Suppress worker notices.
+- On Linear or local report an unset `work.refine.append` as opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
-- Require `task-v2` and run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s REFERENCE for singles and pairs before locking, charging, claiming or launching. Revalidate the original task and billing on every hop, refill, recovery, retry and resume. Hold only affected work.
-- Use [`templates/worklock.sh`](templates/worklock.sh) `id` once for `$run` and `acquire refine "$run"`. On `10` (held) or `11` (orphaned), stop and report the holder and any age, path, reason and human removal command. Workers and direct passes use the refine issue lock. See **The single-flight lock** in `refine-issue`'s REFERENCE.
+- Require `task-v4` and run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles and pairs before locking, charging, claiming or launching. Revalidate the original task and billing on every hop, refill, recovery, retry and resume. Hold only affected work.
+- Use [`templates/worklock.sh`](templates/worklock.sh) `id` once for `$run` and `acquire refine "$run"`. On `10` (held) or `11` (orphaned), stop and report the holder and any age, path, reason and human removal command. Workers and direct passes use the refine issue lock. See **The single-flight lock** in `refine-issue`'s REFERENCE and **Coordinating the locks** in its COORDINATION.
 
 ### Dispatch preflight
 
-Use `tituskirch-skills-setup` REFERENCE, **Private project store** for external selection. Verify the absolute tool before use. Pass it and confirmed state and binding to each worker. Hold missing or changed context. For private local issues follow **Private tracker** in `refine-issue`'s `trackers/local.md` over all ordinary recipes here. Set `governing` to the freshly verified pushed base SHA at each preflight.
+Use `update-tituskirch-skills` REFERENCE, **Private project store** for external selection. Verify the absolute tool before use. Pass it and confirmed state and binding to each worker. Hold missing or changed context. For private local issues follow **Private tracker** in `refine-issue`'s `trackers/local.md` over all ordinary recipes here. Set `governing` to the freshly verified pushed base SHA at each preflight.
 
 Save `context=$(launch_context) || exit`. In each launch environment and checkout verify the repository and destination and run `refine_preflight "$context" "$scope" "$linear_operation"`. Use `required` for mandatory publication, `proposal` for proposals only or `auto` otherwise. Read Linear’s actual `append` or `replace` operation from the connected tracker.
 
@@ -172,11 +172,11 @@ Keep private intake, proposals, evidence, approval views and reports within the 
 
 ### 5. Drain
 
-Use **Task effort**, **Adaptive refinement admission** and **Progress updates** in `refine-issue`'s REFERENCE. Preview `task limits`, announce limits and retain one task ID across drains. Relay confirmed decisions.
+Use **Task effort** and **Progress updates** in `refine-issue`'s REFERENCE and **Adaptive refinement admission** in its COORDINATION. Preview `task limits`, announce limits and retain one task ID across drains. Relay confirmed decisions.
 
-Re-read candidates before each dispatch, stale claims first. For each eligible issue launch one fresh worker or a requested or justified **Consensus mode** pair through `hc`. Admit the whole group once. Start worker 1 as coordinator, with both IDs for a pair. It launches worker 2 as its own child. Pass the issue, revision, intake evidence, verified destination, explicit target, dispatch context, effective scope and autonomous instructions. Preserve attendance and require independent preflight at every hop. The coordinator repeats intake and `refine-issue` step 3 under its own `refine:<ref>` lock. Held or ineligible returns `skipped` without writing.
+Re-read candidates before each dispatch, stale claims first. For each eligible issue launch one fresh worker or a requested or justified **Consensus mode** pair through T3 Code. Admit the whole group once. Start worker 1 as coordinator, with both IDs for a pair. It launches worker 2 as its own child. Pass the issue, revision, intake evidence, verified destination, explicit target, dispatch context, effective scope and autonomous instructions. Preserve attendance and require independent preflight at every hop. The coordinator repeats intake and `refine-issue` step 3 under its own `refine:<ref>` lock. Held or ineligible returns `skipped` without writing.
 
-Heartbeat each iteration and during waits with `sh "$skill/templates/worklock.sh" heartbeat refine "$run"`. On `12` stop dispatch and report. Follow **Under `hc`: run, wait, read, close** in implement's REFERENCE. Verify the coordinator's unit result against `awaitingApproval` or the unclaimed opening state. Keep every member's evidence. On witnessed coordinator exit without result, reap by its worker ID. Follow **A worker seen to end** to reconcile. Pass claim and exit proof to **A stale `refining` claim** only within this drain after authorized fresh admission. Count once and apply step 3's ledger.
+Heartbeat each iteration and during waits with `sh "$skill/templates/worklock.sh" heartbeat refine "$run"`. On `12` stop dispatch and report. Follow **Start, accept, wait, read** in implement's COORDINATION and end the turn instead of polling. Verify the coordinator's unit result against `awaitingApproval` or the unclaimed opening state. Keep every member's evidence. Without a result the claim keeps its ordinary window and step 2's reconcile decides. Count once and apply step 3's ledger.
 
 On committed `local`, the coordinator alone commits in the main tree under the store lock. **The refinement states are `state` keys** in `refine-issue`'s `trackers/local.md`. With an append grant, commit brief and state together. Without a grant, report the uncommitted proposal and claim no transition. With no proposal, commit the state alone.
 
@@ -194,7 +194,7 @@ After confirmed cleanup release with `sh "$skill/templates/worklock.sh" release 
 
 For related plans show child revisions, readiness, dependencies, parallel work, holds and evidence gaps together. Bind **Optional** `decide` via `--optional decide` and recheck before applying **Shared choices in related plans**. Show each choice with affected records. Binding failure leaves answers pending. No unattended interview.
 
-- **hc terminals** — address, name, issue, close disposition, failures and coordinator phase entries.
+- **Workers** — thread link, issue, disposition, failures and coordinator phase entries.
 - **Awaiting approval** — confirmed records. For `recommendReady` give revision and approval command (replace `awaitingApproval` and marker with `approved` together). To return, request another pass or remove the record state and restore the enabled marker. For private issues show only the operator approval route and direct pass option. Report unchanged briefs returned to intake separately with their revision and next human action.
 - **Awaiting the write** — verify pending paths and hashes in the correct storage. On failure report why and keep the full proposal privately. Show deferral and how a grant, issue change or exit from intake can end it.
 - For either group show `awaitingAnswers` records with IDs, options and recommendations for `decide` before approval.

@@ -20,13 +20,18 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ROOT, readWithMode } from './helpers.ts';
+import {
+  ROOT,
+  checkoutRuntime,
+  copyStandalone,
+  readWithMode
+} from './helpers.ts';
 
 const tool = join(
   ROOT,
-  'skills/meta/tituskirch-skills-setup/templates/project-store.py'
+  'skills/meta/update-tituskirch-skills/templates/project-store.py'
 );
 
 // The operation under test must have created the file itself.
@@ -2768,36 +2773,42 @@ describe('project resolver bridge', () => {
     assert.deepEqual(recorded, refused);
     assert.equal(recorded.mode, 'ordinary');
     const { state, id: binding } = refused;
-    const worker = {
-      TITUSKIRCH_PROJECT_STATE: state,
-      TITUSKIRCH_PROJECT_BINDING: binding,
-      TITUSKIRCH_PROJECT_TOOL: tool,
-      expected_project: JSON.stringify({
-        state,
-        binding,
-        tool,
-        mode: 'ordinary'
-      }),
-      cwd: linked,
-      resolver: join(ROOT, 'scripts/resolve-config.sh')
-    };
-    const recipe = readFileSync(
-      join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
-      'utf8'
-    ).match(/^hc_project\(\) \([\s\S]*?^\) >\/dev\/null 2>&1$/m)![0];
-    const verify = (vars: Record<string, string>) =>
-      spawnSync('sh', ['-ec', recipe + '\nhc_project'], {
-        env: { ...p.env, ...vars },
-        cwd: linked,
-        encoding: 'utf8'
-      });
-    assert.equal(verify(worker).status, 0);
-    for (const change of [
-      { expected_project: 'null' },
-      { TITUSKIRCH_PROJECT_TOOL: '' },
-      { TITUSKIRCH_PROJECT_BINDING: 'wrong' }
-    ])
-      assert.notEqual(verify({ ...worker, ...change }).status, 0);
+    // The guard's own comparison, with the real resolver and store on both sides.
+    const worker = join(ROOT, 'skills/work/implement-issue');
+    const guard = join(worker, 'templates/worker-guard.py');
+    const verify = (project: object | null, mode = 'ordinary') =>
+      spawnSync(
+        'python3',
+        [
+          '-I',
+          '-c',
+          `import json, runpy, sys
+guard = runpy.run_path(sys.argv[1])
+guard["project_check"](*json.loads(sys.argv[2]))`,
+          guard,
+          JSON.stringify([linked, project, mode])
+        ],
+        {
+          env: { ...p.env, ...checkoutRuntime(worker) },
+          cwd: linked,
+          encoding: 'utf8'
+        }
+      );
+    // The guard refuses a tool below a directory that others may write.
+    const setup = join(p.home, 'setup');
+    copyStandalone('meta/update-tituskirch-skills', setup);
+    const own = join(setup, 'templates/project-store.py');
+    for (const path of [setup, dirname(own), own]) chmodSync(path, 0o700);
+    const project = { state, binding, tool: own };
+    const same = verify(project);
+    assert.equal(same.status, 0, same.stderr);
+    for (const [changed, mode] of [
+      [null, 'ordinary'],
+      [{ ...project, tool: '' }, 'ordinary'],
+      [{ ...project, binding: 'a'.repeat(32) }, 'ordinary'],
+      [project, 'external']
+    ] as const)
+      assert.notEqual(verify(changed, mode).status, 0, mode);
     const proposal = spawnSync(
       'sh',
       [
@@ -2809,7 +2820,12 @@ describe('project resolver bridge', () => {
       {
         cwd: linked,
         input: 'new proposal',
-        env: { ...p.env, ...worker },
+        env: {
+          ...p.env,
+          TITUSKIRCH_PROJECT_STATE: state,
+          TITUSKIRCH_PROJECT_BINDING: binding,
+          TITUSKIRCH_PROJECT_TOOL: tool
+        },
         encoding: 'utf8'
       }
     );

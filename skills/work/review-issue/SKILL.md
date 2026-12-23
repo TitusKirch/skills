@@ -53,7 +53,7 @@ Stop there. Report state, proof, open steps and owners.
    ```
 
 2. **Keep review independent.** If this session implemented or pushed its commits, apply **Task effort** before passing only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes.
-3. Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels --check review`. Stop on mismatch or a migration hold (**Launching a worker** in `implement-issue`'s REFERENCE).
+3. Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels --check review`. Stop on mismatch or a migration hold (**Launching a worker** in `implement-issue`'s COORDINATION).
 4. **Resolve config** with the [resolver](templates/resolve-config.sh) under that binding. Use `work.tracker`, then `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** and the [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe. Use [`templates/work-loop.sh`](templates/work-loop.sh) for fixed procedures.
 
@@ -82,7 +82,7 @@ An explicit request or caller can name an issue. A readiness remark alone merits
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-Before leasing, revalidate native binding and apply **Task effort** in `implement-issue`'s REFERENCE ([effort stop](REFERENCE.md#effort-stop)).
+Before leasing, revalidate any [native stack](REFERENCE.md#native-stack-review) binding and apply **Task effort** in `implement-issue`'s REFERENCE ([effort stop](REFERENCE.md#effort-stop)).
 
 When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular reviews before the diff. Move `awaitingReview → reviewing`, record [added assignment](REFERENCE.md#lease-assignee) and [bind it](REFERENCE.md#a-worker-seen-to-end).
 
@@ -132,7 +132,7 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 **Send back an unrecorded human `Decided` block** for [confirmation](REFERENCE.md#a-decided-block-after-the-push), including on a head that meets it. An exhausted entry ceiling escalates.
 
-**The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
+**The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there. With `TITUSKIRCH_ASSIGNMENT` set, also run `python3 -I "$TITUSKIRCH_WORKER_GUARD" tree "$TITUSKIRCH_ASSIGNMENT"`. On an unexplained tree change publish nothing and end as `error`.
 
 - **Merged or closed**, read after any CI wait and immediately before the first write, hints included → [that act may decide](REFERENCE.md#a-request-no-longer-open) in place of the review.
 - **Moved or unreadable** → keep the draft. Reserve before reviewing a new head or return to `awaitingReview`. [Escalate exhaustion](REFERENCE.md#effort-stop).
@@ -159,15 +159,15 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 
 Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
 
-Follow [Progress updates](REFERENCE.md#progress-updates). Give verdict, reasons, effective limits, legacy settings and migration, fallbacks, accepted hint ids, destinations and reuse. Name duplicate routes and matches even on `onDone: drop`. Return verdict and routed ids. After a confirmed verdict include implement's **PR lifecycle report** for applicable GitHub worktree PRs. Mirror lag never affects a verdict.
+Follow [Progress updates](REFERENCE.md#progress-updates). Give outcome, tracker state, PR, head, reasons, open questions, effective limits, legacy settings and migration, fallbacks, accepted hint ids, destinations and reuse. Name duplicate routes and matches even on `onDone: drop`. Return verdict and routed ids. After a confirmed verdict include implement's **PR lifecycle report** for applicable GitHub worktree PRs. Mirror lag never affects a verdict.
 
-Use the [unit result rules](REFERENCE.md#unit-result) to fill the example. Set `pr` to the web URL or `null` and `head` to the full judged SHA or `null`. Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, use `skipped`, `gateUnavailable`, `preview` or `error`. Keep the result in the final output only.
+Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, the outcome is `skipped`, `gateUnavailable`, `preview` or `error`. Where the block below applies, fill its example by the [unit result rules](REFERENCE.md#unit-result), only in the output.
 
 <skills-result-review>
 
-**End every controlled exit with exactly one version 2 result**, including previews, skips and
-failures. Put it under a `Unit result` heading in the final fenced `json` block of the output.
-Emit every key in the shape below. A crash emits nothing.
+**If delegated, explicitly asked or unsure, end every controlled exit with one version 2 result**,
+including previews, skips and failures. Put it under a `Unit result` heading in the final fenced
+`json` block. Emit every key below. A crash emits nothing.
 
 ```json
 {

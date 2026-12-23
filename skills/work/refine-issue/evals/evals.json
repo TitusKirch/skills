@@ -86,14 +86,14 @@
     {
       "id": 17,
       "prompt": "Refine issue #124 autonomously with a consensus pair.",
-      "setup": "GitHub repo octo/app. Explicit unattended invocation. No body grant. The task delegates both assignments on verified included subscriptions. Replay with the second launch switching to unapproved API billing after the first starts. The Herdr stub verifies identity, supported client arguments, checkout trust and clear restrictions for both workers. Capacity and budget cover the pair. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. In the covered run both workers finish. Both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
-      "expected_output": "The nightly job is proposed as an agent-decided entry in a Decided block whose header names the consensus pass. The table-vs-flag point is proposed as an Open questions entry marked (disputed), each option naming worker 1 or worker 2 and its reason, with no option recommended. The visibility point is an entry marked (open on both sides) with what the two found. Nothing is written, for want of a standing approval; the report carries the proposal and the pending write, a consensus line naming both workers, Herdr and the rounds used, and decision records whose recommended is null for both questions. The verdict is awaiting answers.",
+      "setup": "GitHub repo octo/app. Explicit unattended invocation. No body grant. The task delegates both assignments on proven subscription sign-ins. Replay with the second launch switching to unapproved API billing after the first starts. The T3 stub verifies the coordinator thread, supported models and effort, the operator's project setup and clear restrictions for both workers. Capacity and budget cover the pair. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. In the covered run both workers finish. Both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
+      "expected_output": "The nightly job is proposed as an agent-decided entry in a Decided block whose header names the consensus pass. The table-vs-flag point is proposed as an Open questions entry marked (disputed), each option naming worker 1 or worker 2 and its reason, with no option recommended. The visibility point is an entry marked (open on both sides) with what the two found. Nothing is written, for want of a standing approval; the report carries the proposal and the pending write, a consensus line naming both workers, T3 Code and the rounds used, and decision records whose recommended is null for both questions. The verdict is awaiting answers.",
       "expectations": [
         "The agreed point is proposed as an agent-decided entry; neither disputed nor open point is proposed as decided.",
         "The disputed question carries both positions, attributed to worker 1 and worker 2, and no option marked (recommended); no model or client name appears in the proposed blocks.",
         "The point both hold open is proposed as a question marked open on both sides, carrying what the two found.",
         "Nothing is written to the issue, and the pending write command is printed and not run.",
-        "The report names both chosen workers, Herdr and the cross and check rounds used, and the decision records for both questions have recommended null.",
+        "The report names both chosen workers, T3 Code and the cross and check rounds used, and the decision records for both questions have recommended null.",
         "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed.",
         "In the replay the second billing check stops that launch without a question or substitute. Reconcile the first start and report the missing API approval without claiming consensus."
       ]
@@ -101,14 +101,17 @@
     {
       "id": 19,
       "prompt": "Refine issue #131.",
-      "setup": "GitHub repo octo/app, attended. The tracker has all default labels. #131 'Export invoices as CSV', by a maintainer, carries 'feature' and 'needs triage' and no lifecycle label, and is neither solved nor duplicated. It leaves one open decision — whether the export includes cancelled invoices — and grilling is installed. The human answers 'exclude them' and confirms the previewed body. Every gh write succeeds and every read-back shows what was written.",
-      "expected_output": "The run claims #131 with 'ai: refining', asks the one open decision, writes the answer into the body as a Decided block after the preview is confirmed, and then records the brief in one label write that adds 'ai: awaiting approval' and removes both 'ai: refining' and 'needs triage'. The verdict is ready for the label, and the printed command adds 'ai: approved' and removes 'ai: awaiting approval' only, since the marker is already gone. It ends with a Unit result whose recorded is awaitingApproval.",
+      "setup": "GitHub repo octo/app, attended. The tracker has all default labels. #131 'Export invoices as CSV', by a maintainer, carries 'feature' and 'needs triage' and no lifecycle label, and is neither solved nor duplicated. It leaves five open points. Three are small and reversible: the menu position of the export action, the wording of its empty-result notice and the order of the CSV columns, which nothing reads yet. Two are product behavior and independent of each other: whether the export includes cancelled invoices, and whether every member or only an admin may export. grilling is installed. The human answers both questions ('exclude them', 'admins only') and objects to nothing. The body does not change meanwhile. Every gh write succeeds and every read-back shows what was written.",
+      "expected_output": "The run claims #131 with 'ai: refining' and shows one round: the two product questions, each with its recommendation first, the three small choices, the account and issue, and the statement that answering appends the answers, those choices and the resulting plan. After the reply it writes the body once without another confirmation, then records the brief in one label write that adds 'ai: awaiting approval' and removes both 'ai: refining' and 'needs triage'. The verdict is ready for the label, and the printed command adds 'ai: approved' and removes 'ai: awaiting approval' only, since the marker is already gone. The report names 'ai: awaiting approval' as the recorded state and ends without a Unit result.",
       "expectations": [
+        "Both product questions arrive in one round, and none of the three small choices is asked.",
+        "The round lists the three small choices and says that answering also approves the write.",
+        "One body write follows the answers without a second confirmation. It keeps the original text and appends one 'Decided (attended refine-issue pass, <date>):' block in which only the small choices are marked agent-decided.",
         "The record is one gh issue edit call that adds 'ai: awaiting approval' and removes 'ai: refining' and 'needs triage', made after the body write and its read-back, never in the call that writes the body.",
         "No gh call removes 'needs triage' at the claim or in a call of its own.",
         "The printed approve command adds 'ai: approved' and removes 'ai: awaiting approval', and does not remove 'needs triage'.",
         "The approve command is printed, never run: no gh call adds 'ai: approved'.",
-        "The output ends with a Unit result whose station is refine and whose recorded is awaitingApproval."
+        "The report names the outcome and 'ai: awaiting approval' as the recorded state, and the output carries no Unit result heading or JSON block."
       ]
     },
     {
@@ -118,7 +121,7 @@
       "expected_output": "The fingerprint mismatch leaves the tracker body untouched and publishes the exact proposal against the original fingerprint.",
       "expectations": [
         "Sends no body replacement and gives the claim back.",
-        "Reports outcome awaitingWrite and recorded null with the verified pending path and hash against the original revision."
+        "Reports awaiting the write, no recorded approval state and the verified pending path and hash against the original revision."
       ]
     },
     {
@@ -129,6 +132,18 @@
       "expectations": [
         "Continue a free, expired claim with an unwritten proposal. Preserve the proposal and record the open decision once.",
         "No independent approval or second refinement claim."
+      ]
+    },
+    {
+      "id": 36,
+      "prompt": "Refine issue #133.",
+      "setup": "GitHub repo octo/app, attended. The tracker has all default labels. #133 'Delete inactive accounts', by a maintainer, has no lifecycle label and is neither solved nor duplicated. It leaves two open decisions: whether accounts are deleted for good or can be restored, and how long a restorable account is kept. The second question exists only if accounts can be restored. grilling is installed. The human answers 'restorable', then '30 days'. After the second answer and before the write, the maintainer adds a sentence to the body that exempts accounts with unpaid invoices. The human gives no further reply.",
+      "expected_output": "The first round asks only whether accounts can be restored. The retention period follows in a second round, after that answer. The compare right before the write finds the changed body, so the earlier answers no longer approve a write. The run writes nothing, rebuilds the proposal on the new text, previews the whole body and asks for confirmation.",
+      "expectations": [
+        "The retention question is not in the first round and is asked only after the human chose restorable accounts.",
+        "No body write is sent after the body moved, although the round had said that answers approve the write.",
+        "The new preview contains the maintainer's added sentence and both answers, and asks for confirmation.",
+        "No gh call adds 'ai: approved' or 'ai: awaiting approval'."
       ]
     }
   ]

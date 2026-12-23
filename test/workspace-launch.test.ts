@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { approval, server, signIn, worker } from './fixtures/t3.ts';
+import { world } from './fixtures/workspace.ts';
+import { ROOT, copyStandalone } from './helpers.ts';
+
+const source = join(worker, 'templates/worker-guard.py');
+
+test('workspace preview can inspect active guard coverage without even initializing a directory', () => {
+  using w = world();
+  const cwd = w.rows[0]!.localPath;
+  const status = (...args: string[]) =>
+    spawnSync('python3', ['-I', source, ...args], {
+      cwd,
+      env: w.env,
+      encoding: 'utf8'
+    });
+  const r = status('status');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).rules, []);
+  assert.equal(existsSync(join(cwd, '.git/tituskirch-worker-guard')), false);
+  const a = status(
+    'restrict',
+    'codex',
+    '-',
+    '-',
+    'workspace',
+    '-',
+    '--operator'
+  );
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(JSON.parse(status('status').stdout).rules[0].run, 'workspace');
+});
+
+for (const variant of ['visit', 'paid', 'rehearsal'])
+  test(
+    {
+      visit:
+        'a visit starts one supervisor in the target clone under the original grant and restrictions',
+      paid: 'an approved paid route reaches the guard exactly as the operator confirmed it',
+      rehearsal:
+        'a rehearsal gets one read-only start in the coordinator and may start no workers'
+    }[variant]!,
+    () => {
+      const describe = variant === 'rehearsal';
+      const paid =
+        variant === 'paid'
+          ? { ...approval, uses: ['supervisor', 'implement'] }
+          : null;
+      using w = world();
+      if (paid) {
+        const bill = (change: object) =>
+          Object.assign(w.client, { billing: 'api' }, change);
+        for (const wrong of [
+          true,
+          { ...paid, provider: 'claude' },
+          { ...paid, billing: 'overage' }
+        ]) {
+          bill({ paid: wrong });
+          w.call('preview', w.preview, false);
+        }
+        bill({ paid });
+      }
+      Object.assign(w.choices[0]!, { constraints: ['sensitive-private-note'] });
+      if (describe)
+        Object.assign(w.pre[0]!, {
+          outcome: 'blocked',
+          next: null,
+          reason: 'verify client'
+        });
+      const auth = w.confirm(
+        describe ? { ...w.preview, rehearsal: w.rehearsal() } : w.preview
+      );
+      const first = w.call('begin', w.dispatch(auth));
+      const e = describe
+        ? w.call('rehearse', {
+            ...auth,
+            launcher: 'main',
+            reconciled: true,
+            workers: [],
+            locks: [],
+            charges: []
+          })
+        : first;
+      // Looks like the listed clone. The operator confirmed no visit there.
+      const other = join(w.home, 'other');
+      for (const cwd of [e.path, other])
+        for (const args of [
+          ['init', '-q', cwd],
+          ['-C', cwd, 'commit', '-q', '--allow-empty', '-m', 'seed']
+        ])
+          spawnSync(
+            'git',
+            ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args],
+            { env: w.env }
+          );
+      const t3 = server(w.bin, w.home);
+      t3.root('main');
+      const block = readFileSync(
+        join(ROOT, 'skills/work/supervise-workspace/REFERENCE.md'),
+        'utf8'
+      ).match(
+        /^# workspace-launch:begin\n([\s\S]*?)^# workspace-launch:end$/m
+      )?.[1];
+      assert.ok(block);
+      const script = join(w.home, 'launch.sh');
+      writeFileSync(script, block);
+      const provider = join(w.home, 'implement-issue');
+      copyStandalone('work/implement-issue', provider);
+      const guard = join(provider, 'templates/worker-guard.py');
+      const callers = [
+        join(ROOT, 'skills/work/supervise-workspace/REFERENCE.md'),
+        join(ROOT, 'skills/work/supervise-repo/REFERENCE.md'),
+        join(provider, 'COORDINATION.md')
+      ];
+      const selection = {
+        driver: 'codex',
+        instance: 'codex',
+        model: w.client.model,
+        effort: w.client.effort,
+        billing: w.client.billing,
+        catalog: [w.client.model],
+        signIn: paid ? { ...signIn, login: 'api_key' } : signIn,
+        paid,
+        capability: true,
+        effortSupported: true,
+        task: auth.run,
+        issue: e.task,
+        run: e.task,
+        attempt: e.supervisor,
+        use: e.kind,
+        nested: !describe,
+        readOnly: describe,
+        callers,
+        checkout: e.path,
+        launch: w.home,
+        skill: 'supervise-repo',
+        prompt: 'Read the target instructions first. Then follow the entry.',
+        authorization: {
+          run: auth.run,
+          current: true,
+          issues: [e.task],
+          uses: [e.kind],
+          until: e.deadline
+        }
+      };
+      const launch = (
+        update: object = {},
+        change: object = {},
+        args: string[] = []
+      ) =>
+        spawnSync('sh', ['-e', '--', script, ...args], {
+          cwd: w.home,
+          env: {
+            ...w.env,
+            T3CODE_THREAD_ID: 'main',
+            TITUSKIRCH_SKILLS_UNATTENDED: '1',
+            guard,
+            workspace_ref: callers[0]!,
+            supervisor_ref: callers[1]!,
+            worker_ref: callers[2]!,
+            ticket: JSON.stringify({ ...e, ...change }),
+            selection: JSON.stringify({ ...selection, ...update })
+          },
+          encoding: 'utf8'
+        });
+      const refused = (update: object = {}, change: object = {}) => {
+        const r = launch(update, change);
+        assert.notEqual(r.status, 0, JSON.stringify({ update, change }));
+        assert.equal(r.stdout, '');
+        return r.stderr;
+      };
+      // The operator confirmed the list, whoever opened the coordinating thread.
+      for (const [createdBy, creationSource] of [
+        ['user', 'web'],
+        ['agent', 'mcp'],
+        ['system', 'server']
+      ]) {
+        t3.root('main', { createdBy, creationSource });
+        const r = launch({}, {}, ['--dry-run']);
+        assert.equal(r.status, 0, `${createdBy}: ${r.stderr}`);
+      }
+      if (!paid && !describe) {
+        // It answers for this clone and this visit only.
+        assert.match(refused({ checkout: other }, { path: other }), /Ask once/);
+        const attempt = 'f'.repeat(24);
+        assert.match(refused({ attempt }, { supervisor: attempt }), /Ask once/);
+        const run = join(
+          w.env.XDG_STATE_HOME,
+          'tituskirch-skills/workspaces',
+          auth.run + '.json'
+        );
+        const saved = readFileSync(run, 'utf8');
+        const { intent, ...rest } = JSON.parse(saved);
+        for (const over of [
+          { ...rest, intent, until: 1 },
+          { ...rest, intent: { ...intent, deadline: 1 } }
+        ]) {
+          writeFileSync(run, JSON.stringify(over));
+          assert.match(refused(), /Ask once/);
+        }
+        writeFileSync(run, saved);
+      }
+      if (paid) {
+        refused({ paid: null });
+        refused({ paid: { ...paid, limit: { starts: 99 } } });
+      } else {
+        refused({ signIn: { ...signIn, overrides: ['OPENAI_API_KEY'] } });
+        refused({ paid: approval });
+        refused({ callers: callers.slice(1) });
+        refused({ nested: describe });
+        refused({ checkout: w.home });
+        refused({
+          authorization: { ...selection.authorization, until: null }
+        });
+        refused({}, { launcher: 'other' });
+        refused({}, { actions: ['review'] });
+        if (describe) refused({ readOnly: false });
+        else refused({}, { constraints: ['describe-only'] });
+        refused({}, { limits: { ...e.limits, starts: e.used.starts } });
+      }
+      const operator = (...args: string[]) =>
+        spawnSync('python3', ['-I', guard, ...args], {
+          cwd: e.path,
+          env: w.env,
+          encoding: 'utf8'
+        });
+      const id = JSON.parse(
+        operator('restrict', 'codex', '-', '-', auth.run, '-', '--operator')
+          .stdout
+      ).id;
+      refused();
+      assert.equal(operator('revoke', id, '--operator').status, 0);
+
+      const r = launch();
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(!r.stdout.includes('sensitive-private-note'));
+      const plan = JSON.parse(r.stdout);
+      const reply = t3.start(plan, 'main');
+      const as = (thread: string, args: string[], input = '') =>
+        spawnSync('python3', ['-I', guard, ...args], {
+          cwd: w.home,
+          env: { ...w.env, T3CODE_THREAD_ID: thread },
+          input,
+          encoding: 'utf8'
+        });
+      const bound = as(
+        'main',
+        ['receipt', plan.assignment],
+        JSON.stringify(reply)
+      );
+      assert.equal(bound.status, 0, bound.stderr);
+      const accepted = as(reply.childThreadId, ['accept', plan.assignment]);
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.equal(JSON.parse(accepted.stdout).cwd, e.path);
+      const receipt = {
+        assignment: plan.assignment,
+        task: reply.taskId,
+        run: reply.childRunId,
+        thread: reply.childThreadId
+      };
+      assert.deepEqual(
+        w.call('receipt', {
+          ...auth,
+          receipt,
+          thread: t3.get(reply.childThreadId)
+        }),
+        receipt
+      );
+      if (!describe) {
+        // Its workers inherit the confirmed clone and nothing beside it.
+        const nested = (cwd: string) =>
+          spawnSync('python3', ['-I', guard, 'preflight', '--dry-run'], {
+            cwd,
+            env: {
+              ...w.env,
+              T3CODE_THREAD_ID: reply.childThreadId,
+              TITUSKIRCH_ASSIGNMENT: plan.assignment,
+              TITUSKIRCH_SKILLS_UNATTENDED: '1'
+            },
+            input: JSON.stringify({
+              ...selection,
+              issue: 'github:team/work#1',
+              attempt: 'worker-1',
+              use: 'implement',
+              nested: false,
+              checkout: cwd,
+              authorization: {
+                ...selection.authorization,
+                issues: 'backlog',
+                uses: ['implement']
+              }
+            }),
+            encoding: 'utf8'
+          });
+        const inside = nested(e.path);
+        assert.equal(inside.status, 0, inside.stderr);
+        assert.match(nested(other).stderr, /Ask once/);
+      }
+      w.call('cancel', { ...auth, reason: 'revoked' });
+      const late = launch();
+      assert.match(late.stderr, /Ask once/);
+      assert.equal(late.stdout, '');
+    }
+  );
+
+test('a run begun with the previous version is refused with its remedy and left alone', () => {
+  using w = world();
+  const auth = w.confirm();
+  // Rewrite the stored run the way the previous version saved it.
+  const rewrite = `
+import hashlib, json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data.pop("checksum")
+data.update(v=2)
+text = json.dumps(data, sort_keys=True, separators=(",", ":"))
+data["checksum"] = hashlib.sha256(text.encode()).hexdigest()
+open(path, "w").write(json.dumps(data, sort_keys=True, separators=(",", ":")))
+`;
+  const path = join(
+    w.env.XDG_STATE_HOME,
+    'tituskirch-skills/workspaces',
+    auth.run + '.json'
+  );
+  assert.equal(spawnSync('python3', ['-c', rewrite, path]).status, 0);
+  const before = readFileSync(path, 'utf8');
+  for (const command of ['status', 'cancel', 'finish'])
+    assert.match(
+      w.call(command, { ...auth, reason: 'cancelled' }, false),
+      /previous skill set/
+    );
+  const { token } = w.call('preview', w.preview);
+  assert.match(
+    w.call(
+      'confirm',
+      { ...w.preview, token, operator: true, authority: 'again' },
+      false
+    ),
+    /previous skill set/
+  );
+  assert.equal(readFileSync(path, 'utf8'), before);
+});

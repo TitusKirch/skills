@@ -156,8 +156,8 @@ for (const layout of ['shared', 'standalone']) {
     };
     for (const [helper, version, incompatible] of [
       ['resolve-config', 4, 3],
-      ['work-loop', 3, 2],
-      ['worklock', 3, 2],
+      ['work-loop', 4, 3],
+      ['worklock', 4, 3],
       ['verify-run', 1, 2]
     ] as const) {
       const entry = join(shared ? core : templates, helper + '.sh');

@@ -1,11 +1,13 @@
 skill	implement-issue
 core	resolve-config	4	shared	tituskirch-core
-core	work-loop	3	shared	tituskirch-core
-core	worklock	3	shared	tituskirch-core
+core	work-loop	4	shared	tituskirch-core
+core	worklock	4	shared	tituskirch-core
 core	verify-run	1	shared	tituskirch-core
+file	COORDINATION.md
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/claude-worker-settings.json
+file	templates/fetch-base.sh
 file	templates/lifecycle-preview.jq
 file	templates/resolve-config.sh
 file	templates/verify-run.sh
@@ -60,12 +62,12 @@ candidate	supervise-repo
 candidate	supervise-workspace
 candidate	sync-manifest-links
 candidate	sync-template
-candidate	tituskirch-skills-setup
 candidate	tldr
 candidate	triage-inbox
 candidate	triage-security
 candidate	unslop
 candidate	update-deps
+candidate	update-tituskirch-skills
 candidate	validate-skills
 candidate	verify-behavior
 candidate	write-adr

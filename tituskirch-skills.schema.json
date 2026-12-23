@@ -602,7 +602,7 @@
         "base": {
           "type": "string",
           "minLength": 1,
-          "description": "Integration branch for pull or merge requests. An explicit branch overrides detection."
+          "description": "Integration branch that work starts from and targets. Without it the skills use dev if the remote has that branch, then the remote's default branch."
         },
         "title": {
           "$ref": "#/$defs/titleConvention",
@@ -645,7 +645,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Explicit ordered promotion chain of distinct branch names. The last stage cuts releases and each consecutive pair is a promotion edge. A single stage cuts a direct release. When absent, the chain is inferred on each run from pr.base and the repository default branch, collapsing to the default branch alone when pr.base is absent or equal. An explicit chain is independent of pr.base."
+          "description": "Explicit ordered promotion chain of distinct branch names. The last stage cuts releases and each consecutive pair is a promotion edge. A single stage cuts a direct release. When absent, the chain is inferred on each run from pr.base and the repository default branch, with dev as the base when pr.base is absent and the remote has it, collapsing to the default branch alone when both are equal. An explicit chain is independent of pr.base."
         },
         "timeout": {
           "type": "integer",
@@ -751,7 +751,7 @@
               "triage-security",
               "merge-deps",
               "update-deps",
-              "tituskirch-skills-setup",
+              "update-tituskirch-skills",
               "sync-manifest-links",
               "write-agent-instructions",
               "write-contributing",
@@ -1158,7 +1158,7 @@
             "append": {
               "type": "boolean",
               "default": false,
-              "description": "Allow appending dated agent decisions and open questions. Revalidate the destination. A standing repository grant requires pushed config. For an external issue store, require a revocable operator grant specific to appending there. A pushed refusal wins. Existing text and labels stay untouched. Default off.",
+              "description": "Allow appending dated agent decisions and open questions. Revalidate the destination. A standing repository grant requires pushed config, for committed issue files including pr.base. For an external issue store, require a revocable operator grant specific to appending there. A pushed refusal wins. Existing text and labels stay untouched. Default off.",
               "x-feature": {
                 "id": "refine-append",
                 "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",

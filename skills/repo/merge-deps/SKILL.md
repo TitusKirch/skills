@@ -46,7 +46,7 @@ Stop there. Report state, proof, open steps and owners.
 - Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use only `gh` for GitHub and `glab` for GitLab.
 - **The bot's own config** — `.github/dependabot.yml`, or Renovate's config (`renovate.json`, `.gitlab/renovate.json`, the `renovate` key in `package.json`), for **context only**: which ecosystems exist, their base branches, their groups, their cooldown. It tells you what to _expect_; it is **never** a selection input and never a tier input. No such file → the bot may still be raising requests from a preset or a group-level config; carry on.
 - **Config** — resolve the [committed repo configuration](REFERENCE.md#verify-a-dependency-head) before assessing requests.
-- Report an unset `mergeDeps.merge` once. Also report unset `mergeDeps.zeroMinorIsMajor` for `grouped` or `all`. For each print _"`<key>` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Use defaults without a question or write, including unattended.
+- Report an unset `mergeDeps.merge` once. Also report unset `mergeDeps.zeroMinorIsMajor` for `grouped` or `all`. For each print _"`<key>` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Use defaults without a question or write, including unattended.
 
 ### 2. Select — the dependency bot only
 
@@ -71,7 +71,7 @@ glab mr list --repo "$webUrl" --per-page 100 --output json --author "$bot_login"
 - Labels, titles and branches do not prove bot authorship.
 - Leave other authors' requests untouched and unreported, including other automation.
 
-**Under `maintain-repo`** work only the pass’s branch. List other selected bases as **held — other target**, untouched until standalone assessment. Apply the narrower of the caller’s limit (e.g. "only patch" or "merge nothing") and `mergeDeps.merge`.
+**Under `maintain-repo`** work only the pass’s base. List other selected bases as **held — other target**, untouched until standalone assessment. Apply the narrower of the caller’s limit (e.g. "only patch" or "merge nothing") and `mergeDeps.merge`.
 
 An empty queue still needs [step 5](#5-security-advisories).
 

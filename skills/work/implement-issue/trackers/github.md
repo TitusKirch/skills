@@ -4,7 +4,7 @@ First apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Us
 
 - **Lifecycle** — labels are case-insensitive. Read `gh issue view --repo "$qualified" <n> --json number,state,labels,assignees`. Use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>` for labels and any [lease assignment](../REFERENCE.md#lease-assignee). Preserve unrelated labels and assignees. Read back those fields and check all event pages for intervening assignments. Separate events alone cannot prove a common write on recovery.
 - **Dependencies** — GraphQL `blockedBy` / `parent` (**Dependency ordering** in `REFERENCE.md`).
-- **Mutex** — use the `mutex: <group>` labels from the existing `gh issue list --repo "$qualified" --json …,labels` read (**Parallel-batch mutex**).
+- **Mutex** — use the `mutex: <group>` labels from the existing `gh issue list --repo "$qualified" --json …,labels` read (**Parallel-batch mutex** in `COORDINATION.md`).
 - **Eligible** — `sh "$skill/templates/work-loop.sh" select` (**Selection query**).
 - **PR link** — [check the closing declaration](#closing-declaration) even on non-default bases. GitHub only links and auto-closes through this keyword on the default branch. The issue owns the lifecycle.
 - **Reconcile** — bind timeline candidates per **Binding the pushed artifact**. `closedByPullRequestsReferences` misses non-default bases.

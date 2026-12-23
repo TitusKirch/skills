@@ -1,6 +1,6 @@
 # supervise-repo — Reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v4 -->
 <!-- workspace-visit: 1 -->
 
 Mechanics for the [SKILL.md](SKILL.md) workflow.
@@ -16,7 +16,7 @@ Apply [participation](SKILL.md#1-settle-what-takes-part). Parts default on. Use 
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -43,7 +43,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -53,11 +53,11 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ## Installation freshness
 
-Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry. Pass loaded supervisor and known worker `SKILL.md` paths as `--loaded`. Reuse notices per copy and revision. Report missing evidence or tooling as unknown and continue valid runs.
+Resolve and recheck **Optional** `update-tituskirch-skills` through the registry. Pass loaded supervisor and known worker `SKILL.md` paths as `--loaded`. Reuse notices per copy and revision. Report missing evidence or tooling as unknown and continue valid runs.
 
 ## Private coordination
 
-Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE. Confirm `resolve` and propagate the verified tool and binding across calls and restarts. Apply ordinary tracker rules for config alone. Private preferences never grant launch, publication, trust, merge, closing or release. Check pushed policy separately.
+Follow **Private project store** in `update-tituskirch-skills`'s REFERENCE. Confirm `resolve` and propagate the verified tool and binding across calls and restarts. Apply ordinary tracker rules for config alone. Private preferences never grant launch, publication, trust, merge, closing or release. Check pushed policy separately.
 
 For local with confirmed `issues`, require the responsible queue's private evidence before dispatch or resume. Follow **Private delivery** in `implement-issue`'s local recipe for implementation and review. Keep task identity, decisions and reports private. Exclude held, unadopted and unapproved work from delivery. Recheck approval, completed journal transitions, independent verdict and reconciled head as applicable before acting on handoffs or allowing cleanup. Stop affected actions on any gap.
 
@@ -84,12 +84,12 @@ Only the winner proceeds. On 10 observe, on 11 report owner, age and removal com
 
 In the verified clone run `python3 -I "$skill/templates/visit.py" preflight` with checked bindings, trusted PATH and private JSON stdin. Repeat before launch and on resume. No fetch, project commands, model or writes. Supply fresh permitted observations only.
 
-- Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `trust`, `billing`, `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
+- Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `billing` (sign-in, or an approved route), `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
 - `limits` for `starts` and `seconds`, cumulative `used` for both plus `upkeep` steps, original epoch `deadline` narrowed by the workspace and task `stageUsed` counts under `work.cap`.
 - Match `tracker`. Count all pages of eligible `sources` under queue holds, scope and dependencies. Include enabled `review`, `implement`, `refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report gaps as `"denied"`, `"blocked"`, `"unknown"` or e.g. `{"status":"partial","count":1}`. Keep causes. For upkeep pass the exit code of the schedule check in the verified `maintain-repo` as `schedule` (0 due, 10 empty, else unknown). With exit 0 pass the complete ordered `due` names from `due:`. If another policy narrows the schedule the aggregate status alone is insufficient. Run only a permitted due step, in order, and recheck it before admission.
 - Linear returns `probe` until confirmed. Then use `confirmed:true`, unattended mode and `linear` as `"complete"`, `"incomplete"` with verified access, or `"denied"`. Keep `trackerDenied` on subsequent visits. Never retry denial through a worker.
 
-Require `start` and recheck original authority through the verified parent. `visit` pairs fresh confirmed input `read` with private `entry` binding canonical `path`, permitted `actions`, `repo`, `workspace` run, `supervisor` attempt, `task`, `deadline`, `used`, `limits` and preflight `destination` and `binding` fingerprints.
+Require `start` and recheck original authority through the parent. `visit` pairs fresh confirmed input `read` with private `entry` binding canonical `path`, permitted `actions`, `repo`, `workspace` run, `supervisor` attempt, `task`, `deadline`, `used`, `limits` and preflight `destination` and `binding` fingerprints.
 
 Match the ticket’s `turn` to the fresh action. Charge only its station or upkeep. A denied tracker remains a named blocker even after maintenance. Override refill. Admit one pass (keep groups whole) or one due step per visit. Recheck ceilings before each start. At start exhaustion allow remaining upkeep only, before cutoff. Use stable `task reserve` IDs per step and reconcile before retry. Park questions without prompting. Settle and save remaining work under the original task. Yield after a charged pass with remaining work. On its next turn preflight the same task with `stageUsed` to enforce station caps, including a station exhausted before the total ceiling.
 
@@ -97,23 +97,23 @@ Return checked `python3 -I "$skill/templates/visit.py" result` output beside the
 
 ## Rounds
 
-Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's REFERENCE. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
+Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's COORDINATION. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
 
 Each claim owner integrates its branch. Land real prerequisites first. Keep unrelated work moving in isolated trees even with shared files. Serialize only conflicting integration under existing mutexes and limits. The later owner takes the new base for landing and regenerates before checking the combined candidate.
 
-**Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
+**Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, threads, open assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
-**Delegation.** Require `task-v2` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no Herdr.
+**Delegation.** Require `task-v4` and apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
 
-Privately show the run, whole backlog including additions or fixed list, purposes, billing and limits at startup. Re-read the operator's decision through the proven parent across queues. Children cannot grant or widen it. Recheck billing, restrictions, revocation and expiry each time. Verified included use within scope needs no prompt, even on a provider switch. Require exact approval for API or unknown billing. Bring equivalent gaps across queues to the operator once when attended. Hold only affected work and report the remedy.
+Privately show the run, whole backlog including additions or fixed list, purposes, sign-ins and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck sign-in, restrictions, revocation and expiry each time. Ask only as **Launching a worker** says, once for equivalent gaps across queues. Hold only affected work and report the remedy.
 
-Use `hc_start` per `$worker_run`. Verify parent on readback. Report address, name, assignment and status at start, resume and exit, including retention or cleanup failure. On mismatch pause dispatch without cleanup or duplication.
+Start per **Start, accept, wait, read** there with one attempt ID each. Queue workers need `nested: true`. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. While workers run end the turn. Each completion reconciles first, then refills.
 
 **Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Pause refinement pending a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 
 **Grant in priority order.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly. Reviewers must be fresh, read-only and independent. Escalate persistent or returning blockers immediately.
 
-Preview only with implement’s **Rolling admission**. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
+Preview only with **Rolling admission** in implement’s COORDINATION. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
 
 ```sh
 # coordinate-next:begin
@@ -169,7 +169,7 @@ now=$(date +%s) || exit
 left=$((deadline - now))
 delay=$((wakeAt - now))
 [ "$delay" -le "$left" ] || delay=$left
-[ "$delay" -le 15 ] || delay=15
+[ "$delay" -le 300 ] || delay=300
 got=0
 said=$(sh "$skill/templates/worklock.sh" judge "$lock") || got=$?
 if [ "$got" -eq 10 ] && [ "$delay" -gt 0 ]; then
@@ -188,9 +188,9 @@ printf '%s\n' "$said"
 
 ### The upkeep holds the tree lock
 
-Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in its checkout.
+Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in your own checkout.
 
-- **`0`** → pass the lock's run id. `heartbeat tree "$run" upkeep` before every step. Stop on `12`.
+- **`0`** → `heartbeat tree "$run" upkeep` before every step. Stop on `12`. Keep the run id: the pass works in its own worktree, where a step takes its own `tree` lock.
 - **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
 - **Release after the pass**, before any push.
 
@@ -222,14 +222,14 @@ fi
 
 ## Pushing the upkeep commits
 
-Require explicit push approval and pushed `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended.
+Require explicit push approval and pushed `pr.base`, `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended. A detected base grants no push.
 
-Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
+Take the maintenance branch and its worktree path from the pass's report. The push sends that branch to the base and leaves the local base alone. Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
 
 ```sh
 # upkeep-push:begin
-# deadline in epoch seconds, run from tree lock, branch=work.branch,
-# base=pr.base, made=verified upkeep commits, one per line.
+# deadline in epoch seconds, run from tree lock, branch=work.branch, base=pr.base,
+# upkeep=maintain/<n> as reported, made=its verified commits, one per line.
 lock() { sh "$skill/templates/worklock.sh" "$@"; }
 stay() {
   lock release "push:$base" "$run" >/dev/null 2>&1    # a place an earlier call kept
@@ -237,15 +237,23 @@ stay() {
   exit 1
 }
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
-git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || stay "origin/$base could not be fetched"
+tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") || stay "origin/$base could not be fetched"
+tip=${tip%% *}
+sh "$skill/templates/resolve-config.sh" --revision "$tip" --committed-only |
+  jq -e --arg base "$base" '.pr.base? == $base and .work.branch? == "branch:" + $base' >/dev/null ||
+  stay "origin/$base does not commit pr.base and work.branch for this push"
 own=$(for c in $made; do git rev-parse -q --verify "$c^{commit}"; done)
-ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$base") || stay "$base could not be read"
+ahead=$(git rev-list --topo-order "$tip..refs/heads/$upkeep") || stay "$upkeep could not be read"
 # The newest commit of the pass is the tree its gate passed; what came after it stays local.
 head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
 [ -n "$head" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
-ahead=$(git rev-list "refs/remotes/origin/$base..$head") || stay "$head could not be read"
+ahead=$(git rev-list "$tip..$head") || stay "$head could not be read"
 foreign=$(printf '%s\n' "$ahead" | grep -vxF "$own")
 [ -z "$foreign" ] || stay "not commits of this pass:" $foreign
+# A push also writes the ref its fetch mapping names. Git tells which.
+also=$(git -c "branch.$upkeep.remote=origin" -c "branch.$upkeep.merge=refs/heads/$base" \
+  for-each-ref --format='%(upstream)' "refs/heads/$upkeep") || stay "the fetch mappings could not be read"
+case $also in ''|refs/remotes/*) ;; *) stay "the push would also write $also here, see remote.origin.fetch" ;; esac
 [ "$(date +%s)" -lt "$deadline" ] || stay "push deadline reached"
 got=0
 said=$(lock acquire "push:$base" "$run" upkeep) || got=$?
@@ -261,7 +269,7 @@ echo "pushed $head"
 ```
 
 - **Exit 10** → keep the place behind reviews. Recheck authority and retry on gate release or the next bounded wake. Report any gates overtaken at the four-hour stale window. At deadline release and report local commits.
-- **Exit 1** → keep commits local for the user and report them with reasons. Never rebase, merge or force. Any foreign commit in range blocks the push, including earlier upkeep or local tracker commits.
+- **Exit 1** → keep commits local for the user and report them with reasons. Never rebase, merge or force. Any foreign commit in range blocks the push.
 - On stop release the place with `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
 ## Protected delivery
@@ -366,11 +374,11 @@ printf '%s\n' "$proof" | jq -c '
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
+**1. Read approval** at the `pr.base` tip (`$governing`) that `sh "$skill/templates/fetch-base.sh" origin "$base"` prints. On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
 
 For Linear bind the fresh authorized verdict's full `head` and the verified repository's
 current default branch (`defaultBranch`) and full tip (`defaultTip`). Fetch that ref
-from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
+the same way from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
 merge commit of the same merged PR with that exact head and base, for a squash. Leave
 the issue accepted if the evidence is missing, stale or conflicting. Re-read before writing.
 
@@ -423,9 +431,9 @@ if close_approval; then echo true; else echo false; fi
 # close-approval:end
 ```
 
-**2. Verify landing.** Fetch and check the accepted full SHA `$head`.
+**2. Verify landing.** Fetch the base again and check the accepted full SHA `$head`.
 
-- `git merge-base --is-ancestor "$head" "origin/$base"` exits 0, or
+- `git merge-base --is-ancestor "$head" <the printed commit>` exits 0, or
 - the issue's bound pull request is **merged**, into `pr.base`, with `$head` as its head — a squash leaves no ancestor.
 
 Keep open for an open PR or missing or unreadable base.
@@ -473,8 +481,8 @@ Lead with **TL;DR** totals. Give each qualified issue one station, outcome, reas
 - **Other confirmed outcomes** — handoffs, returns and other proven transitions. Handoff CI stays unknown without exact-head queue evidence.
 - **Awaiting checks** — pending checks for the current head.
 - **Skipped or held** — skips, holds, withholds and deferrals with reasons.
-- **Unresolved** — stale, failed or indeterminate results with the evidence gap and any known worker terminal.
-- **Needs you** — blockers, escalations, decisions, briefs and full proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and `refine-issue` route.
+- **Unresolved** — stale, failed or indeterminate results with the evidence gap and any known worker thread.
+- **Needs you** — blockers, escalations, decisions, briefs and full proposals. Include every held upkeep item, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and `refine-issue` route.
 - **Not run** — omitted parts and reasons. Previews and unavailable queues yield zero completions.
 
 Use tracker transitions and exact revisions for approval-to-confirmed-endpoint timing, including review and merge waits, pending waits and interventions.

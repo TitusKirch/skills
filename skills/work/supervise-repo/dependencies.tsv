@@ -1,9 +1,10 @@
 skill	supervise-repo
 core	resolve-config	4	shared	tituskirch-core
-core	work-loop	3	shared	tituskirch-core
-core	worklock	3	shared	tituskirch-core
+core	work-loop	4	shared	tituskirch-core
+core	worklock	4	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+file	templates/fetch-base.sh
 file	templates/resolve-config.sh
 file	templates/visit.py
 file	templates/work-loop.sh
@@ -13,4 +14,4 @@ optional	implement-issue-queue	implement-issue-queue	sibling
 optional	maintain-repo	maintain-repo	sibling
 optional	refine-issue-queue	refine-issue-queue	sibling
 optional	review-issue-queue	review-issue-queue	sibling
-optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling
+optional	update-tituskirch-skills	update-tituskirch-skills	sibling

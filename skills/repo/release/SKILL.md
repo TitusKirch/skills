@@ -58,7 +58,7 @@ Stop there. Report state, proof, open steps and owners.
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
 - **Branches** — resolve and validate the [promotion chain](REFERENCE.md#promotion-chains). Show the chain and sources. Resolve conflicts before acting. Without human confirmation, hold default-branch merges and releases.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).
-- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
+- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
 
 ### 2. Promote along the chain (config-gated)
 

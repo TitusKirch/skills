@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { Ajv2020, type AnySchema } from 'ajv/dist/2020.js';
 import { ROOT } from './helpers.ts';
+import { documentNames } from '../scripts/skill-dependencies.ts';
 
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 const schema = JSON.parse(
@@ -89,7 +90,7 @@ describe('an installation that is reused', () => {
 describe('a config a skill shows is one the schema accepts', () => {
   const files = ['repo', 'work', 'docs', 'meta'].flatMap((category) =>
     readdirSync(join(ROOT, 'skills', category)).flatMap((skill) =>
-      ['SKILL.md', 'REFERENCE.md']
+      documentNames
         .map((file) => join('skills', category, skill, file))
         .filter((path) => {
           try {
@@ -104,8 +105,8 @@ describe('a config a skill shows is one the schema accepts', () => {
 
   it('finds the examples it is here for', () => {
     assert.ok(
-      configs('skills/work/implement-issue/REFERENCE.md').length > 0,
-      'the work-loop reference shows no whole config any more'
+      configs('skills/work/implement-issue/COORDINATION.md').length > 0,
+      'the launch recipe shows no whole config any more'
     );
   });
 

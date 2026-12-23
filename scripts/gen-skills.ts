@@ -33,7 +33,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
-import { syncDependencies } from './skill-dependencies.ts';
+import { documentNames, syncDependencies } from './skill-dependencies.ts';
 import { exportSharedConfig } from './shared-config-pilot.ts';
 import { exportSharedGuidance } from './shared-guidance.ts';
 import {
@@ -154,7 +154,7 @@ export function paths(root: string): Paths {
     workLoop: join(root, 'scripts', 'work-loop.sh'),
     brand: join(root, 'scripts', 'brand.py'),
     schema: join(root, 'tituskirch-skills.schema.json'),
-    configSkill: join(root, 'skills', 'meta', 'tituskirch-skills-setup'),
+    configSkill: join(root, 'skills', 'meta', 'update-tituskirch-skills'),
     sizes: join(root, 'scripts', 'skill-sizes.json')
   };
 }
@@ -720,7 +720,25 @@ function contracts(p: Paths, read = readText, legacy = false): Contract[] {
     branch: 'ai/42-review-unit-result',
     pr: 'https://github.com/octo/app/pull/43'
   };
+  // A size baseline from before the split has the first part only.
+  const split = (read(p.worklockBlock) as string).includes(
+    '<!-- worklock:coordination -->'
+  );
+  const [lock, coordination] = sections(
+    p.worklockBlock,
+    ['worklock:body', ...(split ? ['worklock:coordination'] : [])],
+    read
+  );
   return [
+    {
+      label: 'worklock',
+      variants: [
+        variant('worklock', lock as string),
+        ...(split
+          ? [variant('worklock-coordination', coordination as string)]
+          : [])
+      ]
+    },
     {
       label: 'authority',
       variants: [
@@ -747,7 +765,6 @@ function contracts(p: Paths, read = readText, legacy = false): Contract[] {
     },
     ...(
       [
-        ['worklock', p.worklockBlock],
         ['journey', p.journeyBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
@@ -831,6 +848,11 @@ function syncContracts(
     { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
     { mention: BRAND_PATH, name: 'brand.py', source: p.brand },
     {
+      mention: 'templates/fetch-base.sh',
+      name: 'fetch-base.sh',
+      source: join(p.root, 'scripts', 'fetch-base.sh')
+    },
+    {
       mention: 'templates/worker-guard.py',
       name: 'worker-guard.py',
       source: join(p.root, 'scripts', 'worker-guard.py')
@@ -850,7 +872,7 @@ function syncContracts(
     const dir = join(p.skills, skill.path);
     const ships = new Set<string>();
 
-    for (const name of ['SKILL.md', 'REFERENCE.md']) {
+    for (const name of documentNames) {
       const file = join(dir, name);
       const original = documents.read(file);
       if (original === undefined) continue;
@@ -940,7 +962,7 @@ function syncContracts(
 
 // The opt-in features a repo is offered. Which config keys count as one is marked in the
 // schema itself — an `x-feature` annotation beside the key — and this projects those marks
-// into the catalogue `tituskirch-skills-setup` ships, so the skill can say what an
+// into the catalogue `update-tituskirch-skills` ships, so the skill can say what an
 // installed version supports without fetching the schema, and a feature exists in exactly
 // one place. The catalogue is versioned by the newest release among its features rather
 // than by the package version: release-please bumps the package without running this
@@ -984,7 +1006,7 @@ function retireRoleTable(
     p.root,
     'docs',
     '8.configure-and-check',
-    '1.tituskirch-skills-setup.md'
+    '1.update-tituskirch-skills.md'
   );
   const doc = documents.read(guide);
   if (doc === undefined) return false;
@@ -1099,7 +1121,7 @@ function syncFeatures(
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, expected);
   }
-  return ['skills/meta/tituskirch-skills-setup/templates/features.json'];
+  return ['skills/meta/update-tituskirch-skills/templates/features.json'];
 }
 
 // The spec recommends a SKILL.md under 5,000 tokens, because it is loaded whole on every
@@ -1112,7 +1134,7 @@ function countMarkdown(
   tags: ReturnType<typeof instructionMirrors>
 ) {
   text = text.replace(/\r\n/g, '\n');
-  if (name === 'SKILL.md' || name === 'REFERENCE.md')
+  if (documentNames.includes(name))
     for (const { open, end } of tags) {
       const at = boundaries(text, open, end, name);
       if (at) text = text.slice(0, at.from) + text.slice(at.to);

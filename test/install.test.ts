@@ -27,6 +27,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { ROOT } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+import { documentNames } from '../scripts/skill-dependencies.ts';
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -90,9 +91,7 @@ function problems(installed: string): string[] {
     for (const nested of nestedSkillMd(dir))
       found.push(`${skill.name}: a second SKILL.md at ${nested}`);
     // What the entry point and its reference send a reader to has to be there.
-    for (const doc of ['SKILL.md', 'REFERENCE.md'].filter((d) =>
-      existsSync(join(dir, d))
-    ))
+    for (const doc of documentNames.filter((d) => existsSync(join(dir, d))))
       for (const target of linked(join(dir, doc)))
         if (!existsSync(join(dir, dirname(doc), target)))
           found.push(
@@ -140,7 +139,7 @@ describe('one inventory for every installation', () => {
 
   test('the installed freshness inspector keeps independent copies without provenance unknown', () => {
     const installed = copied();
-    const setup = join(installed, 'tituskirch-skills-setup');
+    const setup = join(installed, 'update-tituskirch-skills');
     const other = mkdtempSync(join(tmpdir(), 'skills-freshness-copy-'));
     dirs.push(other);
     cpSync(setup, other, { recursive: true });

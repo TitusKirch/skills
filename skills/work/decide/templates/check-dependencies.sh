@@ -74,9 +74,8 @@ provider_file() (
   file=$1/$2
   [ -f "$file" ] && [ -r "$file" ] || exit 1
   if [ -L "$file" ] || [ "$(physical_dir "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real_path "$1/${3:-SKILL.md}") || exit 1
-    file=$(real_path "$file") || exit 1
-    [ "$file" = "${source%/*}/$2" ] || exit 1
+    source=$(real_path "$1/${3:-SKILL.md}") && file=$(real_path "$file") &&
+      [ "$file" = "${source%/*}/$2" ] || exit 1
   fi
   lines "$file"
 )
@@ -100,7 +99,7 @@ manifest() {
       skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "file" && NF == 2 && file($2) ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
-      (($4 == "standalone" && file($5)) || ($4 == "shared" && skill($5))) { print; next }
+      ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
     { exit 1 }
     END { if (!NR) exit 1 }
   ' "$dir/dependencies.tsv" 2>/dev/null
@@ -122,15 +121,14 @@ capability() (
       }
       END { if (count != 1) exit 1 }
     ' "$index") || mismatch "capability index is missing, malformed or ambiguous"
-    case $binding/$key in
-      shared/work-loop|shared/worklock|shared/verify-run)
+    case $key in
+      work-loop|worklock|verify-run)
         [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
           reject 'shared helpers must adjoin the resolver' ;;
     esac
     record file "$key" "$index" "$chain"
   fi
-  file=$(payload "$entry" "${index:+capabilities.tsv}") ||
-    mismatch "capability entry is missing"
+  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
       count++
@@ -141,12 +139,8 @@ capability() (
       }
     }
     END { if (count != 1) exit 1 }
-  ' "$file" 2>/dev/null) ||
-    mismatch "version evidence is missing or malformed"
-  case " $versions " in
-    *" $version "*) ;;
-    *) mismatch "observed $versions" ;;
-  esac
+  ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
+  case " $versions " in *" $version "*) ;; *) mismatch "observed $versions" ;; esac
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
   case $key/$version in
     resolve-config/[34])
@@ -167,8 +161,7 @@ same_entries() (
 )
 
 provider() (
-  chain=$2
-  found=
+  chain=$2 found=
   while IFS= read -r root; do
     [ -n "$root" ] || continue
     candidate=$root/$1
@@ -176,8 +169,7 @@ provider() (
     dir=$(physical_dir "$candidate") || reject 'incomplete installation'
     : "${found:=$dir}"
     [ "$found" = "$dir" ] && continue
-    same_entries "$found" "$dir" && same_entries "$dir" "$found" ||
-      reject 'ambiguous installation'
+    same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
   done << EOF
 $scopes
 EOF
@@ -186,15 +178,12 @@ EOF
 )
 
 visit() (
-  dir=$1
-  expected=$2
-  chain=$3
+  dir=$1 expected=$2 chain=$3
   [ -n "$dir" ] || dir=$(provider "$expected" "$chain") || exit
   case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
   skill_entry "$expected"
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
-  # Pilot reads the core directly.
   entries=$(lines "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
     $4 == "standalone" { bundled[$2] = $5 }
@@ -235,19 +224,16 @@ EOF
       core/*)
         case $key in
           resolve-config) current=4; need_resolver= ;;
-          work-loop | worklock) current=3 ;;
+          work-loop | worklock) current=4 ;;
           verify-run) current=1 ;;
           *) full || continue; current=$version ;;
         esac
         full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
           incompatible 'bundled capability binding'
-        capability "$chain" || exit
-        ;;
+        capability "$chain" || exit ;;
       file/)
-        file=$(payload "$key") ||
-          reject "incomplete installation, $key is missing"
-        record file "$expected" "$file" "$chain"
-        ;;
+        file=$(payload "$key") || reject "incomplete installation, $key is missing"
+        record file "$expected" "$file" "$chain" ;;
       required/) visit '' "$key" "$chain -> $key" "$4$expected|" || exit ;;
     esac
   done << EOF
@@ -294,9 +280,9 @@ EOF
   fail "$name" 'optional binding is undeclared'
 )
 
-dir=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
+dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 runtime=current
-name=$(entry_name) || fail 'consumer' 'SKILL.md is missing or malformed'
+name=$(entry_name) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 extra=
@@ -304,10 +290,12 @@ extra=
 required=$plan
 normalize_plan() {
   lines "$@" | awk -F '\t' -v mode="$runtime" '
-  ($1=="skill" && $2~/^(implement|review|refine)-issue-queue$/) ||
+  ($1=="skill" && $2~/-issue-queue$/) ||
   ($1=="file" && ($3~/\/worker-guard\.py$/ ||
-    ($3~/\/REFERENCE\.md$/ && $2~/^((implement|review|refine)-issue|supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
-    marker = $3~/\.py$/ ? "# worker-preflight: task-v2" : "<!-- worker-preflight: task-v2 -->"
+    ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
+    marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
+    # Units moved it to COORDINATION.md.
+    moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
     current=0
     while ((ok=getline line < $3)>0) {
       sub(/\r$/, "", line)
@@ -315,13 +303,12 @@ normalize_plan() {
       if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
     }
     close($3)
-    if (ok<0 || (!current && mode=="current") || (launch && current!=protocol)) {
+    if (ok<0 || (moved ? current : (!current && mode=="current") || (launch && current!=protocol))) {
       rejected=1
       print $5 ": incompatible worker guard"
       exit 1
     }
-    launch=1
-    protocol=current
+    if (!moved) { launch=1; protocol=current }
   }
   $1 == "shared" {
     if ($2 in provider && provider[$2] != $3) {

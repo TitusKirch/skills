@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { herdr, install, names, snapshot } from './fixtures/workspace-mixed.ts';
+import {
+  install,
+  names,
+  snapshot,
+  threads
+} from './fixtures/workspace-mixed.ts';
 import { limits, used, world } from './fixtures/workspace.ts';
 
-// Case 4 needs the installed supervisor's trust result and a lost Herdr receipt.
-test('five missing trust proofs leave one synthetic turn before the next operator message', () => {
+// Case 4 needs the installed supervisor's client check and a lost T3 receipt.
+test('five missing client proofs leave one synthetic turn before the next operator message', () => {
   using w = world([...names]);
   const repo = install(w),
-    hc = herdr(w),
+    t3 = threads(),
     before = snapshot(w);
   const read = (name: (typeof names)[number], billing: boolean) =>
     repo(name, false).visit('preflight', {
@@ -18,8 +23,7 @@ test('five missing trust proofs leave one synthetic turn before the next operato
       used,
       deadline: w.preview.until,
       proof: {
-        client: true,
-        trust: false,
+        client: false,
         permissions: true,
         billing,
         dependencies: true,
@@ -36,11 +40,11 @@ test('five missing trust proofs leave one synthetic turn before the next operato
   const { call } = w;
   const proposal = call('preview', plan);
   assert.deepEqual(proposal.gaps, {
-    'verify trust': choices.map((c) => c.pre.repo),
+    'verify client': choices.map((c) => c.pre.repo),
     'verify billing': [choices[0]!.pre.repo]
   });
-  assert.equal(hc.starts.length, 0);
-  const grant = { authority: 'visits and one rehearsal', core: plan.core };
+  assert.equal(t3.starts.length, 0);
+  const grant = { authority: 'visits and one rehearsal', t3: plan.t3 };
   const auth = {
     ...grant,
     ...call('confirm', {
@@ -65,7 +69,7 @@ test('five missing trust proofs leave one synthetic turn before the next operato
     workers: [],
     charges: []
   };
-  const start = { ...clean, launcher: 't1', trust: true };
+  const start = { ...clean, launcher: 'main' };
   for (const { pre } of choices) {
     assert.equal(call('status', auth).next, 'visit');
     const hold = call('begin', {
@@ -81,25 +85,23 @@ test('five missing trust proofs leave one synthetic turn before the next operato
   const { supervisor } = call('rehearse', start);
   const entry = call('entry', { ...auth, supervisor });
   assert.deepEqual(entry.actions, ['describe']);
-  const receipt = hc.start(entry);
+  const receipt = t3.start(entry);
   // Interrupt before saving the receipt. Recovery observes the existing start.
   assert.equal(call('status', auth).next, 'reconcile');
   call('rehearse', start, false);
-  const live = hc.get(receipt.address);
-  call('receipt', { ...auth, receipt, terminal: live });
-  const terminal = hc.observe(receipt.address, {
-    ...live,
-    state: 'finished',
-    finished_ms: live.created_ms + 100
-  });
+  call('receipt', { ...auth, receipt, thread: t3.get(receipt.thread) });
+  const ended = t3.finish(receipt.thread);
   call('settle', {
     ...clean,
-    terminal,
+    ...ended,
     supervisor,
-    result: { evidence: 'private synthetic trace' }
+    result: {
+      assignment: receipt.assignment,
+      evidence: 'private synthetic trace'
+    }
   });
   assert.equal(call('status', auth).next, null);
-  // Trust stays first in both real replies. Only the billing gap clears.
+  // The client stays first in both real replies. Only the billing gap clears.
   const pre = read(names[0], true);
   const update = {
     ...clean,
@@ -110,16 +112,16 @@ test('five missing trust proofs leave one synthetic turn before the next operato
   };
   const partial = call('recheck', update);
   assert.equal(partial.outcome, 'blocked');
-  assert.deepEqual(partial.pre.blockers, ['verify trust']);
+  assert.deepEqual(partial.pre.blockers, ['verify client']);
   assert.ok(partial.pre.evidence.includes('billing'));
   call('recheck', { ...update, change: 'same observations' }, false);
   assert.equal(call('status', auth).next, null);
   const report = call('finish', clean);
-  assert.deepEqual(report.repositories[0].pre.blockers, ['verify trust']);
+  assert.deepEqual(report.repositories[0].pre.blockers, ['verify client']);
   assert.equal(report.rehearsal.outcome, 'simulated');
   assert.equal(report.totals.blocked, 5);
   assert.deepEqual(
-    hc.starts.map((e) => e.path),
+    t3.starts.map((e) => e.path),
     [rehearsal.path]
   );
   assert.deepEqual(snapshot(w), before);

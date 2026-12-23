@@ -17,6 +17,7 @@ import {
 } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 import { exportSharedGuidance } from '../scripts/shared-guidance.ts';
+import { documentNames } from '../scripts/skill-dependencies.ts';
 
 const sharedEntry = readFileSync(
   join(ROOT, 'scripts/shared-helper-entry.sh'),
@@ -99,7 +100,7 @@ test('only the README skills and setup carry the docs URL contract', () => {
   assert.deepEqual(skillsWithTag('<skills-docs-url>').sort(), [
     'docs/compact-readme',
     'docs/write-readme',
-    'meta/tituskirch-skills-setup'
+    'meta/update-tituskirch-skills'
   ]);
 });
 
@@ -135,6 +136,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
     verify: withVerifyBase,
     'verify-isolated': withVerifyIsolated,
     worklock: skillsWithTag('<skills-worklock>'),
+    'worklock-coordination': skillsWithTag('<skills-worklock-coordination>'),
     plan: withPlanBlock,
     tldr: withTldrBlock,
     forge: withForgeBlock,
@@ -158,7 +160,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
       )
     ].map((match) => match[1]);
     assert.deepEqual(sections.sort(), applicable.toSorted(), path);
-    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+    for (const file of documentNames) {
       const before = documents.get(join(source.skills, path, file));
       if (before === undefined) continue;
       const after = readFileSync(join(target, file), 'utf8');
@@ -188,7 +190,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
   for (const { path, name } of catalog) {
     const target = join(output, name);
     if (!existsSync(target)) continue;
-    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+    for (const file of documentNames) {
       const before = documents.get(join(source.skills, path, file));
       if (before === undefined) continue;
       const after = readFileSync(join(target, file), 'utf8');
@@ -295,7 +297,7 @@ const PLAN_CARRIERS = [
   'docs/write-contributing',
   'docs/write-docs',
   'docs/write-readme',
-  'meta/tituskirch-skills-setup',
+  'meta/update-tituskirch-skills',
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
@@ -409,7 +411,7 @@ const TLDR_CARRIERS = [
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
  * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
- * `tituskirch-skills-setup` emits them for the features an unattended run may not decide;
+ * `update-tituskirch-skills` emits them for the features an unattended run may not decide;
  * `implement-issue` and `review-issue` emit them as the open questions of their unit result.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
@@ -417,7 +419,7 @@ const TLDR_CARRIERS = [
  * promising a format it no longer defines.
  */
 const DECISION_CARRIERS = [
-  'meta/tituskirch-skills-setup',
+  'meta/update-tituskirch-skills',
   'work/decide',
   'work/refine-issue',
   'work/implement-issue',
@@ -929,7 +931,7 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own project metadata — no third-party text"
   },
-  'meta/tituskirch-skills-setup': {
+  'meta/update-tituskirch-skills': {
     tier: 'none',
     reason: "the repo's own config and signals — no third-party text"
   },
@@ -1306,6 +1308,7 @@ describe('a skill that cannot run alone names its worker instead of mirroring', 
       for (const tag of [
         '<skills-config>',
         '<skills-worklock>',
+        '<skills-worklock-coordination>',
         '<skills-forge>'
       ]) {
         assert.ok(
@@ -1495,7 +1498,7 @@ describe('a unit result is one shape, not one per unit', () => {
 
 test('the requested outcome block ships with exactly the skills that own or hand off an outcome', () => {
   assert.deepEqual(skillsWithTag('<skills-outcome>').sort(), [
-    'meta/tituskirch-skills-setup',
+    'meta/update-tituskirch-skills',
     'repo/address-review',
     'repo/atomic-commit',
     'repo/maintain-repo',

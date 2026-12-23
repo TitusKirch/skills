@@ -13,7 +13,7 @@ Its open questions are decision records, so every carrier also carries the
 
 ## Unit result
 
-**End every controlled exit** (handoff, verdict, stop, skip or preview) with one `Unit result` heading and one fenced `json` object. Put it last, after the report and any `Decision records` section. A crash emits nothing.
+**Only delegated or explicitly requested runs print this**, on every controlled exit (handoff, verdict, stop, skip or preview). Delegated means another agent started the run with an assignment, attended or not. If unclear, print it. Use one `Unit result` heading and one fenced `json` object, last after the report and any `Decision records`. A crash emits nothing.
 
 ```json
 {
@@ -31,18 +31,17 @@ Its open questions are decision records, so every carrier also carries the
 }
 ```
 
-Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
+Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. A delegated worker adds `assignment` with its assignment ID, here and in every other step or consensus result. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
-- Give the [outcome](#outcomes), [recorded](#recorded) state, [pendingWrite](#pending-write) reference and open [questions](#open-questions).
 - `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
 - `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
 - `round` counts review entries after transition. Count `awaitingReview` label additions, `## AI review — round N` headings on committed `local`, or artifact `changes-requested` verdicts with the label off. Use `null` if unreadable. For `refine`, `branch`, `pr`, `head` and `round` are all `null`.
 
 Version 1 alone uses `reviewRequested`, `ready`, `needsHuman` and `done` for version 2's `awaitingReview`, `approved`, `escalated` and `accepted` respectively. Interpret values only under their stated version.
 
-**Private local issues** follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE when `resolve.issues` is confirmed. Use `local:<number>` within the verified binding. Keep results, decisions, reports and updates in authorized private channels. Record feedback on the private issue only, regardless of routing defaults. Publishing feedback needs separate explicit operator approval. Use completed journal transitions and readback instead of tracker commits or public comments. Count journaled `awaitingReview` entries for `round` and actual journaled review appends for verdict numbering. Hold on missing proof. Never return changed private text to `approved` without fresh approval.
+**Private local issues** follow **Private project store** in `update-tituskirch-skills`'s REFERENCE when `resolve.issues` is confirmed. Use `local:<number>` within the verified binding. Keep results, decisions, reports and updates in authorized private channels. Record feedback on the private issue only, regardless of routing defaults. Publishing feedback needs separate explicit operator approval. Use completed journal transitions and readback instead of tracker commits or public comments. Count journaled `awaitingReview` entries for `round` and actual journaled review appends for verdict numbering. Hold on missing proof. Never return changed private text to `approved` without fresh approval.
 
 ### Outcomes
 
@@ -54,16 +53,14 @@ Report a handoff or verdict by its config key only after writing and reading bac
 
 A lease or its return is never an outcome. On restoring the opening state report `skipped`, `gateUnavailable` or `error`, except for the changed brief return above.
 
-| `outcome`         | Station             | Meaning                                                                                  |
-| :---------------- | :------------------ | :--------------------------------------------------------------------------------------- |
-| `preview`         | Any                 | Plan only or nothing requested. No writes.                                               |
-| `skipped`         | Any                 | Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease. |
-| `gateUnavailable` | Implement or review | Required checks could not run. No push or judgment. Returned any lease.                  |
-| `error`           | Any                 | Failed before handoff or verdict. Read tracker afresh.                                   |
-| `recommendReady`  | Refine              | All decisions closed. Recommend approval of a named revision only.                       |
-| `awaitingAnswers` | Refine              | Open `questions` hold the issue.                                                         |
-| `awaitingWrite`   | Refine              | No questions. Proposed text unwritten, no revision to approve.                           |
-| `notWorthWorking` | Refine              | Solved or duplicate. Name what covers it.                                                |
+- `preview` (any) — Plan only or nothing requested. No writes.
+- `skipped` (any) — Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease.
+- `gateUnavailable` (implement or review) — Required checks could not run. No push or judgment. Returned any lease.
+- `error` (any) — Failed before handoff or verdict. Read tracker afresh.
+- `recommendReady` (refine) — All decisions closed. Recommend approval of a named revision only.
+- `awaitingAnswers` (refine) — Open `questions` hold the issue.
+- `awaitingWrite` (refine) — No questions. Proposed text unwritten, no revision to approve.
+- `notWorthWorking` (refine) — Solved or duplicate. Name what covers it.
 
 Use `error` for config failure (including migration hold), failed required reads, writes or readbacks, including hint-routing intake and writes before `accepted`. Tracker state remains unknown until read.
 
@@ -99,6 +96,6 @@ Preserve tracker history, launch and exit IDs, final reports and verdict, PR or 
 
 <!-- result:review -->
 
-**End every controlled exit with exactly one version 2 result**, including previews, skips and
-failures. Put it under a `Unit result` heading in the final fenced `json` block of the output.
-Emit every key in the shape below. A crash emits nothing.
+**If delegated, explicitly asked or unsure, end every controlled exit with one version 2 result**,
+including previews, skips and failures. Put it under a `Unit result` heading in the final fenced
+`json` block. Emit every key below. A crash emits nothing.

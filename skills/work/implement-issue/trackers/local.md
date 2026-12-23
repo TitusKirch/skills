@@ -1,6 +1,6 @@
 # Tracker — local (files)
 
-For `local` (`work.tracker`, then `issue.tracker`), follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE when external storage is possible. Only use its trusted matching tool (`python3 -I "$TITUSKIRCH_PROJECT_TOOL" COMMAND`, private JSON stdin). Check `status` and require successful `resolve` before normal operations. On interrupted writes follow setup recovery first. A confirmed `issues` path selects [private delivery](#private-delivery). Otherwise use [committed files](#which-tree-is-the-tracker) only after ruling out unresolved choices, external paths and external config selecting local without a bound store. Hold on error, unsafe paths or conflicting directories. Never create a fallback.
+For `local` (`work.tracker`, then `issue.tracker`), follow **Private project store** in `update-tituskirch-skills`'s REFERENCE when external storage is possible. Only use its trusted matching tool (`python3 -I "$TITUSKIRCH_PROJECT_TOOL" COMMAND`, private JSON stdin). Check `status` and require successful `resolve` before normal operations. On interrupted writes follow setup recovery first. A confirmed `issues` path selects [private delivery](#private-delivery). Otherwise use [committed files](#which-tree-is-the-tracker) only after ruling out unresolved choices, external paths and external config selecting local without a bound store. Hold on error, unsafe paths or conflicting directories. Never create a fallback.
 
 ## Private delivery
 
@@ -54,10 +54,10 @@ Write transitions only on `pr.base`, under the [store lock](#writing-a-transitio
 
 ```sh
 # Assert before every store write. $main is the tracker's tree, resolved above;
-# $resolved is the config from the resolver. pr.base falls back to the repo's
-# default branch, exactly as the branch base does everywhere else.
+# $resolved is the config from the resolver. pr.base falls back to a published dev,
+# then the default branch, as the branch base does everywhere else.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-[ -n "$base" ] || base=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+[ -n "$base" ] || base=$({ git -C "$main" rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git -C "$main" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||')
 [ -n "$base" ] || { echo "cannot resolve pr.base — refusing to write the store" >&2; exit 1; }
 
 head=$(git -C "$main" rev-parse --abbrev-ref HEAD)

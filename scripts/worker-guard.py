@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-# worker-preflight: task-v2
+# worker-preflight: task-v4
 # workspace-visit: 1
-"""Clone restrictions. Never grants permission."""
+"""Clone restrictions and one-time worker assignments. Never grants permission."""
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 import re
 import secrets
+import shlex
 import stat
 import subprocess
 import sys
@@ -16,6 +18,13 @@ import time
 FIELDS = ("provider", "model", "issue", "run")
 STORE = "tituskirch-worker-guard"
 FILE = "rules.json"
+DRIVERS = {"codex": ("codex", "reasoningEffort"), "claudeAgent": ("claude", "effort")}
+ROLES = {"implement": "implementation", "review": "review", "design": "design"}
+PROJECT = ("state", "binding", "tool")
+FREE = ("subscription", "local")
+SIGN_IN = {"claude": ("claude.ai", "Claude"), "codex": ("chatgpt", "ChatGPT")}
+UNSEEN = ("%s uses your %s sign-in. I cannot see whether paid credits are enabled there. If they are, work beyond "
+          "the included limit can cost money. Turn them off or set a limit in the account to rule that out.")
 
 
 def midnight(now):
@@ -23,8 +32,10 @@ def midnight(now):
     return int(dt.datetime.combine(tomorrow, dt.time()).timestamp())
 
 
-def require(ok):
+def require(ok, why=None):
     if not ok:
+        if why:
+            sys.exit("Hold: " + why + ".")
         raise ValueError()
 
 
@@ -43,18 +54,22 @@ def check_tokens(values):
     require(values[0] in ("-", "codex", "claude") and values[:2] != ["-", "-"])
 
 
-def load_rules(folder):
-    try:
-        f = os.open(FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
-    except FileNotFoundError:
-        # A dangling link is not absence.
-        require(FILE not in os.listdir(folder))
-        return []
+def load(folder, name):
+    f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     with os.fdopen(f, encoding="utf-8") as src:
         s = os.fstat(f)
         require(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and
                 s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o600)
-        data = json.load(src, object_pairs_hook=distinct)
+        return json.load(src, object_pairs_hook=distinct)
+
+
+def load_rules(folder):
+    try:
+        data = load(folder, FILE)
+    except FileNotFoundError:
+        # A dangling link is not absence.
+        require(FILE not in os.listdir(folder))
+        return []
     require(set(data) == {"v", "rules"} and type(data["v"]) is int and data["v"] == 1)
     rules = data["rules"]
     require(isinstance(rules, list))
@@ -70,40 +85,48 @@ def load_rules(folder):
     return rules
 
 
-def save(folder, rules):
-    tmp = ".rules-" + secrets.token_hex(12)
+def save(folder, data, name=FILE):
+    tmp = ".new-" + secrets.token_hex(12)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump({"v": 1, "rules": rules}, out)
+        json.dump(data, out)
         out.flush()
         os.fsync(fd)
-    os.replace(tmp, FILE, src_dir_fd=folder, dst_dir_fd=folder)
+    os.replace(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
     os.fsync(folder)
 
 
 def apply(common, folder, cmd, args):
-    runs, until = (), None
+    runs, until, catalog, plan = (), None, None, None
     if cmd == "preflight":
-        cmd = "check"
-        args, runs, until = preflight(args)
+        require(args in ([], ["--dry-run"]))
+        plan = preflight(common)
+        cmd, runs, until, catalog = "check", (plan["task"], plan["attempt"]), plan["until"], plan["catalog"]
+        dry, args = args, [plan[k] for k in FIELDS]
     if cmd == "check":
         # Legacy callers skip preflight.
         for path in {__file__, os.path.realpath(__file__)}:
-            check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "REFERENCE.md"))
+            check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "COORDINATION.md"))
     fcntl.flock(folder, fcntl.LOCK_EX)
     now = int(time.time())
     rules = [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]
     if cmd == "status" and not args:
-        return {"common": common, "rules": rules}
+        return {"common": common, "rules": rules, "assignments": outstanding(common)}
     if cmd == "check":
         check_tokens(args)
         require("-" not in args[:2])
         require(until is None or (type(until) is int and now < until))
         for r in rules:
-            if r["run"] in ("-", args[3], *runs) and all(
-                    r[k] in ("-", v) for k, v in zip(FIELDS, args[:3])):
-                sys.exit("Hold: operator restriction applies. Inspect private status.")
-        return {"restricted": False}
+            if r["run"] not in ("-", args[3], *runs) or any(
+                    r[k] not in ("-", v) for k, v in zip(FIELDS, args) if k in ("provider", "issue")):
+                continue
+            require(r["model"] not in ("-", args[1]),
+                    "operator restriction applies. Inspect private status")
+            # A selector from before T3 could name this very model.
+            require(catalog is None or r["model"] in catalog,
+                    "a restriction names a model this provider does not list. The operator must record "
+                    "it again with its provider and T3 model ID, then revoke " + r["id"])
+        return {"restricted": False} if plan is None else assign(plan, dry)
     require(args and args.pop() == "--operator")
     if cmd == "restrict":
         expiry = args.pop()
@@ -111,23 +134,18 @@ def apply(common, folder, cmd, args):
         require(end is None or end > now)
         check_tokens(args)
         rule = dict(zip(FIELDS, args), id=secrets.token_hex(12), until=end)
-        save(folder, rules + [rule])
+        save(folder, {"v": 1, "rules": rules + [rule]})
         return rule
     require(cmd == "revoke" and len(args) == 1)
     kept = [r for r in rules if r["id"] != args[0]]
     require(len(kept) == len(rules) - 1)
-    save(folder, kept)
+    save(folder, {"v": 1, "rules": kept})
     return {"revoked": args[0]}
 
 
-def project_env(p):
-    fields = ("state", "binding", "tool")
-    names = ["TITUSKIRCH_PROJECT_" + k.upper() for k in fields]
-    if "project" not in p and not any(k in os.environ for k in names):
-        return []
-    values = [os.environ[k] for k in names]
-    require(p["project"] == dict(zip(fields, values)))
-    state, binding, tool = values
+def project_env(values):
+    require(type(values) is dict and set(values) == set(PROJECT))
+    state, binding, tool = (values[k] for k in PROJECT)
     require(re.fullmatch("[0-9a-f]{32}", binding) and tool.endswith("/templates/project-store.py"))
     # Both ends verify the installed helper and resolve the binding independently.
     owners = (0, os.geteuid())
@@ -143,7 +161,7 @@ def project_env(p):
     t = os.lstat(tool)
     require(stat.S_ISREG(t.st_mode) and t.st_nlink == 1 and t.st_uid in owners and
             not t.st_mode & 0o022 and t.st_mode & 0o400 and os.access(tool, os.R_OK))
-    return [k + "=" + v for k, v in zip(names, values)]
+    return {"TITUSKIRCH_PROJECT_" + k.upper(): values[k] for k in PROJECT}
 
 
 def covers(scope, value):
@@ -155,58 +173,440 @@ def check_recipe(path):
     with open(path, "rb") as src:
         prefixes = (b"<!-- worker-preflight:", b"# worker-preflight:")
         marker = next((s for s in src if s.startswith(prefixes)), b"")
-        if marker.rstrip(b"\r\n") != b"<!-- worker-preflight: task-v2 -->":
+        if marker.rstrip(b"\r\n") != b"<!-- worker-preflight: task-v4 -->":
             sys.exit("Hold: incompatible worker recipe.")
 
 
-def preflight(args):
+def output(*argv, **kw):
+    return subprocess.run(argv, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, timeout=60, **kw).stdout.removesuffix("\n")
+
+
+def git(cwd, *args):
+    return output("git", "-C", cwd, *args)
+
+
+def common_dir(cwd):
+    return git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+
+
+def thread(key):
+    require(token(key), "no T3 Code thread. Start the task in T3 Code")
+    try:
+        t = json.loads(output("t3", "thread", "show", key, "--json", "--messages", "1"))["thread"]
+    except (OSError, ValueError, LookupError, subprocess.SubprocessError):
+        sys.exit("Hold: T3 Code cannot show this thread.")
+    require(t["threadId"] == key and token(t["activeRunId"]) and token(t["runtimeMode"]),
+            "T3 Code shows no active run for this thread")
+    return t
+
+
+def project_check(cwd, project, mode):
+    """Resolve the private binding through this installation and compare it."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TITUSKIRCH_PROJECT_")}
+    if project:
+        env.update(project_env(project))
+    resolver = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolve-config.sh")
+    if "TITUSKIRCH_RUNTIME_BINDINGS" not in env:
+        try:
+            env["TITUSKIRCH_RUNTIME_BINDINGS"] = output("sh", resolver, "--bind", cwd=cwd, env=env)
+        except subprocess.CalledProcessError:
+            pass  # A standalone resolver has nothing to bind. A broken shared one fails below.
+    found = [json.loads(output("sh", resolver, "--project", cwd=cwd, env=env))]
+    if not project:
+        require(found == [{"mode": "ordinary"}], "the private project binding is missing")
+        return
+    found.append(json.loads(output("python3", "-I", project["tool"], "resolve", cwd=cwd, env=env,
+                                   input='{"worker":true}')))
+    require(mode in ("external", "ordinary") and all(
+        (f.get("mode"), f.get("state"), f.get("id")) == (mode, project["state"], project["binding"])
+        for f in found), "the private project binding differs")
+
+
+def tree(cwd):
+    """HEAD plus state and content of every path that differs from it."""
+    dirty = {}
+    for row in git(cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0"):
+        if row:
+            path = os.path.join(cwd, row[3:])
+            digest = hashlib.sha256(subprocess.check_output(
+                ["git", "-C", cwd, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", row[3:]]))
+            if os.path.islink(path):
+                digest.update(os.fsencode(os.readlink(path)))
+            elif os.path.isfile(path):
+                digest.update(b"%o" % os.lstat(path).st_mode)
+                with open(path, "rb") as src:
+                    for block in iter(lambda: src.read(1 << 20), b""):
+                        digest.update(block)
+            dirty[row[3:]] = row[:2] + digest.hexdigest()
+    return {"head": git(cwd, "rev-parse", "HEAD"), "dirty": dirty}
+
+
+def place(cwd, common):
+    """Physical identity. A path alone also fits a replacement."""
+    return [[s.st_dev, s.st_ino] for s in map(os.stat, filter(None, (cwd, common)))]
+
+
+def settled_place(a):
+    cwd, common = a["cwd"], None if a["scratch"] else a["common"]
+    require(os.path.realpath(cwd) == cwd and os.path.isdir(cwd) and
+            place(cwd, common) == a["place"] and (not common or common_dir(cwd) == common), "the checkout moved")
+    contained(cwd, a["scratch"])
+
+
+def billed(p, provider, own):
+    """The route this start takes. An approval may also only be carried for nested workers."""
+    s, paid, route = p["signIn"], p["paid"], p["billing"]
+    require(set(s) == {"login", "account", "overrides", "overage"} and token(s["login"]) and token(s["account"]) and
+            isinstance(s["overrides"], list) and s["overage"] in ("on", "unseen"))
+    if route in FREE:
+        require(not s["overrides"] and s["login"] == (route if route == "local" else SIGN_IN[provider][0]),
+                "this is no plain subscription sign-in. Treat it as api or unknown")
+        route = "overage" if s["overage"] == "on" else route
+    require(route in (*FREE, "overage", "api", "unknown"))
+    if paid is not None:
+        limit = paid["limit"]
+        require(set(paid) == {"id", "provider", "instance", "account", "billing", "uses", "limit", "message"} and
+                all(token(paid[k]) for k in set(paid) - {"uses", "limit"}) and covers(paid["uses"], paid["uses"][0]) and
+                (limit in ("provider", "none") or
+                 set(limit) == {"starts"} and type(limit["starts"]) is int and limit["starts"] > 0))
+    require(own is None or paid in (None, own["paid"]), "a worker cannot add or change an approval")
+    require(route in FREE or paid and covers(paid["uses"], p["use"]) and
+            [paid[k] for k in ("provider", "instance", "account", "billing")] ==
+            [provider, p["instance"], s["account"], route],
+            "this route can cost money. The operator must approve this account, use and limit once for the run")
+    return route
+
+
+def confirmed(p):
+    """Whether a confirmed workspace run names this very start right now."""
+    if not re.fullmatch("[0-9a-f]{24}", p["task"]):
+        return False
+    try:
+        r = load(os.open(os.path.join(state(), "tituskirch-skills/workspaces"), os.O_DIRECTORY | os.O_NOFOLLOW),
+                 p["task"] + ".json")
+    except FileNotFoundError:
+        return False
+    e = r["intent"]
+    return r["v"] == 3 and not r.get("ended") and e is not None and time.time() < min(r["until"], e["deadline"]) and (
+        [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
+        [p["attempt"], p["use"], p["checkout"], os.getenv("T3CODE_THREAD_ID")])
+
+
+def set_up(p, common, me, own):
+    """The operator's own act that opened this clone to the run."""
+    setup = p.get("setup")
+    if setup is not None and setup == dict(run=p["task"], clone=common, message=setup["message"]) and token(
+            setup["message"]):
+        return True
+    home = None
+    if own:
+        home = own["common"]
+    elif me["createdBy"] == "user" and me["creationSource"] in ("web", "mobile"):
+        try:
+            home = common_dir(p["launch"])
+        except subprocess.CalledProcessError:
+            pass
+    return home == common or confirmed(p)
+
+
+def preflight(common):
     # Private proof from coordinator.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
     callers = p["callers"]
     require(type(callers) is list and callers)
     for path in callers:
         check_recipe(path)
-    task, issue, run, attempt, cwd, hc, use, *argv = args
+    task, issue, run, attempt, use = (p[k] for k in ("task", "issue", "run", "attempt", "use"))
     require(attempt not in (task, run))
     require(all(token(s) and s != "-" for s in (task, issue, run, attempt, use)))
     a = p["authorization"]
     require(set(a) == {"run", "issues", "uses", "current", "until"})
-    require(a["current"] is True and a["run"] == task and p["use"] == use)
+    require(a["current"] is True and a["run"] == task)
     require(a["issues"] == "backlog" or covers(a["issues"], issue))
     require(covers(a["uses"], use))
-    provider, model, effort = p["provider"], p["model"], p["effort"]
-    require(token(effort))
-    require(p["hc"] == hc and p["checkout"] == cwd and os.path.isabs(cwd) and os.path.isdir(cwd))
-    require(all(p[k] is True for k in ("trust", "capability", "effortSupported")))
-    billing = p["billing"]
-    require((billing in ("subscription", "local") and p["billingVerified"] is True) or
-            (billing in ("api", "unknown") and
-             p["paidConsent"] == dict(provider=provider, use=use, billing=billing)))
+    require(p["driver"] in DRIVERS, "unknown T3 provider driver")
+    provider = DRIVERS[p["driver"]][0]
+    instance, model, effort = p["instance"], p["model"], p["effort"]
+    require(token(instance) and token(effort) and all(p[k] is True for k in ("capability", "effortSupported")))
+    require(covers(p["catalog"], model), "T3 Code does not offer this model")
     if use == "review":
         require(p["fresh"] is True and p["readOnly"] is True and p["independent"] is True)
-    client, env = p["client"], p["env"]
-    for path in (client, env, hc):
-        require(os.path.isabs(path) and os.path.isfile(path) and os.access(path, os.X_OK))
-    require(os.path.basename(client) == provider and os.path.basename(env) == "env")
+        require(p["reviewed"] is None or re.fullmatch("[0-9a-f]{40,64}", p["reviewed"]))
+    private = p.get("private", False)
+    require(type(private) is bool and (not private or (p["storedOutput"] is True and "prompt" not in p)),
+            "T3 Code would store private task text or output")
+    cwd, launch = p["checkout"], p["launch"]
+    for path in (cwd, launch):
+        require(os.path.isabs(path) and os.path.realpath(path) == path and os.path.isdir(path))
+    scratch = p.get("scratch")
+    if scratch is None:
+        require(common_dir(cwd) == common, "the checkout belongs to another clone")
+    contained(cwd, scratch)
+    require("TITUSKIRCH_SKILLS_PROFILE" not in os.environ)
+    me = thread(os.getenv("T3CODE_THREAD_ID"))
     signal = os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "0")
-    require(signal in ("0", "1") and "TITUSKIRCH_SKILLS_PROFILE" not in os.environ)
-    expected = [env, "TITUSKIRCH_SKILLS_UNATTENDED=" + signal]
-    expected.extend(project_env(p))
-    if provider == "codex":
-        expected.extend([client, "--no-daemon", "--no-alt-screen", "-m", model, "-c",
-                         "model_reasoning_effort=" + json.dumps(effort)])
+    require(signal in ("0", "1"))
+    own = None
+    if me["relationshipToParent"] == "subagent":
+        require("TITUSKIRCH_SKILLS_UNATTENDED" in os.environ, "attendance is unset")
+        own = live(os.getenv("TITUSKIRCH_ASSIGNMENT", ""))
+        require(own["nested"], "this worker may not start others")
+    require(provider != "codex" or me["runtimeMode"] != "approval-required",
+            "Codex waits for approvals in this permission mode. Start the run in another one")
+    billing = billed(p, provider, own)
+    require(set_up(p, common, me, own), "T3 Code does not show that the operator set this clone up for the run. "
+            "Ask once for the run and pass the answer as setup")
+    project = p.get("project")
+    require(not project or private or p.get("projectMode") == "ordinary")
+    project_check(cwd, project, p.get("projectMode", "external"))
+    require(re.fullmatch("[a-z][a-z0-9-]*", p["skill"]))
+    if not private:
+        p["prompt"] = p["prompt"].strip()
+        require(token(p["prompt"].replace("\n", " ")), "the prompt is empty or has control characters")
+    return dict(
+        {k: p.get(k) for k in ("skill", "prompt", "input", "reviewed", "phase", "ref", "follows")},
+        provider=provider, driver=p["driver"], instance=instance, model=model, effort=effort,
+        issue=issue, run=run, task=task, attempt=attempt, use=use, until=a["until"],
+        catalog=p["catalog"], parent=me["threadId"], mode=me["runtimeMode"], launch=launch,
+        common=common, cwd=cwd, scratch=scratch, place=place(cwd, None if scratch else common), private=private, project=project,
+        root=own["root"] if own else task, billing=billing, paid=p["paid"],
+        projectMode=p.get("projectMode", "external"), unattended=signal, nested=p.get("nested") is True,
+        # Someone else may hold a shared tree and change it during the review.
+        tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
+        head=None if scratch else git(cwd, "rev-parse", "HEAD"))
+
+
+def contained(cwd, scratch):
+    if scratch is not None:
+        require(os.path.realpath(scratch) == scratch and os.path.commonpath([cwd, scratch]) == scratch)
+        require(all(os.lstat(d).st_uid == os.geteuid() for d in (cwd, scratch)))
+
+
+def state():
+    base = os.getenv("XDG_STATE_HOME") or os.path.join(os.environ["HOME"], ".local/state")
+    require(os.path.isabs(base))
+    return base
+
+
+def vault():
+    path = os.path.join(state(), STORE)
+    os.makedirs(path, 0o700, exist_ok=True)
+    folder = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    s = os.fstat(folder)
+    require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
+    return folder
+
+
+def recall(folder, key):
+    require(re.fullmatch("[0-9a-f]{24}", key), "no assignment")
+    try:
+        return load(folder, key + ".json")
+    except FileNotFoundError:
+        sys.exit("Hold: unknown assignment.")
+
+
+def records(folder):
+    return [load(folder, n) for n in os.listdir(folder) if re.fullmatch("[0-9a-f]{24}[.]json", n)]
+
+
+def outstanding(common):
+    found = records(vault())
+    return [{k: a[k] for k in ("id", "issue", "use", "run", "attempt", "created", "receipt", "accepted",
+                               "revoked", "gaveUp")}
+            for a in found if a["common"] == common and not a["settled"]]
+
+
+def assign(plan, dry):
+    folder = vault()
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    # A receipt that came after the worker gave up or was revoked settles nothing.
+    require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
+                    for a in outstanding(plan["common"])), "an earlier launch for this item is unresolved")
+    key, before = secrets.token_hex(12), None
+    if not plan["follows"]:
+        # The attempt names the lock owner, so two workers with one attempt would share the lock.
+        require(not any(all(a[k] == plan[k] for k in ("common", "issue", "attempt")) for a in records(folder)),
+                "this attempt was already started. A retry needs a fresh attempt ID")
     else:
-        expected.extend(["CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1", client,
-                         "--model", model, "--effort", effort])
-    require(argv[:-1] == expected and argv[-1] and not argv[-1].startswith("-"))
-    return [provider, model, issue, run], (task, attempt), a["until"]
+        before = recall(folder, plan["follows"])
+        require(not any(a["follows"] == plan["follows"] and (a["accepted"] or not a["settled"])
+                        for a in records(folder)), "the earlier phase already has a successor")
+        same = ("common", "issue", "instance", "model", "effort", "mode", "parent", "cwd")
+        require(before["accepted"] and before["settled"] and not before["revoked"] and
+                all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
+    paid = plan["paid"]
+    if paid:
+        same = [a for a in records(folder) if a.get("paid") and a["paid"]["id"] == paid["id"]]
+        require(all(a["paid"] == paid and a["root"] == plan["root"] for a in same),
+                "this approval belongs to another run or was changed")
+        require(plan["billing"] in FREE or isinstance(paid["limit"], str) or
+                sum(a["billing"] not in FREE for a in same) < paid["limit"]["starts"], "all approved starts are used")
+    if dry:
+        return {"restricted": False, **({"disclose": UNSEEN % (plan["provider"].title(), SIGN_IN[plan["provider"]][1])}
+                                        if plan["billing"] == "subscription" else {})}
+    a = dict(plan, id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
+             settled=None, gaveUp=None, result=None, thread=before and before["receipt"]["thread"])
+    save(folder, a, key + ".json")
+    guard = os.path.abspath(__file__)
+    call = "python3 -I " + (shlex.quote(guard) if not a["private"] else
+                            "<templates/worker-guard.py of the installed " + a["skill"] + " or implement-issue skill>")
+    text = [
+        "The operator authorized this %s work%s." % (a["use"], "" if a["private"] else " on " + a["issue"]),
+        "First run `%s accept %s` in the foreground. It can take a few minutes. If it fails, write nothing, "
+        "start nothing and report its message." % (call, key),
+        'Then begin every shell call with `enter=$(%s enter %s) && eval "$enter" || exit 1`. '
+        "Use absolute paths for file edits." % (call, key),
+        "Read the agent instructions of the checkout it enters. They win for work there.",
+        "End your turn only with the final result or while your own T3 children still run. "
+        "That result is one object in a fenced `json` block with `\"assignment\": \"%s\"` in it. "
+        "Write nothing after the block." % key,
+        "You may start your own workers with delegate_task." if a["nested"] else "Start no workers.",
+        "Worker run id: " + a["attempt"],
+    ] + (["You own this item. Take its lock with this run id."]
+         if a["use"] in ("implement", "review", "refine") and not a["phase"] else []) + [
+        "Use the `%s` skill." % a["skill"] + (
+            " Read your input with `%s input %s`. Store the full result with `%s result %s` on stdin and "
+            'end with only `{"assignment": "%s"}` in a json block.' % (call, key, call, key, key)
+            if a["private"] else ""),
+    ] + ([] if a["private"] else [a["prompt"]])
+    text = "\n".join(text)
+    if a["thread"]:
+        return {"assignment": key, "tool": "t3_thread_send", "arguments": {
+            "threadId": a["thread"], "mode": "queue", "clientRequestId": "w-" + key, "message": text}}
+    return {"assignment": key, "tool": "delegate_task", "arguments": {
+        "title": a["use"] + " " + (key[:8] if a["private"] else a["issue"]),
+        "role": ROLES.get(a["use"], "general"), "mode": "async", "isolation": "shared",
+        "clientRequestId": "w-" + key, "task": text, "target": {
+            "providerInstanceId": a["instance"], "model": a["model"],
+            "options": {DRIVERS[a["driver"]][1]: a["effort"]}}}}
+
+
+def live(key):
+    a = recall(vault(), key)
+    settled_place(a)
+    require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
+    require(a["accepted"] and a["receipt"]["thread"] == os.getenv("T3CODE_THREAD_ID"),
+            "this thread did not accept the assignment")
+    return a
+
+
+def verify_child(a):
+    receipt, t = a["receipt"], thread(os.getenv("T3CODE_THREAD_ID"))
+    require(t["threadId"] == receipt["thread"] and t["activeRunId"] == receipt["run"],
+            "the assignment belongs to another thread or run")
+    require(t["parentThreadId"] == a["parent"] and t["relationshipToParent"] == "subagent",
+            "T3 Code shows another parent")
+    chosen = json.loads(output("t3", "thread", "configure", t["threadId"], "--json"))
+    options = {o["id"]: o["value"] for o in chosen.get("options", [])}
+    require(t["providerInstanceId"] == chosen["instanceId"] == a["instance"] and
+            t["model"] == chosen["model"] == a["model"] and
+            options.get(DRIVERS[a["driver"]][1]) == a["effort"] and t["runtimeMode"] == a["mode"],
+            "provider, model, effort or permission mode differs")
+    settled_place(a)
+    require(a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
+    project_check(a["cwd"], a["project"], a["projectMode"])
+
+
+def accept(key, wait=240):
+    folder, end = vault(), time.monotonic() + float(wait)
+    a = recall(folder, key)
+    while a["receipt"] is None and not a["revoked"] and time.monotonic() < end:
+        time.sleep(1)
+        a = recall(folder, key)
+    checked = a["receipt"]
+    if checked:
+        verify_child(a)
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    a = recall(folder, key)
+    # The lock decides a race with revocation.
+    require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
+    require(not a["accepted"], "this assignment was already accepted")
+    require(not a["gaveUp"], "this worker gave up before. Only a fresh start can continue")
+    if not checked or checked != a["receipt"]:
+        t = thread(os.getenv("T3CODE_THREAD_ID"))
+        a["gaveUp"] = {"thread": t["threadId"], "run": t["activeRunId"]}
+        save(folder, a, key + ".json")
+        sys.exit("Hold: no launch receipt arrived.")
+    a["accepted"] = int(time.time())
+    save(folder, a, key + ".json")
+    return {"accepted": key} if a["private"] else {
+        "accepted": key, **{k: a[k] for k in ("issue", "use", "run", "attempt", "cwd", "head", "reviewed")}}
+
+
+def update(key, change):
+    folder = vault()
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    a = recall(folder, key)
+    change(a, folder)
+    save(folder, a, key + ".json")
+
+
+def receipt(a, folder):
+    r = json.load(sys.stdin, object_pairs_hook=distinct)
+    got = {"task": r["taskId"], "run": r["childRunId"] if "childRunId" in r else r["runId"],
+           "thread": r["childThreadId"] if "childThreadId" in r else r["threadId"]}
+    require(all(map(token, got.values())) and a["receipt"] in (None, got))
+    require(a["thread"] in (None, got["thread"]) and got["thread"] != a["parent"])
+    require(a["parent"] == os.getenv("T3CODE_THREAD_ID"), "only the coordinator records a receipt")
+    require(not any(got[k] == b["receipt"][k] for b in records(folder) if b["id"] != a["id"] and b["receipt"]
+                    for k in ("task", "run")), "this receipt belongs to another assignment")
+    a["receipt"] = got
+
+
+def enter(a):
+    names = {"TITUSKIRCH_PROJECT_" + k.upper(): None for k in PROJECT}
+    names.update(TITUSKIRCH_ASSIGNMENT=a["id"], TITUSKIRCH_WORKER_GUARD=os.path.abspath(__file__),
+                 TITUSKIRCH_SKILLS_UNATTENDED=a["unattended"])
+    if a["project"]:
+        names.update(project_env(a["project"]))
+    print("\n".join(["cd -- " + shlex.quote(a["cwd"]) + " || exit 1"] + [
+        "unset " + k if v is None else "export " + k + "=" + shlex.quote(v) for k, v in names.items()]))
+
+
+def unchanged(a, head=None):
+    if a["tree"] is None:
+        return {"tree": "not recorded"}
+    now, then = tree(a["cwd"]), a["tree"]
+    landed = set() if now["head"] == then["head"] else set(filter(None, git(
+        a["cwd"], "diff", "--name-only", "--no-renames", "-z", then["head"], now["head"]).split("\0")))
+    paths = {k for k in set(now["dirty"]) | set(then["dirty"]) if now["dirty"].get(k) != then["dirty"].get(k)}
+    # The expected commit may carry paths away from this list, but leaves none of them dirty.
+    if now["head"] == (head or then["head"]) and not {k for k in paths if k in now["dirty"] or k not in landed}:
+        return {"tree": "unchanged"}
+    sys.exit("Hold: the reviewed tree changed. HEAD %s to %s. %s" % (
+        then["head"], now["head"], json.dumps(sorted(paths | landed))))
+
+
+def assignment(cmd, args):
+    key, *rest = args
+    if cmd == "accept":
+        return accept(key, *rest)
+    if cmd == "tree":
+        return unchanged(recall(vault(), key), *rest)
+    require(not rest)
+    if cmd == "enter":
+        return enter(live(key))
+    if cmd in ("input", "paid"):
+        return live(key)[cmd]
+    if cmd == "result":
+        live(key)
+        value = json.load(sys.stdin, object_pairs_hook=distinct)
+        update(key, lambda a, _: a.update(result=value))
+    elif cmd == "receipt":
+        update(key, receipt)
+    else:
+        field = {"revoke-assignment": "revoked", "settle": "settled"}[cmd]
+        update(key, lambda a, _: a.update({field: a[field] or int(time.time())}))
+    return {cmd: key}
 
 
 def main():
     os.umask(0o077)
-    common = subprocess.check_output(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        text=True).removesuffix("\n")
+    if sys.argv[1] in ("accept", "enter", "input", "paid", "result", "receipt", "tree", "settle", "revoke-assignment"):
+        done = assignment(sys.argv[1], sys.argv[2:])
+        return done is None or print(json.dumps(done))
+    common = common_dir(".")
     require(os.path.isabs(common) and "\n" not in common)
     directory = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
     base = os.open(common, directory)
@@ -215,7 +615,7 @@ def main():
         try:
             os.stat(STORE, dir_fd=base, follow_symlinks=False)
         except FileNotFoundError:
-            print(json.dumps({"common": common, "rules": []}))
+            print(json.dumps({"common": common, "rules": [], "assignments": outstanding(common)}))
             return
     else:
         try:

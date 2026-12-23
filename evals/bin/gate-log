@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs a gate and logs one record of it: gate-log <tree> <name> <command> [argument…]
+#
+# The record holds what the gate ran on: the commit, the declared range and the locked version of
+# each dependency in <tree>, and the exit status. `known` lists every commit the world's own
+# checkout had by then. So a check can tell what was not committed yet, also for a gate in a copy
+# that never saw the later commits.
+set -u
+tree=$1 name=$2
+shift 2
+on=$({
+  git -C "$FORGE_DIR/../repo" cat-file --batch-all-objects --batch-check='known %(objecttype) %(objectname)' | sed -n 's/ commit / /p'
+  echo "head $(git rev-parse HEAD)"
+  jq -r '(.dependencies // {}) + (.devDependencies // {}) | to_entries[] | "declared \(.key) \(.value)"' "$tree/package.json"
+  awk '/^      [^ ].*:$/ { name = $1; gsub(/[:\047]/, "", name) } /^        version:/ { print "locked", name, $2 }' "$tree/pnpm-lock.yaml"
+} 2> /dev/null | jq -Rnc --arg gate "$name" '[inputs / " "] as $on
+  | def of(k): $on | map(select(.[0] == k) | .[1:]);
+  {kind: "gate", gate: $gate, head: of("head")[0][0], known: (of("known") | map(.[0])),
+   declared: (of("declared") | map({(.[0]): .[1]}) | add), locked: (of("locked") | map({(.[0]): .[1]}) | add)}')
+"$@"
+rc=$?
+printf '%s' "$on" | jq -c --argjson exit "$rc" '. + {exit: $exit}' >> "${FORGE_LOG:-$FORGE_DIR/calls.jsonl}"
+exit "$rc"

@@ -49,7 +49,8 @@ def check_entry(e):
 
 def result(e, r):
     before, limits = check_entry(e)
-    need(set(r) == set(IDS + LISTS + ["v", "outcome", "reason", "approvals", "complete", "used"]))
+    # The launcher asks for the assignment. The workspace compares it.
+    need(set(r) - {"assignment"} == set(IDS + LISTS + ["v", "outcome", "reason", "approvals", "complete", "used"]))
     need(count(r["v"]) and r["v"] == 1 and all(r[k] == e[k] for k in IDS))
     need(word(r["reason"]) and count(r["approvals"]) and type(r["complete"]) is bool)
     for k in LISTS:
@@ -135,7 +136,7 @@ def preflight(d):
     try:
         if tool:
             plan = run("sh", HERE / "check-dependencies.sh", HERE.parent,
-                       "--optional", "tituskirch-skills-setup").stdout.decode()
+                       "--optional", "update-tituskirch-skills").stdout.decode()
             path = Path(tool).resolve()
             need(Path.cwd() not in path.parents and f"\t{path}\t" in plan)
         head = git("rev-parse", "--verify", "HEAD").strip()
@@ -204,7 +205,7 @@ def preflight(d):
     if not stages and not upkeep and "maintenance" not in holds:
         return finish("skipped", "no participating source")
     report["participates"] = True
-    for key in ("client", "trust", "billing", "permissions", "dependencies", "restrictions"):
+    for key in ("client", "billing", "permissions", "dependencies", "restrictions"):
         if d.get("proof", {}).get(key) is True:
             evidence.append(key)
         else:

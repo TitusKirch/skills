@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, branchFilesOf } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+import { documentNames } from '../scripts/skill-dependencies.ts';
 
 /**
  * The kinds of reason a blanket `Bash` can rest on, each with why no narrowing exists.
@@ -320,7 +321,7 @@ const NO_BASH: Record<string, string> = {
  * two top-level files would fail a grant the skill demonstrably needs, purely because the
  * recipe moved out of the unconditional load path.
  */
-const PROSE_FILES = ['SKILL.md', 'REFERENCE.md'];
+const PROSE_FILES = documentNames;
 
 /**
  * Every markdown file a skill ships that this reader takes commands from.
@@ -444,7 +445,7 @@ const UNDEMONSTRATED_REASONS: Record<string, string> = {
  * *does* demonstrate fails, so the list can only shrink.
  */
 const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
-  'meta/tituskirch-skills-setup Bash(gh issue list:*)': {
+  'meta/update-tituskirch-skills Bash(gh issue list:*)': {
     why: 'undemonstrated',
     detail:
       'the drift sweep reads labels (`gh label list --limit`, `gh api repos/{owner}/{repo}/labels`) and lists issues in no recipe'

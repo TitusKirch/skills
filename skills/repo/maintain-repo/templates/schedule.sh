@@ -7,13 +7,11 @@
 #   schedule.sh record <step> <outcome> [--note <text>] [--commit <rev>] [--base <branch>]
 #                                            0 recorded · 11 could not record
 #
-# Exit 2 is a call it cannot serve: a bad verb, an unknown step or outcome. Every other exit
-# than 0 and 10 is unknown, a crash included — a caller starts an agent on 0 only, and never
-# reads anything but 10 as "nothing to act on".
+# Exit 2 is a call it cannot serve: a bad verb, an unknown step or outcome. Every exit but 0
+# and 10 is unknown, a crash included.
 #
-# `check`, `status` and `steps` are reads: they write no file, no ref and no lock, so a loop
-# or a scheduler can run them as often as it likes. `record` is the log's one writer, and the
-# pass calls it once a step has ended, or was skipped because it cannot run here.
+# `check`, `status` and `steps` write nothing. `record` is the log's one writer, called once
+# per attempted step.
 #
 # The log belongs to ONE clone: it lives in the git common dir, so every worktree of the clone
 # shares it, and nothing of it is committed. A new clone has no history, so every scheduled
@@ -21,9 +19,9 @@
 #
 #   1 <epoch> <base> <step> <outcome> <commits> <note>
 #
-# <commits> is the history the step saw: the tips of the local base and of origin/<base>, an
-# ancestor dropped, as full object ids joined by commas — or the one --commit names. A change
-# reachable from none of them is new to the step.
+# <commits> is the history the step saw: the commit --commit names, else the tip of the base, as
+# a full object id. Older lines can hold two, joined by a comma. A change reachable from none of
+# them is new to the step.
 #
 # <outcome> is changed · unchanged · failed · declined · held. changed and unchanged advance the
 # step's baseline; held does not, but it is the point a held step's clock restarts from, so the
@@ -54,7 +52,7 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="triage-security merge-deps update-deps tituskirch-skills-setup sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="triage-security merge-deps update-deps update-tituskirch-skills sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
 MANIFESTS='**/package.json **/composer.json **/Cargo.toml **/pyproject.toml **/setup.cfg **/setup.py **/pubspec.yaml **/*.gemspec **/pom.xml **/build.gradle **/build.gradle.kts **/*.csproj **/*.fsproj **/*.vbproj **/*.nuspec **/Directory.Build.props **/DESCRIPTION **/mix.exs **/*.cabal **/package.yaml **/Chart.yaml **/meta/main.yml **/meta/main.yaml **/galaxy.yml **/galaxy.yaml **/extension.toml **/alire.toml **/*.rockspec **/vcpkg.json **/CMakeLists.txt **/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec'
 manifest_pathspecs() {
   for path in $MANIFESTS; do printf ':(top,glob)%s\n' "$path"; done
@@ -72,7 +70,7 @@ CONFIG_PATHS=".tituskirch-skills.json .tituskirch-skills.yaml .tituskirch-skills
 paths_of() {
   case $1 in
   triage-security | merge-deps | update-deps) echo "" ;;
-  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
+  update-tituskirch-skills) echo "$CONFIG_PATHS" ;;
   sync-manifest-links) echo "$CONFIG_PATHS $MANIFESTS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
   write-contributing) echo "CONTRIBUTING.md $CONFIG_PATHS package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
@@ -88,7 +86,7 @@ paths_of() {
 interval() { case $1 in merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
 signal_of() {
   case $1 in
-  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
+  update-tituskirch-skills) echo "$CONFIG_PATHS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md" ;;
   write-contributing) echo "CONTRIBUTING.md" ;;
   compact-readme) echo "README.md" ;;
@@ -107,9 +105,9 @@ default_schedule() {
   done
 }
 
-# Steps renamed after runs were logged, as old:new. A logged run under the old name still
-# counts for the new one; the config and `record` take the new name only.
-RENAMED_STEPS="tituskirch-skills-config:tituskirch-skills-setup configure-tituskirch-skills:tituskirch-skills-setup"
+# Runs logged under a former name of this step still count. The config and `record` take the new one only.
+RENAMED_STEP=update-tituskirch-skills
+FORMER_NAMES="tituskirch-skills-setup tituskirch-skills-config configure-tituskirch-skills"
 
 known_step() {
   for s in $STEPS; do [ "$s" = "$1" ] && return 0; done
@@ -219,23 +217,21 @@ log="$common/tituskirch-skills/maintain-repo/runs.log"
 [ -n "$base" ] || unknown "no maintenance base: pr.base is not set and no --base was given"
 case $base in *"$tab"* | *[[:space:]]*) unknown "the base name holds whitespace: $base" ;; esac
 
-# The refs the base is read from — the local branch and its remote-tracking ref, as this clone
-# last saw them — and their tips. Nothing is fetched.
-refs= tips=
-for r in "refs/heads/$base" "refs/remotes/origin/$base"; do
-  c=$(git rev-parse --verify --quiet "$r^{commit}") || continue
-  refs="$refs $r" tips="$tips $c"
-done
-[ -n "$refs" ] || unknown "the base $base is not in this clone (no local branch, no origin/$base)"
+# The base as the pass starts from it: the remote copy this clone last saw, else the local branch.
+# Nothing is fetched. An unpushed local commit never reaches a pass, so it makes no step due.
+ref=refs/remotes/origin/$base
+tip=$(git rev-parse --verify --quiet "$ref^{commit}") || {
+  ref=refs/heads/$base
+  tip=$(git rev-parse --verify --quiet "$ref^{commit}") ||
+    unknown "the base $base is not in this clone (no origin/$base, no local branch)"
+}
 # A full object id is as long as this clone's: 40 hex digits under SHA-1, 64 under SHA-256.
-for c in $tips; do hexlen=${#c} && break; done
+hexlen=${#tip}
 
 # A log that is there and unreadable is a finding, never "no history".
 if [ -e "$log" ]; then
   [ -f "$log" ] && [ -r "$log" ] || unknown "the run log cannot be read: $log"
-  logged=$STEPS
-  for pair in $RENAMED_STEPS; do logged="$logged ${pair%%:*}"; done
-  bad=$(awk -F '\t' -v steps=" $logged " -v hexlen="$hexlen" '
+  bad=$(awk -F '\t' -v steps=" $STEPS $FORMER_NAMES " -v hexlen="$hexlen" '
     function ids(f, n, a, i) {
       n = split(f, a, ",")
       if (n < 1) return 0
@@ -257,20 +253,8 @@ short() {
 # --- record ------------------------------------------------------------------------------------
 
 if [ "$verb" = record ]; then
-  if [ -n "$rev" ]; then
-    sha=$(git rev-parse --verify --quiet "$rev^{commit}") || unknown "not a commit: $rev"
-  else
-    # Every tip the step saw, less one the other already contains: a hold taken while origin/<base>
-    # was ahead has seen that history too, so the next check stays quiet about it.
-    sha=
-    for c in $tips; do
-      for o in $tips; do
-        [ "$o" != "$c" ] && git merge-base --is-ancestor "$c" "$o" 2>/dev/null && continue 2
-      done
-      case ,$sha, in *",$c,"*) ;; *) sha=${sha:+$sha,}$c ;; esac
-    done
-  fi
-  [ -n "$sha" ] || unknown "the base $base has no commit to record against"
+  sha=$tip
+  [ -z "$rev" ] || sha=$(git rev-parse --verify --quiet "$rev^{commit}") || unknown "not a commit: $rev"
   note=$(printf '%s' "$note" | tr '\t\r\n' '   ')
   mkdir -p "$(dirname "$log")" || unknown "the run log's directory cannot be made: $(dirname "$log")"
   printf '1\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$base" "$step" "$outcome" "$sha" "$note" >>"$log" ||
@@ -297,14 +281,11 @@ read_log() {
     printf -- '-\t-\t-\t-\t-\t-\t-\t-\n'
     return
   }
-  awk -F '\t' -v base="$base" -v step="$1" -v renamed="$RENAMED_STEPS" '
+  awk -F '\t' -v base="$base" -v step="$1" -v former="$([ "$1" != "$RENAMED_STEP" ] || echo "$FORMER_NAMES")" '
     BEGIN {
       names[step] = 1
-      count = split(renamed, pairs, " ")
-      for (i = 1; i <= count; i++) {
-        split(pairs[i], pair, ":")
-        if (pair[2] == step) names[pair[1]] = 1
-      }
+      count = split(former, old, " ")
+      for (i = 1; i <= count; i++) names[old[i]] = 1
     }
     $3 == base && ($4 in names) {
       last_t = $2; last_o = $5
@@ -353,13 +334,9 @@ EOT
       if [ -n "$gone" ]; then
         state=due reason="the commit of its last run is no longer in this clone"
       else
-        for r in $refs; do
-          hit=$(git rev-list -1 "$r" $seen -- "$@" 2>/dev/null) || unknown "git history could not be read for $s"
-          if [ -n "$hit" ]; then
-            state=due reason="relevant change on $base since $(short "$rc"): $(printf '%.7s' "$hit")"
-            break
-          fi
-        done
+        hit=$(git rev-list -1 "$ref" $seen -- "$@" 2>/dev/null) || unknown "git history could not be read for $s"
+        [ -z "$hit" ] ||
+          state=due reason="relevant change on $base since $(short "$rc"): $(printf '%.7s' "$hit")"
       fi
     fi
     if [ "$state" != due ]; then

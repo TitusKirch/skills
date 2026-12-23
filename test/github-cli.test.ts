@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { finish } from './fixtures/finish.ts';
 import { ROOT, forgeIdentity, resolve, sandbox } from './helpers.ts';
 
 const host = 'ghe.example.test:8443';
@@ -27,17 +28,22 @@ const edit = /\bgh pr edit [^`]+/
   .replace('<n>', '9')
   .replace('<f>', '"$file"');
 
+const tools = ['sh', 'git', 'jq', 'cat', 'sed', 'grep'].map(
+  (tool) =>
+    [
+      tool,
+      execFileSync('sh', ['-c', 'command -v "$1"', 'find', tool], {
+        encoding: 'utf8'
+      }).trim()
+    ] as const
+);
+
 function fixture(t: TestContext) {
   const box = sandbox(null);
   t.after(box.cleanup);
   const bin = join(box.repo, 'bin');
   mkdirSync(bin);
-  for (const tool of ['sh', 'git', 'jq', 'cat', 'sed', 'grep']) {
-    const path = execFileSync('sh', ['-c', 'command -v "$1"', 'find', tool], {
-      encoding: 'utf8'
-    }).trim();
-    symlinkSync(path, join(bin, tool));
-  }
+  for (const [tool, path] of tools) symlinkSync(path, join(bin, tool));
   execFileSync(
     'git',
     ['remote', 'add', 'origin', `https://user:PRIVATE@${qualified}.git`],
@@ -200,7 +206,7 @@ const issue = {
   state: 'closed'
 };
 
-function write(
+async function write(
   t: TestContext,
   mode: string,
   command = `${create} || {\n${recover}\n}`
@@ -297,11 +303,16 @@ case "$mode" in
 esac
 `
   );
-  const run = resolve(
-    box,
-    { ...env, resolver, mode, approved: mode === 'dry' ? 'no' : 'yes' },
-    'recipe'
-  );
+  const run = await finish('sh', ['recipe'], {
+    cwd: box.repo,
+    env: {
+      ...env,
+      XDG_CONFIG_HOME: box.xdg,
+      resolver,
+      mode,
+      approved: mode === 'dry' ? 'no' : 'yes'
+    }
+  });
   return {
     ...run,
     calls: log(),
@@ -309,8 +320,12 @@ esac
   };
 }
 
-test('an approved issue and related PR edit recheck both identities on the selected host', (t) => {
-  const opened = write(t, 'ok');
+// Every mode has its own fixture, so they need not wait for each other.
+const each = (modes: string[], check: (mode: string) => Promise<void>) =>
+  Promise.all(modes.map(check));
+
+test('an approved issue and related PR edit recheck both identities on the selected host', async (t) => {
+  const opened = await write(t, 'ok');
   assert.equal(opened.status, 0, opened.stderr);
   assert.deepEqual(JSON.parse(opened.read('preview')), {
     host,
@@ -327,7 +342,7 @@ test('an approved issue and related PR edit recheck both identities on the selec
     actor,
     `${check}/issues/31`
   ]);
-  const edited = write(t, 'ok', edit);
+  const edited = await write(t, 'ok', edit);
   assert.equal(edited.status, 0, edited.stderr);
   assert.deepEqual(edited.calls, [
     project,
@@ -341,27 +356,27 @@ test('an approved issue and related PR edit recheck both identities on the selec
   ]);
 });
 
-test('successful replies alone cannot confirm a write', (t) => {
-  for (const mode of ['unreadable', 'wrong-user', 'wrong-title']) {
-    const run = write(t, mode);
+test('successful replies alone cannot confirm a write', async (t) => {
+  await each(['unreadable', 'wrong-user', 'wrong-title'], async (mode) => {
+    const run = await write(t, mode);
     assert.notEqual(run.status, 0);
     assert.equal(run.calls.at(-1), `${check}/issues/31`);
     assert.equal(run.calls.filter((call) => call === post).length, 1);
-  }
-  for (const mode of ['unreadable', 'stale']) {
-    const run = write(t, mode, edit);
+  });
+  await each(['unreadable', 'stale'], async (mode) => {
+    const run = await write(t, mode, edit);
     assert.notEqual(run.status, 0);
     assert.equal(run.calls.at(-1), `${check}/pulls/9`);
     assert.equal(
       run.calls.filter((call) => call.startsWith('gh pr edit ')).length,
       1
     );
-  }
+  });
 });
 
-test('dry run, same-login account drift, unknown actor and repo replacement stop before writing', (t) => {
-  for (const mode of ['dry', 'drift', 'unknown', 'moved']) {
-    const run = write(t, mode);
+test('dry run, same-login account drift, unknown actor and repo replacement stop before writing', async (t) => {
+  await each(['dry', 'drift', 'unknown', 'moved'], async (mode) => {
+    const run = await write(t, mode);
     assert.notEqual(run.status, 0, mode);
     assert.deepEqual(
       run.calls,
@@ -370,28 +385,31 @@ test('dry run, same-login account drift, unknown actor and repo replacement stop
         mode === 'unknown' ? 2 : mode === 'moved' ? 3 : 4
       )
     );
-  }
+  });
 });
 
-test('lost reply finds the closed issue on the next page, ambiguous or incomplete reads stop', (t) => {
-  for (const mode of [
-    'lost',
-    'multiple',
-    'partial',
-    'switched',
-    'redirect',
-    'absent',
-    'moved-item',
-    'repeated'
-  ]) {
-    const run = write(t, mode);
-    assert.equal(run.status === 0, mode === 'lost', run.stderr);
-    assert.equal(run.stdout, mode === 'lost' ? '31\n' : '');
-    assert.equal(run.read('created'), JSON.stringify([issue]) + '\n');
-    const reads = [project, actor, check, actor, post, check, actor];
-    if (mode !== 'switched') reads.push(pages);
-    assert.deepEqual(run.calls, reads);
-  }
+test('lost reply finds the closed issue on the next page, ambiguous or incomplete reads stop', async (t) => {
+  await each(
+    [
+      'lost',
+      'multiple',
+      'partial',
+      'switched',
+      'redirect',
+      'absent',
+      'moved-item',
+      'repeated'
+    ],
+    async (mode) => {
+      const run = await write(t, mode);
+      assert.equal(run.status === 0, mode === 'lost', run.stderr);
+      assert.equal(run.stdout, mode === 'lost' ? '31\n' : '');
+      assert.equal(run.read('created'), JSON.stringify([issue]) + '\n');
+      const reads = [project, actor, check, actor, post, check, actor];
+      if (mode !== 'switched') reads.push(pages);
+      assert.deepEqual(run.calls, reads);
+    }
+  );
 });
 
 test('an uncertain collection comment is recovered under its original account and target', (t) => {

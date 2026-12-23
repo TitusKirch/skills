@@ -48,9 +48,9 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 - Use the [reading map](REFERENCE.md#reading-this-file) and tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
 - For private issues follow [Private tracker](trackers/local.md#private-tracker) throughout, including claims, second passes, writes and approval reports. On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
-- A [consensus worker](REFERENCE.md#as-a-consensus-worker) only returns a `Consensus result`. It takes no lock, starts nothing and writes nothing. The coordinating pass follows this workflow.
-- Choose [consensus](REFERENCE.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](REFERENCE.md#starting-the-pair), including both members of a pair.
-- **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
+- A [consensus worker](COORDINATION.md#as-a-consensus-worker) only returns a `Consensus result`. It takes no lock, starts nothing and writes nothing. The coordinating pass follows this workflow.
+- Choose [consensus](COORDINATION.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](COORDINATION.md#starting-the-pair), including both members of a pair.
+- **An undecided feature gets one line, nothing more.** In the [autonomous mode](#autonomous-mode) on Linear or local, where `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
 ### 2. Resolve the target issue
@@ -96,11 +96,11 @@ Leave naming, layout, helpers and test shape to the implementer. Before asking o
 
 For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
-**None open.** Report it and go to step 7. Reuse an adequate plan already in the brief.
+**None open.** Report it, settle any small choice as step 6 says and go to step 7. Reuse an adequate plan already in the brief.
 
 ### 6. Close them — drive the interview engine
 
-Attended, use **Optional** `grilling` via `grilling` for step 5's decisions. Ask one at a time in dependency order, recommendation first. [Check enablement and provider](REFERENCE.md#grilling). If disabled or unavailable, report why, list open decisions and stop.
+Attended, settle small, reversible choices yourself. Ask the rest in [rounds](REFERENCE.md#attended-rounds) of up to four independent questions, recommendation first, through **Optional** `grilling` via `grilling`. [Check enablement and provider](REFERENCE.md#grilling). If disabled or unavailable, report why, list open decisions and stop. Small choices alone need no engine.
 
 - **A question the human defers stays open**, and the report names it as what holds the issue.
 
@@ -117,12 +117,9 @@ Skip interviews when explicitly unattended or asked for autonomous refinement. S
 
 #### Consensus mode
 
-On direct and queued passes [both workers](REFERENCE.md#consensus-mode) independently refine the same revision, cross-check each point, draft and check the block. The queue's first worker coordinates. Never proceed with a partial pair.
+On direct and queued passes [both workers](COORDINATION.md#consensus-mode) independently refine the same revision, cross-check each point, draft and check the block. The queue's first worker coordinates. Never proceed with a partial pair.
 
-- **Only what both explicitly state they agree on is written as settled**, as **agent-decided** entries.
-- **What they still dispute, or both hold open, goes to the human** with both positions and no recommended option: attended through the engine, autonomous as collected questions.
-- **This run decides no point beyond what it states as a worker.** An agreed entry that still differs after the last check round, and carries no pending id, goes to the human as disputed. A draft otherwise not accepted, or a worker that fails, stops publication. Give the claim back once failure is proved.
-- **Attended**, skip preview only for an explicitly authorized agreed block on the revision step 3 read. The report lists every block written with its link. **Autonomous**, the autonomous mode's write rules hold unchanged.
+Only what both explicitly state they agree on is written as settled, as **agent-decided** entries. The rest goes to the human [with both positions and no recommended option](COORDINATION.md#what-counts-as-agreed). A draft that is not accepted or a worker that fails stops publication. [Writing it](COORDINATION.md#writing-the-consensus) has its own preview rule.
 
 ### 7. Write the plan and answers into the issue body
 
@@ -130,8 +127,8 @@ Build the [implementation plan](REFERENCE.md#implementation-plan) from the curre
 
 Under queue proposal scope, save the assembled brief through the pending-write path and continue at step 8.
 
-- **Preview the whole edited body, then write only after confirmation.** Respect [autonomous grants](#autonomous-mode) and the [consensus](#consensus-mode) exception above.
-- **Every write is bound to the revision it was built from** ([how](REFERENCE.md#bound-to-the-revision-it-was-built-from)): re-read the body right before writing. Where it changed, write nothing: attended, rebuild the preview on the new text; autonomous, report the pending write.
+- **One approval covers the write.** Attended, the answers give it if [the round said so](REFERENCE.md#attended-rounds). Otherwise preview the whole edited body and write only after confirmation. Respect [autonomous grants](#autonomous-mode) and the [consensus](COORDINATION.md#writing-the-consensus) exception.
+- **Every write is bound to the revision it was built from** ([how](REFERENCE.md#bound-to-the-revision-it-was-built-from)): re-read the body right before writing. Where it changed, write nothing: attended, preview on the new text and ask again; autonomous, report the pending write.
 - **Plan-only** ("nur den Plan", "dry run", "just show me", "don't write it", "nicht schreiben") → print the exact write call the tracker recipe names and **stop**.
 
 ### 8. Report readiness — the human applies the label
@@ -149,7 +146,9 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 
-**End every exit with the [unit result](REFERENCE.md#unit-result).** Print one versioned JSON object under `Unit result` after the report and any `Decision records`. Keep it off the tracker. Use `station: refine`. Outcomes report recommendations or stops: `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWorthWorking`, `skipped`, `preview` or `error`. Set `recorded` to `awaitingApproval` after confirming that state and `pendingWrite` to the verified proposal path and hash after saving it. Otherwise these fields are `null`. Use `null` for `branch`, `pr`, `head` and `round`, and put the reported decision records in `questions`.
+**Every report names** the outcome, the state recorded and read back, any pending write with its verified path and hash, any covering PR and the open questions.
+
+**Only if delegated, explicitly asked or unsure**, end with the [unit result](REFERENCE.md#unit-result), only in the output. Use `station: refine` and the outcome `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWorthWorking`, `skipped`, `preview` or `error`.
 
 <skills-plan>
 

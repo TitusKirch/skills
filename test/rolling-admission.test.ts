@@ -137,7 +137,7 @@ for (const resource of resources) {
   });
 }
 
-it('honors earlier events and ends even a busy wait at its deadline', () => {
+it('wakes for the next event and outlasts its deadline only for a running worker', () => {
   const snapshot = adaptive([{ ref: 'held', needs }]);
   snapshot.reconciled = false;
   snapshot.deadline = 6;
@@ -148,6 +148,12 @@ it('honors earlier events and ends even a busy wait at its deadline', () => {
   snapshot.now = 6;
   snapshot.reconciled = true;
   snapshot.attempts = [{ ref: 'other', state: 'live' }];
+  const busy = admission(snapshot, review);
+  assert.deepEqual(
+    [busy.action, busy.start, busy.wakeAt],
+    ['wait', null, null]
+  );
+  snapshot.attempts[0]!.state = 'ended';
   assert.equal(admission(snapshot, review).action, 'finish');
 });
 
@@ -184,7 +190,7 @@ it('allows a single uncertain start only with reconciled idle occupancy', () => 
   const deferred = admission(snapshot, review);
   assert.equal(deferred.start, null);
   assert.match(deferred.waiting[0].reason, /cpu.*unknown/);
-  assert.equal(deferred.wakeAt, 15);
+  assert.equal(deferred.wakeAt, signal.expiresAt);
 });
 
 it('accounts for resource reservations until their use is included in telemetry', () => {
@@ -213,7 +219,7 @@ it('treats expired telemetry as unknown even when the last sample fit', () => {
     result.waiting[0].reason,
     'cpu, memory, disk, provider capacity unknown'
   );
-  assert.equal(result.wakeAt, signal.expiresAt + 15);
+  assert.equal(result.wakeAt, snapshot.deadline);
 });
 
 it('keeps provider quotas independent and honors exhaustion with unknown worker needs', () => {
@@ -398,7 +404,7 @@ it('passes mutexes and unsatisfied prerequisites while preserving selection orde
 
   assert.deepEqual(admission(snapshot, implement), {
     slots: 1,
-    wakeAt: 15,
+    wakeAt: null,
     start: 'safe',
     action: 'start',
     waiting: [
@@ -435,7 +441,7 @@ it('retains a surviving worker and its mutex across a drain restart', () => {
   };
   assert.deepEqual(admission(snapshot, implement), {
     slots: 1,
-    wakeAt: 15,
+    wakeAt: null,
     start: 'b',
     action: 'start',
     waiting: [
@@ -540,7 +546,7 @@ it('stops admissions on a failed launch, hard error or unavailable gate and obse
     snapshot.stopped = reason;
     assert.deepEqual(admission(snapshot, implement), {
       slots: null,
-      wakeAt: 15,
+      wakeAt: null,
       start: null,
       action: 'wait',
       waiting: [

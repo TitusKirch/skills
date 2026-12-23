@@ -69,7 +69,7 @@ Bind the preview to the resolved path, preimage or absence, and exact new bytes.
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
 
 Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
@@ -96,7 +96,7 @@ Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setu
 
 ### Attended or not
 
-Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings. Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
 
 Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
@@ -150,18 +150,11 @@ Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what d
 
 Before any check or install, establish OS-enforced isolation that covers child processes. A
 worktree, permission prompt, `env -i` or `--ignore-scripts` alone supplies no such boundary.
+[`templates/verify-run.sh`](templates/verify-run.sh) builds it on Linux with
+[bubblewrap](https://github.com/containers/bubblewrap), else use [another runner](#another-runner).
 
 - Fetch, identify the source and perform authenticated operations outside the runner. Pass only
-  the intended snapshot and commands. Exclude credentials, SSH and agent sockets, the container
-  socket, host home and original Git common dir. If Git data is needed, use a standalone repo
-  from the declared refs, free of hooks, helpers, authenticated remotes, alternates and backlinks.
-- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
-  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
-  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
-- Deny external network access during install and checks. Isolated loopback is sufficient.
-  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
-  terminate the whole workload. Privileged containers, host networking and runners sharing
-  operator credentials fail this boundary.
+  the intended snapshot and commands, never credentials.
 - Use the selected lockfile and local inputs. Fetch missing artifacts in a separate phase limited
   to needed registry or artifact endpoints. Execute no repo hooks, plugins or downloaded code
   there. Keep registry credentials there, transfer only artifacts, and run offline installs with
@@ -172,9 +165,7 @@ before cleanup. Judge the command exit over cleanup status or target-printed mar
 output as evidence. Inspect intended generated changes before applying them, and leave output
 files unexecuted and runner metadata in scratch.
 
-[`templates/verify-run.sh`](templates/verify-run.sh) builds that boundary on Linux with
-[bubblewrap](https://github.com/containers/bubblewrap). This example assumes an authorized
-gate with Node and pnpm inputs. Adapt the inputs to the project.
+This example assumes an authorized gate with Node and pnpm inputs. Adapt the inputs to the project.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
@@ -225,21 +216,32 @@ Use a fresh private log per attempt. Inspect it if the diagnostic is insufficien
 or truncated evidence, the JSON verdict and reason, and the source and refs of
 `verifyRefs`, including an explicit empty list. Redact secrets.
 
-An equivalent container, VM or client sandbox must provide every control above and record
-source, toolchain and command exit. Without that boundary or required inputs, report
-"gate unavailable" and the missing capability. Halt actions requiring a passing gate. Use no
-native fallback with operator privileges.
+Without the boundary or required inputs, report "gate unavailable" and the missing capability.
+Halt actions requiring a passing gate. Use no native fallback with operator privileges.
+
+### Another runner
+
+An equivalent container, VM or client sandbox must provide every control above and these, and
+record source, toolchain and command exit.
+
+- Exclude credentials, SSH and agent sockets, the container socket, host home and original Git
+  common dir. If Git data is needed, use a standalone repo from the declared refs, free of hooks,
+  helpers, authenticated remotes, alternates and backlinks.
+- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
+  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
+  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
+- Deny external network access during install and checks. Isolated loopback is sufficient.
+  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
+  terminate the whole workload. Privileged containers, host networking and runners sharing
+  operator credentials fail this boundary.
 
 ### When the tree is not the working tree
 
-Running the checks anywhere but the working tree — a pull request's head, a pushed branch, a
-worktree created for this run — means a fresh worktree with **no dependencies installed**. `git
-worktree` checks out **tracked** files only, so everything gitignored (`node_modules`, `vendor`,
-build caches) is absent however completely the working tree beside it is installed, whoever's
-commits the tree holds. Run the command there as-is and it resolves against whatever happens to be
-on `PATH`: red on a clean machine, falsely green wherever the tooling is installed globally, and in
-neither case touching the versions the head pins. **Install first, from the head's own
-lockfile, inside the runner above:**
+Checks anywhere but the working tree (a pull request's head, a pushed branch, a worktree created
+for this run) start with **no dependencies installed**. `git worktree` checks out **tracked** files
+only, so everything gitignored (`node_modules`, `vendor`, build caches) is absent. Run as-is, the
+command uses whatever is on `PATH`, falsely green with global tooling and never the versions the
+head pins. **Install first, from the head's own lockfile, inside the runner above:**
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
@@ -251,11 +253,8 @@ lockfile, inside the runner above:**
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-Each installs the lockfile **as committed** rather than re-resolving it: the head's pinned versions
-are the thing under test.
-
-**The install is part of the gate, not setup before it.** A lockfile that fails to install in a
-correctly provisioned runner is red; missing offline inputs are unavailable, as above.
+**The install is part of the gate** and takes the lockfile **as committed**. A lockfile that fails to install in a correctly provisioned
+runner is red. Missing offline inputs are unavailable.
 
 **For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
 Expose those inputs read-only or copy them into runner scratch, then run the base gate there.

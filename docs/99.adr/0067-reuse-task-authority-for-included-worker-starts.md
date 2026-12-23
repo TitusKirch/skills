@@ -9,6 +9,8 @@ redirectFrom:
 
 # ADR-0067 — Reuse task authority for included worker starts
 
+> **Partly superseded by** [ADR-0074](/adr/0074-accept-t3-setup-and-subscription-sign-ins). A plain subscription sign-in replaces proof of included use, setup in T3 Code replaces saved trust, and an approval stays in the run's private assignments.
+
 Partly supersedes [ADR-0065](/adr/0065-separate-project-decisions-from-worker-selection) on operator consent. Its requirements for checkout trust, worker selection, capacity and independent review stand.
 
 ## Context

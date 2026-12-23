@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   world,
-  terminal,
+  observed,
   completion,
   type Visit
 } from './fixtures/workspace.ts';
@@ -26,7 +26,7 @@ test('even unchanged remembered selections require fresh authority, and state va
   };
   const auth = {
     run: w.call('confirm', q).run,
-    core: q.core,
+    t3: q.t3,
     authority: q.authority
   };
   close(auth);
@@ -88,20 +88,21 @@ test('preview cannot seed a prior probe, extend the promised clock or dispatch o
     authority: 'new',
     token: w.call('preview', plan).token
   });
-  const auth = { run, authority: 'new', core: plan.core };
+  const auth = { run, authority: 'new', t3: plan.t3 };
   const d = w.dispatch(auth);
   const ticket: Visit = w.call('begin', {
     ...d,
     pre: { ...d.pre, deadline: w.preview.until }
   });
   assert.equal(ticket.deadline, cutoff);
-  const { terminal: get, receipt } = terminal(ticket);
-  w.call('receipt', { ...auth, receipt, terminal: get });
+  const { receipt, thread } = observed(ticket);
+  w.call('receipt', { ...auth, receipt, thread });
   const op = {
     ...auth,
-    terminal: { ...get, state: 'live' },
+    thread: { ...thread, activeRunId: receipt.run },
     supervisor: ticket.supervisor
   };
+  w.call('stop', { ...op, thread }, false);
   w.call('stop', op);
   w.call('entry', op, false);
   w.call('settle', { ...auth, ...completion(ticket) });
@@ -134,10 +135,10 @@ test('only named issues land, in order, and a queue cannot shift accepted work t
     authority: 'new',
     token: w.call('preview', preview).token
   });
-  const auth = { run, authority: 'new', core: preview.core };
+  const auth = { run, authority: 'new', t3: preview.t3 };
   const d = w.dispatch(auth),
     a: Visit = w.call('begin', d);
-  w.call('receipt', { ...auth, ...terminal(a) });
+  w.call('receipt', { ...auth, ...observed(a) });
   for (const merged of [['18'], ['15'], ['15', '12']])
     w.call('settle', { ...auth, ...completion(a, { merged }) }, false);
   w.call('settle', {
@@ -148,7 +149,7 @@ test('only named issues land, in order, and a queue cannot shift accepted work t
   const next = w.call('begin', { ...d, pre: { ...d.pre, used } });
   assert.deepEqual(next.merges, ['15']);
   assert.deepEqual(next.delivery, delivery);
-  w.call('receipt', { ...auth, ...terminal(next) });
+  w.call('receipt', { ...auth, ...observed(next) });
   w.call('settle', { ...auth, ...completion(next, { merged: ['15'] }) });
   assert.equal(w.call('finish', { ...auth, ...clean }).totals.merged, 2);
 });
@@ -177,209 +178,28 @@ test('one unknown observation is enough to prevent an empty-queue claim after an
     );
   }
   const first: Visit = w.call('begin', d);
-  const { receipt, terminal: live } = terminal(first);
-  const observed = { ...auth, receipt, terminal: { ...live, parent: null } };
-  w.call('receipt', observed, false);
-  w.call('receipt', { ...observed, launcherEnded: true });
-  w.call('entry', { ...auth, supervisor: first.supervisor }, false);
-  w.call(
-    'settle',
-    { ...auth, ...completion(first), terminal: { ...live, parent: 't23' } },
-    false
-  );
-  w.call('settle', {
-    ...auth,
-    ...completion(first),
-    terminal: observed.terminal,
-    launcherEnded: true
-  });
-});
-
-test('revoking an action during a visit prevents a new launch under its prior permission', () => {
-  using w = world();
-  const auth = w.confirm(),
-    d = w.dispatch(auth);
-  const ticket: Visit = w.call('begin', d);
-  w.call('narrow', { ...auth, operator: true, repo: ticket.repo, actions: [] });
-  w.call('entry', { ...auth, supervisor: ticket.supervisor }, false);
-  const e = w.call('status', auth);
-  assert.equal(e.intent.supervisor, ticket.supervisor);
-});
-
-for (const rule of [{ actions: ['review'] }, { limits: { starts: 0 } }]) {
-  test(
-    'a restricted implementation cannot acquire an entry before launch: ' +
-      JSON.stringify(rule),
-    () => {
-      using w = world();
-      w.choices[0]!.actions.push('review');
-      const auth = w.confirm();
-      const ticket: Visit = w.call('begin', w.dispatch(auth));
-      const key = { ...auth, supervisor: ticket.supervisor };
-      assert.equal(w.call('entry', key).turn, 'implement');
-      w.call('narrow', { ...auth, ...rule, operator: true, repo: ticket.repo });
-      w.call('entry', key, false);
-      assert.equal(w.call('status', auth).intent.supervisor, ticket.supervisor);
-      w.call('begin', w.dispatch(auth), false);
-      w.call('absent', {
-        ...key,
-        ...clean,
-        notStarted: true,
-        absence: 'checked no terminal or charge'
-      });
-      assert.equal(w.call('finish', { ...auth, ...clean }).totals.skipped, 1);
-    }
-  );
-}
-function delivery(merges = ['12', '15']) {
-  const w = world(),
-    target = w.pre[0]!.destination;
-  const plan = {
-    ...w.preview,
-    choices: [
-      {
-        ...w.choices[0],
-        actions: ['implement', 'merge-dev'],
-        merges,
-        delivery: {
-          provider: 'github',
-          target: 'github.com/team/work',
-          default: 'main',
-          branch: 'dev',
-          destination: target
-        }
-      }
-    ]
-  };
-  const { run } = w.call('confirm', {
-    ...plan,
-    operator: true,
-    authority: 'confirmed',
-    token: w.call('preview', plan).token
-  });
-  const auth = { run, core: plan.core, authority: 'confirmed' };
-  const a: Visit = w.call('begin', w.dispatch(auth));
-  w.call('receipt', { ...auth, ...terminal(a) });
-  return {
-    w,
-    auth,
-    a,
-    target,
-    [Symbol.dispose]() {
-      w[Symbol.dispose]();
-    }
-  };
-}
-test('a submission proven to predate narrowing can land, without restoring withdrawn permission', () => {
-  using m = delivery();
-  const { w, a, auth } = m;
-  const q = { ...auth, repo: a.repo, operator: true, merges: ['15'] };
-  w.call('narrow', q);
-  const read = w.call('entry', { ...auth, supervisor: a.supervisor });
-  assert.deepEqual(read.merges, ['15']);
-  const result = { ...auth, ...completion(a, { merged: ['12'] }) };
-  w.call('settle', result, false);
-  for (const issues of [['other'], ['15'], ['12', '15']])
+  const { receipt, thread, status } = observed(first);
+  for (const change of [
+    { parentThreadId: null },
+    { parentThreadId: 'other' },
+    { relationshipToParent: null },
+    { projectId: 'other' },
+    { threadId: 'other' }
+  ])
     w.call(
-      'settle',
-      { ...result, prior: { issues, evidence: 'queue receipt' } },
+      'receipt',
+      { ...auth, receipt, thread: { ...thread, ...change } },
       false
     );
-  w.call('settle', {
-    ...result,
-    prior: { issues: ['12'], evidence: 'queue receipt before change' }
-  });
-  const row = w.call('finish', { ...auth, ...clean }).repositories[0];
-  assert.deepEqual(row.merged, ['12']);
-  assert.equal(row.queued.length, 0);
-});
-test('a queued submission keeps the order that applied between two restrictions', () => {
-  using m = delivery();
-  const { w, a, auth } = m;
-  const q = { ...auth, repo: a.repo, operator: true };
-  w.call('narrow', { ...q, merges: ['15'] });
-  w.call('narrow', { ...q, merges: [] });
-  const result = { ...auth, ...completion(a, { merged: ['15'] }) };
-  w.call('settle', result, false);
-  w.call('settle', {
-    ...result,
-    prior: { issues: ['15'], evidence: 'verified before second change' }
-  });
-  const row = w.call('finish', { ...auth, ...clean }).repositories[0];
-  assert.deepEqual(row.merged, ['15']);
-});
-
-test('multiple confirmed submissions follow the applicable orders through successive restrictions', () => {
-  using m = delivery(['12', '15', '20']);
-  const { w, a, auth } = m;
-  for (const merges of [['20'], []])
-    w.call('narrow', { ...auth, operator: true, repo: a.repo, merges });
-  const proof = (issues: string[]) => ({
-    ...auth,
-    ...completion(a, { merged: issues }),
-    prior: { issues, evidence: 'two verified submissions in sequence' }
-  });
-  for (const wrong of [
-    ['15', '20'],
-    ['20', '12'],
-    ['12', '20', '15'],
-    ['12', '22']
-  ])
-    w.call('settle', proof(wrong), false);
-  w.call('settle', proof(['12', '20']));
-  assert.deepEqual(
-    w.call('finish', { ...auth, ...clean }).repositories[0].merged,
-    ['12', '20']
-  );
-});
-
-test('a queued delivery can land between turns after the next issue is withdrawn', () => {
-  using m = delivery();
-  const { w, auth, a, target } = m;
-  const { supervisor, task, repo } = a;
-  w.call('settle', {
-    ...auth,
-    ...completion(a, { outcome: 'yield', queued: ['12'], remaining: ['15'] })
-  });
-  assert.deepEqual(w.call('status', auth).queue[0].merges, ['15']);
-  w.call('narrow', { ...auth, repo, operator: true, merges: [] });
-  const d = w.dispatch(auth),
-    used = w.call('status', auth).queue[0].pre.used;
-  w.call('begin', {
-    ...d,
-    pre: {
-      ...d.pre,
-      used,
-      next: null,
-      outcome: 'quiet',
-      sources: { review: 0, implement: 0, refine: 0, handoffs: 0, pending: 0 },
-      reason: 'fresh empty read'
-    }
-  });
-  assert.notEqual(w.call('report', auth).repositories[0].outcome, 'quiet');
-  const receipt = {
-    ...auth,
-    supervisor,
-    task,
-    repo,
-    destination: target,
-    issue: '12',
-    evidence: 'verified real candidate and target landing'
-  };
+  w.call('receipt', { ...auth, receipt, thread });
+  const done = { ...auth, ...completion(first) };
+  // A finished turn with live child work, another task or an active run is not the end.
   for (const change of [
-    { repo: 'else' },
-    { supervisor: 'foreign' },
-    { issue: '15' },
-    { task: 'changed' },
-    { destination: 'stale' },
-    { evidence: '' }
+    { status: { ...status, hasPendingChildRuns: true } },
+    { status: { ...status, workState: 'waiting_for_children' } },
+    { status: { ...status, taskId: 'node:other' } },
+    { thread: { ...thread, activeRunId: receipt.run } }
   ])
-    w.call('landed', { ...receipt, ...change }, false);
-  w.call('landed', receipt);
-  w.call('landed', receipt);
-  const report = w.call('finish', { ...auth, ...clean });
-  assert.equal(report.totals.queued, 0);
-  assert.equal(report.totals.merged, 1);
-  assert.equal(report.repositories[0].outcome, 'quiet');
-  assert.ok(JSON.stringify(report).includes(receipt.evidence));
+    w.call('settle', { ...done, ...change }, false);
+  w.call('settle', done);
 });

@@ -9,6 +9,8 @@ redirectFrom:
 
 # ADR-0068 — Confirm one sequential workspace run
 
+> **Partly superseded by** [ADR-0073](/adr/0073-delegate-work-through-t3-code). Supervisors are ordinary T3 Code workers and end with the workspace run.
+
 ## Context
 
 A long queue in one repository can exhaust a shared session before other repositories receive attention. Restarting a loop after a lost reply can also duplicate a charge or publication.
