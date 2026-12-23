@@ -64,24 +64,57 @@ describe('when a worker counts as finished', () => {
     assert.equal(s.read({}, {}, busy).state, 'result');
     for (const status of ['queued', 'preparing', 'waiting', 'running'])
       assert.equal(s.read({}, {}, { ...child, status }).state, 'working');
-    // A lock wake has rows only. An ended run asks for its status, however old it is.
-    for (const updatedAt of [ago(0), ago(WINDOW * 2)]) {
-      s.t3.change(s.w.child, { updatedAt });
-      const seen = s.ok(s.run({ rows: [{ ...s.idle, updatedAt }] }));
-      assert.deepEqual([seen.state, seen.reason], ['unread', undefined]);
-    }
-    // While anything under it still works, that wake must not send anyone to poll the task.
-    const live = { ...child, status: 'running' };
-    const command = { pendingBackgroundTasks: [{ taskId: 'shell-1' }] };
-    for (const rows of [
-      [s.idle, live],
-      [{ ...s.idle, ...command }, live],
-      [{ ...s.idle, ...command }],
-      [s.idle, child, busy]
-    ])
-      assert.equal(s.ok(s.run({ rows })).state, 'working');
     // A missing row proves nothing.
     assert.equal(s.ok(s.run({ task: s.done, rows: [] })).state, 'working');
+  });
+
+  it('goes silent with age only while no result is available', () => {
+    using s = started();
+    s.say(verdict);
+    const command = { pendingBackgroundTasks: [{ taskId: 'shell-1' }] };
+    const child = {
+      ...s.idle,
+      threadId: 'thread:child',
+      parentThreadId: s.w.child
+    };
+    const waiting = {
+      workState: 'waiting_for_children',
+      hasPendingChildRuns: true
+    };
+    assert.equal(s.read().state, 'result');
+    // Evidence, then the state while it is fresh and after a full window without movement.
+    for (const [task, row, below, fresh, old] of [
+      [{}, {}, {}, 'result', 'result'],
+      [{}, command, {}, 'working', 'working'],
+      [{}, {}, command, 'working', 'working'],
+      [{}, {}, { status: 'running' }, 'working', 'working'],
+      [waiting, {}, { status: 'running' }, 'working', 'silent'],
+      [waiting, {}, {}, 'working', 'silent'],
+      [null, {}, {}, 'unread', 'unread'],
+      [null, command, {}, 'working', 'silent'],
+      [null, {}, command, 'working', 'silent'],
+      [null, {}, { status: 'running' }, 'working', 'silent']
+    ] as const)
+      for (const [updatedAt, expected] of [
+        [ago(0), fresh],
+        [ago(WINDOW + 300), old]
+      ] as const) {
+        s.t3.change(s.w.child, { updatedAt });
+        const seen = s.ok(
+          s.run({
+            ...(task && { task: { ...s.done, ...task } }),
+            rows: [
+              { ...s.idle, ...row, updatedAt },
+              { ...child, ...below, updatedAt }
+            ]
+          })
+        );
+        assert.equal(
+          seen.reason ?? seen.state,
+          expected,
+          JSON.stringify([task, row, below, updatedAt])
+        );
+      }
   });
 
   it('names a question, an approval or an ended run before looking at any result', () => {

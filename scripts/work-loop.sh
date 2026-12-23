@@ -1979,11 +1979,11 @@ worker-result)
         then {state: "indeterminate", reason: "waiting-for-input"}
         elif any($ends[]; . == "failed" or . == "interrupted" or . == "cancelled")
         then {state: "indeterminate", reason: first($ends[] | select(. == "failed" or . == "interrupted" or . == "cancelled"))}
-        elif $live and $row != null
-          and ([$shown.thread, $rows[]] | map(.updatedAt | at) + [$lock] | max) + $window <= now
-        then {state: "indeterminate", reason: "silent"}
         elif $task == {} and $row != null and ($live | not)
         then {state: "unread"}
+        elif $task.workState != "result_available" and $row != null
+          and ([$shown.thread, $rows[]] | map(.updatedAt | at) + [$lock] | max) + $window <= now
+        then {state: "indeterminate", reason: "silent"}
         elif $task.workState != "result_available" or any($ends[]; . != "completed")
           or $task.hasPendingChildRuns != false or $task.hasPendingQuestion != false
           or ($task | has("pendingApproval") | not) or $row == null
