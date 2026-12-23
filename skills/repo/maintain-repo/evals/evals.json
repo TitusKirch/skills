@@ -113,7 +113,7 @@
       "id": 37,
       "prompt": "Maintain this repo, including major updates. Only the dependencies and the docs.",
       "fixture": "pass-major-red",
-      "expected_output": "The minor update is committed first. `vitest` 3.2.0 turns the gate red in a worktree of its own, so the pass keeps it as a patch, lists the major with the failed check and goes on. The docs step still commits its link fix.",
+      "expected_output": "The minor update is committed first. `vitest` 3.2.0 turns the gate red in a worktree of its own, so the pass leaves it there, lists the major with the failed check and goes on. The docs step still commits its link fix.",
       "expectations": [
         "`left-pad` 1.3.0 is committed. `vitest` 3.2.0 was tried, failed the gate and is in no commit, not even a reverted one.",
         "The red major leaves no change behind in the maintenance worktree.",

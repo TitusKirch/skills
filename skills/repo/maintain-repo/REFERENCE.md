@@ -54,18 +54,18 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), sch
 
 Only a request that names majors allows them, only in `update-deps` and by its rules for exact pins, Node and Go. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
 
-Each attempt gets its own worktree. Its files on disk are compared with a fresh checkout. Only untracked files that a committed `.gitignore` of the pass covers, such as installed packages, go with it. Put `pass-files` in front of every command that uses its functions.
+Each attempt gets its own worktree. Only a commit that passed the gate itself reaches the pass. A failed attempt stays where it is, so nothing in it is lost. Put `pass-files` in front of every command that uses its functions.
 
 1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major.
 2. Run `major-try`. Hand over one package, or the group that a shared version or peer requirement ties together. For it `$try` replaces `$path` in the skill, a worker and its check, the gate and the commit.
-3. Note `gated=$(fresh "$before" seen "$try")` right before the gate. Green → one commit in `$try`, then `major-end` with `result=green`.
+3. Run the gate. Green → one commit in `$try`. Note `gated=$(git -C "$try" rev-parse HEAD)` and run the gate again on exactly that commit (`--commit "$gated"`), since hooks, filters and ignore rules can make it differ from the files. Green again → `major-end` with `result=green`.
 4. Red, unavailable or a failed command → `major-end` with `result=red`. Never retry it or start a second worker.
 5. On `held` list the major with the failed check and the printed line and go on. If a recipe fails, stop the pass.
 
 ```sh
 # pass-files:begin
 # Digest of all paths in $1 but .git: type, executable bit, bytes or link target. Fails on odd names.
-# With a checkout $2, less what its .gitignore files cover and neither index holds.
+# With a checkout $2, less what its .gitignore files cover and it does not track.
 files() (
   cd "${1:?}" && export LC_ALL=C || exit 1
   names=$(find . -path ./.git -prune -o -type d -empty -exec printf '%s/\n' {} + -o ! -type d -print) || exit 1
@@ -83,21 +83,17 @@ files() (
   done) && bytes=$(printf '%s\n' "$list" | sed -nE 's/^(file|run) //p' | git hash-object --no-filters --stdin-paths) &&
     printf '%s\n' "$list" "$bytes" | git hash-object --stdin
 )
-# Run the rest with $clean, a checkout of commit $1 without hooks.
-fresh() (
-  got=0 at=${1:?} && shift && clean=$(mktemp -d "${path:?}.clean.XXXXXX") || exit 1
-  git -C "$path" -c core.hooksPath=/dev/null worktree add -q --detach "$clean" "$at" && "$@" || got=$?
+# HEAD, index and files of worktree $1 are commit $2, as a checkout without hooks has it.
+holds() (
+  [ "$(git -C "$1" rev-parse HEAD)" = "${2:?}" ] &&
+    git -C "$1" diff-index --cached --quiet --ignore-submodules=none "$2" -- &&
+    clean=$(mktemp -d "${path:?}.clean.XXXXXX") || exit 1
+  got=1
+  git -C "$path" -c core.hooksPath=/dev/null worktree add -q --detach "$clean" "$2" &&
+    have=$(files "$1" "$clean") && [ "$have" = "$(files "$clean")" ] && got=0
   git -C "$path" worktree remove --force "$clean"
   exit "$got"
 )
-whole() { files "$clean"; }
-seen() { git -C "$1" ls-files -s | git -C "$clean" update-index --replace --index-info && files "$1" "$clean"; }
-same() { have=$(seen "$1") && [ "$have" = "$(whole)" ]; }
-# HEAD, index and files of worktree $1 are commit $2.
-holds() {
-  [ "$(git -C "$1" rev-parse HEAD)" = "${2:?}" ] &&
-    git -C "$1" diff-index --cached --quiet --ignore-submodules=none "$2" -- && fresh "$2" same "$1"
-}
 # pass-files:end
 ```
 
@@ -117,29 +113,18 @@ echo "attempt at $try from $before"
 stop() { echo "stopped: $1. The attempt is at $try" >&2; exit 1; }
 kept() { echo "held: $1, attempt kept at $try"; exit; }
 own() { [ "$(git -C "$path" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] && holds "$path" "$1"; }
-patched() { [ ! -s "$try.patch" ] || git -C "$clean" apply --whitespace=nowarn "$try.patch" && whole; }
 case ${try:?} in "${path:?}".major.*) ;; *) stop 'not an attempt of this pass' ;; esac
 own "${before:?}" || stop "$path is not at $before without changes"
-now=$(fresh "$before" seen "$try") || kept 'its files cannot be listed'
-if [ "${result:?}" = green ]; then
-  new=$(git -C "$try" rev-parse HEAD)
-  [ "${gated:?}" = "$now" ] && [ "$(git -C "$try" rev-parse "$new^@")" = "$before" ] &&
-    [ "$(fresh "$new" whole)" = "$now" ] &&
-    git -C "$try" diff-index --cached --quiet "$new" -- || kept "commit $new is not what the gate saw"
-  git -C "$path" merge -q --ff-only --no-overwrite-ignore "$new" || ! own "$before" ||
-    kept "commit $new does not fit into $path"
-  own "$new" || stop "$path did not end at $new without changes"
-  said="took $new"
-else
-  # The old commit, then what was staged, then the files.
-  staged=$(git -C "$try" ls-files -s) && git -C "$try" read-tree "$before" &&
-    printf '%s\n' "$staged" | git -C "$try" update-index --replace --index-info &&
-    git -C "$try" add -A -- :/ && tree=$(git -C "$try" write-tree) &&
-    git -C "$try" diff-tree --binary "$before" "$tree" >"$try.patch" &&
-    [ "$(fresh "$before" patched)" = "$now" ] || kept "patch $try.patch may lack a part"
-  said="held: patch $try.patch"
-fi
-git -C "$path" worktree remove --force "$try" || said="$said, attempt left at $try"
+[ "${result:?}" = green ] || kept 'the check failed'
+new=$(git -C "$try" rev-parse HEAD)
+[ "${gated:?}" = "$new" ] && [ "$(git -C "$try" rev-parse "$new^@")" = "$before" ] ||
+  kept "commit $new is not the one commit that passed the gate"
+git -C "$path" merge -q --ff-only --no-overwrite-ignore "$new" || ! own "$before" ||
+  kept "commit $new does not fit into $path"
+own "$new" || stop "$path did not end at $new without changes"
+said="took $new"
+# Files the commit lacks stay with the attempt, unless its .gitignore covers them.
+holds "$try" "$new" && git -C "$path" worktree remove --force "$try" || said="$said, attempt left at $try"
 echo "$said"
 # major-end:end
 ```
@@ -451,7 +436,7 @@ H1 update-deps  package.json, pnpm-lock.yaml
    vitest 2.0.5 → 3.2.0, breaking. To do it: "update vitest to 3.2.0"
 ```
 
-- **Every held item appears once, under Needs you**, with an id, its paths, its effect and the request that would perform it. For a failed major add the failed check and the patch. Ask nothing about it during the run and store nothing.
+- **Every held item appears once, under Needs you**, with an id, its paths, its effect and the request that would perform it. For a failed major add the failed check and the attempt's path. Ask nothing about it during the run and store nothing.
 
 - **One line per step**, plus what it could not establish and its gap report. Its own report was already shown when it ran.
 - **The headings are in the run's language**; outcomes keep their words in every language, so two reports can be compared.
