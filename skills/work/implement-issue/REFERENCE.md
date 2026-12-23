@@ -15,7 +15,7 @@ Follow [SKILL.md](SKILL.md). Read each step's sections together and use the reso
 - **Claim and prepare (steps 4–5).** [Finding the kept work](#finding-the-kept-work) before either lock, then [Lease & race rules](#lease--race-rules), [The single-flight lock](#the-single-flight-lock), [Lease assignee](#lease-assignee) and [bind the claim](#a-worker-seen-to-end). Use [Branch strategy](#branch-strategy) for the configured mode.
 - **Implement and verify (steps 6–7).** [Approved plan and base](#approved-plan-and-base), [Simpler options](#simpler-options) for additions, [Review fixes and open decisions](#review-fixes-and-open-decisions) for rework or design. Code adds [TDD](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). For bugs or red checks use [Diagnosis discipline](#diagnosis-discipline). Verify with [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
 - **Publish and hand off (step 8).** [Optional skill calls](#optional-skill-calls), [Binding the pushed artifact](#binding-the-pushed-artifact), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) (including [The brief record](#the-brief-record)) and [Feedback destination](#feedback-destination). With a PR, add [The draft gate](#the-draft-gate) and [Cleaning up worktrees](#cleaning-up-worktrees). On a shared branch use [The shared-branch gate lock](#the-shared-branch-gate-lock) and [the commit guard](#kept-work-on-a-shared-branch). A rebase conflict goes to [Rebase conflicts](#rebase-conflicts).
-- **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). End every path with [Unit result](#unit-result).
+- **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). Only runs that print a result read [Unit result](#unit-result).
 
 Drains also use [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker) and, for a parallel batch, [Parallel-batch mutex](#parallel-batch-mutex). Every section still applies when the run reaches what it governs.
 
@@ -1506,7 +1506,7 @@ so a pre-write read can only narrow the race.
 
 ## Unit result
 
-**End every controlled exit** (handoff, verdict, stop, skip or preview) with one `Unit result` heading and one fenced `json` object. Put it last, after the report and any `Decision records` section. A crash emits nothing.
+**Only delegated or explicitly requested runs print this**, on every controlled exit (handoff, verdict, stop, skip or preview). Delegated means another agent started the run with an assignment, attended or not. If unclear, print it. Use one `Unit result` heading and one fenced `json` object, last after the report and any `Decision records`. A crash emits nothing.
 
 ```json
 {
@@ -1528,7 +1528,6 @@ Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. R
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
-- Give the [outcome](#outcomes), [recorded](#recorded) state, [pendingWrite](#pending-write) reference and open [questions](#open-questions).
 - `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
 - `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
 - `round` counts review entries after transition. Count `awaitingReview` label additions, `## AI review — round N` headings on committed `local`, or artifact `changes-requested` verdicts with the label off. Use `null` if unreadable. For `refine`, `branch`, `pr`, `head` and `round` are all `null`.

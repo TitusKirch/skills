@@ -12,7 +12,7 @@
     "outcome-block.md": 1438,
     "plan-block.md": 1329,
     "records-block.md": 7007,
-    "result-block.md": 9960,
+    "result-block.md": 9969,
     "tldr-block.md": 2199,
     "verify-block.md": 9169,
     "worklock-block.md": 12917
@@ -119,8 +119,8 @@
       "markdown": 31485
     },
     "work/implement-issue": {
-      "skillMd": 17730,
-      "markdown": 205476
+      "skillMd": 17826,
+      "markdown": 205587
     },
     "work/implement-issue-queue": {
       "skillMd": 15872,
@@ -131,8 +131,8 @@
       "markdown": 53017
     },
     "work/refine-issue": {
-      "skillMd": 17872,
-      "markdown": 100138
+      "skillMd": 17661,
+      "markdown": 99962
     },
     "work/refine-issue-queue": {
       "skillMd": 18933,
@@ -143,8 +143,8 @@
       "markdown": 49266
     },
     "work/review-issue": {
-      "skillMd": 16005,
-      "markdown": 105928
+      "skillMd": 15983,
+      "markdown": 105941
     },
     "work/review-issue-queue": {
       "skillMd": 14534,
