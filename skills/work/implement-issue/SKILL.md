@@ -51,7 +51,7 @@ Use the established checkout. For a named repo without one, [discover it](REFERE
 
 - **Private tracker** — [Private delivery](trackers/local.md#private-delivery) overrides ordinary approval, state, branch, commit, feedback, handoff and recovery instructions throughout. Require `check` even on explicit requests. No issue references in source or publication.
 - Direct runs follow the [CI opt-in notice](REFERENCE.md#ci-opt-in-notice).
-- Before locks confirm assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels`. Stop on mismatch or migration hold ([launch](REFERENCE.md#launching-a-worker)).
+- Before locks confirm assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels`. Stop on mismatch or migration hold ([launch](COORDINATION.md#launching-a-worker)).
 - For [committed local files](trackers/local.md#which-tree-is-the-tracker) also run `sh "$skill/templates/work-loop.sh" store-branch`. Report failure and stop.
 
 ### 2. Resolve the target issue
@@ -95,7 +95,7 @@ In this order:
 
 Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open with only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
-Plan any split under [Integrating contributions](REFERENCE.md#integrating-contributions) before [Task effort](REFERENCE.md#task-effort) and the lease. Verify reservations before starting and before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
+Plan any split under [Integrating contributions](COORDINATION.md#integrating-contributions) before [Task effort](REFERENCE.md#task-effort) and the lease. Verify reservations before starting and before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
 ### 5. Prepare the branch
 

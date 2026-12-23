@@ -1,14 +1,12 @@
 # review-issue / review-issue-queue — Reference
 
-<!-- worker-preflight: task-v3 -->
-
 Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same config, tracker recipes and [verified destination](#the-forge-and-its-host) as implementation. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
 
 Check for required `implement-issue` before config or any write. Follow [SKILL.md](SKILL.md) and read each step's sections together. Bold headings with a named skill point to its REFERENCE or tracker recipe.
 
-- Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues, read implement's **Launching a worker**.
+- Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues and delegated reviewers, read [Launching a reviewer](COORDINATION.md#launching-a-reviewer).
 - Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
 - Step 5: [Author authority](#author-authority) and [approved outcome](#assessing-the-approved-outcome). Bind the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname), using the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr) on Linear. Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
 - Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
@@ -16,7 +14,7 @@ Check for required `implement-issue` before config or any write. Follow [SKILL.m
 
 For local issues read [the tracker recipe](trackers/local.md) first. **Private review** overrides conflicting selection, scope, range, history, feedback, write and recovery rules throughout. All main-tree recipes assume committed issues.
 
-For recovery use implement's **Reconcile** and the worker-exit proof above. Local tracker writes follow implement's local recipe.
+For recovery use **Reconcile** in implement's COORDINATION and the worker-exit proof above. Local tracker writes follow implement's local recipe.
 
 ## Principle
 
@@ -32,11 +30,9 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 - `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks), default `[]`. `work.review.hints` routes [hints](#where-hints-go), with no tracker writes by default.
 - Bound the review CI wait to 600 seconds from the latest ready, head or push evidence. `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) stays off on `local`. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
-- Wait on events within the remaining deadline. See **Queue state** in `implement-issue`'s REFERENCE.
+- Wait on events within the remaining deadline. See **Queue state** in `implement-issue`'s COORDINATION.
 - Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
 - `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
-
-Require a fresh independent read-only reviewer. For delegation follow **Worker effort** and **Launching a worker** in `implement-issue`. Bind this reference for direct, queued and retried starts.
 
 <skills-config>
 
@@ -871,8 +867,6 @@ sh "$skill/templates/verify-run.sh" --commit "$assessed_head" "$@" --log "${scra
 ### Cleaning up a runner checkout
 
 After confirming the verdict, stay under `review:<ref>` and follow **Cleaning up worktrees** in `implement-issue`'s REFERENCE. The checked `HEAD` is the reviewed PR head or shared-branch gated tip. A failed verdict write keeps the checkout. Report cleanup separately, then release the lock.
-
-On drain startup, find the authorized verdict in issue and bound PR history or the committed local round. Match the exact reviewed SHA or gated tip and verify any required lifecycle write. Keep the tree on incomplete evidence or a newer unfinished review of that checkout.
 
 ## Sizing the gate to the change
 

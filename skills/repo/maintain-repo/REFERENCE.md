@@ -192,7 +192,7 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before the plan is confirmed
 
-For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
+For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
 
 Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` once or `task continue "$task"` on the same task. Reconcile outstanding work. For each worker or check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh member ID, reconciled occupancy, deadline and measured resources. Only `reserved` permits one start. Unknown capacity allows one from reconciled idle. Reassess at events or `wakeAt`, stopping at the deadline. Keep locks, effort, spending and isolation limits. Settle with `task finish TASK ID OUTCOME PROOFS_JSON` and `ended` or `noStart` evidence per member. Use `error` for failure. Uncertainty stays charged.
 
@@ -205,7 +205,7 @@ The worker runs in the pass's checkout, one at a time, never elsewhere. Its prom
 - the checkout, HEAD, task ID, inherited attendance, any caller-owned tree lock for manifest links and the instruction to leave commits to the pass;
 - its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
 
-Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue` says, with the step as `phase`. Recheck HEAD and attendance before writes.
+Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue`'s COORDINATION says, with the step as `phase`. Recheck HEAD and attendance before writes.
 
 Attended, the human answers the step plan in the worker's thread. Unattended, a worker waiting for input is **indeterminate**.
 

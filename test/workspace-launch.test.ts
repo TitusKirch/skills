@@ -88,7 +88,7 @@ for (const describe of [false, true])
       const callers = [
         join(ROOT, 'skills/work/supervise-workspace/REFERENCE.md'),
         join(ROOT, 'skills/work/supervise-repo/REFERENCE.md'),
-        join(provider, 'REFERENCE.md')
+        join(provider, 'COORDINATION.md')
       ];
       const selection = {
         driver: 'codex',

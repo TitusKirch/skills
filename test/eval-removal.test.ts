@@ -93,7 +93,6 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   const run = assess(root, planPath);
   assert.equal(run.status, 0, run.stderr);
   const readers = [
-    'repo/maintain-repo',
     'work/implement-issue-queue',
     'work/review-issue',
     'work/review-issue-queue',

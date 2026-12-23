@@ -22,6 +22,7 @@ import {
   configCore,
   exportSharedConfig
 } from './shared-config-pilot.ts';
+import { documentNames } from './skill-dependencies.ts';
 import { selectRuntime } from './shared-work-helpers.ts';
 
 const occasions: Readonly<Record<string, string>> = {
@@ -52,12 +53,13 @@ const checksum = (body: string) =>
 const guidanceFiles = String.raw`guidance_files() {
   command -p awk -F '\t' -v consumer="$1" '
     $1 == "# guidance-files" && $2 == consumer {
-      if (NF != 7 || ++found != 1) exit 1
+      if (NF != 8 || ++found != 1) exit 1
       print "SKILL.md" FS $3
       print "dependencies.tsv" FS $4
       print "${recipe}" FS $5
       if ($6 != "-") print "REFERENCE.md" FS $6
-      print "${checkerPath}" FS $7
+      if ($7 != "-") print "COORDINATION.md" FS $7
+      print "${checkerPath}" FS $8
     }
     END { if (found != 1) exit 1 }
   ' "$2"
@@ -335,7 +337,7 @@ export function exportSharedGuidance(
       const source = join(paths.skills, path);
       const target = join(output, name);
       const used = new Set<string>();
-      const files = ['SKILL.md', 'REFERENCE.md'].flatMap((file) => {
+      const files = documentNames.flatMap((file) => {
         const path = join(source, file);
         return existsSync(path)
           ? [[file, replaceBlocks(text(path), path, mirrors, used)] as const]
@@ -405,9 +407,14 @@ export function exportSharedGuidance(
         [
           '# guidance-files',
           name,
-          ...['SKILL.md', 'dependencies.tsv', recipe, 'REFERENCE.md'].map(
-            (file) =>
-              installed.has(file) ? checksum(installed.get(file)!) : '-'
+          ...[
+            'SKILL.md',
+            'dependencies.tsv',
+            recipe,
+            'REFERENCE.md',
+            'COORDINATION.md'
+          ].map((file) =>
+            installed.has(file) ? checksum(installed.get(file)!) : '-'
           ),
           checksum(checkerBody)
         ].join('\t')

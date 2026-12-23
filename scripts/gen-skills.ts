@@ -33,7 +33,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
-import { syncDependencies } from './skill-dependencies.ts';
+import { documentNames, syncDependencies } from './skill-dependencies.ts';
 import { exportSharedConfig } from './shared-config-pilot.ts';
 import { exportSharedGuidance } from './shared-guidance.ts';
 import {
@@ -850,7 +850,7 @@ function syncContracts(
     const dir = join(p.skills, skill.path);
     const ships = new Set<string>();
 
-    for (const name of ['SKILL.md', 'REFERENCE.md']) {
+    for (const name of documentNames) {
       const file = join(dir, name);
       const original = documents.read(file);
       if (original === undefined) continue;
@@ -1112,7 +1112,7 @@ function countMarkdown(
   tags: ReturnType<typeof instructionMirrors>
 ) {
   text = text.replace(/\r\n/g, '\n');
-  if (name === 'SKILL.md' || name === 'REFERENCE.md')
+  if (documentNames.includes(name))
     for (const { open, end } of tags) {
       const at = boundaries(text, open, end, name);
       if (at) text = text.slice(0, at.from) + text.slice(at.to);

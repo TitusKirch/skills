@@ -102,7 +102,7 @@ def apply(common, folder, cmd, args):
     if cmd == "check":
         # Legacy callers skip preflight.
         for path in {__file__, os.path.realpath(__file__)}:
-            check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "REFERENCE.md"))
+            check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "COORDINATION.md"))
     fcntl.flock(folder, fcntl.LOCK_EX)
     now = int(time.time())
     rules = [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]

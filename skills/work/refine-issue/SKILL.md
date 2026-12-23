@@ -48,8 +48,8 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 - Use the [reading map](REFERENCE.md#reading-this-file) and tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
 - For private issues follow [Private tracker](trackers/local.md#private-tracker) throughout, including claims, second passes, writes and approval reports. On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
-- A [consensus worker](REFERENCE.md#as-a-consensus-worker) only returns a `Consensus result`. It takes no lock, starts nothing and writes nothing. The coordinating pass follows this workflow.
-- Choose [consensus](REFERENCE.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](REFERENCE.md#starting-the-pair), including both members of a pair.
+- A [consensus worker](COORDINATION.md#as-a-consensus-worker) only returns a `Consensus result`. It takes no lock, starts nothing and writes nothing. The coordinating pass follows this workflow.
+- Choose [consensus](COORDINATION.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](COORDINATION.md#starting-the-pair), including both members of a pair.
 - **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
@@ -117,7 +117,7 @@ Skip interviews when explicitly unattended or asked for autonomous refinement. S
 
 #### Consensus mode
 
-On direct and queued passes [both workers](REFERENCE.md#consensus-mode) independently refine the same revision, cross-check each point, draft and check the block. The queue's first worker coordinates. Never proceed with a partial pair.
+On direct and queued passes [both workers](COORDINATION.md#consensus-mode) independently refine the same revision, cross-check each point, draft and check the block. The queue's first worker coordinates. Never proceed with a partial pair.
 
 - **Only what both explicitly state they agree on is written as settled**, as **agent-decided** entries.
 - **What they still dispute, or both hold open, goes to the human** with both positions and no recommended option: attended through the engine, autonomous as collected questions.

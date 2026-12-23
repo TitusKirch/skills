@@ -53,7 +53,7 @@ Read `workspace status`. Reconcile intent, T3 threads, workers, receipts, locks,
 
 Dispatch only fresh tickets. A `probe` reads queues once. After settlement preflight with its Linear result. Denied access permits only due upkeep. Never replace denied readers. Incomplete reads with verified access permit bounded reconciliation, never quiet. Refresh next turn. Empty queues allow upkeep.
 
-Use the supervisor's checked `implement-issue` **Launching a worker** at both ends. Honor refusals. No alternate launcher, permission override or provider subagent. A supervisor is an ordinary worker, so Stop ends it with this coordinator. Supervisors directly parent workers and repeat all checks.
+Use the supervisor's checked **Launching a worker** in `implement-issue`'s COORDINATION at both ends. Honor refusals. No alternate launcher, permission override or provider subagent. A supervisor is an ordinary worker, so Stop ends it with this coordinator. Supervisors directly parent workers and repeat all checks.
 
 Before charging or launching fetch `workspace entry` by `supervisor`. Check scope, checkout, task and deadline. Enforce the grant and later restrictions on supervisors and children at each admission. For descriptions add `describe-only` to affected repos' `constraints`. Require read-only access and forbid real operations.
 
@@ -87,7 +87,7 @@ Call the printed tool and record the guard's receipt at once. End the turn until
 
 ## Recovery
 
-Check intent and receipts first. Never replay. Give `workspace receipt` the guard's `receipt` with its `assignment` and the fresh `thread` from `t3 thread show`. On a lost reply follow **Start, accept, wait, read** in implement's REFERENCE. Observe live supervisors and never start past one.
+Check intent and receipts first. Never replay. Give `workspace receipt` the guard's `receipt` with its `assignment` and the fresh `thread` from `t3 thread show`. On a lost reply follow **Start, accept, wait, read** in implement's COORDINATION. Observe live supervisors and never start past one.
 
 - If silent, use `workspace stop` once with live `thread,supervisor`. Then run the guard's `revoke-assignment` and one `task_cancel`. After `observeUntil` report unresolved. Never force termination or dispatch past uncertainty.
 - **Settlement checks** require the finished subtree, reconciled operations, `reconciled:true` and empty `workers,locks,charges`. Before receipt prove non-start via `workspace absent` with `supervisor,notStarted:true` and private `absence` reference. Give the failed prerequisite as `hold`. Follow `next` immediately.

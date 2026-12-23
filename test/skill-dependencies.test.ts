@@ -369,11 +369,11 @@ for (const variant of ['standalone', 'shared'] as const) {
       writeFileSync(guard, current);
       const ready = preflight(consumer, ...args);
       assert.equal(ready.status, 0, ready.stderr);
-      for (const file of [join(provider, 'REFERENCE.md'), guard]) {
+      for (const file of [join(provider, 'COORDINATION.md'), guard]) {
         assert.ok(ready.stdout.includes(`\t${realpathSync(file)}\t`));
       }
       if (caller === 'review-issue') {
-        const guide = join(consumer, 'REFERENCE.md');
+        const guide = join(consumer, 'COORDINATION.md');
         const live = readFileSync(guide, 'utf8');
         assert.ok(ready.stdout.includes('\t' + realpathSync(guide) + '\t'));
         writeFileSync(
@@ -384,6 +384,14 @@ for (const variant of ['standalone', 'shared'] as const) {
         assert.equal(stale.status, 1);
         assert.match(stale.stderr, /incompatible worker guard/);
         writeFileSync(guide, live);
+        // The release before the split kept the marked recipe in REFERENCE.md.
+        const reference = join(consumer, 'REFERENCE.md');
+        const body = readFileSync(reference, 'utf8');
+        writeFileSync(reference, '<!-- worker-preflight: task-v3 -->\n' + body);
+        const unsplit = preflight(consumer);
+        assert.equal(unsplit.status, 1);
+        assert.match(unsplit.stderr, /incompatible worker guard/);
+        writeFileSync(reference, body);
       }
       const recheck = [...args, '--recheck', ready.stdout.trimEnd()];
       assert.equal(preflight(consumer, ...recheck).status, 0);
