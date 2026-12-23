@@ -10,12 +10,8 @@ Read **Config**, **Reading the config**, **Author authority**, **What counts as 
 
 For candidates use [Finding the candidates](#finding-the-candidates). After claiming check [previous work](#already-solved--duplicate). For existing claims see [recovery](#a-stale-refining-claim).
 
-- Attended passes use [body writes](#writing-the-answers-into-the-body) and [reports](#report-output). For [autonomous runs](#autonomous-mode) check [attendance](#attended-or-not), [revision binding](#bound-to-the-revision-it-was-built-from) and [decision records](#decision-records). Read those records for export or returned answers too.
+- Attended passes use [rounds](#attended-rounds), [body writes](#writing-the-answers-into-the-body) and [reports](#report-output). For [autonomous runs](#autonomous-mode) check [attendance](#attended-or-not), [revision binding](#bound-to-the-revision-it-was-built-from) and [decision records](#decision-records). Read those records for export or returned answers too.
 - [Consensus](#consensus-mode) uses [consensus blocks](#the-consensus-blocks) based on [autonomous blocks](#the-blocks-it-writes). [Consensus workers](#as-a-consensus-worker) need config, authority, open decisions, [rounds](#the-rounds), [sorting](#what-it-settles-what-it-collects) and blocks for drafts or checks. Require the tracker recipe for private reads.
-
-## Principle
-
-The report prepares approval for the human. Surface decisions the human owns and leave implementation choices to the implementer.
 
 ## Config
 
@@ -164,7 +160,7 @@ before reusing a pending proposal even if the child revision is unchanged.
 
 ## What counts as an open decision
 
-Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unresolved dependency choices and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
+Check conventions, precedents, ADRs and prior issues for answers. Humans own product behavior, security, data loss, durable architecture, scope, cost and risk trade-offs, unresolved dependency choices and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
 
 Report readiness text that contradicts the current state.
 
@@ -202,7 +198,7 @@ An authorized brief or comment, or identifiable applicable repo evidence, settle
 
 Preserve distinct meanings across domains and state each relevant one when the brief spans them. Conflicting definitions that both apply, including a repo-wide rule that covers the affected domain, need applicable authority to settle them. Give neither source automatic precedence.
 
-For a settled gap, state the meaning, its observable distinction and the source in the existing `Decided` block. In an ordinary attended pass, preview and confirm this entry even when no question is open. If declined, report the distinction. Autonomous and consensus passes use their existing agent-decided rules. A brief that already states the distinction needs no entry. Preserve existing answers and question IDs.
+For a settled gap, state the meaning, its observable distinction and the source in the existing `Decided` block. In an ordinary attended pass it is a [small choice](#attended-rounds). If declined, report the distinction. Autonomous and consensus passes use their existing agent-decided rules. A brief that already states the distinction needs no entry. Preserve existing answers and question IDs.
 
 For an open term, name the readings and any conflicting sources. Put one concrete case that passes one reading and fails the other in the question itself, such as a review accepted while its change is still unmerged for a brief that says “done.” Use the existing interview or list, autonomous `Open questions` options, or consensus dispute path. Report the term, outcome and source on the existing standard-question line. A glossary is optional. Keep repo evidence read-only, with no glossary, ADR or docs creation, edits, proposals or skill calls to make them.
 
@@ -238,6 +234,18 @@ gh issue list --repo "$qualified" --state open --search '<the issue’s key term
 ```
 
 On GitLab `glab issue list --repo "$webUrl" --search`, on Linear `list_issues` for the team (plus `work.labels.repo`) matched on title and body, on `local` search within the selected store. Report the pair with the overlap named, recommend which should survive, and stop. Never close either, never edit one to point at the other.
+
+## Attended rounds
+
+Sort findings by [the autonomous table](#what-it-settles-what-it-collects). A choice is **small** only if nothing reserves it for the human and a later ordinary change can undo it without a migration, lost data or a broken consumer. Record it as `agent-decided` with a one-line reason. When unsure, ask. A requested detailed interview also asks the small choices.
+
+1. **Ask up to four questions per round**, only those whose prerequisites are settled, those that unblock others first. Drop questions an answer made moot. These limits bind `grilling`. Its closing confirmation counts as given once every listed question is answered or deferred.
+2. **Say what an answer covers.** The first round names the account and issue, lists the small choices and says that answering appends the answers, those choices and the resulting plan. Without that statement answers cover no write. Objecting to a small choice makes it the operator's answer.
+3. **Write once, after the last round.** Send the saved body unchanged plus one block headed `Decided (attended refine-issue pass, <date>):`. Mark each small choice `agent-decided`, never the header. The plan is covered if it only applies what was settled. A new reserved choice in it is another question. Show the written block in the report.
+
+**Preview and confirm instead** if no question was answered, the text goes beyond the answers, the body moved, the issue is already `approved` or the operator asked to see the text. Plan-only runs announce and make no write.
+
+Disputed consensus points use the same rounds with both positions and no recommendation. Their [write approval](#writing-the-consensus) stays separate.
 
 ## Writing the answers into the body
 
@@ -310,11 +318,9 @@ A run handed an issue that already carries `refining` never takes it over on the
 3. **The stored brief** — did the body gain a block this skill writes **after** the claim? The tracker's edit history says when (`userContentEdits`, the description's history); the block's date stands in only where none is exposed. On **`local`** the command `stale-brief` answers, and may leave the claim to a human (`trackers/local.md`).
    - **There is one** → the crashed pass died before its record. Write that record (`awaitingApproval`, or `refining` removed where that is off), report the brief found, and start no pass. **The untriaged marker follows the crashed pass's mode, never this run's**, read from the blocks written after the claim:
 
-     | The blocks                                                                                                                                                         | The pass was | The marker                                                                                   |
-     | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------- |
-     | a human's `Decided` block — no `autonomous refine-issue pass` or `consensus refine-issue pass` header, no `agent-decided` mark — and no autonomous block beside it | attended     | removed in the record                                                                        |
-     | all carry the `autonomous refine-issue pass` header                                                                                                                | autonomous   | stays                                                                                        |
-     | anything else: consensus blocks alone, or a human's block beside an autonomous one                                                                                 | unclear      | stays; the report says the mode could not be read, and the human's approving edit removes it |
+     - **Attended**: an `attended refine-issue pass` header or a human's own `Decided` block, with no `autonomous refine-issue pass` or `consensus refine-issue pass` header beside it. The record removes the marker.
+     - **Autonomous**: all carry the `autonomous refine-issue pass` header. The marker stays.
+     - **Unclear**: anything else, such as consensus blocks alone or a human's block beside an autonomous one. The marker stays. Report that the mode could not be read and that the human's approving edit removes it.
 
    - **There is none** → the label becomes this run's claim, held under its lock: carry on with step 4 as a pass of its own. Its way back is the state the crashed pass took the issue from where the label events name one, no state otherwise.
 
@@ -419,8 +425,6 @@ Recheck the tip before verdict. Pacing cannot exclude humans, other clones or ov
 
 ## Autonomous mode
 
-The interview's replacement when nobody answers: the run settles what an implementer may decide anyway, collects what an agent may not, and hands both to **one** human approval.
-
 **Selected by explicit unattended invocation or a request for autonomous refinement** ("refine #42 autonomously", "collect the questions, don't ask me"). Selecting it grants **no write authority** by itself.
 
 ### What it settles, what it collects
@@ -463,7 +467,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **One choice, one id — reconcile before numbering.** Read every `OQ-<n>` already in the body first. A finding that asks the **same choice** as an entry still pending **is** that entry: the report names it by its existing id as still holding the issue, and nothing is appended for it. An entry answered since is a decision to read, not a question to ask again. Only a question **no entry asks yet** takes the next id.
 - **Settled choices sit in `Decided`, pending ones in `Open questions`**, never mixed. An empty block is omitted, and with both empty nothing is written.
 - Preserve earlier `Implement: hard` entries as context. Never write model assignments or use such entries as authorization.
-- **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `autonomous refine-issue pass`, `OQ-<n>`, `(recommended)`).
+- **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `attended refine-issue pass`, `autonomous refine-issue pass`, `OQ-<n>`, `(recommended)`).
 
 Reconcile pending questions using the [issue closure rule](#where-the-records-live). An interview can append the choice in dated `Decided` as `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.`
 
