@@ -5,7 +5,8 @@
 // Nothing compared the head with its published copy, which is the one the request is made from;
 // then that copy was read as last fetched wherever the user had named the base. A head deleted on
 // the remote kept its tracking ref here, and a new branch of that name was stopped by it.
-// And the GitLab lookup turned an empty list into a merge request without a number or an author.
+// And the lookup of an existing request showed one match without its base, so a push could change
+// somebody else's request, or an own one into another base, unseen.
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -236,45 +237,154 @@ describe('the published head is refreshed, whoever named the base', () => {
   });
 });
 
-describe('the GitLab lookup of an existing merge request', () => {
+describe('the lookup of the open requests a push would change', () => {
   const reference = readFileSync(
     join(ROOT, 'skills/repo/pull-request/REFERENCE.md'),
     'utf8'
   );
-  const filter = reference.match(
-    /glab mr list --repo "\$webUrl" --source-branch [^|]*\| jq '([^']*)'/
-  )?.[1];
-  assert.ok(filter, 'the lookup is gone');
-  const look = (rows: object[]) => {
-    const done = spawnSync('jq', ['-c', filter], {
-      input: JSON.stringify(rows),
-      encoding: 'utf8'
-    });
-    assert.equal(done.status, 0, done.stderr);
-    return JSON.parse(done.stdout);
+  type Row = {
+    number: number;
+    author: string;
+    base: string;
+    from: 'app' | 'fork';
   };
-  const row = (iid: number, source: number) => ({
-    iid,
-    author: { username: 'dev' },
-    draft: false,
-    title: 'feat: add export',
-    source_project_id: source,
-    target_project_id: 1
-  });
+  // Each forge's answer to the list call, and the push repository as the recipe takes it.
+  const forges = {
+    github: {
+      tool: 'gh',
+      push: { app: 'acme/app', fork: 'alice/app' },
+      row: ({ number, author, base, from }: Row): object => ({
+        number,
+        author: { login: author },
+        isDraft: false,
+        title: 'fix: quote names',
+        baseRefName: base,
+        isCrossRepository: from === 'fork',
+        headRepository: { name: 'app' },
+        headRepositoryOwner: { login: from === 'fork' ? 'alice' : 'acme' }
+      }),
+      // A fork that was deleted while its request stayed open.
+      orphan: { headRepository: null, headRepositoryOwner: null }
+    },
+    gitlab: {
+      tool: 'glab',
+      push: { app: '1', fork: '2' },
+      row: ({ number, author, base, from }: Row): object => ({
+        iid: number,
+        author: { username: author },
+        draft: false,
+        title: 'fix: quote names',
+        target_branch: base,
+        source_project_id: from === 'fork' ? 2 : 1,
+        target_project_id: 1
+      }),
+      orphan: { source_project_id: null }
+    }
+  };
+  const bob = { number: 21, author: 'bob', base: 'dev', from: 'app' } as const;
+  const alice = {
+    number: 22,
+    author: 'alice',
+    base: 'stable',
+    from: 'app'
+  } as const;
+  const fork = {
+    number: 7,
+    author: 'alice',
+    base: 'dev',
+    from: 'fork'
+  } as const;
 
-  it('finds none where there is none, or only one from a fork', () => {
-    assert.equal(look([]), null);
-    assert.equal(look([row(7, 2)]), null);
-  });
+  for (const [name, forge] of Object.entries(forges)) {
+    const recipe = reference.match(
+      new RegExp(
+        `# ${name}-requests:begin\\n([\\s\\S]*?)# ${name}-requests:end`
+      )
+    )?.[1];
 
-  it("prints this project's own", () => {
-    assert.deepEqual(look([row(7, 2), row(8, 1)]), {
-      number: 8,
-      author: 'dev',
+    /** The recipe as printed. Like `gh`, the stub returns only the fields `--json` names. */
+    const run = (response: string, push: string) => {
+      assert.ok(recipe, `the ${name} lookup is gone`);
+      return spawnSync(
+        'sh',
+        [
+          '-c',
+          `${forge.tool}() {
+            fields=
+            while [ $# -gt 0 ]; do
+              if [ "$1" = --json ]; then fields=$2; fi
+              shift
+            done
+            [ -n "$RESPONSE" ] || return 1
+            printf '%s' "$RESPONSE" | jq -c --arg fields "$fields" '
+              if $fields == "" then . else map(with_entries(select(.key | IN($fields | split(",")[])))) end'
+          }
+          ${recipe}`
+        ],
+        {
+          env: {
+            ...process.env,
+            RESPONSE: response,
+            push,
+            head: 'fix/csv',
+            qualified: 'github.example/acme/app',
+            webUrl: 'https://gitlab.example/acme/app'
+          },
+          encoding: 'utf8'
+        }
+      );
+    };
+    const look = (rows: object[], push: string = forge.push.app) => {
+      const done = run(JSON.stringify(rows), push);
+      assert.equal(done.status, 0, done.stderr);
+      return JSON.parse(done.stdout);
+    };
+    const found = ({ number, author, base }: Row) => ({
+      number,
+      author,
       draft: false,
-      title: 'feat: add export'
+      title: 'fix: quote names',
+      base
     });
-  });
+
+    it(`${name}: finds none where there is none, or only one from another fork`, () => {
+      assert.deepEqual(look([]), []);
+      assert.deepEqual(look([forge.row(fork)]), []);
+      assert.deepEqual(look([{ ...forge.row(fork), ...forge.orphan }]), []);
+    });
+
+    it(`${name}: shows every author on the pushed branch, in either order`, () => {
+      for (const rows of [
+        [bob, alice],
+        [alice, bob]
+      ]) {
+        assert.deepEqual(
+          look([forge.row(fork), ...rows.map(forge.row)]),
+          rows.map(found)
+        );
+      }
+    });
+
+    it(`${name}: a fork that is pushed to is no unrelated fork`, () => {
+      assert.deepEqual(
+        look([forge.row(bob), forge.row(fork)], forge.push.fork),
+        [found(fork)]
+      );
+    });
+
+    it(`${name}: an own request into another base reads differently`, () => {
+      const [planned] = look([forge.row(bob)]);
+      const [moved] = look([forge.row({ ...bob, base: 'stable' })]);
+      assert.equal(planned.base, 'dev');
+      assert.equal(moved.base, 'stable');
+    });
+
+    it(`${name}: a failed or cut-off list is no empty one`, () => {
+      assert.notEqual(run('', forge.push.app).status, 0);
+      const page = Array.from({ length: 100 }, () => forge.row(fork));
+      assert.notEqual(run(JSON.stringify(page), forge.push.app).status, 0);
+    });
+  }
 });
 
 describe('native GitHub stack recipes against offline responses', () => {
