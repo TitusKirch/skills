@@ -38,12 +38,6 @@ const PROBES: {
       'the deny rules against the real policy checker, and the skills an eval run lists'
   },
   {
-    name: 'skills',
-    word: /skills CLI/i,
-    here: () => runs('skills', '--version'),
-    covers: 'what the README installer lands'
-  },
-  {
     name: 'opencode',
     word: /opencode/i,
     here: () => runs(process.env.OPENCODE_BIN ?? 'opencode', '--version'),
