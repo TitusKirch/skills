@@ -1,5 +1,27 @@
 # Changelog
 
+# 0.46.0 (2026-12-23)
+
+## ⚠ BREAKING CHANGES
+
+- **skills:** delegate work through T3 Code (#858, [d4182b4](https://github.com/tituskirch/skills/commit/d4182b4941acbd5f2070e29a2effd2b3289b4801))
+- **implement-issue:** accept T3 Code setup and subscription sign-ins (#868, [e49b21a](https://github.com/tituskirch/skills/commit/e49b21a1f1c180f39a1aaca2d05fffcee5f18507))
+- **update-tituskirch-skills:** update skills and config in one run (#870, [441c895](https://github.com/tituskirch/skills/commit/441c8950e538bbbb2d1a36fcff3ba2646da28060))
+
+## Features
+
+- **refine-issue:** ask independent questions together (#864, [521718e](https://github.com/tituskirch/skills/commit/521718eca61a593ad95b5e549e76b8d2fbadc38b))
+- **pull-request:** use an approval that already covers publishing (#862, [d832dde](https://github.com/tituskirch/skills/commit/d832ddefcb1953ee4b4fd65a9b8125ea25cc2525))
+- **compact-readme:** use one fixed layout instead of asking for a level (#863, [5c07407](https://github.com/tituskirch/skills/commit/5c07407633cd17d6de3c008abe9a455a804774c4))
+- **skills:** show the unit result only in delegated runs (#867, [7655e24](https://github.com/tituskirch/skills/commit/7655e24d408b46cbd804b258e7aa1cfe5f6c273f))
+- **maintain-repo:** run maintenance in a worktree from the detected base (#866, [4741269](https://github.com/tituskirch/skills/commit/4741269e6d7a572a686884bab6c6d24beb885fa9))
+- **implement-issue:** read only the sections a direct run needs (#872, [c97c989](https://github.com/tituskirch/skills/commit/c97c9895a5eb59e316264b4872afd0b1bfec02b7))
+- **maintain-repo:** let a maintenance request approve its routine work (#873, [4a0a4ab](https://github.com/tituskirch/skills/commit/4a0a4ab8cfa70b2fec68e5757c86617332649b6f))
+
+## Bug Fixes
+
+- **deps:** bump es-toolkit from 1.52.0 to 1.54.0 (#848, [ec5b773](https://github.com/tituskirch/skills/commit/ec5b7735d27464ea11f14a1c2248b6c139dbc467))
+
 # 0.45.0 (2026-12-22)
 
 ## ⚠ BREAKING CHANGES
