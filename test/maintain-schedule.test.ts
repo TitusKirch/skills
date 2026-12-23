@@ -18,7 +18,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { after, describe, it } from './farm.ts';
 import { harness } from './fixtures/t3.ts';
 import { ROOT, checkoutRuntime } from './helpers.ts';
@@ -1449,16 +1449,21 @@ describe('a pass runs in a worktree of its own', () => {
     const c = clone();
     c.choose();
     const { branch, path } = c.start();
-    const write = (name: string, body: string) => {
-      mkdirSync(dirname(join(path, name)), { recursive: true });
-      writeFileSync(join(path, name), body);
+    const writer = (root: string) => (name: string, body: string) => {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), body);
     };
+    const mine = writer(path);
     for (const name of ['gone.txt', 'old name.txt', 'run.sh', 'dir/in.txt'])
-      write(name, `${name}\n`);
-    write('blob.bin', 'a\0b');
-    write('.gitattributes', '*.txt diff=shout\n');
+      mine(name, `${name}\n`);
+    mine('blob.bin', 'a\0b');
+    mine('.gitattributes', '*.txt diff=shout\n');
+    mine('.gitignore', 'local.env\n*.log\n');
     const before = commit(path, 'package.json', '{"vitest":"^2.0.5"}\n');
-    write('local.env', 'KEY=1\n');
+    // What Git status does not show: ignored files and a tracked file it was told to skip.
+    mine('local.env', 'KEY=1\n');
+    mine('old.log', 'from before\n');
+    git(path, 'update-index', '--skip-worktree', 'gone.txt');
     for (const [key, value] of [
       ['status.showUntrackedFiles', 'no'],
       ['diff.external', 'false'],
@@ -1468,158 +1473,250 @@ describe('a pass runs in a worktree of its own', () => {
       ['color.ui', 'always']
     ])
       git(c.dir, 'config', key!, value!);
-    const restore = (vars: Record<string, string> = {}) => {
-      const done = c.sh(recipe('major-restore'), {
-        path,
-        branch,
-        before,
-        ...vars
-      });
-      return { ...done, patch: /patch: (\S+)$/m.exec(done.said)?.[1] ?? '' };
+    const own = { path, branch, before };
+    /** One attempt in a worktree of its own, as the pass's steps make it. */
+    const attempt = () => {
+      const begun = c.sh(recipe('major-try'), { path, branch });
+      const [, root = '', hidden = ''] =
+        /attempt at (\S+) from \w+, hidden: (\d+)/.exec(begun.out) ?? [];
+      assert.ok(root, begun.out);
+      return {
+        root,
+        write: writer(root),
+        end: (result: string, vars: Record<string, string> = {}) =>
+          c.sh(recipe('major-end'), {
+            ...own,
+            try: root,
+            hidden,
+            result,
+            ...vars
+          })
+      };
     };
-    const tree = () =>
-      git(path, 'ls-files', '-s', '--', ':/') +
-      git(path, 'status', '--porcelain', '--untracked-files=all');
-    return { ...c, path, before, write, restore, tree };
+    /** Every file of the pass's worktree by its bytes, whatever Git says about it. */
+    const bytes = () =>
+      Object.fromEntries(
+        readdirSync(path, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name !== '.git')
+          .map((entry) => join(entry.parentPath, entry.name))
+          .toSorted()
+          .map((file) => [
+            relative(path, file),
+            readFileSync(file).toString('base64')
+          ])
+      );
+    return { ...c, path, before, own, mine, attempt, bytes };
   }
 
-  it('takes a failed major back completely and keeps it as a patch', () => {
+  it('leaves nothing of a failed major behind and keeps it as a patch', () => {
     const m = major();
-    const mine = checkout(m.dir);
-    const clean = m.tree();
-    m.write('package.json', '{"vitest":"^3.2.0"}\n');
-    m.write('blob.bin', 'a\0c');
-    rmSync(join(m.path, 'gone.txt'));
-    renameSync(join(m.path, 'old name.txt'), join(m.path, 'new name.txt'));
-    chmodSync(join(m.path, 'run.sh'), 0o755);
-    rmSync(join(m.path, 'dir'), { recursive: true });
-    m.write('dir', 'a file now\n');
-    m.write('new/deep.js', 'x\n');
-    m.write('staged.js', 'x\n');
-    git(m.path, 'add', 'staged.js', 'package.json');
-    rmSync(join(m.path, 'staged.js'));
-    m.write('package.json', '{"vitest":"^3.2.0","more":1}\n');
-    m.write('local.env', 'KEY=2\n');
-    const done = m.restore();
+    const user = checkout(m.dir);
+    const files = m.bytes();
+    const a = m.attempt();
+    a.write('package.json', '{"vitest":"^3.2.0"}\n');
+    a.write('blob.bin', 'a\0c');
+    rmSync(join(a.root, 'gone.txt'));
+    renameSync(join(a.root, 'old name.txt'), join(a.root, 'new name.txt'));
+    chmodSync(join(a.root, 'run.sh'), 0o755);
+    rmSync(join(a.root, 'dir'), { recursive: true });
+    a.write('dir', 'a file now\n');
+    a.write('new/deep.js', 'x\n');
+    a.write('staged.js', 'x\n');
+    git(a.root, 'add', 'staged.js', 'package.json');
+    rmSync(join(a.root, 'staged.js'));
+    a.write('package.json', '{"vitest":"^3.2.0","more":1}\n');
+    a.write('local.env', 'KEY=2\n');
+    const done = a.end('red');
     assert.equal(done.status, 0, done.out);
-    assert.equal(m.tree(), clean);
+    assert.match(done.out, new RegExp(`held: patch ${a.root}\\.patch`));
+    assert.equal(existsSync(a.root), false);
+    assert.doesNotMatch(git(m.dir, 'worktree', 'list'), /major/);
+    assert.deepEqual(m.bytes(), files);
     assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before);
-    for (const name of ['new', 'new name.txt', 'staged.js'])
-      assert.equal(existsSync(join(m.path, name)), false, name);
-    assert.equal(readFileSync(join(m.path, 'local.env'), 'utf8'), 'KEY=2\n');
-    assert.deepEqual(checkout(m.dir), mine);
-    // The patch lies outside the tree and brings the whole attempt back.
-    git(m.path, 'apply', '--index', done.patch);
-    assert.equal(readFileSync(join(m.path, 'blob.bin'), 'utf8'), 'a\0c');
-    assert.equal(readFileSync(join(m.path, 'dir'), 'utf8'), 'a file now\n');
+    assert.deepEqual(checkout(m.dir), user);
+    // The patch lies outside both trees and brings the whole attempt back.
+    const again = m.attempt();
+    git(again.root, 'apply', '--index', `${a.root}.patch`);
+    assert.equal(readFileSync(join(again.root, 'blob.bin'), 'utf8'), 'a\0c');
+    assert.equal(readFileSync(join(again.root, 'dir'), 'utf8'), 'a file now\n');
     assert.match(
-      readFileSync(join(m.path, 'package.json'), 'utf8'),
+      readFileSync(join(again.root, 'package.json'), 'utf8'),
       /"more":1/
     );
-    assert.ok(existsSync(join(m.path, 'new/deep.js')));
-    assert.match(git(m.path, 'ls-files', '-s', 'run.sh'), /^100755/);
-    // A second failure gets a patch of its own.
-    const again = m.restore();
-    assert.equal(again.status, 0, again.out);
-    assert.notEqual(again.patch, done.patch);
-    assert.equal(m.tree(), clean);
+    assert.ok(existsSync(join(again.root, 'new/deep.js')));
+    assert.equal(existsSync(join(again.root, 'gone.txt')), false);
+    assert.match(git(again.root, 'ls-files', '-s', 'run.sh'), /^100755/);
   });
 
-  it('fails instead of reporting a tree that does not match HEAD again', () => {
-    const nested = (path: string, commits: boolean) => {
-      git(dirname(path), 'init', '-q', path);
+  it('keeps ignored and hidden files of the pass through a failed major', () => {
+    const m = major();
+    m.mine('gone.txt', 'edited where status does not look\n');
+    const files = m.bytes();
+    const a = m.attempt();
+    // Without its rule the older file would count as the attempt's own.
+    a.write('.gitignore', 'local.env\n');
+    a.write('new.log', 'x\n');
+    a.write('package.json', '{"vitest":"^3.2.0"}\n');
+    const done = a.end('red');
+    assert.equal(done.status, 0, done.out);
+    assert.deepEqual(m.bytes(), files);
+  });
+
+  it('takes a green major over as its one commit', () => {
+    const m = major();
+    const files = m.bytes();
+    const a = m.attempt();
+    const tip = commit(a.root, 'package.json', '{"vitest":"^3.2.0"}\n');
+    a.write('local.env', 'KEY=2\n');
+    const done = a.end('green');
+    assert.equal(done.status, 0, done.out);
+    assert.equal(git(m.path, 'rev-parse', 'refs/heads/maintain/1'), tip);
+    assert.equal(existsSync(a.root), false);
+    assert.deepEqual(m.bytes(), {
+      ...files,
+      'package.json': Buffer.from('{"vitest":"^3.2.0"}\n').toString('base64')
+    });
+  });
+
+  it('keeps an attempt whose patch could lack a part of it', () => {
+    const nested = (root: string, commits: boolean) => {
+      const path = join(root, 'vendored');
+      git(root, 'init', '-q', path);
       writeFileSync(join(path, 'theirs.txt'), 'x\n');
-      if (!commits) return;
-      git(path, 'add', '-A');
-      git(
-        path,
-        ...'-c user.name=t -c user.email=t@example.invalid'.split(' '),
-        ...'-c commit.gpgsign=false commit -q -m theirs'.split(' ')
-      );
+      if (commits) commit(path, 'more.txt', 'x\n');
     };
-    const cases: [string, (m: ReturnType<typeof major>) => void, string?][] = [
-      [
-        'a nested repository',
-        (m) => nested(join(m.path, 'vendored'), true),
-        'vendored/theirs.txt'
-      ],
+    type Attempt = ReturnType<ReturnType<typeof major>['attempt']>;
+    const m = major();
+    const files = m.bytes();
+    const cases: [string, (a: Attempt) => void, string][] = [
+      ['a nested repository', (a) => nested(a.root, true), 'vendored/more.txt'],
       [
         'a nested repository without a commit',
-        (m) => nested(join(m.path, 'vendored'), false),
+        (a) => nested(a.root, false),
         'vendored/theirs.txt'
       ],
       [
-        'a new file hidden from the patch',
-        (m) => {
-          m.write('.gitignore', 'local.env\nhidden.js\n');
-          m.write('hidden.js', 'x\n');
+        'a new file the attempt ignores',
+        (a) => {
+          a.write('.gitignore', 'local.env\nhidden.js\n');
+          a.write('hidden.js', 'x\n');
         },
         'hidden.js'
       ],
-      [
-        'a commit made on the way',
-        (m) => void commit(m.path, 'package.json', '{"vitest":"^3.2.0"}\n')
-      ],
-      ['another branch', (m) => void git(m.path, 'switch', '-q', '--detach')]
+      ...['--skip-worktree', '--assume-unchanged'].map(
+        (flag): [string, (a: Attempt) => void, string] => [
+          `an edit under ${flag}`,
+          (a) => {
+            git(a.root, 'update-index', flag, 'package.json');
+            a.write('package.json', '{"vitest":"^3.2.0"}\n');
+          },
+          'package.json'
+        ]
+      )
     ];
-    for (const [name, attempt, kept] of cases) {
-      const m = major();
-      attempt(m);
-      const done = m.restore();
-      assert.notEqual(done.status, 0, `${name}: ${done.out}`);
-      assert.match(done.out, /not restored/, name);
-      if (kept) assert.ok(existsSync(join(m.path, kept)), name);
+    for (const [name, change, file] of cases) {
+      const a = m.attempt();
+      change(a);
+      const done = a.end('red');
+      assert.equal(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /held: attempt kept at/, name);
+      assert.ok(existsSync(join(a.root, file)), name);
+      assert.deepEqual(m.bytes(), files, name);
     }
   });
 
-  it('fails on a submodule it cannot bring back', () => {
+  it('stops instead of taking over anything but one clean commit', () => {
+    type Attempt = ReturnType<ReturnType<typeof major>['attempt']>;
     const m = major();
-    const sub = join(m.path, 'sub');
-    git(
-      m.path,
-      ...'-c protocol.file.allow=always submodule --quiet add -b main'.split(
-        ' '
-      ),
-      m.origin,
-      'sub'
-    );
-    git(m.path, 'config', '-f', '.gitmodules', 'submodule.sub.ignore', 'all');
-    const before = commit(m.path, 'package.json', '{}\n');
-    git(sub, 'switch', '-q', '--detach', 'origin/dev');
-    const moved = m.restore({ before });
-    assert.notEqual(moved.status, 0, moved.out);
-    assert.match(moved.out, /left: .*sub/);
+    const files = m.bytes();
+    const bump = (a: Attempt) =>
+      commit(a.root, 'package.json', '{"vitest":"^3.2.0"}\n');
+    const cases: [string, (a: Attempt) => void][] = [
+      ['no commit', () => {}],
+      ['two commits', (a) => [bump(a), commit(a.root, 'more.js', 'x\n')]],
+      ['a leftover file', (a) => [bump(a), a.write('left.js', 'x\n')]],
+      [
+        'a leftover edit that is hidden',
+        (a) => {
+          bump(a);
+          git(a.root, 'update-index', '--skip-worktree', 'run.sh');
+          a.write('run.sh', 'what the gate saw\n');
+        }
+      ],
+      // The pass's own ignored file stands where the commit wants to write.
+      [
+        'an ignored file in the way',
+        (a) => {
+          a.write('old.log', 'new\n');
+          git(a.root, 'add', '-f', 'old.log');
+          bump(a);
+        }
+      ]
+    ];
+    for (const [name, change] of cases) {
+      const a = m.attempt();
+      change(a);
+      const done = a.end('green');
+      assert.notEqual(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /stopped: .*attempt is at/, name);
+      assert.ok(existsSync(a.root), name);
+      assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before, name);
+      assert.deepEqual(m.bytes(), files, name);
+    }
   });
 
-  it(
-    'fails on a path it cannot write',
-    {
-      skip: process.getuid?.() === 0 && 'root writes everywhere'
-    },
-    () => {
-      const m = major();
-      m.write('dir/in.txt', 'changed\n');
-      chmodSync(join(m.path, 'dir'), 0o555);
-      const done = m.restore();
-      chmodSync(join(m.path, 'dir'), 0o755);
-      assert.notEqual(done.status, 0, done.out);
-      assert.match(done.out, /not restored.*patch: \S+/);
-    }
-  );
-
-  it('never touches the checkout when the worktree is not named', () => {
+  it('stops when the pass itself changed during an attempt, and removes only attempts', () => {
     const m = major();
     writeFileSync(join(m.dir, 'README.md'), 'half an idea\n');
-    const mine = checkout(m.dir);
+    const user = checkout(m.dir);
+    const a = m.attempt();
+    a.write('package.json', '{"vitest":"^3.2.0"}\n');
     for (const vars of [
       { path: '' },
       { branch: '' },
       { before: '' },
-      { path: m.dir }
+      { result: '' },
+      { hidden: '' },
+      { path: m.dir },
+      { try: '' },
+      { try: m.dir },
+      { try: m.path }
     ] as Record<string, string>[])
-      assert.notEqual(m.restore(vars).status, 0, JSON.stringify(vars));
-    assert.deepEqual(checkout(m.dir), mine);
+      assert.notEqual(a.end('red', vars).status, 0, JSON.stringify(vars));
+    const stops = () => {
+      const done = a.end('red');
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /stopped: .* changed meanwhile/);
+      assert.ok(existsSync(join(a.root, 'package.json')));
+    };
+    m.mine('stray.js', 'x\n');
+    stops();
+    rmSync(join(m.path, 'stray.js'));
+    git(m.path, 'switch', '-q', '--detach');
+    stops();
+    git(m.path, 'switch', '-q', 'maintain/1');
+    commit(m.path, 'other.js', 'x\n');
+    stops();
+    assert.deepEqual(checkout(m.dir), user);
   });
+
+  it(
+    'goes on when Git cannot remove a failed attempt',
+    { skip: process.getuid?.() === 0 && 'root writes everywhere' },
+    () => {
+      const m = major();
+      const files = m.bytes();
+      const a = m.attempt();
+      a.write('dir/in.txt', 'changed\n');
+      chmodSync(join(a.root, 'dir'), 0o555);
+      const done = a.end('red');
+      chmodSync(join(a.root, 'dir'), 0o755);
+      assert.equal(done.status, 0, done.out);
+      assert.match(done.out, /held: attempt kept at .*refused/);
+      assert.ok(existsSync(`${a.root}.patch`));
+      assert.deepEqual(m.bytes(), files);
+    }
+  );
 
   it('is not due again once it ran, before and after its branch lands', () => {
     const c = clone();

@@ -108,7 +108,7 @@ Show the base with its source and commit, the new branch and its worktree path, 
 - **Where the commits go.** The maintenance branch, unpushed. Pushing it or opening a pull request takes an explicit request.
 - **Where the pass can first stop** — the first step that changes the tree with no skill to commit it, or with no gate to check it.
 
-Show the plan and start. Ask first only for a base that cannot be resolved, a worker with extra cost, or where the request asks to confirm the pass or each step. Unattended, hold instead. Hold whatever would widen the scope or change the target. Report a newer base commit or a small plan change and go on.
+Show the plan and start. Ask first only for a base that cannot be resolved, a worker with extra cost, or where the request asks to confirm the pass. If it asks to confirm **each step**, approve no step in advance: every skill, here or in a worker, shows its own plan and waits for a yes to it, before merges and each requested major too. Unattended, hold instead. Hold whatever would widen the scope or change the target. Report a newer base commit or a small plan change and go on.
 
 **Plan-only triggers** — "just show me", "dry run", "plan only", "nur den Plan", "nichts ausführen": print the pass plan, create nothing, run no step.
 
@@ -120,7 +120,7 @@ Pass `merge-deps` this run’s Dependabot result, including unknown. For bot req
 
 For each step that runs:
 
-1. **Pass the scoped request and all limits** to each step or delegated product operation, here or via its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass the base for bot requests and the worktree to every step. A step that needs a tree lock takes one there. Return local edits to the caller for its gate and commit. Hand over [`approved: routine`](REFERENCE.md#routine-and-held-work), show the skill's plan, collect what it holds and go on without asking. Forward a question only from a skill that does not know the handover. Unattended, hold that step.
+1. **Pass the scoped request and all limits** to each step or delegated product operation, here or via its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass the base for bot requests and the worktree to every step. A step that needs a tree lock takes one there. Return local edits to the caller for its gate and commit. Hand over [`approved: routine`](REFERENCE.md#routine-and-held-work), show the skill's plan, collect what it holds and go on without asking. Forward a question from an older skill that does not know the handover, or [from a worker](REFERENCE.md#a-worker-that-asks). Unattended, hold that step.
 2. **Gate every changed tree**, even after a worker. Use [`templates/verify-run.sh --tree`](templates/verify-run.sh) or an equivalent runner record. Reuse a green result only if it records this exact tree's source identity, the same gate command, a runner and exit 0. Otherwise rerun.
 3. **Green → commit the step** once through **Optional** `atomic-commit`, under the pass's approval. If unavailable, end here with the edits uncommitted.
 4. **Continue only with a clean tree and exactly the pass's commit.** A declined, failed, partial or unexpected commit, or any leftover file, stops the pass.
@@ -132,12 +132,12 @@ Only `merge-deps` changes the forge. It handles requests targeting the pass’s 
 
 ### 4. Stop — and leave it readable
 
-- A red or unavailable gate after edits leaves the diff uncommitted. Report the reason and paths. Keep the runner boundary; leave the work in the worktree. The one exception is a [requested major](REFERENCE.md#requested-majors) that was restored cleanly. It is held and the pass continues.
+- A red or unavailable gate after edits leaves the diff uncommitted. Report the reason and paths. Keep the runner boundary; leave the work in the worktree. The one exception is a [requested major](REFERENCE.md#requested-majors), tried in a worktree of its own. It is held and the pass continues.
 - A red gate after a merge leaves it on the forge. Name the requests and the base that is red.
 - A partial, declined, failed or unexpected commit stops the pass. Name what landed and what is in the tree. An unfinished step also stops.
 - A declined plan that left a clean tree, or a step switched off in config, lets the pass continue.
 
-For planned dependency escalation, hand failures to a second worker only on [authorized retry](REFERENCE.md#escalation). Its failure stops even with a clean tree, including a bot request whose own head verified red again. Name the request, head and failed check. A missing or malformed worker result stops immediately.
+For planned dependency escalation, hand failures to a second worker only on [authorized retry](REFERENCE.md#escalation). Its failure stops even with a clean tree, including a bot request whose own head verified red again. Name the request, head and failed check. A missing or malformed worker result stops immediately, unless [the worker asked](REFERENCE.md#a-worker-that-asks).
 
 A stopped pass runs no later step.
 

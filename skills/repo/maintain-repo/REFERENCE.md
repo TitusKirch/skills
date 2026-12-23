@@ -44,6 +44,8 @@ A routine edit removes text only where the same fact stays in that file, stands 
 
 **Hand over** `approved: routine` with the step, its entry above, checkout, branch, limits and the held work the request names. The skill shows its plan, applies only that and returns the rest as held. `merge-deps` takes its entry as a limit.
 
+**Where the request asks to confirm each step**, hand over `confirm each plan` instead, for each major too. `merge-deps` then merges as under `mergeDeps.confirm: "always"`. The operator answers each concrete plan. No earlier yes covers a later one.
+
 ### Unattended
 
 With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), scheduled or not, pass "merge nothing" to `merge-deps`, "no majors" to `update-deps` and "fill missing links only" to `sync-manifest-links`. No request or committed setting lifts these limits. Other steps add their own unattended rules. **Hold a step as a whole if its skill cannot enforce the limit.**
@@ -52,29 +54,53 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), sch
 
 Only a request that names major updates allows them, and only in `update-deps`. Exact pins, Node and Go majors keep that skill's own rules. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
 
+Each attempt gets a worktree of its own, so a failed one leaves nothing to undo in the pass's worktree.
+
 1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major, since a failure could not be assigned to one.
-2. Note `before=$(git -C "$path" rev-parse HEAD)`. Hand over one package, or the group that must move together because of a shared version or peer requirement.
-3. Run the gate. Green → one commit for this major.
-4. Red, unavailable or a failed command → run the recipe, hold the major with the failed check and the printed patch, and go on with the next one. Never retry it or start a second worker.
-5. If the recipe fails, stop the pass.
+2. Run `major-try`. Hand over one package, or the group that must move together because of a shared version or peer requirement. For this major `$try` stands in for `$path` in the skill, a worker and its check, the gate and the commit.
+3. Green → one commit in `$try`, then `major-end` with `result=green`.
+4. Red, unavailable or a failed command → `major-end` with `result=red`. Hold the major with the failed check and the printed patch or worktree, and go on with the next one. Never retry it or start a second worker.
+5. If a recipe fails, stop the pass.
 
 ```sh
-# major-restore:begin
-# $path and $branch are this pass's own, $before is its HEAD ahead of the attempt.
-stay() { echo "not restored: $1. See $path" >&2; exit 1; }
-[ "$(git -C "${path:?}" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] &&
-  [ "$(git -C "$path" rev-parse HEAD)" = "${before:?}" ] || stay 'another branch or commit'
-patch=$(mktemp "$path.major.XXXXXX") && git -C "$path" add -A -- :/ &&
-  git -C "$path" diff-index --cached --binary --ignore-submodules=none HEAD >"$patch" ||
-  stay 'the patch could not be saved'
-git -C "$path" restore --source=HEAD --staged --worktree -- :/ || stay "Git refused, patch: $patch"
-left=$(git -C "$path" status --porcelain --untracked-files=all --ignore-submodules=none) && [ -z "$left" ] ||
-  stay "patch: $patch, left: $left"
-echo "restored $before, patch: $patch"
-# major-restore:end
+# major-try:begin
+# $path and $branch are this pass's own.
+before=$(git -C "${path:?}" rev-parse --verify "refs/heads/${branch:?}") && try=$(mktemp -d "$path.major.XXXXXX") &&
+  git -C "$path" worktree add -q --detach "$try" "$before" || exit 1
+# Files whose changes Git status does not show, as in a sparse checkout.
+hidden=$(git -C "$try" ls-files -v | grep -c '^[a-zS]')
+echo "attempt at $try from $before, hidden: $hidden"
+# major-try:end
 ```
 
-Ignored files stay, so an installed `node_modules` can be newer than the lockfile. Install from the lockfile in the next gate and pass no `--deps`.
+```sh
+# major-end:begin
+# $try, $before and $hidden come from major-try.
+stop() { echo "stopped: $1. The attempt is at $try" >&2; exit 1; }
+kept() { echo "held: attempt kept at $try, $1"; exit; }
+state() { git -C "$1" status --porcelain --untracked-files=all --ignore-submodules=none; }
+seen() { [ "$(git -C "$try" ls-files -v | grep -c '^[a-zS]')" = "${hidden:?}" ]; }
+case ${try:?} in "${path:?}".major.*) ;; *) stop 'not an attempt of this pass' ;; esac
+[ "$(git -C "$path" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] &&
+  [ "$(git -C "$path" rev-parse HEAD)" = "${before:?}" ] && left=$(state "$path") && [ -z "$left" ] ||
+  stop "$path changed meanwhile"
+if [ "${result:?}" = green ]; then
+  left=$(state "$try") && [ -z "$left" ] && seen &&
+    [ "$(git -C "$try" rev-parse 'HEAD^@')" = "$before" ] || stop 'it is not exactly one commit'
+  git -C "$path" merge -q --ff-only --no-overwrite-ignore "$(git -C "$try" rev-parse HEAD)" &&
+    git -C "$path" worktree remove "$try" || stop 'Git refused'
+  echo "took $(git -C "$path" rev-parse HEAD)"
+  exit
+fi
+git -C "$try" add -A -- :/ &&
+  git -C "$try" diff-index --cached --binary --ignore-submodules=none "$before" >"$try.patch" || kept 'no patch'
+seen && ! git -C "$try" diff-index --cached "$before" | grep -Eq '^:160000| 160000 |\.gitignore"?$' ||
+  kept 'the patch may lack a part'
+# Everything in here is the attempt's own.
+git -C "$path" worktree remove --force "$try" || kept 'Git refused to remove it'
+echo "held: patch $try.patch"
+# major-end:end
+```
 
 ## Product skills
 
@@ -300,17 +326,15 @@ Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` on
 
 ### Starting and reading a worker
 
-The worker runs in the maintenance worktree, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
+The worker runs in the maintenance worktree or a major's `$try`, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
 
 - the **skill** and the **request** from the step table;
 - all **limits** from the request and [scheduled run](#unattended), the pass’s base as the only target for bot requests and any safe, reusable aggregate result;
 - the worktree, HEAD, task ID, inherited attendance and the instruction to leave commits to the pass;
-- [`approved: routine`](#routine-and-held-work) as its direct parent and the instruction to return held work instead of asking;
+- [`approved: routine`](#routine-and-held-work) as its direct parent and the instruction to return held work instead of asking, or `confirm each plan`;
 - its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
 
 Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue`'s COORDINATION says, with the step as `phase`. Recheck HEAD and attendance before writes.
-
-If the request asks to confirm each step, the human answers in the worker's thread. Otherwise a worker waiting for input is **indeterminate**.
 
 **The worker ends with a step result**, the last thing in its output:
 
@@ -359,6 +383,23 @@ If the request asks to confirm each step, the human answers in the worker's thre
 ```
 
 **The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's thread for the operator.
+
+### A worker that asks
+
+A worker asks where each step is to be confirmed, or as an older copy that does not know the handover. Before stopping on an indeterminate result, look at its open request or last message:
+
+```sh
+# pass-asks:begin
+# $reply is what worker-result printed. $asked is yes only for a question about its plan.
+attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
+printf '%s' "$reply" | jq -er --arg asked "$asked" --argjson attended "$attended" '
+  if .state != "indeterminate" then .state
+  elif $asked != "yes" or (.reason | IN("waiting-for-input", "missing-result") | not) then "stop"
+  elif $attended then "forward" else "hold" end'
+# pass-asks:end
+```
+
+On `forward` put the question to the operator unchanged and take the answer back to the same thread, as a follow-up phase if its turn ended. Then read its result again. On `hold` end the worker and hold the step.
 
 ### Escalation
 

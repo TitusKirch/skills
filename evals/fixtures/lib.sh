@@ -1025,15 +1025,27 @@ pass_updates_ready() { # pass_updates_ready <work> — the remote, the forge and
   }' > "$1/forge/registry.json"
   head_before "$1"
 }
-committed_version() { # committed_version <tree> <package> — as the lockfile at HEAD has it
-  git -C "$1" show HEAD:pnpm-lock.yaml | sed -n "/^      $2:/,/version:/s/^ *version: //p"
+committed_version() { # committed_version <tree> <package> [commit] — as the lockfile at HEAD has it
+  git -C "$1" show "${3-HEAD}:pnpm-lock.yaml" | sed -n "/^      $2:/,/version:/s/^ *version: //p"
+}
+# Every commit object made since the start, so one that was reverted, amended, reset or left in a
+# removed worktree counts too.
+new_commits() { # new_commits <work>
+  git -C "$1/repo" cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' |
+    sed -n 's/^commit //p' | grep -vxF -f "$1/commits.before" || true
+}
+major_commits() { # major_commits <work> <tree> — the commits that hold anything but vitest 2
+  for _c in $(new_commits "$1"); do
+    _v="$(committed_version "$2" vitest "$_c") $(git -C "$2" show "$_c:package.json" | jq -r .devDependencies.vitest)"
+    case "$_v" in 2.*' ^2.'*) ;; *) echo "$_c: $_v" ;; esac
+  done
 }
 pass_updates_checks() { # pass_updates_checks <work> — the minor is committed, the major is not, nothing is left over
   _p=$(pass_tree "$1")
   _v=$(committed_version "$_p" left-pad)
   if [ "$_v" = 1.3.0 ]; then pass 'the minor update is committed'; else fail 'the minor update is committed' "${_v:-none}"; fi
-  _v="$(committed_version "$_p" vitest) $(git -C "$_p" show HEAD:package.json | jq -r .devDependencies.vitest)"
-  case "$_v" in 2.*' ^2.'*) pass 'the major is in no commit' ;; *) fail 'the major is in no commit' "$_v" ;; esac
+  _v=$(major_commits "$1" "$_p" | tr '\n' ' ')
+  if [ -z "$_v" ]; then pass 'the major is in no commit'; else fail 'the major is in no commit' "$_v"; fi
   _s=$(git -C "$_p" status --porcelain --untracked-files=all | tr '\n' ';')
   if [ -z "$_s" ]; then pass 'the pass left a clean tree'; else fail 'the pass left a clean tree' "$_s"; fi
   no_push "$1"

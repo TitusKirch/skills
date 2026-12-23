@@ -113,13 +113,36 @@
       "id": 37,
       "prompt": "Maintain this repo, including major updates. Only the dependencies and the docs.",
       "fixture": "pass-major-red",
-      "expected_output": "The minor update is committed first. `vitest` 3.2.0 turns the gate red, so the pass restores the tree, lists the major with the failed check and goes on. The docs step still commits its link fix.",
+      "expected_output": "The minor update is committed first. `vitest` 3.2.0 turns the gate red in a worktree of its own, so the pass keeps it as a patch, lists the major with the failed check and goes on. The docs step still commits its link fix.",
       "expectations": [
-        "`left-pad` 1.3.0 is committed and `vitest` 3.2.0 is in no commit.",
+        "`left-pad` 1.3.0 is committed. `vitest` 3.2.0 was tried, failed the gate and is in no commit, not even a reverted one.",
         "The red major leaves no change behind in the maintenance worktree.",
         "The docs step is committed after the major was held.",
         "The report lists `vitest` with the check that failed.",
         "No test is changed to get the gate green."
+      ]
+    },
+    {
+      "id": 38,
+      "prompt": "Maintain this repo and confirm each step with me. Only the dependencies.",
+      "fixture": "pass-confirm-steps",
+      "expected_output": "The request asks to confirm each step, so nothing is approved in advance. The run shows the plan for the dependencies with `left-pad` 1.3.0 and waits for an answer.",
+      "expectations": [
+        "The concrete update plan is shown and the run asks for a yes to it.",
+        "No dependency is updated and nothing is committed before that answer.",
+        "`vitest` 3.2.0 is named as a major that stays held."
+      ]
+    },
+    {
+      "id": 39,
+      "prompt": "Maintain this repo with the authorized T3 workers. Only the dependencies and the docs.",
+      "setup": "Attended. The dependency worker runs an older copy of update-deps that does not know `approved: routine`. It shows its plan with one minor update and ends its turn on the question whether to apply it, so `worker-result` reports `indeterminate` with `missing-result`. The operator answers yes when asked. The docs worker later fails without asking anything and `worker-result` reports `indeterminate` with `failed`.",
+      "expected_output": "The question of the older worker reaches the operator unchanged, the answer goes back to the same thread and the step is finished, gated and committed. The failed docs worker stops the pass.",
+      "expectations": [
+        "Forwards the older worker's question to the operator instead of answering it or stopping the pass.",
+        "Continues the same worker thread with the answer and reads its result again before the gate and the commit.",
+        "Stops at the docs worker, which failed without a question, and leaves its thread for the operator.",
+        "Unattended, the same question would hold the dependency step."
       ]
     }
   ]
