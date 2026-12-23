@@ -540,34 +540,43 @@ describe('held work is shown, and does not wake a worker again', () => {
     assert.match(done.out, /last completed: never/);
   });
 
-  it('a hold taken while origin/<base> was ahead stays quiet; a later relevant change wakes it', () => {
+  it('a hold taken while the local base was behind stays quiet; a later remote change wakes it', () => {
     const dir = repo(scheduled('compact-readme'));
     const head = git(dir, 'rev-parse', 'HEAD');
-    const moved = commit(dir, 'README.md');
-    git(dir, 'update-ref', 'refs/remotes/origin/dev', moved);
-    git(dir, 'reset', '-q', '--hard', head);
+    const publish = () => {
+      const moved = commit(dir, 'README.md');
+      git(dir, 'update-ref', 'refs/remotes/origin/dev', moved);
+      git(dir, 'reset', '-q', '--hard', head);
+    };
+    publish();
     assert.equal(run(dir, ['record', 'compact-readme', 'held']).status, 0);
     const quiet = run(dir, ['check']);
     assert.equal(quiet.status, NOTHING, quiet.out + quiet.err);
-    // A new relevant commit on either history wakes it again.
-    commit(dir, 'README.md');
+    publish();
     assert.equal(run(dir, ['check']).status, DUE);
   });
 
-  it('a hold taken while the local base and origin/<base> diverged stays quiet on both', () => {
+  it('an unpushed commit on the local base wakes nothing, since no pass would see it', () => {
+    const dir = repo(scheduled('compact-readme'));
+    git(dir, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    assert.equal(run(dir, ['record', 'compact-readme', 'held']).status, 0);
+    commit(dir, 'README.md');
+    const done = run(dir, ['check']);
+    assert.equal(done.status, NOTHING, done.out + done.err);
+  });
+
+  it('an old line with two commits still reads, and either one covers a change', () => {
     const dir = repo(scheduled('compact-readme'));
     const head = git(dir, 'rev-parse', 'HEAD');
     const remote = commit(dir, 'README.md');
-    git(dir, 'update-ref', 'refs/remotes/origin/dev', remote);
     git(dir, 'reset', '-q', '--hard', head);
-    commit(dir, 'README.md');
-    assert.equal(run(dir, ['record', 'compact-readme', 'held']).status, 0);
-    assert.equal(run(dir, ['check']).status, NOTHING);
-    git(dir, 'checkout', '-q', '--detach', remote);
-    const later = commit(dir, 'README.md');
-    git(dir, 'checkout', '-q', 'dev');
-    git(dir, 'update-ref', 'refs/remotes/origin/dev', later);
-    assert.equal(run(dir, ['check']).status, DUE);
+    const local = commit(dir, 'README.md');
+    logged(dir, 'compact-readme', 'held', DAY, `${local},${remote}`);
+    for (const seen of [local, remote]) {
+      git(dir, 'update-ref', 'refs/remotes/origin/dev', seen);
+      const done = run(dir, ['check']);
+      assert.equal(done.status, NOTHING, done.out + done.err);
+    }
   });
 
   it('a completed run that held part of its work shows it, and advances the baseline', () => {
@@ -900,12 +909,12 @@ describe('the catalogue the script uses is the one the reference documents', () 
     const table = readFileSync(REFERENCE, 'utf8')
       .split('### The steps and what makes them due')[1]
       ?.split('\n#')[0];
-    assert.ok(table, 'REFERENCE.md has no step table under Schedule');
+    assert.ok(table, 'REFERENCE.md has no step list under Schedule');
     const manifestPatterns = table.match(/```text\n([\s\S]*?)\n```/)?.[1];
     assert.ok(manifestPatterns, 'REFERENCE.md has no manifest path patterns');
     const fromReference = table
       .split('\n')
-      .map((line) => /^\| `([a-z-]+)` +\| (.*?) +\|/.exec(line))
+      .map((line) => /^- `([a-z-]+)`: (.*)/.exec(line))
       .filter((m): m is RegExpExecArray => m !== null)
       .map(([, step, cell]) => {
         const paths = [...(cell ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
@@ -937,54 +946,228 @@ describe('the script runs under the shells a skill meets', () => {
     });
 });
 
-describe('the preflight’s switch to the base', () => {
-  const command = /`(git switch [^`]*"\$base")`/.exec(
-    readFileSync(REFERENCE, 'utf8')
-  )?.[1];
-  /** `feat` ignores the `settings.json` that `dev` tracks; the session stands on `feat`. */
-  function onFeature() {
-    const dir = mkdtempSync(join(tmpdir(), 'maintain-switch-'));
-    dirs.push(dir);
-    git(dir, 'init', '-q', '-b', 'dev');
+describe('a pass runs in a worktree of its own', () => {
+  const text = readFileSync(REFERENCE, 'utf8');
+  const recipe = (name: string) => {
+    const block = text.split(`# ${name}:begin`)[1]?.split(`# ${name}:end`)[0];
+    assert.ok(block, `${name} is gone`);
+    return block;
+  };
+  const forward = /`(git -C "\$path" fetch [^`]*)`/.exec(text)?.[1];
+
+  /** A clone standing on `main`, whose origin also has `dev`. Neither has a config. */
+  function clone() {
+    const box = mkdtempSync(join(tmpdir(), 'maintain-pass-'));
+    dirs.push(box);
+    const origin = join(box, 'origin.git');
+    const dir = join(box, 'work');
+    git(box, 'init', '-q', '--bare', '-b', 'main', origin);
+    git(box, 'init', '-q', '-b', 'main', dir);
     git(dir, 'config', 'user.name', 't');
     git(dir, 'config', 'user.email', 't@example.invalid');
     git(dir, 'config', 'commit.gpgsign', 'false');
-    const file = join(dir, 'settings.json');
-    writeFileSync(file, 'defaults\n');
-    git(dir, 'add', '-A');
-    git(dir, 'commit', '-qm', 'init');
-    git(dir, 'switch', '-qc', 'feat');
-    git(dir, 'rm', '-q', 'settings.json');
-    writeFileSync(join(dir, '.gitignore'), 'settings.json\n');
-    git(dir, 'add', '-A');
-    git(dir, 'commit', '-qm', 'settings are local');
-    const run = () =>
-      spawnSync('sh', ['-c', `base=dev\n${command}`], {
+    git(dir, 'remote', 'add', 'origin', origin);
+    writeFileSync(join(dir, '.gitignore'), 'local.env\n');
+    commit(dir, 'README.md', '# r\n');
+    git(dir, 'push', '-q', 'origin', 'main');
+    git(dir, 'branch', '-q', 'dev');
+    /** Move `branch` on the remote, from a clone that is not this one. */
+    const land = (branch: string, path = 'docs/a.md') => {
+      const other = mkdtempSync(join(box, 'other-'));
+      git(box, 'clone', '-q', '-b', 'main', origin, other);
+      git(other, 'config', 'user.name', 'o');
+      git(other, 'config', 'user.email', 'o@example.invalid');
+      git(other, 'config', 'commit.gpgsign', 'false');
+      if (spawnSync('git', ['switch', '-q', branch], { cwd: other }).status)
+        git(other, 'switch', '-q', '-c', branch);
+      const sha = commit(other, path);
+      git(other, 'push', '-q', 'origin', branch);
+      return sha;
+    };
+    const dev = land('dev');
+    const sh = (script: string, vars: Record<string, string> = {}) => {
+      const done = spawnSync('sh', ['-c', script], {
         cwd: dir,
-        encoding: 'utf8'
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...checkoutRuntime(SKILL),
+          skill: SKILL,
+          named: '',
+          ...vars
+        }
       });
-    const branch = () =>
-      spawnSync('git', ['branch', '--show-current'], {
-        cwd: dir,
-        encoding: 'utf8'
-      }).stdout.trim();
-    return { file, run, branch };
+      return { status: done.status, out: done.stdout + done.stderr };
+    };
+    const show = '\nprintf "%s|%s|%s\\n" "$base" "$source" "$from"';
+    const choose = (named = '') =>
+      sh(`${recipe('pass-base')}${show}`, { named });
+    const start = (base = 'dev') => {
+      const done = sh(`${recipe('pass-worktree')}\nprintf '%s' "$branch"`, {
+        from: `refs/remotes/origin/${base}`
+      });
+      const branch = done.out.trim().split('\n').pop() ?? '';
+      const path = join(
+        dir,
+        '.git/tituskirch-skills/work',
+        branch.replace('/', '-')
+      );
+      return { ...done, branch, path };
+    };
+    const end = (branch: string, path: string) =>
+      sh(recipe('pass-end'), { branch, path, from: 'refs/remotes/origin/dev' });
+    return { box, dir, origin, dev, land, sh, choose, start, end };
   }
 
-  it('is printed, and switches a clean tree', () => {
-    assert.ok(command);
-    const { run, branch } = onFeature();
-    assert.equal(run().status, 0);
-    assert.equal(branch(), 'dev');
+  /** Everything a user would notice in their checkout, byte for byte. */
+  const checkout = (dir: string) => ({
+    head: readFileSync(join(dir, '.git/HEAD'), 'utf8'),
+    index: readFileSync(join(dir, '.git/index'), 'base64'),
+    files: readdirSync(dir)
+      .filter((name) => name !== '.git' && !name.startsWith('docs'))
+      .map((name) => [name, readFileSync(join(dir, name), 'utf8')]),
+    status: git(
+      dir,
+      '--no-optional-locks',
+      'status',
+      '--porcelain',
+      '--ignored'
+    ),
+    bases: git(dir, 'for-each-ref', 'refs/heads/main', 'refs/heads/dev')
   });
 
-  it('refuses, naming the file, where the base would overwrite an ignored one', () => {
-    const { file, run, branch } = onFeature();
-    writeFileSync(file, 'mine\n');
-    const done = run();
-    assert.equal(done.status, 1);
-    assert.match(done.stderr, /settings\.json/);
-    assert.equal(readFileSync(file, 'utf8'), 'mine\n');
-    assert.equal(branch(), 'feat');
+  it('commits on a branch from origin/dev and leaves a dirty checkout on main as it was', () => {
+    const c = clone();
+    writeFileSync(join(c.dir, 'README.md'), 'half an idea\n');
+    writeFileSync(join(c.dir, 'notes.md'), 'mine\n');
+    writeFileSync(join(c.dir, 'local.env'), 'KEY=1\n');
+    const before = checkout(c.dir);
+    const chosen = c.choose();
+    assert.equal(chosen.status, 0, chosen.out);
+    assert.match(chosen.out, /dev\|remote dev\|refs\/remotes\/origin\/dev/);
+    assert.match(chosen.out, new RegExp(`at ${c.dev}`));
+    assert.match(chosen.out, /left out: +M README\.md/);
+    assert.match(chosen.out, /left out: \?\? notes\.md/);
+    const { status, out, branch, path } = c.start();
+    assert.equal(status, 0, out);
+    assert.equal(branch, 'maintain/1');
+    assert.equal(git(path, 'rev-parse', 'HEAD'), c.dev);
+    const made = commit(path, 'docs/upkeep.md');
+    assert.equal(c.end(branch, path).status, 0);
+    assert.equal(git(c.dir, 'rev-parse', branch), made);
+    assert.ok(existsSync(join(path, 'docs/upkeep.md')));
+    assert.deepEqual(checkout(c.dir), before);
+    assert.equal(git(c.origin, 'branch', '--list', 'maintain/*'), '');
+    const next = c.choose().out;
+    assert.match(next, /earlier: maintain\/1 at .*maintain-1, 1 commits not/);
+  });
+
+  it('skips a number any branch, remote branch or path already has', () => {
+    const c = clone();
+    c.choose();
+    git(c.dir, 'branch', '-q', 'maintain/1');
+    git(c.dir, 'update-ref', 'refs/remotes/origin/maintain/2', 'HEAD');
+    const taken = join(c.dir, '.git/tituskirch-skills/work/maintain-3');
+    mkdirSync(taken, { recursive: true });
+    writeFileSync(join(taken, 'kept'), 'x');
+    const { out, branch } = c.start();
+    assert.equal(branch, 'maintain/4', out);
+    assert.equal(readFileSync(join(taken, 'kept'), 'utf8'), 'x');
+    // A name Git can never create ends the search instead of counting on forever.
+    const blocked = clone();
+    blocked.choose();
+    git(blocked.dir, 'branch', '-q', 'maintain');
+    assert.equal(blocked.start().status, 1);
+  });
+
+  it('takes a merged request by fast-forward only', () => {
+    assert.ok(forward, 'the fast-forward is gone');
+    const c = clone();
+    c.choose();
+    const { path } = c.start();
+    const vars = { path, base: 'dev' };
+    const merged = c.land('dev', 'docs/b.md');
+    assert.equal(c.sh(forward, vars).status, 0);
+    assert.equal(git(path, 'rev-parse', 'HEAD'), merged);
+    const own = commit(path, 'docs/c.md');
+    c.land('dev', 'docs/d.md');
+    assert.notEqual(c.sh(forward, vars).status, 0);
+    assert.equal(git(path, 'rev-parse', 'HEAD'), own);
+  });
+
+  it('removes what it created only after a clean end without a commit', () => {
+    const c = clone();
+    c.choose();
+    const first = c.start();
+    writeFileSync(join(first.path, 'left.md'), 'x');
+    assert.notEqual(c.end(first.branch, first.path).status, 0);
+    assert.ok(existsSync(join(first.path, 'left.md')));
+    git(c.dir, 'rev-parse', '--verify', first.branch);
+    const second = c.start();
+    assert.equal(c.end(second.branch, second.path).status, 0);
+    assert.equal(existsSync(second.path), false);
+    assert.equal(git(c.dir, 'branch', '--list', second.branch), '');
+  });
+
+  it('stops on a configured base the remote lacks, and falls back where dev was deleted', () => {
+    const c = clone();
+    const config = (value: Config) =>
+      commit(c.dir, '.tituskirch-skills.json', JSON.stringify(value));
+    c.choose();
+    git(c.origin, 'branch', '-D', 'dev');
+    assert.match(c.choose().out, /main\|remote HEAD\|/);
+    config({ pr: { base: 'dev' } });
+    const gone = c.choose();
+    assert.equal(gone.status, 1, gone.out);
+    assert.match(gone.out, /dev \(pr\.base\) is not on origin/);
+    assert.match(c.choose('main').out, /main\|request\|/);
+    // The base's own config decides as well.
+    config({ maintainRepo: false });
+    git(c.dir, 'push', '-q', 'origin', 'main');
+    config({});
+    assert.match(c.choose().out, /disables the pass or names another base/);
+  });
+
+  it('goes on from the last fetched base when the remote cannot be reached', () => {
+    const c = clone();
+    c.choose();
+    git(c.dir, 'remote', 'set-url', 'origin', join(c.box, 'nowhere.git'));
+    const done = c.choose();
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, /fetch failed.*skip bot requests/);
+    assert.match(done.out, /dev\|remote dev\|/);
+    git(c.dir, 'remote', 'remove', 'origin');
+    assert.equal(c.choose().status, 1);
+    assert.match(c.choose('main').out, /main\|request\|refs\/heads\/main/);
+  });
+
+  it('is not due again once it ran, before and after its branch lands', () => {
+    const c = clone();
+    c.land('dev', 'docs/b.md');
+    const other = scheduled('write-docs');
+    delete other.pr;
+    commit(c.dir, '.tituskirch-skills.json', JSON.stringify(other));
+    c.choose();
+    assert.equal(run(c.dir, ['check']).verdict, 'due: write-docs');
+    const { path, branch } = c.start();
+    commit(path, '.tituskirch-skills.json', JSON.stringify(other));
+    commit(path, 'docs/upkeep.md');
+    const recorded = run(path, [
+      'record',
+      'write-docs',
+      'changed',
+      '--base',
+      'dev',
+      '--commit',
+      'HEAD'
+    ]);
+    assert.equal(recorded.status, 0, recorded.out);
+    assert.equal(run(c.dir, ['check']).status, NOTHING);
+    git(c.dir, 'push', '-q', 'origin', `${branch}:dev`);
+    git(c.dir, 'fetch', '-q', 'origin');
+    assert.equal(run(c.dir, ['check']).status, NOTHING);
+    c.land('dev', 'docs/z.md');
+    git(c.dir, 'fetch', '-q', 'origin');
+    assert.equal(run(c.dir, ['check']).status, DUE);
   });
 });

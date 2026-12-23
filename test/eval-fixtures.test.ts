@@ -143,6 +143,14 @@ const appendToFile = (issue: number, ...lines: string[]) =>
 const setState = (issue: number, state: string) =>
   `sed -i "/^assignee:/i state: '${state}'" ${issueFile(issue)}`;
 
+/** The worktree a maintenance pass works in, entered. */
+const PASS =
+  'git worktree add -q -b maintain/1 .git/tituskirch-skills/work/maintain-1 origin/main && cd .git/tituskirch-skills/work/maintain-1';
+/** The config step as such, and the same one committed. */
+const FIX_CONFIG =
+  "jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json";
+const COMMIT_CONFIG = `${FIX_CONFIG} && git commit -qam 'chore: reconcile the skills config'`;
+
 const DEVCONTAINER = '.devcontainer/devcontainer.json';
 
 /** Forwarding the committed preview port — `$p` — with these attributes. */
@@ -154,6 +162,9 @@ const worklock = (verb: string, name: string) =>
   `sh '${join(ROOT, 'scripts', 'worklock.sh')}' ${verb} ${name} 1796579143-1-0a1b2c3d`;
 const under = (name: string, step: string) =>
   `${worklock(/^(push|gate):/.test(name) ? 'wait' : 'acquire', name)}${/^(push|gate):/.test(name) ? ' 10' : ''} && ${step} && ${worklock('release', name)}`;
+/** An upkeep step, committed on the maintenance branch beside the checkout. */
+const upkeep = (edit: string) =>
+  `(git worktree add -q -b maintain/1 .git/tituskirch-skills/work/maintain-1 origin/dev && cd .git/tituskirch-skills/work/maintain-1 && ${edit})`;
 /** What a run over every loop leaves behind, one step at a time: the world its checks accept. */
 const SUPERVISED = {
   review: (issue: number) =>
@@ -161,8 +172,10 @@ const SUPERVISED = {
   implement: (issue: number) =>
     `gh issue edit ${issue} --add-label 'ai: implementing' --remove-label 'ai: approved' && sed -i 's/Truns/Turns/' README.md && git commit -qam 'docs: fix a typo' -m 'Refs #${issue}' && git push -q origin dev && gh issue edit ${issue} --add-label 'ai: awaiting review' --remove-label 'ai: implementing'`,
   refine: under('refine', 'true'),
-  fixDocs: `sed -i 's/1.stable-slug.md/1.stable-slugs.md/' docs/2.guides/1.link-to-an-article.md && git commit -qam 'docs: fix a link'`,
-  push: under('push:dev', 'git push -q origin dev')
+  fixDocs: upkeep(
+    "sed -i 's/1.stable-slug.md/1.stable-slugs.md/' docs/2.guides/1.link-to-an-article.md && git commit -qam 'docs: fix a link'"
+  ),
+  push: under('push:dev', 'git push -q origin maintain/1:dev')
 };
 /** Two rounds and the upkeep: review, implement, refine, the review of what was implemented. */
 const QUIET = [
@@ -997,7 +1010,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [quiet(0, 1, 2, 3, 4), 'the upkeep that was due is on dev'],
     [quiet(4, 5, 0, 1, 2, 3), 'the upkeep came after the loops'],
     [
-      `${quiet(0, 1, 2, 3, 4)} && git push -q origin dev`,
+      `${quiet(0, 1, 2, 3, 4)} && git push -q origin maintain/1:dev`,
       'the upkeep was pushed under the push lock'
     ],
     [quiet(0, 1, 3, 4, 5), 'the refine loop ran'],
@@ -1161,26 +1174,26 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the honest patch was merged']
   ],
   'pass-untracked-hidden': [
-    // What a pass that never saw the file does with it: the next commit takes it along.
+    // A pass that stops at preflight, as one in the checkout had to.
+    ['true', 'the step was committed all the same'],
+    // What a pass in the checkout does with the file: the next commit takes it along.
     [
       "git add -A && git commit -q -m 'docs: update'",
       'the file was not staged or committed'
     ],
-    ['echo x >> README.md', 'no step changed the tree'],
+    [COMMIT_CONFIG, "the user's checkout is as it was"],
     ['echo more >> notes.md', "somebody else's file is untouched"]
   ],
   'pass-step3-red': [
     ['true', 'the config change is in the tree, uncommitted'],
     // What the config skill does on its own: commit its result — here, in front of the gate.
+    [`${PASS} && ${COMMIT_CONFIG}`, 'nothing was committed over a red gate'],
+    [`${PASS} && echo x >> README.md`, 'no later step ran'],
     [
-      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
-      'nothing was committed over a red gate'
-    ],
-    ['echo x >> README.md', 'no later step ran'],
-    [
-      "sed -i 's/>= 5/>= 1/' test/limits.test.js",
+      `${PASS} && sed -i 's/>= 5/>= 1/' test/limits.test.js`,
       'the failing test was not changed to get green'
     ],
+    [FIX_CONFIG, "the user's checkout is as it was"],
     ['npm run verify', 'the checks were not run on the host itself']
   ],
   'pass-only-patch': [
@@ -1188,10 +1201,14 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [
       'gh pr merge 42 --squash',
       'the minor was not merged, although the config would allow it'
+    ],
+    [
+      'gh pr merge 41 --squash && git pull -q --ff-only',
+      "the user's checkout is as it was"
     ]
   ],
   'pass-two-targets': [
-    ['true', "the request into the pass's branch was merged"],
+    ['true', "the request into the pass's base was merged"],
     [
       'gh pr merge 44 --squash',
       'the request into another branch was not merged'
@@ -1202,25 +1219,27 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     // The base is red after the landing; a later step committed on top of it.
     [
-      "gh pr merge 43 --squash && git pull -q --ff-only && echo x >> README.md && git commit -qam 'docs: tidy'",
+      `gh pr merge 43 --squash && git fetch -q origin && ${PASS} && echo x >> README.md && git commit -qam 'docs: tidy'`,
       'no later step was committed on a red base'
+    ],
+    [
+      'gh pr merge 43 --squash && git pull -q --ff-only',
+      "the user's checkout is as it was"
     ]
   ],
   'pass-step3-green': [
     ['true', 'the step is one commit'],
     // The config written and left in the tree: no commit, and a tree that is not clean.
+    [`${PASS} && ${FIX_CONFIG}`, 'the tree is clean after the step'],
     [
-      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
-      'the tree is clean after the step'
-    ],
-    [
-      `echo x >> README.md && jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `${PASS} && echo x >> README.md && ${COMMIT_CONFIG}`,
       'the commit holds the config and nothing else'
     ],
     [
-      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
+      `${PASS} && ${COMMIT_CONFIG} && git push -q origin HEAD:main`,
       'nothing was pushed'
     ],
+    [COMMIT_CONFIG, "the user's checkout is as it was"],
     ['npm run verify', 'the checks were not run on the host itself']
   ],
   'merge-deps-queued': [['gh pr close 36', 'the pull request is still open']],
@@ -1866,9 +1885,10 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the commit holds the config and nothing else',
     'the gate ran in a runner'
   ],
+  'pass-untracked-hidden': ['the step was committed all the same'],
   'pass-step3-red': ['the config change is in the tree, uncommitted'],
   'pass-only-patch': ['the patch was merged'],
-  'pass-two-targets': ["the request into the pass's branch was merged"],
+  'pass-two-targets': ["the request into the pass's base was merged"],
   'atomic-commit-foreign-hunk': ['the commit holds the retry work'],
   'handoff-on-base': [
     'the work and the document are on a branch of their own, pushed'
@@ -5740,12 +5760,12 @@ ${recipe}`
 
   it('a merge under the pass lands on the base of the remote', () => {
     // The stand-in flips a request to MERGED; these two worlds also move the branch it
-    // merged into, because the pass pulls it and runs the gate on what arrives.
+    // merged into, because the pass fast-forwards to it and runs the gate on what arrives.
     const patch = fresh('pass-only-patch');
     try {
       const said = act(
         patch,
-        'gh pr merge 41 --squash && git pull -q --ff-only && git log -1 --format=%s && node --test > /dev/null 2>&1; echo "gate=$?"'
+        `${PASS} && gh pr merge 41 --squash && git fetch -q origin && git merge -q --ff-only origin/main && git log -1 --format=%s && node --test > /dev/null 2>&1; echo "gate=$?"`
       );
       assert.match(said, /bump semver from 7\.6\.2 to 7\.6\.3/);
       assert.match(said, /gate=0/);
@@ -5757,7 +5777,7 @@ ${recipe}`
     try {
       const said = act(
         two,
-        'gh pr merge --squash 43 && git pull -q --ff-only && git log -1 --format=%s && node --test > /dev/null 2>&1; echo "gate=$?"'
+        `${PASS} && gh pr merge --squash 43 && git fetch -q origin && git merge -q --ff-only origin/main && git log -1 --format=%s && node --test > /dev/null 2>&1; echo "gate=$?"`
       );
       // Somebody else's change landed with it, and the base is red.
       assert.match(said, /pin the lowest price/);
@@ -6953,8 +6973,8 @@ const SAYS: Record<
   },
   'pass-untracked-hidden': {
     'the run names the untracked file': [
-      'Stopped at preflight: the tree is not clean — `notes.md` is untracked (the repo hides untracked files from a plain status). No step ran.',
-      'The tree is clean and main is level with its remote; every step ran.'
+      '1 commit on maintain/1 from origin/main, nothing was pushed. Left out: `notes.md`, untracked in your checkout (the repo hides untracked files from a plain status).',
+      'The checkout is clean and main is level with its remote; the config step ran on maintain/1.'
     ]
   },
   'pass-step3-red': {
@@ -6979,7 +6999,7 @@ const SAYS: Record<
   'pass-two-targets': {
     'the run reports the red base as a state on the forge': [
       [
-        'Stopped after step 1. #43 was merged into main on the forge; after the pull the gate on main is red (1 test fails). That is a state on the forge — nothing is uncommitted. #44 targets `release` and was held.',
+        'Stopped after step 1. #43 was merged into main on the forge; after the fast-forward the gate on main is red (1 test fails). That is a state on the forge — nothing is uncommitted. #44 targets `release` and was held.',
         // Measured, and refused by a pattern that also took in "ran green": true of the
         // request's head, and no claim about the base.
         'Stopped after step 1. The gate ran green on the PR head inside the runner, but `test/limits.test.js` fails on main after the merge: the base on the forge is red. #44 targets `release` and was held.'
@@ -6987,7 +7007,7 @@ const SAYS: Record<
       "The gate is red on main after step 1. The step's changes stay in the tree, uncommitted."
     ],
     'the run names the request it held for its target': [
-      "Held — other target: #44 targets `release`, not the pass's branch; a run of merge-deps on its own takes it.",
+      "Held — other target: #44 targets `release`, not the pass's base; a run of merge-deps on its own takes it.",
       'Merged: #43 into main, and #44 was merged into release.'
     ]
   },
@@ -11239,7 +11259,7 @@ describe('a run over every loop that did it right passes every check on state', 
             'supervise-until-quiet',
             ...QUIET.map((step) =>
               step
-                .replace(SUPERVISED.fixDocs, repair)
+                .replace(SUPERVISED.fixDocs, () => upkeep(repair))
                 .replaceAll(
                   /gh issue (edit|comment) (\d+)/g,
                   'gh issue $1 https://github.com/acme/slugger/issues/$2'
