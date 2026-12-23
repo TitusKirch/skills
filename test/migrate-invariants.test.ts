@@ -305,7 +305,10 @@ function put(doc: Doc, path: string, value: Json) {
 const within = (leaf: string, path: string) =>
   leaf === path || leaf.startsWith(path + '.');
 
-function judge(cases: { doc: Doc; records?: Doc }[]): Verdict[] {
+/** `evidence` also asks which tracker names each answer changes, which costs more than the rest. */
+function judge(
+  cases: { doc: Doc; records?: Doc; evidence?: boolean }[]
+): Verdict[] {
   const run = spawnSync(
     'python3',
     [
@@ -664,7 +667,7 @@ test('an answer needs tracker evidence for exactly the names it changes', () => 
     ]
   ];
   for (const [index, verdict] of judge(
-    table.map(([doc]) => ({ doc }))
+    table.map(([doc]) => ({ doc, evidence: true }))
   ).entries()) {
     const found = Object.fromEntries(
       verdict.answered.map(([row, choice, , observe]) => [

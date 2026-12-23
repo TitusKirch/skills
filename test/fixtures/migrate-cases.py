@@ -16,10 +16,10 @@ def inventory(doc, records):
     return found
 
 
-def attempt(doc, found, answers):
+def attempt(doc, found, answers, evidence):
     try:
         result = found.project(answers)[0]
-        return [result, *migrate.relabelled(doc, result)[:1]]
+        return [result, migrate.relabelled(doc, result)[0] if evidence else None]
     except SystemExit:
         return [None, None]
 
@@ -34,7 +34,7 @@ def judge(case):
     asked = [(number, choice) for number, row in enumerate(found.rows, 1) for choice in row[4]]
     return {"gaps": [], "rows": [row[:4] for row in found.rows], "alone": alone,
             "again": inventory(alone, records).project({})[0],
-            "answered": [[*pick, *attempt(doc, found, dict([pick]))] for pick in asked]}
+            "answered": [[*pick, *attempt(doc, found, dict([pick]), case.get("evidence"))] for pick in asked]}
 
 
 print(json.dumps([judge(case) for case in json.load(sys.stdin)]))
