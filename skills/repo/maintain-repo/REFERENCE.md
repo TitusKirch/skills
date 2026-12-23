@@ -36,7 +36,7 @@ Give `merge-deps` the pass's base. Check advisories even without PRs. Report hol
 
 ## Preflight
 
-Run in the user's checkout. The fetch only updates remote-tracking refs and also runs for a preview. "Base" is the branch chosen here, "maintenance branch" the new `maintain/<n>`.
+Run in the user's checkout. The recipe asks the remote, then changes only remote-tracking refs, also for a preview. "Base" is the branch chosen here, "maintenance branch" the new `maintain/<n>`.
 
 ```sh
 # pass-base:begin
@@ -53,7 +53,8 @@ if ! git remote get-url origin >/dev/null 2>&1; then
   [ -n "$fixed" ] || { echo 'no remote and no named base: ask, or hold unattended' >&2; exit 1; }
   from=refs/heads/$base
 else
-  if git fetch -q origin && live=$(git ls-remote --symref origin HEAD "refs/heads/${fixed:-dev}"); then
+  # Only this read says whether the remote answers. A fetch also fails on a branch that is gone.
+  if live=$(git ls-remote --symref origin HEAD "refs/heads/${fixed:-dev}"); then
     if printf '%s\n' "$live" | grep -q "[[:space:]]refs/heads/${fixed:-dev}\$"; then
       [ -n "$fixed" ] || base=dev source='remote dev'
     elif [ -n "$fixed" ]; then
@@ -64,6 +65,11 @@ else
     fi
     [ -n "$base" ] && git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" ||
       { echo 'origin names no base: ask, or hold unattended' >&2; exit 1; }
+    if [ "$source" = 'remote HEAD' ]; then
+      # The schedule and other offline readers choose from these refs, so they have to agree.
+      ! git show-ref -q --verify refs/remotes/origin/dev || git branch -q -d -r origin/dev || exit 1
+      git remote set-head origin "$base" >/dev/null || exit 1
+    fi
   else
     echo 'fetch failed: using the last fetched base, skip bot requests'
   fi
@@ -187,7 +193,7 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> --base "$base" --commi
 
 ### The steps and what makes them due
 
-Only committed HEAD sets the schedule. The base defaults to resolved `pr.base`, `dev` included. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the last fetched `origin/<base>`, or the local base without a remote copy, using paths from the repository root. Steps without paths use only the interval.
+Only committed HEAD sets the schedule. `check` and `status` stay offline on purpose. After the [preflight](#preflight) of a due-only run repeat `check --base "$base"`, since the live base or its new commits can change the verdict. That one selects the steps. The base defaults to resolved `pr.base`, `dev` included. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the last fetched `origin/<base>`, or the local base without a remote copy, using paths from the repository root. Steps without paths use only the interval.
 
 - `triage-security`: none — interval only
 - `merge-deps`: none — interval only
@@ -244,9 +250,20 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)) a sc
 
 Keep alerts here. The pass owns verification, commits and reporting.
 
-### Before the plan is confirmed
+### Before a worker starts
 
 For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
+
+Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After the confirmation and [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
+
+```sh
+# pass-worker:begin
+# $selection is one worker's private JSON.
+checkout=${path:-$(git rev-parse --show-toplevel)}
+printf '%s' "$selection" | jq --arg checkout "$checkout" '.checkout = $checkout' |
+  python3 -I "$guard" preflight --dry-run
+# pass-worker:end
+```
 
 Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` once or `task continue "$task"` on the same task. Reconcile outstanding work. For each worker or check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh member ID, reconciled occupancy, deadline and measured resources. Only `reserved` permits one start. Unknown capacity allows one from reconciled idle. Reassess at events or `wakeAt`, stopping at the deadline. Keep locks, effort, spending and isolation limits. Settle with `task finish TASK ID OUTCOME PROOFS_JSON` and `ended` or `noStart` evidence per member. Use `error` for failure. Uncertainty stays charged.
 

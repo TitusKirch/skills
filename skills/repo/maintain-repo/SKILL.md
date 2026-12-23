@@ -76,7 +76,7 @@ The ordinary pass ignores the schedule and log. For scheduled requests require `
 | "run what is due", "due only", "nur was fällig ist" | Run exactly the due steps                                          |
 | "run update-deps now", "force write-docs"           | Run that step regardless of due status                             |
 
-The model-free `check` uses the clock, log and local Git history. Start a due-only run on exit `0`. Exit `10` means nothing due. Report any other exit as unknown and stop before a step. Only a schedule committed at `HEAD` can make a step due.
+The model-free `check` uses the clock, log and local Git history. Start a due-only run on exit `0` and [repeat the check](REFERENCE.md#the-steps-and-what-makes-them-due) on the base preflight chose. Exit `10` means nothing due. Report any other exit as unknown and stop before a step. Only a schedule committed at `HEAD` can make a step due.
 
 For due-only and forced runs, [record](REFERENCE.md#the-run-log) each attempted step immediately. A due skill that is off or missing is `held`, even if none can run. Skip recording for plan-only runs. The log lives in the Git common dir, shared by worktrees and scoped to the base.
 
@@ -92,12 +92,12 @@ Run here or delegate only through [T3 Code](REFERENCE.md#steps-as-workers).
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config).
 - If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
-- **Fetch and choose the base** with the [preflight recipe](REFERENCE.md#preflight) — the one the request names, then `pr.base`, then `dev`, then the remote's default branch. Stop if a named or configured base is missing on the remote, or if the base commit's config sets another `pr.base`. After a failed fetch use the last fetched base, say so and skip bot requests.
+- **Fetch and choose the base** with the [preflight recipe](REFERENCE.md#preflight) — the one the request names, then `pr.base`, then `dev`, then the remote's default branch. Stop if a named or configured base is missing on the remote, or if the base commit's config sets another `pr.base`. If the remote cannot be read, use the last fetched base, say so and skip bot requests.
 - **Leave the user's checkout alone.** Its branch, files and local base neither stop the pass nor enter it. Name local changes and unpushed base commits as left out, and list earlier maintenance branches. Continue one only on explicit request.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
 - **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
-- **Who runs each step** — apply [worker preflight](REFERENCE.md#before-the-plan-is-confirmed) before any delegation or claim.
+- **Who runs each step** — make the first [worker check](REFERENCE.md#before-a-worker-starts). Claim, reserve and start nothing yet.
 
 ### 2. Plan the pass
 
@@ -114,7 +114,7 @@ One confirmation starts the pass. Ask again only for a clearly larger scope or a
 
 ### 3. Run the steps, one at a time
 
-[Create the worktree](REFERENCE.md#the-maintenance-worktree) and do everything below in it. Recheck its HEAD settings and the scheduled scope before step 1 and after a fast-forward or commit. Replan on drift. Require `--check write` before writes and `--check verify` before gates. Keep [reservations](REFERENCE.md#steps-as-workers) for workers and checks.
+[Create the worktree](REFERENCE.md#the-maintenance-worktree) and do everything below in it. Repeat the [worker check](REFERENCE.md#before-a-worker-starts) on its path before the first claim, reservation or start. Recheck its HEAD settings and the scheduled scope before step 1 and after a fast-forward or commit. Replan on drift. Require `--check write` before writes and `--check verify` before gates. Keep [reservations](REFERENCE.md#steps-as-workers) for workers and checks.
 
 Pass `merge-deps` this run’s Dependabot result, including unknown. For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 

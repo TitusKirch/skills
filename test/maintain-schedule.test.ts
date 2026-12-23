@@ -18,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from './farm.ts';
+import { harness } from './fixtures/t3.ts';
 import { ROOT, checkoutRuntime } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills', 'repo', 'maintain-repo');
@@ -1221,6 +1222,100 @@ describe('a pass runs in a worktree of its own', () => {
     git(c.dir, 'push', '-q', 'origin', 'main');
     config({});
     assert.match(c.choose().out, /disables the pass or names another base/);
+  });
+
+  it('tells a deleted branch from an unreachable remote in a clone that fetches nothing else', () => {
+    const c = clone();
+    c.choose();
+    git(
+      c.dir,
+      'config',
+      'remote.origin.fetch',
+      '+refs/heads/dev:refs/remotes/origin/dev'
+    );
+    git(c.origin, 'branch', '-D', 'dev');
+    const named = c.choose('dev');
+    assert.equal(named.status, 1, named.out);
+    assert.match(named.out, /dev \(request\) is not on origin/);
+    const chosen = c.choose();
+    assert.equal(chosen.status, 0, chosen.out);
+    assert.match(chosen.out, /main\|remote HEAD\|/);
+    const { status, out, path } = c.start('main');
+    assert.equal(status, 0, out);
+    assert.equal(
+      git(path, 'rev-parse', 'HEAD'),
+      git(c.origin, 'rev-parse', 'main')
+    );
+  });
+
+  for (const [change, base] of [
+    ['dev is deleted', 'main'],
+    ['the default branch changes', 'trunk']
+  ] as const)
+    it(`keeps the next offline check on the base the pass used after ${change}`, () => {
+      const c = clone();
+      const only = scheduled('update-deps');
+      delete only.pr;
+      commit(c.dir, '.tituskirch-skills.json', JSON.stringify(only));
+      git(c.dir, 'push', '-q', 'origin', 'main');
+      if (base === 'trunk') git(c.origin, 'branch', '-D', 'dev');
+      else git(c.dir, 'fetch', '-q', 'origin');
+      git(c.dir, 'remote', 'set-head', 'origin', 'main');
+      if (base === 'trunk') {
+        c.land('trunk');
+        git(c.origin, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+      } else git(c.origin, 'branch', '-D', 'dev');
+      const chosen = c.choose();
+      assert.match(chosen.out, new RegExp(`${base}\\|remote HEAD\\|`));
+      const { path, out } = c.start(base);
+      const recorded = run(path, [
+        'record',
+        'update-deps',
+        'unchanged',
+        '--base',
+        base,
+        '--commit',
+        'HEAD'
+      ]);
+      assert.equal(recorded.status, 0, out + recorded.out);
+      const next = run(c.dir, ['status']);
+      assert.equal(next.status, NOTHING, next.out);
+      assert.equal(next.verdict, `nothing due on ${base}`);
+    });
+
+  it('checks a worker without a worktree before the plan and on the real one before the start', () => {
+    using h = harness();
+    const path = join(h.clone, '.git/tituskirch-skills/work/maintain-1');
+    const selection = JSON.stringify(
+      h.selection({
+        use: 'maintenance',
+        skill: 'update-deps',
+        issue: 'maintenance:update-deps',
+        phase: 'update-deps',
+        trust: [h.clone, h.launch, path]
+      })
+    );
+    const check = (vars: Record<string, string>) =>
+      spawnSync('sh', ['-c', recipe('pass-worker')], {
+        cwd: h.clone,
+        encoding: 'utf8',
+        env: {
+          ...h.env,
+          T3CODE_THREAD_ID: 'main',
+          TITUSKIRCH_SKILLS_UNATTENDED: '1',
+          guard: h.guard,
+          selection,
+          ...vars
+        }
+      });
+    const early = check({ path: '' });
+    assert.equal(early.status, 0, early.stderr);
+    assert.equal(existsSync(path), false);
+    assert.equal(check({ path }).status, 1);
+    h.git(h.clone, 'worktree', 'add', '-q', '-b', 'maintain/1', path);
+    const ready = check({ path });
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.deepEqual(JSON.parse(ready.stdout), { restricted: false });
   });
 
   it('goes on from the last fetched base when the remote cannot be reached', () => {
