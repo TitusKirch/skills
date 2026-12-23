@@ -321,6 +321,23 @@ describe('installed suite bytes drive aggregate enforcement', () => {
     );
   });
 
+  test('a target whose plugin catalog names an installable core still sets the budget', () => {
+    const box = settled();
+    const core = 'cores/tituskirch-core';
+    box.put(`${core}/capabilities.tsv`, 'resolve-config\tresolve-config.sh\n');
+    box.put(`${core}/resolve-config.sh`, box.read('scripts/resolve-config.sh'));
+    box.put(
+      `${core}/SKILL.md`,
+      '---\nname: tituskirch-core\ndescription: Fixture core.\n---\n'
+    );
+    assert.equal(box.sync().code, 0);
+    box.land();
+    const manifest = '.claude-plugin/plugin.json';
+    assert.ok(JSON.parse(box.read(manifest)).skills.includes(`./${core}`));
+    const check = box.check();
+    assert.equal(check.code, 0, check.stderr);
+  });
+
   test('an integrated cut lowers the next installed budget', () => {
     const box = settled();
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
