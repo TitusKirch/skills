@@ -31,7 +31,7 @@ One row per fact the guide states. **Owner** is read first; the fallback chain r
 
 | Fact                  | Owner → fallback                                                                                            | Never                                                                                |
 | :-------------------- | :---------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| **Base branch**       | `pr.base` in the config → the remote's default branch → ask                                                 | `main` by assumption, or the branch the session happens to be on                     |
+| **Base branch**       | `pr.base` in the config → `dev` on the remote → the remote's default branch → ask                           | `main` by assumption, or the branch the session happens to be on                     |
 | **Gate command**      | the root `verify` key → a `verify` / `check` / `test` script in the manifest → the command CI runs → ask    | the script's **body** in place of its name; a command in no manifest and no workflow |
 | **Package manager**   | the committed lockfile → a `packageManager` / `engines.packageManager` pin                                  | `npm` because the manifest is a `package.json`                                       |
 | **Runtime floor**     | `engines` → `.nvmrc` / `.tool-versions` / `mise.toml` → the CI matrix → ask                                 | the version installed on this machine                                                |
@@ -54,9 +54,9 @@ Explicit committed settings take precedence. Check detected suggestions against 
 Enough to read each owner without guessing. All are reads; nothing here writes.
 
 ```sh
-# Base branch — config first, then the remote's default.
+# Base branch — config first, then a published dev, then the remote's default.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-[ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+[ -n "$base" ] || base=$({ git rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||')
 # …and where the forge CLI is available and origin/HEAD is unset:
 if [ -z "$base" ] && destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github ${forge_target:+--target "$forge_target"}); then
   qualified=$(printf '%s\n' "$destination" | jq -er .qualified) &&
