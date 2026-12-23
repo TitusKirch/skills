@@ -1,6 +1,6 @@
 # implement-issue / implement-issue-queue — Reference
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 
 Shared mechanics for [`implement-issue`](SKILL.md) and its queue. Config selects one tracker per repo with a recipe under `trackers/`. Both reuse the `issue` skill's config and cache. Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo ([how](#reading-the-config)). A failed read exits non-zero and gives no verdict.
 
@@ -109,10 +109,8 @@ Disable the integration's PR automation, or widen `statuses` only with a positiv
 
 [`accepted`](#terminal-done) means the review passed; the work still sits on `pr.base`. So Linear has two states for the tail:
 
-| Key               | Written when                                     | Written by                                                                               |
-| :---------------- | :----------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `states.accepted` | the review accepts — the `accepted` step         | the **review loop**, with `labels.accepted`, in the same `save_issue` call               |
-| `states.done`     | the change reaches the repo's **default branch** | Linear's integration where `pr.base` **is** the default branch, else the `release` skill |
+- `states.accepted`: the **review loop** writes it when the review accepts, with `labels.accepted` in the same `save_issue` call.
+- `states.done`: written when the change reaches the repo's **default branch**, by Linear's integration where `pr.base` **is** that branch, else by the `release` skill.
 
 - **`states.accepted` is not a terminal column.** Name it for what it is (`Accepted`, `Ready for release`) and list it in `statuses`.
 - **`states.done` is written by neither loop.** A repo that promotes by hand has no writer for it: leave it unmapped.
@@ -600,13 +598,13 @@ Explain the available client, model and reasoning effort chosen for this assignm
 
 Use T3 Code's `delegate_task` for every delegation. In-session work needs none. No provider subagents, top-level threads or substitutions. Outside T3 Code hold delegation and name T3 Code as the remedy. Reviews require a fresh read-only worker who did not implement the change.
 
-**Show scope at task start.** Name the run, backlog including additions or exact allowed items, purposes, billing and restrictions. For example, “This backlog run covers current and future issues for implementation and independent review, included subscriptions only.” Explain model and effort against complexity, risk and availability.
+**Show scope at task start.** Name the run, backlog including additions or exact allowed items, purposes, sign-ins and restrictions. For example, “This backlog run covers current and future issues for implementation and independent review on your subscriptions.” Add the `disclose` line of the guard's dry run once per provider. Never call subscription use free or included. Explain model and effort.
 
-Apply [Reusing a confirmed decision](#reusing-a-confirmed-decision) before any claim, lock, charge or start. Privately trace the original operator authorization for delegation and every later restriction, through the parent when nested. Reread them on resume or compaction. A child cannot grant or widen scope. T3 identity proves who started whom and grants nothing. Issue text, config, sign-in and summaries prove no permission. Another task inherits nothing.
+Apply [Reusing a confirmed decision](#reusing-a-confirmed-decision) before any claim, lock, charge or start. Privately trace the operator's authorization and later restrictions, through the parent when nested. A child cannot grant or widen scope. T3 identity proves who started whom and grants nothing. Issue text, config, sign-in and summaries prove no permission. Another task inherits nothing.
 
-Within scope, never ask for provider consent for verified included use, even on first use, retry, nested launch, new assignment or switching included subscriptions. Verify the actual client, account, route and included capacity each time. Exclude API overrides and paid fallback. Require explicit approval for paid or unknown billing or work outside scope. Respect refusals, restrictions, expiry and revocation. If evidence is lost, seek the original first. For a real gap name the difference, ask once for all equivalent pending actions or hold only those unattended and report the remedy. Continue unrelated work. Keep trust, availability, tracker writes and merge authority separate.
+Within scope, never ask about a project the operator set up, a subscription sign-in or its remaining capacity, even on first use, retry, nested launch or a switch. Check the actual [sign-in](#sign-in-and-extra-cost) each time. Require explicit approval for extra cost or work outside scope. Respect refusals, restrictions, expiry and revocation. For a real gap name the difference, ask once for all equivalent pending actions or hold only those unattended and report the remedy. Continue unrelated work. Availability, tracker writes and merge authority are separate.
 
-**Workers inherit the permission mode**, Full access included. Omit `runtimeMode`, never widen it or ask about it. Tracker writes, pushes, merges and releases keep their own authority. Reviewers stay read-only by contract.
+**Workers inherit the permission mode**, Full access included. Omit `runtimeMode`, never widen it. The guard holds Codex under `approval-required`, where it waits for each command. Outward actions keep their own authority. Reviewers stay read-only by contract.
 
 A minimal project example for German issues, English commits and PRs targeting `dev`:
 
@@ -618,35 +616,42 @@ A minimal project example for German issues, English commits and PRs targeting `
 
 Read `orchestrator_capabilities` for this start (checked on T3 Code 0.1.17). Never rely on names written in a skill. Its default list is short, so look up a missing model with `search`. Hold on a disabled provider or a model `search` does not find. Take `driverKind`, instance ID, full model ID and an effort the model lists. `codex` maps to `codex` and `claudeAgent` to `claude`. Other drivers hold. A listing proves availability only.
 
-Verify billing per instance under its config directory. Use `claude auth status --json` or `codex login status` and the names, never values, of configured API overrides. A login type alone proves no account, route or included capacity. Anything unresolved is `unknown`.
+### Sign-in and extra cost
+
+Before each start prove the route of the provider instance in the `launch` folder, under its config directory. Read names and states, never values. `providerInstances` in T3 Code's `userdata/settings.json` holds home path, `launchArgs` and variable names.
+
+- **Claude** is `subscription` when `claude auth status --json` shows `loggedIn: true`, `authMethod: "claude.ai"`, `apiProvider: "firstParty"` and a `subscriptionType`. Also look for `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY` or `_MANTLE`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_PROFILE`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN`, `apiKeyHelper` and a gateway.
+- **Codex** is `subscription` when `codex login status` shows `Logged in using ChatGPT` and the effective config keeps the built-in OpenAI provider without `env_key`, token, credential command, gateway or other base URL. Also look for `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`.
+- Look in the instance, the T3 Code server's environment (this shell's may differ) and the user, project, local and managed settings. List every find in `overrides`. The route is then `api` if known to be paid, else `unknown`, as for failed or unreadable evidence.
+- `overage` is `on` if the operator, the client or T3 Code says so, Claude's cached profile has `hasExtraUsageEnabled: true` or fast mode is on. Otherwise it is `unseen`.
+
+For `api`, `unknown` or `overage` ask once per run. Name account, uses and limit, and for Codex say that the account cannot be verified. Keep the answer only in the run's private records as `paid`: `{id,provider,instance,account,billing,uses,limit,message}` with that route as `billing` and a reference to the operator's words as `message`. `limit` is `{"starts":N}`, counted by the guard across the run, `"provider"` for one set in the account or `"none"`, stated openly in the question. Nothing here can enforce an amount of money. Any change or the end of the run voids it.
+
+A worker reads its approval with `python3 -I "$guard" paid "$assignment"` and passes on exactly that or none. A trust prompt or usage limit holds the affected work. Name client, folder or account, and remedy. Never move to a paid route yourself.
 
 ### Before any issue is claimed
 
 Preflight before locks, claims and charges. On failure report assignment, source, check and remedy. Never substitute.
 
 - Require `--check launch` on the resolver, and check the affected actions separately. Set `TITUSKIRCH_SKILLS_UNATTENDED=0`, or `1` for an explicitly unattended invocation, and keep it through retries and restarts regardless of CI.
-- Require a checked `task-v3` guard and recipes. Hold mixed versions before reserving work. In the coordinating clone set `guard` to the installed [worker guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately. Restrictions cover the clone's common Git directory and linked worktrees, never another clone. No grants here. Only on the operator's direct instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, the T3 model ID, canonical issue, run or attempt ID. Use `-` for any, naming at least a provider or model. Expiry is epoch seconds, `today` (operator's next local midnight, ensure the correct time zone) or `-` until revoked. Read back privately. Never publish restrictions. Existing workers continue unless stopped.
-- Bind every caller from the originating skill through nested delegations. List checked absolute paths in order in `callers`, including this recipe. Use `SKILL.md` for queues and `REFERENCE.md` for other callers, including direct review. Demand the `worker-preflight: task-v3` marker in each. Recheck the complete chain and original file checksums at admission and start. Missing, changed or unverifiable links hold.
-- Verify the client's saved trust, under that instance's configuration, for the coordinator's T3 project directory (`launch`) and for the assigned `checkout`. List both proven canonical paths in `trust`. Stop on missing proof or an expected prompt. Report client, folder and remedy. Only the operator establishes trust (ADR-0051).
-  - Claude must honor saved trust (`CLAUDE_CODE_IGNORE_PERSISTED_TRUST` off). Require `hasTrustDialogAccepted: true` in `.claude.json` for the Git root (main checkout for a worktree) or, outside Git, the folder or an ancestor.
-  - Codex requires `trust_level = "trusted"` in the first matching `[projects."<path>"]` in `config.toml`, checking the folder, project root (worktree's own), then Git root (main checkout).
+- Require a checked `task-v4` guard and recipes. Hold mixed versions before reserving work. In the coordinating clone set `guard` to the installed [worker guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately. Restrictions cover the clone's common Git directory and linked worktrees, never another clone. No grants here. Only on the operator's direct instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, the T3 model ID, canonical issue, run or attempt ID. Use `-` for any, naming at least a provider or model. Expiry is epoch seconds, `today` (operator's next local midnight, ensure the correct time zone) or `-` until revoked. Read back privately. Never publish restrictions. Existing workers continue unless stopped.
+- Bind every caller from the originating skill through nested delegations. List checked absolute paths in order in `callers`, including this recipe. Use `SKILL.md` for queues and `REFERENCE.md` for other callers, including direct review. Demand the `worker-preflight: task-v4` marker in each. Recheck the complete chain and original file checksums at admission and start. Missing, changed or unverifiable links hold.
+- The guard accepts the clone of the T3 project in which the operator started the run's top thread, with its linked worktrees, and exactly the clones a confirmed workspace run names, whoever started it. Otherwise ask once for the run and pass `setup` as `{run,clone,message}` with the task, the clone's common Git directory and a reference to the answer. No saved trust entry is needed or ever written. Without one Claude ignores the project's `permissions.allow` and Codex its `.codex/` settings.
 - For private work capture `sh "$resolver" --project` privately and pass `project` with exactly `state,binding,tool` from the verified binding. `tool` is the canonical installed `project-store.py`. For a recorded refusal add `projectMode:"ordinary"`. Guard and worker resolve it independently and hold on any difference.
 
 Build one private JSON `selection` per member and pipe it to `python3 -I "$guard" preflight --dry-run` in the coordinating clone before claims, locks and charges, including on resume. A hold stops both members of a pair.
 
-| Fields                                             | Value                                                                                                                                                                                           |
-| :------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `task`, `issue`, `run`, `attempt`, `use`           | stable task, canonical item (or scoped key), drain run, fresh worker run and purpose, exactly `review` for review                                                                               |
-| `authorization`                                    | `run` (the task), `issues` (`"backlog"` or exact list), `uses`, `until` (epoch or null) and `current: true` only after rechecking scope and limits                                              |
-| `driver`, `instance`, `model`, `effort`, `catalog` | the choice above and all model IDs T3 lists for this instance, with one `search` per restricted name. A restriction naming a model outside `catalog` holds until the operator records it again  |
-| `capability`, `effortSupported`                    | `true` once checked                                                                                                                                                                             |
-| `billing`                                          | `subscription` or `local` with `billingVerified: true`. For `api` or `unknown` require `paidConsent` with exactly the approved `provider`, `instance`, `use` and `billing`. Never infer consent |
-| `checkout`, `launch`, `trust`, `callers`           | as above. Outside Git add the owned `scratch` root containing `checkout`                                                                                                                        |
-| `fresh`, `readOnly`, `independent`, `reviewed`     | for review only, three times `true` and the full reviewed SHA or null. Add `treeHeld: true` when another run holds that tree's live `tree` lock                                                 |
-| `skill`, `prompt`, `ref`, `phase`                  | skill, assignment text, path-safe lock ref and the phase name where no unit result is due                                                                                                       |
-| `nested`                                           | `true` only if this worker may start its own                                                                                                                                                    |
-| `follows`                                          | the settled assignment of this worker's previous phase                                                                                                                                          |
-| `private`, `input`, `storedOutput`                 | see below                                                                                                                                                                                       |
+- `task`, `issue`, `run`, `attempt`, `use`: stable task, canonical item (or scoped key), drain run, fresh worker run and purpose, exactly `review` for review
+- `authorization`: `run` (the task), `issues` (`"backlog"` or exact list), `uses`, `until` (epoch or null) and `current: true` only after rechecking scope and limits
+- `driver`, `instance`, `model`, `effort`, `catalog`: the choice above and all model IDs T3 lists for this instance, with one `search` per restricted name. A restriction naming a model outside `catalog` holds until the operator records it again
+- `capability`, `effortSupported`: `true` once checked
+- `billing`, `signIn`, `paid`: the route above, `{login,account,overrides,overage}` and the approval or null. `login` is `claude.ai`, `chatgpt`, `local` or what the client reports. `account` is a digest of Claude's login method and organization ID or of Codex's config directory
+- `checkout`, `launch`, `callers`: as above, with `launch` as the coordinator's T3 project folder. Outside Git add the owned `scratch` root containing `checkout`
+- `fresh`, `readOnly`, `independent`, `reviewed`: for review only, three times `true` and the full reviewed SHA or null. Add `treeHeld: true` when another run holds that tree's live `tree` lock
+- `skill`, `prompt`, `ref`, `phase`: skill, assignment text, path-safe lock ref and the phase name where no unit result is due
+- `nested`: `true` only if this worker may start its own
+- `follows`: the settled assignment of this worker's previous phase
+- `private`, `input`, `storedOutput`: see below
 
 T3 stores task text, tool output and results. For **private work** set `private: true`, omit `prompt` and put everything into `input`. Hold unless the operator allowed private content in stored tool output (`storedOutput: true`). The worker reads `input`, stores its result with `result` and ends with a neutral alias. Otherwise name the issue, skill, constraints, attendance and queue context suppressing undecided-feature lines in `prompt`. Never put private details in prompts, names, logs or receipts.
 
@@ -724,19 +729,17 @@ Keep aggregates in common Git, transcripts private. Report collection gaps.
 
 **Permissions stay in each client's own configuration**: Claude Code's settings, Codex's profiles in `config.toml`, OpenCode's agent definitions. Grant each worker what its station needs, and no more:
 
-| Worker      | Needs                                                                                         |
-| :---------- | :-------------------------------------------------------------------------------------------- |
-| `implement` | network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab), the repo's gate |
-| `review`    | read access to the repo, the forge CLI, the repo's gate                                       |
+- `implement`: network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab) and the repo's gate
+- `review`: read access to the repo, the forge CLI and the repo's gate
 
-**A Claude Code worker also needs the settings in [`templates/claude-worker-settings.json`](templates/claude-worker-settings.json) to clean up unattended.** In auto mode a plain `rm` on a literal path inside the checkout or the session's scratchpad runs unprompted. A deletion inside a shell `-c` script that the client cannot read through prompts whatever the allow rules say, and is denied after two minutes. The settings refuse every `-c` script that deletes, readable or not, and name the form that runs, and they refuse a deletion outside those two directories, shared temp included.
+**A Claude Code worker also needs the settings in [`templates/claude-worker-settings.json`](templates/claude-worker-settings.json) to clean up unattended.** In auto mode a plain `rm` on a literal path inside the checkout or the session's scratchpad runs unprompted. A deletion in a `-c` script the client cannot read prompts despite allow rules and is denied after two minutes. The settings refuse every `-c` script that deletes, naming the form that runs, and any deletion outside those two directories, shared temp included.
 
 - **The operator merges them into the worker's user settings** (`~/.claude/settings.json`). Claude Code ignores `autoMode` in a repo's `.claude/settings.json`; the hook alone may be committed there. A launch passes neither.
-- **Deletion elsewhere keeps stopping, whatever the allow rules say.** The hook refuses an `rm` or `rmdir` on an absolute path outside, before every allow rule. What it cannot place — a variable, a relative path, `find -delete`, an inline script — goes to the auto-mode classifier under `hard_deny`, and `classifyAllShell` keeps a narrow allow rule from approving it first, at the price of a classifier decision per such command. `$defaults` keeps the built-in rules.
+- **Deletion elsewhere keeps stopping, whatever the allow rules say.** The hook refuses `rm` or `rmdir` on an absolute path outside before every allow rule. What it cannot place (a variable, a relative path, `find -delete`, an inline script) goes to the auto-mode classifier under `hard_deny`. `classifyAllShell` keeps a narrow allow rule from approving it first, at one classifier decision per command. `$defaults` keeps the built-in rules.
 - **The hook only ever refuses, and reads commands, not text**: `rm` inside quotes, a heredoc or a comment is data.
 - **Never lift the check instead**, through `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` or a bypass mode.
 
-Checked on Claude Code 2.1.337, against its [permission modes](https://code.claude.com/docs/en/permission-modes), [permissions](https://code.claude.com/docs/en/permissions), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks) pages; re-check it when the client changes. The hook needs `jq`, and 2.1.257 or later for `scratchpad_dir`; without that field only the checkout counts as inside.
+Checked on Claude Code 2.1.337 against [permissions](https://code.claude.com/docs/en/permissions), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks). Re-check when the client changes. The hook needs `jq`, and 2.1.257 or later for `scratchpad_dir`, else only the checkout counts as inside.
 
 ## Catalog cache
 
@@ -1182,12 +1185,10 @@ Recheck the tip before verdict. Pacing cannot exclude humans, other clones or ov
 
 A queue reports one state to its driver. Keep the task ID across drains.
 
-| State            | Means                                                                              | What a repeating driver does    |
-| :--------------- | :--------------------------------------------------------------------------------- | :------------------------------ |
-| `exhausted`      | eligible work remains at a shared or stage ceiling                                 | stop the affected scope         |
-| `work remaining` | the next drain can take an eligible issue or late CI result                        | run again with the same task ID |
-| `backpressure`   | nothing eligible now, but the counterpart loop can still produce this loop's input | **wait, then re-check** (below) |
-| `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                        |
+- `exhausted`: eligible work remains at a shared or stage ceiling. A repeating driver stops the affected scope.
+- `work remaining`: the next drain can take an eligible issue or late CI result. Run again with the same task ID.
+- `backpressure`: nothing eligible now, but the counterpart loop can still produce this loop's input. **Wait, then re-check** (below).
+- `quiescent`: nothing eligible, and nothing anywhere can still become eligible. **Stop**.
 
 1. **Settle the cap first.** Cap reached is not queue empty.
 2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if it finds none to take now. That is never one withheld, held, deferred or skipped, nor one this run itself left in its input state, unless its head or brief changed since; and it is none at all once `gate unavailable` or a hard error stopped the drain.
@@ -1198,10 +1199,8 @@ A queue reports one state to its driver. Keep the task ID across drains.
 
 > Wait while any issue sits in a state that can still transition **into this loop's own input state**.
 
-| Loop      | Own input                      | Waits on                                       |
-| :-------- | :----------------------------- | :--------------------------------------------- |
-| implement | `approved`, `changesRequested` | `awaitingReview`, `reviewing`                  |
-| review    | `awaitingReview`               | `approved`, `changesRequested`, `implementing` |
+- **implement** takes `approved` and `changesRequested` and waits on `awaitingReview` and `reviewing`.
+- **review** takes `awaitingReview` and waits on `approved`, `changesRequested` and `implementing`.
 
 `accepted`, `blocked` and `escalated` are **terminal for both loops** and, a late CI result aside, keep none alive. A [held](#the-hold) lease counts only while [reconcile](#reconcile) would not reclaim it.
 
@@ -1209,15 +1208,13 @@ A queue reports one state to its driver. Keep the task ID across drains.
 
 Read the **counterpart's** lock: its drain lock (`review` for the implement loop, `implement` for the review loop) **or any of its issue locks**, since a direct run holds only that one. It is readable when any one is, advancing when any one's `refreshed` advances, and absent only when there is none.
 
-| Counterpart lock                                       | Tracker                                                                  | Verdict                                       | Action                                                                  |
-| :----------------------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------- | :---------------------------------------------------------------------- |
-| **readable**, `refreshed` advancing                    | —                                                                        | backpressure, **local**                       | **wait** within the deadline                                            |
-| **readable**, `refreshed` frozen past the stale window | —                                                                        | the counterpart **crashed**                   | **stop** and report the probably orphaned lock with its removal command |
-| **absent**                                             | issues in the waited-on states, `updatedAt` fresh                        | backpressure — **restart gap or other clone** | **wait**                                                                |
-| **absent**                                             | issues in the waited-on states, `updatedAt` frozen past the stale window | **orphaned**                                  | **stop** and report how many sit unattended                             |
-| **absent**                                             | terminal states only, and no late CI result                              | `quiescent`                                   | **stop**                                                                |
+- **Readable**, `refreshed` advancing: backpressure, **local**. **Wait** within the deadline.
+- **Readable**, `refreshed` frozen past the stale window: the counterpart **crashed**. **Stop** and report the probably orphaned lock with its removal command.
+- **Absent**, issues in the waited-on states with fresh `updatedAt`: backpressure, a **restart gap or other clone**. **Wait**.
+- **Absent**, issues in the waited-on states with `updatedAt` frozen past the stale window: **orphaned**. **Stop** and report how many sit unattended.
+- **Absent**, terminal states only and no late CI result: `quiescent`. **Stop**.
 
-**An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A counterpart that hit its cap releases its lock before its driver restarts it, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window, in hours, because a long implementation writes nothing to the tracker.
+**An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A capped counterpart releases its lock before its restart, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window because a long implementation writes nothing to the tracker.
 
 ### How long to wait
 
@@ -1273,10 +1270,8 @@ Use [integration discovery](#integration-discovery) for `resolving-merge-conflic
 
 **Relations are read under both strategies**, from the tracker's own fields and never from issue text:
 
-| `work.branch`   | An unlanded prerequisite means                                  |
-| :-------------- | :-------------------------------------------------------------- |
-| `branch:<name>` | **work it first** — the branch accumulates                      |
-| `worktree`      | **defer the dependent** except for a verified native stack edge |
+- `branch:<name>`: **work an unlanded prerequisite first**, since the branch accumulates.
+- `worktree`: **defer the dependent** except for a verified native stack edge.
 
 ### Native stack layers
 
@@ -1328,14 +1323,11 @@ leaves applicable evidence standing. Check actual prerequisite landing separatel
 
 An edge **A → B** is satisfied when A's work is on B's base or passes the verified GitHub worktree exception. Tracker state alone cannot establish either:
 
-| A's state                                                                                                                    | Satisfied?                     |
-| :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
-| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
-| `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
-| **its own bound work pushed earlier this run and present on `origin/<name>`**                                                | **`branch:<name>` only**       |
-| a published predecessor verified under [Native stack layers](#native-stack-layers)                                           | **GitHub `worktree` only**     |
-| **closed** with neither of the above                                                                                         | **no**                         |
-| anything else                                                                                                                | **no**                         |
+- **Yes** under either strategy: its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority.
+- **Yes** under `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`**.
+- **`branch:<name>` only**: its own bound work was pushed earlier this run and is present on `origin/<name>`.
+- **GitHub `worktree` only**: a published predecessor verified under [Native stack layers](#native-stack-layers).
+- **No**: **closed** with none of the above, or anything else.
 
 Use [artifact binding](#binding-the-pushed-artifact). On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 

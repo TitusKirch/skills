@@ -1178,7 +1178,7 @@ test('incompatible worker generations can be staged in separate scopes', (t) => 
 function beforeTaskPreflight(path: string) {
   const current = readFileSync(path, 'utf8');
   const legacy = current.replace(
-    /^(?:<!-- worker-preflight: task-v3 -->|# worker-preflight: task-v3)\n/m,
+    /^(?:<!-- worker-preflight: task-v4 -->|# worker-preflight: task-v4)\n/m,
     ''
   );
   assert.notEqual(legacy, current, path);

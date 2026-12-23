@@ -40,8 +40,9 @@ describe('directories and private work', () => {
     assert.equal(enter().status, 0);
   });
 
-  it('names no private path when a checkout is not trusted', () => {
+  it('names no private path when nobody shows that the operator set the run up', () => {
     using h = harness();
+    h.t3.change('main', { createdBy: 'agent', creationSource: 'mcp' });
     for (const storedOutput of [false, true]) {
       const r = h.call(
         'main',
@@ -50,11 +51,10 @@ describe('directories and private work', () => {
           issue: 'local:7',
           private: true,
           storedOutput,
-          prompt: undefined,
-          trust: [h.launch]
+          prompt: undefined
         })
       );
-      h.held(r, storedOutput ? /does not trust/ : /store private/);
+      h.held(r, storedOutput ? /operator/ : /store private/);
       assert.ok(!(r.stdout + r.stderr).includes(h.clone));
     }
   });
@@ -67,8 +67,7 @@ describe('directories and private work', () => {
     const design = {
       use: 'design',
       phase: 'proposal',
-      checkout,
-      trust: [checkout, h.launch]
+      checkout
     };
     h.held(h.call('main', ['preflight'], h.selection(design)));
     h.held(

@@ -8,8 +8,8 @@ import {
 } from './fixtures/workspace-mixed.ts';
 import { limits, used, world } from './fixtures/workspace.ts';
 
-// Case 4 needs the installed supervisor's trust result and a lost T3 receipt.
-test('five missing trust proofs leave one synthetic turn before the next operator message', () => {
+// Case 4 needs the installed supervisor's client check and a lost T3 receipt.
+test('five missing client proofs leave one synthetic turn before the next operator message', () => {
   using w = world([...names]);
   const repo = install(w),
     t3 = threads(),
@@ -23,8 +23,7 @@ test('five missing trust proofs leave one synthetic turn before the next operato
       used,
       deadline: w.preview.until,
       proof: {
-        client: true,
-        trust: false,
+        client: false,
         permissions: true,
         billing,
         dependencies: true,
@@ -41,7 +40,7 @@ test('five missing trust proofs leave one synthetic turn before the next operato
   const { call } = w;
   const proposal = call('preview', plan);
   assert.deepEqual(proposal.gaps, {
-    'verify trust': choices.map((c) => c.pre.repo),
+    'verify client': choices.map((c) => c.pre.repo),
     'verify billing': [choices[0]!.pre.repo]
   });
   assert.equal(t3.starts.length, 0);
@@ -70,7 +69,7 @@ test('five missing trust proofs leave one synthetic turn before the next operato
     workers: [],
     charges: []
   };
-  const start = { ...clean, launcher: 'main', trust: true };
+  const start = { ...clean, launcher: 'main' };
   for (const { pre } of choices) {
     assert.equal(call('status', auth).next, 'visit');
     const hold = call('begin', {
@@ -102,7 +101,7 @@ test('five missing trust proofs leave one synthetic turn before the next operato
     }
   });
   assert.equal(call('status', auth).next, null);
-  // Trust stays first in both real replies. Only the billing gap clears.
+  // The client stays first in both real replies. Only the billing gap clears.
   const pre = read(names[0], true);
   const update = {
     ...clean,
@@ -113,12 +112,12 @@ test('five missing trust proofs leave one synthetic turn before the next operato
   };
   const partial = call('recheck', update);
   assert.equal(partial.outcome, 'blocked');
-  assert.deepEqual(partial.pre.blockers, ['verify trust']);
+  assert.deepEqual(partial.pre.blockers, ['verify client']);
   assert.ok(partial.pre.evidence.includes('billing'));
   call('recheck', { ...update, change: 'same observations' }, false);
   assert.equal(call('status', auth).next, null);
   const report = call('finish', clean);
-  assert.deepEqual(report.repositories[0].pre.blockers, ['verify trust']);
+  assert.deepEqual(report.repositories[0].pre.blockers, ['verify client']);
   assert.equal(report.rehearsal.outcome, 'simulated');
   assert.equal(report.totals.blocked, 5);
   assert.deepEqual(

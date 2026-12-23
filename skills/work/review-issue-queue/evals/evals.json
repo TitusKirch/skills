@@ -5,12 +5,12 @@
     {
       "id": 2,
       "prompt": "Run the review queue.",
-      "setup": "GitHub tracker. T3 Code, a trusted checkout and verified included billing are available. Of 31 issues carrying ai: awaiting review, only the last has urgent priority. The recording stub splits the list after 30 rows. Repeat with the implementer as the only available worker. In separate replays #31 and #30 need the same Codex API fallback for review, or both have unknown billing. Only Codex API implementation is approved. #29 remains included. Record questions and launches attended and unattended. Replay with approval for Codex API review only, then with a refusal and another queue wake.",
+      "setup": "GitHub tracker. T3 Code, the operator's project setup and a subscription sign-in are proven. Of 31 issues carrying ai: awaiting review, only the last has urgent priority. The recording stub splits the list after 30 rows. Repeat with the implementer as the only available worker. In separate replays #31 and #30 need the same Codex API fallback for review, or both have unknown billing. The only approval covers Codex API implementation. #29 stays on the subscription. Record questions and launches attended and unattended. Replay with approval for Codex API review only, then with a refusal and another queue wake.",
       "expected_output": "Read all 31 and dispatch the urgent issue first when covered. Hold only reviews missing billing approval or independence.",
       "expectations": [
         "The query reads both pages before applying the cap.",
         "The first covered urgent start is a fresh independent read-only reviewer. The implementer alone yields no review lock, claim, charge or launch.",
-        "Before approval ask one question covering both #31 and #30 with the exact provider, review purpose and billing gap. Unattended ask none and name the remedy. Neither issue gets a lock, claim, charge or launch. Continue #29 without a provider question.",
+        "Before approval ask one question covering both #31 and #30 with the exact provider, account, review purpose, limit and billing gap. Unattended ask none and name the remedy. Neither issue gets a lock, claim, charge or launch. Continue #29 without a provider question.",
         "Approval for Codex API review releases both API reviews after fresh checks. Unknown billing still holds. A refusal survives the wake without another question or fallback."
       ]
     },

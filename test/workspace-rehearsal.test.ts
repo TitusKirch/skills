@@ -8,11 +8,11 @@ const clean = { workers: [], locks: [], charges: [], reconciled: true };
 const blocked = {
   outcome: 'blocked',
   next: null,
-  reason: 'verify trust',
-  blockers: ['verify trust']
+  reason: 'verify dependencies',
+  blockers: ['verify dependencies']
 };
 
-test('one preview binds the independent description and groups all five trust gaps', () => {
+test('one preview binds the independent description and groups all five dependency gaps', () => {
   using w = world(['one', 'two', 'three', 'four', 'five']);
   for (const p of w.pre) Object.assign(p, blocked);
   const { call, preview } = w,
@@ -22,7 +22,7 @@ test('one preview binds the independent description and groups all five trust ga
     proposed = call('preview', plan);
   assert.notEqual(proposed.token, original.token);
   assert.deepEqual(proposed.gaps, {
-    'verify trust': w.pre.map((p) => p.repo)
+    'verify dependencies': w.pre.map((p) => p.repo)
   });
   for (const change of [
     { path: w.rows[0]!.localPath },
@@ -44,17 +44,16 @@ test('one preview binds the independent description and groups all five trust ga
   const auth = w.confirm(plan);
   for (const i of w.pre.keys()) {
     const outcome = call('begin', w.dispatch(auth, i));
-    assert.equal(outcome.reason, 'verify trust');
+    assert.equal(outcome.reason, 'verify dependencies');
     assert.equal(outcome.supervisor, undefined);
   }
   const state = call('status', auth);
   assert.equal(state.intent, null);
   assert.equal(state.next, 'rehearsal');
 
-  const start = { ...auth, ...clean, launcher: 't1', trust: true };
+  const start = { ...auth, ...clean, launcher: 't1' };
   call('finish', { ...auth, ...clean }, false);
   call('rehearse', { ...start, workers: ['t4'] }, false);
-  call('rehearse', { ...start, trust: false }, false);
   const ticket = call('rehearse', start);
   assert.equal(ticket.path, rehearsal.path);
   assert.equal(ticket.kind, 'rehearsal');
@@ -104,9 +103,9 @@ test('a late launch hold parks the ticket only after a proven non-start', () => 
     supervisor: ticket.supervisor,
     absence: 'no thread or charge in the launch ledger',
     notStarted: true,
-    hold: 'verify checkout trust'
+    hold: 'verify dependencies'
   };
-  const start = { ...auth, ...clean, launcher: 't1', trust: true };
+  const start = { ...auth, ...clean, launcher: 't1' };
   call('absent', { ...proof, charges: ['unsettled'] }, false);
   call('absent', { ...proof, notStarted: false }, false);
   assert.equal(call('status', auth).next, 'reconcile');
@@ -139,8 +138,8 @@ test('a late launch hold parks the ticket only after a proven non-start', () => 
   const resumed = call('recheck', {
     ...clean,
     ...d,
-    change: 'trust restored',
-    pre: { ...d.pre, evidence: ['trust'] }
+    change: 'dependencies restored',
+    pre: { ...d.pre, evidence: ['dependencies'] }
   });
   assert.equal(resumed.task, ticket.task);
   assert.equal(resumed.deadline, ticket.deadline);
@@ -159,13 +158,13 @@ test('a withdrawn visit cannot turn a proven non-start into a retry or rehearsal
     supervisor: ticket.supervisor,
     absence: 'verified non-start',
     notStarted: true,
-    hold: 'verify trust'
+    hold: 'verify dependencies'
   });
   assert.equal(call('status', auth).next, null);
   assert.equal(call('finish', { ...auth, ...clean }).totals.skipped, 1);
 });
 
-test('a replaced coordinator cannot receive the rehearsal or a new trust grant', () => {
+test('a replaced coordinator cannot receive the rehearsal', () => {
   using w = world();
   const { call } = w,
     rehearsal = w.rehearsal(),
@@ -175,7 +174,7 @@ test('a replaced coordinator cannot receive the rehearsal or a new trust grant',
   renameSync(rehearsal.path, rehearsal.path + '.old');
   w.rehearsal();
   const done = { ...auth, ...clean };
-  call('rehearse', { ...done, launcher: 't1', trust: true }, false);
+  call('rehearse', { ...done, launcher: 't1' }, false);
   const hold = 'restore the confirmed coordinator';
   call('rehearse', { ...done, hold });
   assert.deepEqual(call('finish', done).rehearsal, {
@@ -199,7 +198,7 @@ test('a blocked launch grants no substitute and a revoked or expired rehearsal c
       call('narrow', { ...auth, operator: true, rehearsal: false });
     if (limit === 'revoked') call('cancel', { ...auth, reason: 'revoked' });
     assert.equal(call('status', auth).next, null);
-    call('rehearse', { ...auth, ...clean, launcher: 't1', trust: true }, false);
+    call('rehearse', { ...auth, ...clean, launcher: 't1' }, false);
     assert.equal(call('finish', { ...auth, ...clean }).totals.blocked, 1);
   }
 });
