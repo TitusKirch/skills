@@ -236,10 +236,13 @@ describe('the published head is refreshed, whoever named the base', () => {
     refresh();
     assert.notEqual(ahead(), '', 'the fetch dropped the stale ref by itself');
     assert.equal(ask(), '');
-    assert.match(
-      text,
-      /where `git ls-remote [^`]*` exits 0 without a row, the head was deleted and the branch isn't pushed\. Otherwise \*\*stop\*\*/
-    );
+    // Left at this very commit, the stale ref shows no difference at all. Only the lookup
+    // tells, so it comes first and does not wait for commits in the log.
+    git('here', 'update-ref', 'refs/remotes/origin/feature', 'HEAD');
+    refresh();
+    assert.equal(ahead(), '');
+    assert.equal(ask(), '');
+    assert.ok(text.indexOf(lookup) < text.indexOf(guard?.[1] ?? ''));
     // The way on is the ordinary push, and nothing here pruned a ref.
     git('here', 'push', '-q', 'origin', 'feature');
     assert.equal(ahead(), '');
