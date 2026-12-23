@@ -333,6 +333,10 @@ def checkout_revisions(root):
 
 
 def checkout_dirty(root):
+    # Status skips files Git was told to assume unchanged or absent. Only a plain "H" is watched.
+    watched = local_git(root, "ls-files", "-v", "-z", raw=True)
+    if watched is None or any(row and not row.startswith(b"H ") for row in watched.split(b"\0")):
+        return None
     keys = local_git(root, "config", "-z", "--name-only", "--get-regexp",
                      r"^filter\..*\.(clean|process)$", missing=True, raw=True)
     if keys is None:
@@ -434,15 +438,19 @@ def lock_entry(file, name):
         return None
 
 
-def contents(path):
-    """Regular files of one copy, without interpreter caches. A link proves nothing."""
+def contents(path, skip="__pycache__"):
+    """Regular files of one copy, by default without interpreter caches. A link proves nothing."""
     found = {}
     for item in sorted(path.iterdir()):
         if item.is_symlink() or not (item.is_dir() or item.is_file()):
             raise InspectionError(f"{item}: expected a regular file or directory")
-        if item.name != "__pycache__":
-            found[item.name] = contents(item) if item.is_dir() else item
+        if item.name != skip:
+            found[item.name] = contents(item, skip) if item.is_dir() else item
     return found
+
+
+def git_id(kind, data):
+    return hashlib.sha1(b"%s %d\0" % (kind, len(data)) + data).digest()
 
 
 def tree_hash(found):
@@ -454,9 +462,8 @@ def tree_hash(found):
         else:
             data = item.read_bytes()
             mode = b"100755 " if item.stat().st_mode & 0o100 else b"100644 "
-            lines.append((name.encode(), mode, hashlib.sha1(b"blob %d\0" % len(data) + data).digest()))
-    data = b"".join(mode + name.rstrip(b"/") + b"\0" + digest for name, mode, digest in sorted(lines))
-    return hashlib.sha1(b"tree %d\0" % len(data) + data).digest()
+            lines.append((name.encode(), mode, git_id(b"blob", data)))
+    return git_id(b"tree", b"".join(mode + name.rstrip(b"/") + b"\0" + digest for name, mode, digest in sorted(lines)))
 
 
 def content_hash(found):
@@ -509,8 +516,12 @@ def inventory(root, name):
         level = [child for item in level for child in subfolders(item)]
     if root == Path.home():
         for key, value in os.environ.items():
-            if key.endswith(("_HOME", "_DIR")) and os.path.isabs(value):
-                parents += [Path(value), *subfolders(Path(value))]
+            if key.endswith(("_HOME", "_DIR")) and value:
+                # The CLI trims these and reads a relative one from wherever it runs.
+                if not os.path.isabs(value) or value != value.strip().strip("\ufeff"):
+                    raise InspectionError(f"{key} is no absolute path, so a client folder is unknown")
+                folder = Path(os.path.normpath(value))
+                parents += [folder, *subfolders(folder)]
     folders = dict.fromkeys(parent / "skills" for parent in parents)
     return [folder / name for folder in folders if name in listed(folder)]
 
@@ -870,33 +881,52 @@ def observe(path):
     return evidence
 
 
-def release_origin(paths):
-    """Where a clean suite checkout got the commit that supplied every path, or nothing."""
-    roots = {local_git(path, "rev-parse", "--show-toplevel") for path in paths}
+def committed(root, commit, source, copy):
+    """Whether a copy holds exactly the files of this commit, compared byte by byte. Fixtures stay out."""
+    path = source.resolve().relative_to(root).as_posix()
+    listing = local_git(root, "ls-tree", "-z", f"{commit}:{path}", raw=True)
+    lines = []
+    for row in (listing or b"").split(b"\0")[:-1]:
+        about, name = row.split(b"\t", 1)
+        mode, _, digest = about.split()
+        if name != b"evals":
+            lines.append(mode.lstrip(b"0") + b" " + name + b"\0" + bytes.fromhex(digest.decode()))
+    found = {name: item for name, item in contents(copy, None).items() if name != "evals"}
+    return bool(lines) and git_id(b"tree", b"".join(lines)) == tree_hash(found)
+
+
+def release_origin(copies):
+    """Where a suite checkout got the published commit whose files every copy holds, or nothing."""
+    roots = {local_git(source, "rev-parse", "--show-toplevel") for source in copies}
     root = roots.pop()
     if roots or not root or not from_suite(upstream(root)):
         return {}
     # Only a commit its upstream already has is published.
     found = checkout_freshness(root)
     ref = local_git(root, "for-each-ref", "--format=%(upstream:remoteref)", local_git(root, "symbolic-ref", "HEAD") or "none")
-    # Ignored files are copied too, so status alone proves too little.
-    if (found["dirty"] is not False or found["status"] not in ("current", "behind") or not ref
-            or any(local_git(path, "ls-files", "--others") != "" or not local_git(path, "ls-files") for path in paths)):
+    if (found["status"] not in ("current", "behind") or not ref
+            or not all(committed(root, found["observed"], *pair) for pair in copies.items())):
         return {}
     return {"source": upstream(root), "ref": ref.removeprefix("refs/heads/"), "commit": found["observed"]}
 
 
 def undecided(scope, changes, named):
-    """What an update would change beyond the skills it names."""
-    def ref(name):
-        copy = link_destination(scope / name)
-        origin = (copy and receipt(copy.parent) or [{}])[-1]
+    """What a plan would change beyond the skills it names."""
+    def branch(origin):
         return origin["ref"] if published(origin) else None
 
-    refs = {ref(name) for name in named if present(scope / name)}
-    return {name: "has another origin" if before else "is not installed"
-            for name, (_, before, _) in changes.items()
-            if refs and name not in named and (not before or ref(name) not in refs)}
+    def ref(name):
+        copy = link_destination(scope / name)
+        return branch((copy and receipt(copy.parent) or [{}])[-1])
+
+    updated = [name for name in named if present(scope / name)]
+    others = {name: change for name, change in changes.items() if name not in named}
+    # An unnamed copy may change only between proven, equal origins. Unknown never equals unknown.
+    origins = {branch(release_origin({source: source for source, _, _ in changes.values()})),
+               *map(ref, updated)} if others else set()
+    return {name: "has another or no proven origin" if before else "is not installed"
+            for name, (_, before, _) in others.items()
+            if (origins != {ref(name)} or None in origins if before else updated)}
 
 
 def apply(scope, changes, scopes, workflows, selected, protected, registry):
@@ -906,7 +936,6 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
         scope.mkdir(parents=True, exist_ok=True)
         scope_info = scope.stat()
         generation = Path(tempfile.mkdtemp(prefix=generation_prefix(scope), dir=scope.parent))
-        origin = release_origin([source for source, _, _ in changes.values()])
         for name, (source, _, manifest) in changes.items():
             shutil.copytree(source, generation / name,
                             ignore=lambda directory, _: {"evals"} if Path(directory) == source else set())
@@ -914,6 +943,7 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
                 raise InspectionError(f"{name}: release changed while being staged")
         replacements = {name: generation / name for name in changes}
         validate_candidate(scopes, workflows, replacements)
+        origin = release_origin({source: generation / name for name, (source, _, _) in changes.items()})
         (generation / RECEIPT).write_text(json.dumps({
             "version": 1, "scope": str(scope), "entries": expected, "origin": origin
         }))

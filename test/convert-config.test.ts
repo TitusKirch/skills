@@ -1141,7 +1141,7 @@ test('another order, a lost limit and a profile value stay questions while other
   const box = migration(t);
   const held = {
     profiles: {
-      'private-sentinel': { pr: { base: 'next' }, trustedBots: ['bot'] }
+      'private-sentinel': { docs: { language: 'de' }, trustedBots: ['bot'] }
     },
     work: { concurrency: 2, priorityLabels: ['high', 'urgent'] }
   };
@@ -1155,8 +1155,14 @@ test('another order, a lost limit and a profile value stay questions while other
   const shown = box.preview();
   assert.match(shown, /concurrency question .*\(2\)/);
   assert.match(shown, /priorityLabels question /);
-  assert.match(shown, /profile\[1\] pr\.base question .*\[move\|take\|keep\]/);
-  assert.match(shown, /profile\[1\] trustedBots question .*never moves/);
+  assert.match(
+    shown,
+    /profile\[1\] docs\.language question .*\[move\|take\|keep\]/
+  );
+  assert.match(
+    shown,
+    /profile\[1\] trustedBots question .*separately.*\[take\|keep\]/
+  );
   assert.equal(questions(shown).length, 4);
   // Unanswered questions keep their key.
   writeFileSync(box.candidate, JSON.stringify(held));
@@ -1167,13 +1173,13 @@ test('another order, a lost limit and a profile value stay questions while other
   writeFileSync(
     box.answers,
     JSON.stringify({
-      [rowOf(shown, 'pr.base', 'repo.profile[1]')]: 'move',
+      [rowOf(shown, 'docs.language', 'repo.profile[1]')]: 'move',
       [rowOf(shown, 'trustedBots', 'repo.profile[1]')]: 'take',
       [rowOf(shown, 'work.concurrency')]: 'take'
     })
   );
   const decided = {
-    pr: { base: 'next' },
+    docs: { language: 'de' },
     work: { priorityLabels: held.work.priorityLabels }
   };
   writeFileSync(box.candidate, JSON.stringify(decided));
@@ -1254,11 +1260,9 @@ test('migration inventories every context without disclosing names, commands, mo
   );
   const shown = box.preview();
   assert.doesNotMatch(shown, /private-sentinel/);
-  assert.match(shown, /global.*append inert permission ends/);
-  assert.match(
-    shown,
-    /repo.*review\.hints\.followUp kept permission: revalidate/
-  );
+  // Whatever a personal file alone says is named, not only what is known as a limit.
+  assert.match(shown, /global.*append question ended with this file/);
+  assert.match(shown, /repo.*review\.hints kept/);
   assert.match(shown, /global\[1\]\.profile\[1\] agents question/);
   assert.match(shown, /local.*concurrency question/);
   assert.match(shown, /repo\.profile\[1\] triageInbox\.cap question/);
@@ -1468,7 +1472,7 @@ test('legacy YAML intervals, integration declines and authorization are distinct
   const report = box.preview();
   assert.match(report, /merge-deps question.*7 days/);
   assert.match(report, /triage-security question.*30 days/);
-  assert.match(report, /profile.*append question permission ends/);
+  assert.match(report, /profile.*append question .*set it separately/);
   assert.match(report, /work.diagnoseWith question.*diagnosingBugs/);
   assert.doesNotMatch(report, /secret-profile-name/);
   const candidate =

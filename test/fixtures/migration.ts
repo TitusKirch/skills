@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { ROOT, sandbox } from '../helpers.ts';
@@ -16,6 +16,7 @@ export function world(t: TestContext) {
   const source = join(box.repo, '.tituskirch-skills.json');
   const candidate = join(box.xdg, 'candidate');
   const answers = join(box.xdg, 'answers');
+  const observations = join(box.xdg, 'observations');
   const env = {
     PATH: process.env.PATH,
     HOME: box.xdg,
@@ -65,6 +66,19 @@ export function world(t: TestContext) {
       }
     };
   };
+  // What somebody saw on the tracker after relabelling, or null for nothing.
+  const observe = (mappings: object | null) =>
+    mappings
+      ? writeFileSync(
+          observations,
+          JSON.stringify({
+            scope: 'x',
+            revision: '1',
+            complete: true,
+            mappings
+          })
+        )
+      : rmSync(observations, { force: true });
   // Whether the tool would let this result be written, with these answers.
   const accepts = async (
     result: object,
@@ -79,9 +93,10 @@ export function world(t: TestContext) {
       candidate,
       '--answers',
       answers,
+      ...(existsSync(observations) ? ['--observations', observations] : []),
       ...claims
     );
     return { ok: /^Confirm:/m.test(run.stdout), stderr: run.stderr };
   };
-  return { ...box, git, show, accepts };
+  return { ...box, git, show, observe, accepts };
 }

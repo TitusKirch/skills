@@ -541,7 +541,14 @@ test('the release installer activates the shared closure and can replace it with
   assert.match(resolved.stdout, /^(true|false)\n$/);
 
   const standalone = standaloneExport();
-  status(0, ...selected, '--source', standalone, '--apply');
+  const exported = ['--source', standalone, '--apply'];
+  // Neither source has a proven origin, so no sibling changes unnamed.
+  assert.match(status(1, ...selected, ...exported), /Decide first/);
+  const siblings = ['implement-issue', 'review-issue'].flatMap((name) => [
+    '--skill',
+    name
+  ]);
+  status(0, ...selected, ...siblings, ...exported);
   assert.match(status(0, ...active), /verify-run.*standalone/);
   const clean = join(root, 'return');
   status(
@@ -1113,7 +1120,16 @@ test('updating a core protects another consumer and reports incomplete activatio
   const bind = 'core\tresolve-config\t1\tshared\tcore-one\n';
   skill(first, 'app', bind);
   core(first, 'core-one', '1');
-  const install = ['install', '--scope', scope, '--skill', 'app', '--apply'];
+  const install = [
+    'install',
+    '--scope',
+    scope,
+    '--apply',
+    '--skill',
+    'app',
+    '--skill',
+    'core-one'
+  ];
   status(0, ...install, '--source', first);
   const earlier = readlinkSync(join(scope, 'app'));
   skill(scope, 'independent', bind);

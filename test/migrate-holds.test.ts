@@ -85,7 +85,8 @@ suite('config holds', { concurrency: 4 }, () => {
     const records = join(box.repo, '.tituskirch-skills.records.json');
     for (const [history, reason] of [
       ['{"extra":1}', /no migration rule for records\.extra/],
-      ['{"featuresOffered":7}', /records file is invalid/]
+      ['{"featuresOffered":7}', /records file is invalid/],
+      ['{"$schema":null}', /records file is invalid/]
     ] as const) {
       writeFileSync(records, history);
       assert.match((await box.show({ preset: 'x' })).stderr, reason);
@@ -172,6 +173,52 @@ suite('config holds', { concurrency: 4 }, () => {
     // A base without the folder is read and has no claims.
     box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
     assert.equal((await migrate(pr)).ok, true);
+  });
+
+  test('an offer record leaves the config only if its owner reads the same record', async (t) => {
+    const box = world(t);
+    const records = join(box.repo, '.tituskirch-skills.records.json');
+    const doc = { featuresOffered: '0.31.0' };
+    const schema = 'https://example.test/records.schema.json';
+    for (const [record, asked] of [
+      [{ ...doc, $schema: schema }, 1],
+      [{ featuresOffered: '0.30.0' }, 0],
+      [{ $schema: schema }, 0]
+    ] as const) {
+      writeFileSync(records, JSON.stringify(record));
+      const shown = await box.show(doc);
+      assert.equal(shown.questions.length, asked, shown.stdout + shown.stderr);
+      if (asked)
+        assert.equal(
+          (await box.accepts({}, { [shown.questions[0]!]: 'take' })).ok,
+          true
+        );
+    }
+    // The owner refuses this file, so its equal copy is no destination.
+    writeFileSync(records, JSON.stringify({ ...doc, $schema: null }));
+    const refused = await box.show(doc);
+    assert.match(refused.stderr, /records file is invalid/);
+    assert.deepEqual(refused.questions, []);
+  });
+
+  test('a profile that works on local issues, or a state nobody knows, counts as a claim', async (t) => {
+    const box = world(t);
+    const issue = join(box.repo, '.agents/issues/0001-example.md');
+    mkdirSync(dirname(issue), { recursive: true });
+    const profiles = { ci: { work: { tracker: 'local' } } };
+    const migrate = async (state: string, doc: object) => {
+      writeFileSync(issue, `---\nnumber: 1\nstate: '${state}'\n---\n`);
+      box.git('add', '-A');
+      box.git('commit', '-qm', state);
+      await box.show({ ...doc, work: { parallel: true } });
+      return box.accepts(doc, {}, '--claims', '0');
+    };
+    const root = { issue: { tracker: 'github' }, profiles };
+    assert.match((await migrate('implementing', root)).stderr, /active claims/);
+    assert.equal((await migrate('approved', root)).ok, true);
+    const local = { issue: { tracker: 'local' } };
+    assert.match((await migrate('building', local)).stderr, /active claims/);
+    assert.equal((await migrate('accepted', local)).ok, true);
   });
 
   test('settings whose prerequisite is switched off are reported and kept', async (t) => {

@@ -10,16 +10,18 @@ schema = json.load(open(sys.argv[2]))
 
 
 def project(doc, records, answers):
-    found = migrate.Inventory(schema, doc, records, lambda: {"forge": "matches; removable"}, lambda: "main")
+    found = migrate.Inventory(schema, doc, records, lambda: {"forge": "matches; removable"}, lambda: "main",
+                              lambda key: {"source": "both"} if doc[key] == records.get(key) else None)
     found.visit()
     return found, found.project(answers)[0]
 
 
 def attempt(doc, records, answers):
     try:
-        return project(doc, records, answers)[1]
+        result = project(doc, records, answers)[1]
+        return [result, migrate.relabelled(doc, result)]
     except SystemExit:
-        return None
+        return [None, None]
 
 
 def judge(case):
@@ -31,7 +33,7 @@ def judge(case):
     asked = [(number, choice) for number, row in enumerate(found.rows, 1) for choice in row[4]]
     return {"gaps": [], "rows": [row[:4] for row in found.rows], "alone": alone,
             "again": project(alone, records, {})[1],
-            "answered": [[*pick, attempt(doc, records, dict([pick]))] for pick in asked]}
+            "answered": [[*pick, *attempt(doc, records, dict([pick]))] for pick in asked]}
 
 
 print(json.dumps([judge(case) for case in json.load(sys.stdin)]))

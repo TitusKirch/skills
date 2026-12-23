@@ -19,42 +19,37 @@ real_path() { command -p readlink -f "$1"; }
 if [ "${1-}" = --shared-helper ]; then
   helper=$2
   shift 2
-  unavailable() {
-    status=1
-    [ "$helper" != verify-run ] || status=3
-    fail "$helper" "unavailable — $1" "$status"
-  }
-  if [ "$helper" = resolve-config ] && [ "${1-}" = --bind ]; then
+  status=1
+  [ "$helper" != verify-run ] || status=3
+  unavailable() { fail "$helper" "unavailable — $1" "$status"; }
+  if [ "$helper ${1-}" = 'resolve-config --bind' ]; then
     shift
     exec sh "$0" "$consumer" "$@"
   fi
   bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
-  [ -n "$bindings" ] ||
-    unavailable 'validate the shared runtime with templates/resolve-config.sh --bind before starting'
+  [ -n "$bindings" ] || unavailable 'validate the shared runtime with templates/resolve-config.sh --bind'
   bound() { lines "$bindings" | command -p awk -F '\t' "$@"; }
   entry=$(bound -v key="$helper" '
     $1 == "shared" && $2 == key && !seen[$3]++ { print $3; found++ }
     END { if (found != 1) exit 1 }
   ') || unavailable 'missing shared runtime binding'
-  if ! sh "$0" "$consumer" --recheck "$bindings" >/dev/null; then
-    case "$helper/${1-}" in
-      worklock/heartbeat | worklock/release)
-        # Cleanup requires both original providers.
-        originals=$(bound '
-          $1 == "shared" && (($2 == "worklock" && $6 == 4) || ($2 == "resolve-config" && $6 == 4)) &&
-            !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
-          END { if (count != 2) exit 1 }
-        ') || exit 1
-        while IFS="$tab" read -r path checksum; do
-          [ "$(real_path "$path")" = "$path" ] &&
-            [ "$(cksum < "$path")" = "$checksum" ] || exit 1
-        done << EOF
+  sh "$0" "$consumer" --recheck "$bindings" >/dev/null || case $helper/${1-} in
+    worklock/heartbeat | worklock/release)
+      # Cleanup requires both original providers.
+      originals=$(bound '
+        $1 == "shared" && (($2 == "worklock" && $6 == 4) || ($2 == "resolve-config" && $6 == 4)) &&
+          !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
+        END { if (count != 2) exit 1 }
+      ') || exit 1
+      while IFS="$tab" read -r path checksum; do
+        [ "$(real_path "$path")" = "$path" ] &&
+          [ "$(cksum < "$path")" = "$checksum" ] || exit 1
+      done << EOF
 $originals
 EOF
-        ;;
-      *) unavailable 'runtime recheck failed' ;;
-    esac
-  fi
+      ;;
+    *) unavailable 'runtime recheck failed' ;;
+  esac
   case $helper in
     resolve-config | verify-run) ;;
     work-loop | worklock)
@@ -129,9 +124,8 @@ provider_file() (
   file=$1/$2
   [ -f "$file" ] && [ -r "$file" ] || exit 1
   if [ -L "$file" ] || [ "$(physical_dir "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real_path "$1/${3:-SKILL.md}") || exit 1
-    file=$(real_path "$file") || exit 1
-    [ "$file" = "${source%/*}/$2" ] || exit 1
+    source=$(real_path "$1/${3:-SKILL.md}") && file=$(real_path "$file") &&
+      [ "$file" = "${source%/*}/$2" ] || exit 1
   fi
   lines "$file"
 )
@@ -155,7 +149,7 @@ manifest() {
       skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "file" && NF == 2 && file($2) ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
-      (($4 == "standalone" && file($5)) || ($4 == "shared" && skill($5))) { print; next }
+      ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
     { exit 1 }
     END { if (!NR) exit 1 }
   ' "$dir/dependencies.tsv" 2>/dev/null
@@ -184,8 +178,7 @@ capability() (
     esac
     record file "$key" "$index" "$chain"
   fi
-  file=$(payload "$entry" "${index:+capabilities.tsv}") ||
-    mismatch "capability entry is missing"
+  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
       count++
@@ -196,8 +189,7 @@ capability() (
       }
     }
     END { if (count != 1) exit 1 }
-  ' "$file" 2>/dev/null) ||
-    mismatch "version evidence is missing or malformed"
+  ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   case " $versions " in
     *" $version "*) ;;
     *) mismatch "observed $versions" ;;
@@ -249,7 +241,6 @@ visit() (
   skill_entry "$expected"
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
-  # Pilot reads the core directly.
   entries=$(lines "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
     $4 == "standalone" { bundled[$2] = $5 }
@@ -349,9 +340,9 @@ EOF
   fail "$name" 'optional binding is undeclared'
 )
 
-dir=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
+dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 runtime=current
-name=$(entry_name) || fail 'consumer' 'SKILL.md is missing or malformed'
+name=$(entry_name) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 extra=

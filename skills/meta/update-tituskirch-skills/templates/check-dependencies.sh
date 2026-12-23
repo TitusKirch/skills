@@ -86,9 +86,8 @@ provider_file() (
   file=$1/$2
   [ -f "$file" ] && [ -r "$file" ] || exit 1
   if [ -L "$file" ] || [ "$(physical_dir "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real_path "$1/${3:-SKILL.md}") || exit 1
-    file=$(real_path "$file") || exit 1
-    [ "$file" = "${source%/*}/$2" ] || exit 1
+    source=$(real_path "$1/${3:-SKILL.md}") && file=$(real_path "$file") &&
+      [ "$file" = "${source%/*}/$2" ] || exit 1
   fi
   lines "$file"
 )
@@ -115,7 +114,7 @@ manifest() {
       skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "file" && NF == 2 && file($2) ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
-      (($4 == "standalone" && file($5)) || ($4 == "shared" && skill($5))) { print; next }
+      ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
     { exit 1 }
     END { if (!NR) exit 1 }
   ' "$dir/dependencies.tsv" 2>/dev/null
@@ -147,8 +146,7 @@ capability() (
     esac
     record file "$key" "$index" "$chain"
   fi
-  file=$(payload "$entry" "${index:+capabilities.tsv}") ||
-    mismatch "capability entry is missing"
+  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
       count++
@@ -159,8 +157,7 @@ capability() (
       }
     }
     END { if (count != 1) exit 1 }
-  ' "$file" 2>/dev/null) ||
-    mismatch "version evidence is missing or malformed"
+  ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   if [ "$binding" = inventory ]; then
     printf '%s\t%s\t%s\n' "$key" "$versions" "$file"
     exit 0
@@ -257,7 +254,6 @@ visit() (
   skill_entry "$expected"
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
-  # Pilot reads the core directly.
   entries=$(lines "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
     $4 == "standalone" { bundled[$2] = $5 }
@@ -358,7 +354,7 @@ EOF
   fail "$name" 'optional binding is undeclared'
 )
 
-dir=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
+dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 runtime=current
 # Inspect older installs without activating them.
 if full && [ ! "$0" -ef "$dir/templates/check-dependencies.sh" ]; then
@@ -379,7 +375,7 @@ if [ -n "$inventory" ]; then
   done
   exit 0
 fi
-name=$(entry_name) || fail 'consumer' 'SKILL.md is missing or malformed'
+name=$(entry_name) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 extra=

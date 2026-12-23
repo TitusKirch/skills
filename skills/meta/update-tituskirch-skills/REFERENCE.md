@@ -12,12 +12,12 @@ python3 "$tool" freshness "$@"
 
 - `skills-global` → `skills update <names> -g -y`.
 - `skills-project` → `skills update <names> -p -y` from `scope` in that project's worktree, as its own commit.
-- `managed` → clone the recorded `source` at its `ref`, plan `installation.py install --skill <name>` from there, repeat with `--apply`. `Decide first` names what the release adds or takes from elsewhere. Ask, then confirm each with its own `--skill`. Until then nothing is applied.
+- `managed` → clone the recorded `source` at its `ref`, plan `installation.py install --skill <name>` from there, repeat with `--apply`. `Decide first` names each skill it would add, or change without proof of one shared origin. Ask, then confirm each with its own `--skill`. Until then nothing is applied.
 - `linked` → `git fetch` there, then `python3 "$tool" forward` with `--loaded <entry>` for each skill to refresh. It fast-forwards the checkout and renews the links of these entries only.
 - `plugin` → the client's own updater, then a new session.
 - `manual` → replace the folder only on request.
 
-**Update without a question only entries with `suite: true` and `hold: null`.** List everything else with its `hold`, new catalogue entries too, and leave it. Where only the evidence is missing (`manual`, no recorded origin or hash), ask before replacing the copy. One `skills update` replaces every copy of a name in its scope, so one copy that is edited, unreadable or outside holds that name. Run `freshness` again in the worktree right before a project update.
+**Update without a question only entries with `suite: true` and `hold: null`.** List everything else with its `hold`, new catalogue entries too, and leave it. Where only the evidence is missing (`manual`, no recorded origin or hash), ask before replacing the copy. One `skills update` replaces every copy of a name in its scope, so one copy that is edited, unreadable or outside holds that name. A client folder variable without an absolute path holds all of them. Run `freshness` again in the worktree right before a project update.
 
 Always pass the names. Without them the command updates all sources. You get what the recorded source and ref deliver now. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask. Verify each copy afterwards.
 
@@ -171,12 +171,12 @@ python3 "$tool" preview "$schema"
 - `joined` — decided with the row it names.
 - A gap has no rule and is not in the schema, at any depth of the config, a profile or the records file. The run ends. Leave that config unchanged, name the key and go on elsewhere.
 - `kept` — valid, or a record its [owner](#repository-records) moves first.
-- `inert` — in a personal file. Leave it private and untouched. Its limits and refusals stay questions until the operator removes them there.
+- `inert` — in a personal file, and nothing is lost. Leave the file private and untouched. Everything else in it stays a question until the operator removes it there.
 
 **Worktree.** For an update, create one from the freshly fetched base: `pr.base`, then `dev`, then the default branch. Under `maintain-repo` use its tree and leave the commit to it. Never edit the user's checkout or push without a request. A [private config](#private-project-store) keeps its own preview and confirmation.
 
 1. Write a private candidate in the same format with every `automatic` row applied. Keep questions, comments and annotations.
-2. Show the complete diff, then ask all questions together with a recommendation each. Each choice prints what it writes. Name each limit or refusal `take` ends. `off` and `move` preserve it as `false` or in the project settings. `keep`, also without an answer, leaves the key and the hold it causes.
+2. Show the complete diff, then ask all questions together with a recommendation each. Each choice prints what it writes. Name what `take` ends. `off` writes a refusal as `false`. `move` brings a plain profile setting or a known opt-out to the root. Other profile values never move, permissions included. If one is still wanted, set it at the root as a separate decision. `keep`, also without an answer, leaves the key and the hold it causes.
 3. Save answers as `{"<row>":"take"}` and update the candidate. Preview, confirm, replace the file in one step and read back. The tool never writes.
 
 ```sh
@@ -187,9 +187,9 @@ python3 "$tool" read-back "$schema" "$candidate" "$receipt" [--observations "$fa
 
 4. Run the repository's check and commit once. The resolver reads the committed file, so the old holds last until the commit reaches the branch being worked on. Say so.
 
-**Running work.** Live work locks of the clone hold the write. Pass `--run <id>` for locks the calling run holds itself. Other clones show only through their claims. Count the open issues in the implementing, reviewing and refining states, under the label names of the old config and over all pages, and add `--claims <count>` to preview and confirm. Any claim, or a failed read, holds the write. The tool reads local issues itself, also on the last fetched base.
+**Running work.** Live work locks of the clone hold the write. Pass `--run <id>` for locks the calling run holds itself. Other clones show only through their claims. Count the open issues in the implementing, reviewing and refining states, under the label names and trackers of the old root and each profile and over all pages, and add `--claims <count>` to preview and confirm. Any claim, or a failed read, holds the write. The tool reads local issues itself, also on the last fetched base.
 
-**Labels.** Only taking a custom lifecycle label or another priority order needs the tracker. For **Tracker mapping preview** in `implement-issue` run `python3 -I "$tool" --mapping-revision "$old_sha"` as `current` and `--mapping-candidate "$absolute_candidate"` as `proposed`. After the commit use `--mapping-read-back "$new_sha"`. Relabel item by item on confirmation and read back. Then pass private observations: `scope`, `revision`, `complete: true` and `mappings` with each changed key and its observed value. Priorities are urgent, high, medium and low, bare or as `priority: high`, and native on Linear.
+**Labels.** Every answer that changes a lifecycle label or the priority order in effect needs the tracker, `off` and `move` included. For **Tracker mapping preview** in `implement-issue` run `python3 -I "$tool" --mapping-revision "$old_sha"` as `current` and `--mapping-candidate "$absolute_candidate"` as `proposed`. After the commit use `--mapping-read-back "$new_sha"`. Relabel item by item on confirmation and read back. Then pass private observations: `scope`, `revision`, `complete: true` and `mappings` with each changed key and its observed value, `false` for a label switched off. Priorities are urgent, high, medium and low, bare or as `priority: high`, and native on Linear.
 
 **Interrupted or drifted.** Preview again if the file is still the original. Otherwise keep both copies and reconcile. To roll back, restore the previous commit and compatible skills together.
 

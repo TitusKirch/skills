@@ -63,7 +63,7 @@ function world(t: TestContext, nest = '') {
   mkdirSync(home, { recursive: true });
   mkdirSync(project);
   // Nothing of the machine: no Git identity, signing, hooks or client folders.
-  const env = {
+  const env: Record<string, string | undefined> = {
     PATH: process.env.PATH,
     HOME: home,
     GIT_CONFIG_NOSYSTEM: '1',
@@ -124,7 +124,7 @@ function world(t: TestContext, nest = '') {
     git(dir, 'reset', '-q', '--hard', head);
     return { head, next, at: () => git(dir, 'rev-parse', 'HEAD') };
   };
-  return { root, home, project, call, git, inspect, free, lock, checkout };
+  return { root, home, project, env, call, git, inspect, free, lock, checkout };
 }
 
 const github = { source: 'TitusKirch/skills', sourceType: 'github' };
@@ -447,11 +447,53 @@ suite('installed copies', { concurrency: 4 }, () => {
     assert.deepEqual(await free(local), [false]);
     git(repository, 'reset', '-q', '--hard', head);
 
-    // A changed checkout is no longer the release its commit names.
+    // The files of the skill count, not the state of the checkout around them.
     write(join(repository, 'draft.md'), 'mine');
-    const changed = await install(release, join(root, 'changed'), 'workflow');
-    assert.deepEqual(await free(changed), [false]);
+    const beside = await install(release, join(root, 'beside'), 'workflow');
+    assert.deepEqual(await free(beside), [true]);
     rmSync(join(repository, 'draft.md'));
+    // Git can be told to hide every one of these edits.
+    const file = join(release, 'workflow/SKILL.md');
+    const text = readFileSync(file, 'utf8');
+    const flag = (name: string) =>
+      git(repository, 'update-index', name, 'skills/work/workflow/SKILL.md');
+    const edits: [string, () => void][] = [
+      ['plain', () => write(file, text + 'mine')],
+      ['skipped', () => (flag('--skip-worktree'), write(file, text + 'mine'))],
+      [
+        'assumed',
+        () => (flag('--assume-unchanged'), write(file, text + 'mine'))
+      ],
+      [
+        'mode',
+        () => {
+          git(repository, 'config', 'core.fileMode', 'false');
+          chmodSync(file, 0o755);
+        }
+      ],
+      [
+        'extra',
+        () => {
+          write(join(repository, '.git/info/exclude'), 'notes.md\n');
+          write(join(release, 'workflow/notes.md'), 'mine');
+        }
+      ]
+    ];
+    for (const [name, edit] of edits) {
+      edit();
+      const hidden = await install(release, join(root, name), 'workflow');
+      assert.deepEqual(await free(hidden), [false], name);
+      // The checkout itself may not be updated over such a file either.
+      if (name === 'skipped' || name === 'assumed') {
+        assert.deepEqual(await free(join(release, 'workflow')), [false], name);
+        flag(
+          `--no-${name === 'skipped' ? 'skip-worktree' : 'assume-unchanged'}`
+        );
+      }
+      rmSync(join(release, 'workflow/notes.md'), { force: true });
+      chmodSync(file, 0o644);
+      git(repository, 'reset', '-q', '--hard', head);
+    }
     // Git status stays silent about an ignored export.
     write(join(repository, '.git/info/exclude'), 'export/\n');
     skill(join(repository, 'export'));
@@ -536,8 +578,106 @@ suite('installed copies', { concurrency: 4 }, () => {
     publish('fourth');
     const kept = await install('workflow');
     assert.equal(kept.status, 1, kept.stdout);
-    assert.match(kept.stdout, /helper has another origin/);
+    assert.match(kept.stdout, /helper has .*origin/);
     assert.deepEqual(await commits('workflow', 'helper'), [third, null]);
+  });
+
+  test('two unknown origins are never the same origin', async (t) => {
+    const { root, call, git, checkout } = world(t);
+    // Two bundles without any record, then a release of the first that wants the second.
+    const bundle = (name: string, text: string, needs = '') => {
+      const dir = join(root, name);
+      for (const part of ['workflow', 'helper'])
+        write(
+          join(dir, part, 'SKILL.md'),
+          `---\nname: ${part}\n---\n${text}\n`
+        );
+      write(join(dir, 'helper/dependencies.tsv'), 'skill\thelper\n');
+      write(
+        join(dir, 'workflow/dependencies.tsv'),
+        `skill\tworkflow\n${needs}`
+      );
+      return dir;
+    };
+    const install = (source: string, scope: string, ...names: string[]) =>
+      call(
+        'install',
+        '--source',
+        source,
+        '--scope',
+        join(root, scope),
+        '--apply',
+        ...names.flatMap((name) => ['--skill', name])
+      );
+    const needs = 'required\thelper\n';
+    const first = bundle('first', 'first');
+    const second = bundle('second', 'second');
+    const next = bundle('next', 'next', needs);
+    const text = (scope: string, name: string) =>
+      readFileSync(join(root, scope, name, 'SKILL.md'), 'utf8');
+    assert.equal((await install(first, 'plain', 'workflow')).status, 0);
+    assert.equal((await install(second, 'plain', 'helper')).status, 0);
+    const refused = await install(next, 'plain', 'workflow');
+    assert.equal(refused.status, 1, refused.stdout);
+    assert.match(refused.stdout, /helper has .*no proven origin/);
+    assert.match(text('plain', 'workflow'), /first/);
+    assert.match(text('plain', 'helper'), /second/);
+    // A new skill may not replace an installed one on its way in either.
+    assert.equal((await install(second, 'new', 'helper')).status, 0);
+    assert.equal((await install(next, 'new', 'workflow')).status, 1);
+    assert.match(text('new', 'helper'), /second/);
+    // Named one by one, both are decided.
+    const both = await install(next, 'plain', 'workflow', 'helper');
+    assert.equal(both.status, 0, both.stderr);
+
+    // Proven copies are not handed to a release nobody can place.
+    const repository = join(root, 'checkout');
+    checkout(repository, 'https://github.com/TitusKirch/skills');
+    rmSync(join(repository, 'skills/work'), { recursive: true });
+    cpSync(first, join(repository, 'skills/work'), { recursive: true });
+    git(repository, 'add', '-A');
+    git(repository, 'commit', '-qm', 'both');
+    git(repository, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    const release = join(repository, 'skills/work');
+    assert.equal((await install(release, 'suite', 'workflow', 'helper')).status, 0); // prettier-ignore
+    assert.equal((await install(next, 'suite', 'workflow')).status, 1);
+    assert.match(text('suite', 'helper'), /first/);
+  });
+
+  test('a client folder from the environment is found where the CLI finds it, or holds the name', async (t) => {
+    const { root, home, project, env, free, inspect, lock } = world(t);
+    const copy = skill(join(home, '.agents/skills'));
+    lock(join(home, '.agents/.skill-lock.json'), 'mine', {
+      ...github,
+      skillFolderHash: contentHash(copy)
+    });
+    // The CLI joins paths by their text. The system would follow the link first.
+    mkdirSync(join(root, 'deep/inner'), { recursive: true });
+    symlinkSync(join(root, 'deep/inner'), join(root, 'link'));
+    for (const folder of [join(project, 'client'), join(root, 'client')]) {
+      cpSync(copy, join(folder, 'skills/mine'), { recursive: true });
+      write(join(folder, 'skills/mine/SKILL.md'), 'edited');
+    }
+    const clean = join(home, 'clean');
+    cpSync(copy, join(clean, 'skills/mine'), { recursive: true });
+    for (const [name, value, reason] of [
+      ['CLAUDE_CONFIG_DIR', '', null],
+      ['CLAUDE_CONFIG_DIR', clean, null],
+      ['CLAUDE_CONFIG_DIR', 'client', /no absolute path/],
+      ['CLAUDE_CONFIG_DIR', './client', /no absolute path/],
+      ['VIBE_HOME', '~/client', /no absolute path/],
+      ['CLAUDE_CONFIG_DIR', `${clean} `, /no absolute path/],
+      ['CLAUDE_CONFIG_DIR', ` ${clean}`, /no absolute path/],
+      ['CLAUDE_CONFIG_DIR', join(root, 'client'), /leads out/],
+      ['CLAUDE_CONFIG_DIR', `${root}/link/../client`, /leads out/]
+    ] as const) {
+      env[name] = value;
+      const label = `${name}=${JSON.stringify(value)}`;
+      assert.deepEqual(await free(copy), [reason === null], label);
+      const [found] = await inspect(copy);
+      if (reason) assert.match(found!.installation.hold ?? '', reason, label);
+      delete env[name];
+    }
   });
 
   test('a linked checkout moves forward without linking anything that was not selected', async (t) => {
