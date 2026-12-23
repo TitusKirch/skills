@@ -97,13 +97,13 @@ Return checked `python3 -I "$skill/templates/visit.py" result` output beside the
 
 ## Rounds
 
-Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's REFERENCE. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
+Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's COORDINATION. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
 
 Each claim owner integrates its branch. Land real prerequisites first. Keep unrelated work moving in isolated trees even with shared files. Serialize only conflicting integration under existing mutexes and limits. The later owner takes the new base for landing and regenerates before checking the combined candidate.
 
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, threads, open assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
-**Delegation.** Require `task-v4` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
+**Delegation.** Require `task-v4` and apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
 
 Privately show the run, whole backlog including additions or fixed list, purposes, sign-ins and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck sign-in, restrictions, revocation and expiry each time. Ask only as **Launching a worker** says, once for equivalent gaps across queues. Hold only affected work and report the remedy.
 
@@ -113,7 +113,7 @@ Start per **Start, accept, wait, read** there with one attempt ID each. Queue wo
 
 **Grant in priority order.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly. Reviewers must be fresh, read-only and independent. Escalate persistent or returning blockers immediately.
 
-Preview only with implement’s **Rolling admission**. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
+Preview only with **Rolling admission** in implement’s COORDINATION. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
 
 ```sh
 # coordinate-next:begin

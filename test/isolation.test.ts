@@ -17,6 +17,7 @@ import {
 } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 import { exportSharedGuidance } from '../scripts/shared-guidance.ts';
+import { documentNames } from '../scripts/skill-dependencies.ts';
 
 const sharedEntry = readFileSync(
   join(ROOT, 'scripts/shared-helper-entry.sh'),
@@ -135,6 +136,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
     verify: withVerifyBase,
     'verify-isolated': withVerifyIsolated,
     worklock: skillsWithTag('<skills-worklock>'),
+    'worklock-coordination': skillsWithTag('<skills-worklock-coordination>'),
     plan: withPlanBlock,
     tldr: withTldrBlock,
     forge: withForgeBlock,
@@ -158,7 +160,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
       )
     ].map((match) => match[1]);
     assert.deepEqual(sections.sort(), applicable.toSorted(), path);
-    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+    for (const file of documentNames) {
       const before = documents.get(join(source.skills, path, file));
       if (before === undefined) continue;
       const after = readFileSync(join(target, file), 'utf8');
@@ -188,7 +190,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
   for (const { path, name } of catalog) {
     const target = join(output, name);
     if (!existsSync(target)) continue;
-    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+    for (const file of documentNames) {
       const before = documents.get(join(source.skills, path, file));
       if (before === undefined) continue;
       const after = readFileSync(join(target, file), 'utf8');
@@ -1306,6 +1308,7 @@ describe('a skill that cannot run alone names its worker instead of mirroring', 
       for (const tag of [
         '<skills-config>',
         '<skills-worklock>',
+        '<skills-worklock-coordination>',
         '<skills-forge>'
       ]) {
         assert.ok(

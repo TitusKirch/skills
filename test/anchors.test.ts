@@ -67,3 +67,38 @@ test('every #fragment in a skill names a heading or id its target has', () => {
   }
   assert.deepEqual(dead, []);
 });
+
+// The work units are read by section, and a section ends at the next heading. A subsection no
+// text sends the reader to is therefore never read, although the file still holds its rule.
+test('every section of a work unit reference is named by something a run reads', () => {
+  const skills = join(ROOT, 'skills');
+  const everywhere = markdown(skills).map((file) => readFileSync(file, 'utf8'));
+  const unread: string[] = [];
+  for (const unit of ['implement-issue', 'review-issue', 'refine-issue']) {
+    const dir = join(skills, 'work', unit);
+    const own = markdown(dir).filter((file) => !file.endsWith('DESIGN.md'));
+    const text = own.map((file) => readFileSync(file, 'utf8')).join('\n');
+    const linked = (id: string, after = '') =>
+      new RegExp(
+        `\\]\\([^)\\s]*#${id.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&')}\\)${after}`
+      ).test(text);
+    const reference = readFileSync(join(dir, 'REFERENCE.md'), 'utf8').replace(
+      /```[\s\S]*?```/g,
+      ''
+    );
+    const parents: { level: number; id: string }[] = [];
+    for (const m of reference.matchAll(/^(#{2,6}) (.+)$/gm)) {
+      const [level, title] = [(m[1] as string).length, m[2] as string];
+      const id = slug(title);
+      while ((parents.at(-1)?.level ?? 0) >= level) parents.pop();
+      const named =
+        title === 'Reading this file' ||
+        linked(id) ||
+        everywhere.some((body) => body.includes(`**${title}**`)) ||
+        parents.some((p) => linked(p.id, '[^.]* with (its|their) subsections'));
+      if (!named) unread.push(`${unit}: ${title}`);
+      parents.push({ level, id });
+    }
+  }
+  assert.deepEqual(unread, []);
+});

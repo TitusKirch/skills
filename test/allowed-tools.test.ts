@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, branchFilesOf } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+import { documentNames } from '../scripts/skill-dependencies.ts';
 
 /**
  * The kinds of reason a blanket `Bash` can rest on, each with why no narrowing exists.
@@ -320,7 +321,7 @@ const NO_BASH: Record<string, string> = {
  * two top-level files would fail a grant the skill demonstrably needs, purely because the
  * recipe moved out of the unconditional load path.
  */
-const PROSE_FILES = ['SKILL.md', 'REFERENCE.md'];
+const PROSE_FILES = documentNames;
 
 /**
  * Every markdown file a skill ships that this reader takes commands from.

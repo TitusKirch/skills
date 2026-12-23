@@ -1166,7 +1166,7 @@ test('incompatible worker generations can be staged in separate scopes', (t) => 
       copyStandalone('work/' + name, join(source, name));
     if (version === 'old') {
       beforeTaskPreflight(join(source, queue, 'SKILL.md'));
-      beforeTaskPreflight(join(source, worker, 'REFERENCE.md'));
+      beforeTaskPreflight(join(source, worker, 'COORDINATION.md'));
       beforeTaskPreflight(join(source, worker, 'templates/worker-guard.py'));
     }
     status(
@@ -1241,7 +1241,7 @@ for (const [layout, worker] of [
       if (parts.length === 0) return;
       const files = {
         caller: join(scope, queue, 'SKILL.md'),
-        recipe: join(scope, worker, 'REFERENCE.md'),
+        recipe: join(scope, worker, 'COORDINATION.md'),
         guard: join(scope, worker, 'templates/worker-guard.py')
       };
       for (const part of parts) beforeTaskPreflight(files[part]);
@@ -1272,9 +1272,9 @@ for (const change of ['upgrade', 'downgrade']) {
     const older = change === 'upgrade' ? source : replacement;
     if (older === source) {
       beforeTaskPreflight(join(source, queue, 'SKILL.md'));
-      beforeTaskPreflight(join(source, 'review-issue', 'REFERENCE.md'));
+      beforeTaskPreflight(join(source, 'review-issue', 'COORDINATION.md'));
     }
-    beforeTaskPreflight(join(older, worker, 'REFERENCE.md'));
+    beforeTaskPreflight(join(older, worker, 'COORDINATION.md'));
     beforeTaskPreflight(join(older, worker, 'templates/worker-guard.py'));
 
     const install = ['install', '--scope', scope, '--apply', '--skill'];

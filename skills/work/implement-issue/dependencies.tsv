@@ -3,6 +3,7 @@ core	resolve-config	4	shared	tituskirch-core
 core	work-loop	4	shared	tituskirch-core
 core	worklock	4	shared	tituskirch-core
 core	verify-run	1	shared	tituskirch-core
+file	COORDINATION.md
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/claude-worker-settings.json

@@ -47,7 +47,7 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ### Launching
 
-Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. It owns the guard, so hold the pair without it or on any missing proof.
+Apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION at every hop. It owns the guard, so hold the pair without it or on any missing proof.
 
 - Before admission and each start recheck the original delegation for this run and design through the parent. Check restrictions, expiry, revocation and sign-in for both. Ask or hold only as **Launching a worker** says and report the remedy.
 - Explain client, model and effort. Give the coordinator's scratch directory as `checkout` and `scratch`, `design` as `use` and the round as `phase`. No substitutes or permission overrides.

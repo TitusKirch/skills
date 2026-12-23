@@ -83,6 +83,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0073](/adr/0073-delegate-work-through-t3-code)                                        | Delegate work through T3 Code                                          | accepted   | 2026-12-23 |
 | [ADR-0074](/adr/0074-accept-t3-setup-and-subscription-sign-ins)                            | Accept T3 Code setup and subscription sign-ins for worker starts       | accepted   | 2026-12-23 |
 | [ADR-0075](/adr/0075-migrate-configs-by-content-and-continue-from-disk)                    | Migrate configs by content and continue from disk                      | accepted   | 2026-12-23 |
+| [ADR-0076](/adr/0076-keep-coordination-rules-in-a-second-file)                             | Keep coordination rules in a second file                               | accepted   | 2026-12-23 |
 
 ## Look up an older decision number
 
