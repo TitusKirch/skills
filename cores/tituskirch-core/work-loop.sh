@@ -1970,7 +1970,8 @@ worker-result)
         . as $known | . + [$rows[] | select(.parentThreadId as $p | $known | index($p)) | .threadId] | unique)) as $family
     | [$rows[] | select(.threadId as $t | $family | index($t))] as $rows
     | ["running", "starting", "queued", "preparing", "waiting"] as $open
-    | ($shown.thread.activeRunId != null or ([$shown.thread, $row] | any(.status as $s | $open | index($s) != null))) as $busy
+    | ($shown.thread.activeRunId != null or ([$shown.thread, $row] | any(.status as $s | $open | index($s) != null))
+        or any($rows[]; .pendingBackgroundTasks != [] or (.status as $s | $s == null or ($open | index($s)) != null))) as $live
     | [$task.status, $task.latestTerminalStatus, $row.status, $shown.thread.status] as $ends
     | {run: ($task.latestTerminalRunId // $a.receipt.run)}
       + if $task.hasPendingQuestion == true or $task.pendingApproval != null
@@ -1978,18 +1979,17 @@ worker-result)
         then {state: "indeterminate", reason: "waiting-for-input"}
         elif any($ends[]; . == "failed" or . == "interrupted" or . == "cancelled")
         then {state: "indeterminate", reason: first($ends[] | select(. == "failed" or . == "interrupted" or . == "cancelled"))}
-        elif $busy and $row != null
+        elif $live and $row != null
           and ([$shown.thread, $rows[]] | map(.updatedAt | at) + [$lock] | max) + $window <= now
         then {state: "indeterminate", reason: "silent"}
-        elif $task == {} and $row != null and ($busy | not)
+        elif $task == {} and $row != null and ($live | not)
         then {state: "unread"}
         elif $task.workState != "result_available" or any($ends[]; . != "completed")
           or $task.hasPendingChildRuns != false or $task.hasPendingQuestion != false
           or ($task | has("pendingApproval") | not) or $row == null
-          or ($shown.thread | has("activeRunId") | not) or $shown.thread.activeRunId != null
+          or ($shown.thread | has("activeRunId") | not)
           or $shown.thread.latestRunId != $task.latestTerminalRunId or $row.latestRunId != $task.latestTerminalRunId
-          or any($rows[]; .pendingBackgroundTasks != [] or .waitingForInput != false
-            or (.status as $s | $s == null or ($open | index($s)) != null))
+          or $live or any($rows[]; .waitingForInput != false)
         then {state: "working"}
         else (last($shown.messages[] | select(.role == "assistant" and .runId == $task.latestTerminalRunId) | .text) // ""
             | gsub("\r"; "") | blocks) as $found
