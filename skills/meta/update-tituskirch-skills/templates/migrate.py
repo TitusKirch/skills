@@ -96,8 +96,11 @@ def load(raw):
     return value
 
 
+ENCODER = json.JSONEncoder(sort_keys=True, allow_nan=False)
+
+
 def encoded(value):
-    return json.dumps(value, sort_keys=True, allow_nan=False).encode()
+    return ENCODER.encode(value).encode()
 
 
 def stamp(*parts):
