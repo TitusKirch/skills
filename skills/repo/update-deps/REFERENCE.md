@@ -336,15 +336,37 @@ Awaiting approval:
 
 **Never probe with `pnpm permissions` itself.** An older pnpm [runs a project script](https://pnpm.io/10.x/cli/run) of that name, which is project code before the plan is confirmed. `pnpm --version` runs none and answers with the pinned version.
 
-The row is **per package**, and the second column is **everything** it requests. Deny only a row that reads `skills` alone. `pnpm approve '!taze'` adds this to `pnpm-workspace.yaml`, for all skills of the package:
+The row is **per package**, and the second column is **everything** it requests. `pnpm approve '!<pkg>'` can write more than the row shows. For a name that is not pending it denies build scripts too, even over an existing grant, and exits 0. So deny only through this recipe. It tries the denial on a copy and goes on only if nothing but `skills: false` of this package is added:
 
-```yaml
-permissions:
-  taze:
-    skills: false
+```sh
+# skill-deny:begin
+# At the workspace root. $pkg is the pending package, for a (tarball) or (git) row its `<name>@<source>` from the lockfile.
+held() { echo "held: $pkg, $1" >&2; exit 3; }
+f=pnpm-workspace.yaml part='' open='' rest=${pkg#@}
+name=${pkg%"$rest"}${rest%%@*}
+rows=$(pnpm permissions list) || held 'the decisions are unreadable'
+while read -r row what; do
+  case $part$row in
+    *Granted: | *Denied: | *Awaiting) part=$row ;;
+    "Awaiting$name") [ "${what##*  }" = skills ] && open=1 || held 'it requests more than skills' ;;
+    [GD]*) case $name:$what in $row:*skills*) held 'its skills are already decided' ;; esac ;;
+  esac
+done <<ROWS
+$rows
+ROWS
+[ "$open" ] || held 'nothing of it is pending'
+trial=$(mktemp -d) && mkdir "$trial/node_modules" && cp node_modules/.modules.yaml "$trial/node_modules" &&
+  cp package.json "$trial" && { [ ! -e $f ] || cp $f "$trial"; } && touch "$trial/old" &&
+  { [ ! -e $f ] || awk 1 $f >"$trial/old"; } &&
+  (cd "$trial" && pnpm approve "!$pkg") >&2 && [ -s "$trial/$f" ] || held 'the trial failed'
+! diff "$trial/old" "$trial/$f" | sed -n 's/^> *//p; s/^<.*/changed/p' | tr -d "\"'" |
+  grep -Fvxq -e '' -e permissions: -e "$pkg:" -e 'skills: false' || held 'more than its pending skills would change'
+pnpm approve "!$pkg" >&2 && cmp -s $f "$trial/$f" || { echo "check $f: not the tried denial of $pkg" >&2; exit 1; }
+rm -r "$trial"
+# skill-deny:end
 ```
 
-`pnpm permissions list` then shows it under `Denied:`, and the notice stops. `atomic-commit` commits the entry with the rest, and no later run reopens it.
+`pnpm permissions list` then shows it under `Denied:`, and the notice stops. `atomic-commit` commits the entry with the rest, and no later run reopens it. Try an approval the operator named on such a copy too, and show what it adds in the plan.
 
 **Never `pnpm approve` without a package**, and never `--all` or `-y`. Without a package it opens a prompt over everything, and `--all` approves everything. Skills a project installed through skills.sh are not affected.
 

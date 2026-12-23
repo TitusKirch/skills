@@ -826,6 +826,87 @@ describe('a major run on a native Node project', () => {
     );
 });
 
+describe('a denial of the agent skills a dependency ships', () => {
+  const recipe = reference
+    .split('# skill-deny:begin')[1]
+    ?.split('# skill-deny:end')[0];
+  const TARBALL = 'example-pack@file:../example-pack-1.0.0.tgz';
+  const WANTED = (key: string) =>
+    `permissions:\n  ${key}:\n    skills: false\n`;
+  /** What an install leaves: the settings, and what pnpm noted as waiting. */
+  const deny = (
+    pkg: string,
+    settings: string | null,
+    builds: string[] = []
+  ) => {
+    assert.ok(recipe, 'the recipe is gone');
+    const dir = mkdtempSync(join(base, 'deny-'));
+    const file = join(dir, 'pnpm-workspace.yaml');
+    writeFileSync(join(dir, 'package.json'), '{"name":"p","version":"1.0.0"}');
+    mkdirSync(join(dir, 'node_modules'));
+    writeFileSync(
+      join(dir, 'node_modules/.modules.yaml'),
+      JSON.stringify({
+        layoutVersion: 5,
+        ignoredBuilds: builds,
+        pendingSkills: ['taze@21.3.0', '@scope/kit@1.0.0', TARBALL]
+      })
+    );
+    if (settings !== null) writeFileSync(file, settings);
+    const run = spawnSync('sh', ['-c', recipe], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, pkg }
+    });
+    const now = readFileSync(file, 'utf8');
+    return { status: run.status, out: run.stdout + run.stderr, now };
+  };
+
+  it('adds the denial of the pending skills and keeps every other setting', () => {
+    const kept = '# why\nminimumReleaseAge: 0\n';
+    for (const [pkg, settings, key] of [
+      ['taze', null, 'taze'],
+      ['taze', kept, 'taze'],
+      ['taze', kept.trimEnd(), 'taze'],
+      ['@scope/kit', kept, "'@scope/kit'"],
+      [TARBALL, kept, TARBALL],
+      // A grant of another capability or package is no obstacle and stays.
+      ['taze', `${kept}allowBuilds:\n  taze: true\n`, 'taze'],
+      [TARBALL, `${kept}allowBuilds:\n  example-pack: true\n`, TARBALL]
+    ] as const) {
+      const done = deny(pkg, settings);
+      assert.equal(done.status, 0, `${pkg}: ${done.out}`);
+      assert.equal(
+        done.now.replace(/\n\n/g, '\n'),
+        `${settings === null ? '' : `${settings.trimEnd()}\n`}${WANTED(key)}`
+      );
+    }
+  });
+
+  it('holds a package where more than its pending skills would change', () => {
+    const grant = 'allowBuilds:\n  example-pack: true\n';
+    for (const [pkg, settings, builds, why] of [
+      // The plain name of a tarball is not pending: pnpm turns its build grant into a denial.
+      ['example-pack', grant, [], /more than its pending skills|trial failed/],
+      ['example-pack', 'packages: []\n', [], /more than|trial failed/],
+      ['taze', 'packages: []\n', ['taze@21.3.0'], /requests more/],
+      ['taze', 'permissions:\n  taze*:\n    skills: true\n', [], /decided/],
+      [
+        'taze',
+        'permissions:\n  taze:\n    skills:\n      - other\n',
+        [],
+        /decided|nothing of it is pending/
+      ],
+      ['left-pad', 'packages: []\n', [], /nothing of it is pending/]
+    ] as const) {
+      const done = deny(pkg, settings, [...builds]);
+      assert.equal(done.status, 3, `${pkg}: ${done.out}`);
+      assert.match(done.out, why);
+      assert.equal(done.now, settings, pkg);
+    }
+  });
+});
+
 describe('a major run on Cargo', () => {
   it('names the crates approved to move, in both files', () => {
     for (const text of [reference, ecosystem('cargo')])
