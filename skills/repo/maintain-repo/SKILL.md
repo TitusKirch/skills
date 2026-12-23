@@ -132,7 +132,7 @@ Only `merge-deps` changes the forge. It handles requests targeting the pass’s 
 
 ### 4. Stop — and leave it readable
 
-- A red or unavailable gate after edits leaves the diff uncommitted. Report the reason and paths. Keep the runner boundary; leave the work in the worktree. The one exception is a [requested major](REFERENCE.md#requested-majors), tried in a worktree of its own. It is held and the pass continues.
+- A red or unavailable gate after edits leaves the diff uncommitted in the worktree. Report the reason and paths. Keep the runner boundary. Only a [requested major](REFERENCE.md#requested-majors) is held instead and the pass continues.
 - A red gate after a merge leaves it on the forge. Name the requests and the base that is red.
 - A partial, declined, failed or unexpected commit stops the pass. Name what landed and what is in the tree. An unfinished step also stops.
 - A declined plan that left a clean tree, or a step switched off in config, lets the pass continue.
@@ -143,7 +143,7 @@ A stopped pass runs no later step.
 
 ### 5. Report
 
-[Report once](REFERENCE.md#the-report). Include safe alert totals and gaps, each step’s outcome and commits, every held item once under **Needs you**, reasons for skips, other bot targets, missing files and scaffold skills. Give the worktree path, the branch and its commits, and say that nothing was pushed. Keep a worktree with commits or edits. [Remove](REFERENCE.md#the-maintenance-worktree) only one this pass created that ended clean without a commit.
+[Report once](REFERENCE.md#the-report). Include safe alert totals and gaps, each step’s outcome and commits, every held item once under **Needs you**, reasons for skips, other bot targets, missing files and scaffold skills. Give the worktree path, branch and commits, and say that nothing was pushed. [Remove](REFERENCE.md#the-maintenance-worktree) only a worktree of this pass that ended clean without a commit.
 
 <skills-plan>
 

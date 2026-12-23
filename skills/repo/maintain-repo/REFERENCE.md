@@ -52,48 +52,60 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), sch
 
 ## Requested majors
 
-Only a request that names major updates allows them, and only in `update-deps`. Exact pins, Node and Go majors keep that skill's own rules. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
+Only a request that names majors allows them, only in `update-deps` and by its rules for exact pins, Node and Go. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
 
-Each attempt gets its own worktree, so a failed one leaves nothing to undo. Trees made from the files decide, since Git status can hide an edit. Files that a `.gitignore` of the pass covers, such as installed packages, go with the attempt. Put `pass-tree` in front of every command that uses its functions.
+Each attempt gets its own worktree. Its files on disk are compared with a fresh checkout. Only untracked files that a committed `.gitignore` of the pass covers, such as installed packages, go with it. Put `pass-files` in front of every command that uses its functions.
 
-1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major, since a failure could not be assigned to one.
-2. Run `major-try`. Hand over one package, or the group that must move together because of a shared version or peer requirement. For this major `$try` stands in for `$path` in the skill, a worker and its check, the gate and the commit.
-3. Note `gated=$(files_tree "$try")` right before the gate. Green → one commit in `$try`, then `major-end` with `result=green`.
-4. Red, unavailable or a failed command → `major-end` with `result=red`. Hold the major with the failed check and the printed patch or worktree, and go on with the next one. Never retry it or start a second worker.
-5. If a recipe fails, stop the pass.
+1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major.
+2. Run `major-try`. Hand over one package, or the group that a shared version or peer requirement ties together. For it `$try` replaces `$path` in the skill, a worker and its check, the gate and the commit.
+3. Note `gated=$(fresh "$before" seen "$try")` right before the gate. Green → one commit in `$try`, then `major-end` with `result=green`.
+4. Red, unavailable or a failed command → `major-end` with `result=red`. Never retry it or start a second worker.
+5. On `held` list the major with the failed check and the printed line and go on. If a recipe fails, stop the pass.
 
 ```sh
-# pass-tree:begin
-# The tree that the files of worktree $1 make. A separate index has no flags that hide edits.
-files_tree() (
-  cd "${1:?}" && base=$(git write-tree) && GIT_INDEX_FILE=$(git rev-parse --absolute-git-dir)/files-index || exit 1
-  export GIT_INDEX_FILE
-  # First what lies outside a sparse checkout, then deletions, which skip what is only absent there.
-  git read-tree "$base" && git add --sparse --no-all -- :/ && git add -A -- :/ && made=$(git write-tree) || exit 1
-  # Git does not look into a submodule or nested repository.
-  git ls-files -s | grep '^160000 ' | cut -f2- | while IFS= read -r sub; do
-    [ -d "$sub" ] && [ -z "$(ls -A "$sub")" ] || exit 1
-  done && echo "$made"
+# pass-files:begin
+# Digest of all paths in $1 but .git: type, executable bit, bytes or link target. Fails on odd names.
+# With a checkout $2, less what its .gitignore files cover and it does not track.
+files() (
+  cd "${1:?}" && export LC_ALL=C || exit 1
+  names=$(find . -path ./.git -prune -o -type d -empty -exec printf '%s/\n' {} + -o ! -type d -print) || exit 1
+  [ $# = 1 ] || names=$({
+    printf '%s\n' "$names" | git -C "$2" -c core.quotePath=false -c core.ignoreCase=false \
+      -c core.excludesFile=/dev/null check-ignore -vn --stdin || [ $? = 1 ] || echo failed
+  } | sed -E '\#^([^:]*/)?\.gitignore:[0-9]+:[^!]#d' | cut -f2-)
+  list=$(printf '%s\n' "$names" | sort | while IFS= read -r name; do
+    case $name in ./*) ;; *) exit 1 ;; esac
+    if [ -L "$name" ]; then kind="link $(readlink "$name")"
+    elif [ -d "$name" ]; then kind=empty
+    elif [ ! -f "$name" ]; then exit 1
+    elif [ -x "$name" ]; then kind=run; else kind=file; fi
+    printf '%s %s\n' "$kind" "$name"
+  done) && bytes=$(printf '%s\n' "$list" | sed -nE 's/^(file|run) //p' | git hash-object --no-filters --stdin-paths) &&
+    printf '%s\n' "$list" "$bytes" | git hash-object --stdin
 )
+# Run the rest with $clean, a checkout of commit $1 without hooks.
+fresh() (
+  got=0 at=${1:?} && shift && clean=$(mktemp -d "${path:?}.clean.XXXXXX") || exit 1
+  git -C "$path" -c core.hooksPath=/dev/null worktree add -q --detach "$clean" "$at" && "$@" || got=$?
+  git -C "$path" worktree remove --force "$clean"
+  exit "$got"
+)
+whole() { files "$clean"; }
+seen() { files "$1" "$clean"; }
+same() { have=$(seen "$1") && [ "$have" = "$(whole)" ]; }
 # HEAD, index and files of worktree $1 are commit $2.
 holds() {
-  want=$(git -C "$1" rev-parse --verify "${2:?}^{tree}") && [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] &&
-    [ "$(git -C "$1" write-tree)" = "$want" ] && [ "$(files_tree "$1")" = "$want" ]
+  [ "$(git -C "$1" rev-parse HEAD)" = "${2:?}" ] &&
+    git -C "$1" diff-index --cached --quiet --ignore-submodules=none "$2" -- && fresh "$2" same "$1"
 }
-# A .gitignore of worktree $2 covers each file that the tree of $1 leaves out.
-covered() {
-  left=$(git -C "$1" ls-files -oi --exclude-standard) || return 1
-  rules=$(printf %s "$left" | git -C "$2" check-ignore -vn --stdin)
-  [ $? -le 1 ] && ! printf %s "$rules" | grep -Evq '^([^:/][^:]*/)?\.gitignore"?:[0-9]+:[^!]'
-}
-# pass-tree:end
+# pass-files:end
 ```
 
 ```sh
 # major-try:begin
 # $path and $branch are this pass's own.
 before=$(git -C "${path:?}" rev-parse --verify "refs/heads/${branch:?}") && holds "$path" "$before" ||
-  { echo "stopped: the files at $path are not the last commit of $branch" >&2; exit 1; }
+  { echo "stopped: $path is not the last commit of $branch" >&2; exit 1; }
 try=$(mktemp -d "$path.major.XXXXXX") && git -C "$path" worktree add -q --detach "$try" "$before" &&
   holds "$try" "$before" || { echo "stopped: the attempt at $try starts with changes" >&2; exit 1; }
 echo "attempt at $try from $before"
@@ -102,32 +114,28 @@ echo "attempt at $try from $before"
 
 ```sh
 # major-end:begin
-# $try and $before come from major-try.
 stop() { echo "stopped: $1. The attempt is at $try" >&2; exit 1; }
-kept() { echo "$said, attempt kept at $try: $1"; exit; }
+kept() { echo "held: $1, attempt kept at $try"; exit; }
 own() { [ "$(git -C "$path" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] && holds "$path" "$1"; }
+patched() { [ ! -s "$try.patch" ] || git -C "$clean" apply --whitespace=nowarn "$try.patch" && whole; }
 case ${try:?} in "${path:?}".major.*) ;; *) stop 'not an attempt of this pass' ;; esac
 own "${before:?}" || stop "$path is not at $before without changes"
-# Asked before a takeover changes the rules.
-if covered "$try" "$path"; then rest=; else rest='an ignored file is in no commit or patch'; fi
+now=$(fresh "$before" seen "$try") || kept 'its files cannot be listed'
 if [ "${result:?}" = green ]; then
-  new=$(git -C "$try" rev-parse HEAD) && [ "$(git -C "$try" rev-parse "$new^@")" = "$before" ] &&
-    [ "$(git -C "$try" rev-parse "$new^{tree}")" = "${gated:?}" ] && holds "$try" "$new" ||
-    stop 'it is not exactly one commit of the tree the gate passed'
+  new=$(git -C "$try" rev-parse HEAD)
+  [ "${gated:?}" = "$now" ] && [ "$(git -C "$try" rev-parse "$new^@")" = "$before" ] &&
+    [ "$(fresh "$new" whole)" = "$now" ] || kept "commit $new is not what the gate saw"
   git -C "$path" merge -q --ff-only --no-overwrite-ignore "$new" && own "$new" ||
     stop "$path did not end at $new without changes"
   said="took $new"
 else
-  said=held
-  made=$(files_tree "$try") && git -C "$try" diff-tree --binary "$before" "$made" >"$try.patch" || kept 'no patch'
-  # The patch has to make the same tree again.
-  git -C "$try" read-tree "$before" &&
-    { [ ! -s "$try.patch" ] || git -C "$try" apply --cached --whitespace=nowarn "$try.patch"; } &&
-    [ "$(git -C "$try" write-tree)" = "$made" ] || kept 'the patch lacks a part'
+  # A checkout with the patch shows whether it is whole.
+  git -C "$try" read-tree "$before" && git -C "$try" add -A -- :/ && tree=$(git -C "$try" write-tree) &&
+    git -C "$try" diff-tree --binary "$before" "$tree" >"$try.patch" &&
+    [ "$(fresh "$before" patched)" = "$now" ] || kept "patch $try.patch may lack a part"
   said="held: patch $try.patch"
 fi
-[ -z "$rest" ] || kept "$rest"
-git -C "$path" worktree remove --force "$try" || kept 'Git refused to remove it'
+git -C "$path" worktree remove --force "$try" || said="$said, attempt left at $try"
 echo "$said"
 # major-end:end
 ```
@@ -230,16 +238,15 @@ echo "$branch at $path from $start"
 
 - **Settings and gate** come from the worktree's HEAD. It holds no installed dependencies. Install from its committed lockfile [inside the runner](#running-the-repos-checks) with each gate and copy nothing from the user's checkout.
 - **After a bot merge** run `tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") && start=${tip%% *} && git -C "$path" merge -q --ff-only "$start"`, then the gate. Any failure stops the pass, a lost connection too: the last fetched base lacks the merge.
-- **After each step** require one commit by the pass and a clean tree. Leftovers or an unexpected commit stop it.
 - **At the end** list the commits with `git log --oneline "$start..refs/heads/$branch"`. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report the printed state.
 
 ```sh
 # pass-end:begin
-# In the user's checkout, after pass-tree. $from is the base ref, $branch and $path are this pass's own.
+# In the user's checkout, after pass-files. $from is the base ref, $branch and $path are this pass's own.
 tip=$(git rev-parse --verify "refs/heads/$branch") || exit 1
 if git merge-base --is-ancestor "$tip" "$from"; then
   # Detached at its own tip, the worktree lets Git delete the branch without force. A later commit is refused.
-  git -C "$path" switch -q --detach "$tip" && holds "$path" "$tip" && covered "$path" "$path" &&
+  git -C "$path" switch -q --detach "$tip" && holds "$path" "$tip" &&
     git -C "$path" branch -q -d "$branch" && git worktree remove "$path" || {
     git show-ref -q --verify "refs/heads/$branch" || git branch --no-track "$branch" "$tip"
     git -C "$path" switch -q "$branch"

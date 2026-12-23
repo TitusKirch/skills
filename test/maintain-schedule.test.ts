@@ -1023,7 +1023,7 @@ describe('a pass runs in a worktree of its own', () => {
       return { ...done, branch, path };
     };
     const end = (branch: string, path: string) =>
-      sh(recipe('pass-tree') + recipe('pass-end'), {
+      sh(recipe('pass-files') + recipe('pass-end'), {
         branch,
         path,
         from: 'refs/remotes/origin/dev'
@@ -1304,7 +1304,7 @@ describe('a pass runs in a worktree of its own', () => {
     for (const name of [
       'pass-base',
       'pass-worktree',
-      'pass-tree',
+      'pass-files',
       'major-try',
       'major-end',
       'pass-end'
@@ -1517,7 +1517,7 @@ describe('a pass runs in a worktree of its own', () => {
       mine(name, `${name}\n`);
     mine('blob.bin', 'a\0b');
     mine('.gitattributes', '*.txt diff=shout\n');
-    mine('.gitignore', 'local.env\n*.log\n');
+    mine('.gitignore', 'local.env\n*.log\ncache/\n');
     const before = commit(path, 'package.json', '{"vitest":"^2.0.5"}\n');
     // What Git status does not show: ignored files and a tracked file it was told to skip.
     mine('local.env', 'KEY=1\n');
@@ -1534,7 +1534,7 @@ describe('a pass runs in a worktree of its own', () => {
       git(c.dir, 'config', key!, value!);
     const own = { path, branch, before };
     const begin = (options = '') =>
-      c.sh(`${options}\n${recipe('pass-tree')}${recipe('major-try')}`, {
+      c.sh(`${options}\n${recipe('pass-files')}${recipe('major-try')}`, {
         path,
         branch
       });
@@ -1550,9 +1550,13 @@ describe('a pass runs in a worktree of its own', () => {
         write,
         /** The gate passes on the files as they are now. */
         gate: () => {
-          const tree = c.sh(`${recipe('pass-tree')}files_tree "$try"`, {
-            try: root
-          });
+          const tree = c.sh(
+            `${recipe('pass-files')}fresh "$before" seen "$try"`,
+            {
+              ...own,
+              try: root
+            }
+          );
           assert.equal(tree.status, 0, tree.out);
           gated = tree.said.trim();
         },
@@ -1563,7 +1567,7 @@ describe('a pass runs in a worktree of its own', () => {
           return commit(root, 'package.json', NEW);
         },
         end: (result: string, vars: Record<string, string> = {}) =>
-          c.sh(`${options}\n${recipe('pass-tree')}${recipe('major-end')}`, {
+          c.sh(`${options}\n${recipe('pass-files')}${recipe('major-end')}`, {
             ...own,
             try: root,
             gated,
@@ -1605,11 +1609,13 @@ describe('a pass runs in a worktree of its own', () => {
     rmSync(join(a.root, 'staged.js'));
     a.write('package.json', '{"vitest":"^3.2.0","more":1}\n');
     a.write('local.env', 'KEY=2\n');
+    a.write('cache/deep/x.js', 'x\n');
+    mkdirSync(join(a.root, 'docs/cache'), { recursive: true });
     const done = a.end('red');
     assert.equal(done.status, 0, done.out);
     assert.match(done.out, new RegExp(`held: patch ${a.root}\\.patch`));
     assert.equal(existsSync(a.root), false);
-    assert.doesNotMatch(git(m.dir, 'worktree', 'list'), /major/);
+    assert.doesNotMatch(git(m.dir, 'worktree', 'list'), /major|clean/);
     assert.deepEqual(m.bytes(), files);
     assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before);
     assert.deepEqual(checkout(m.dir), user);
@@ -1632,7 +1638,7 @@ describe('a pass runs in a worktree of its own', () => {
     const files = m.bytes();
     const a = m.attempt();
     // Without its rule the older file would count as the attempt's own.
-    a.write('.gitignore', 'local.env\n');
+    a.write('.gitignore', 'local.env\ncache/\n');
     a.write('new.log', 'x\n');
     a.write('package.json', NEW);
     const done = a.end('red');
@@ -1688,11 +1694,11 @@ describe('a pass runs in a worktree of its own', () => {
     const done = a.end('green');
     assert.equal(done.status, 0, done.out);
     assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
-    // Written where the checkout has no files, and still the attempt's own.
+    // Written where the checkout has no files, so no patch is sure to hold it.
     const outside = m.attempt('set -eu');
     outside.write('dir/in.txt', 'changed\n');
-    assert.match(outside.end('red', { before: tip }).out, /^held: patch /m);
-    assert.match(readFileSync(`${outside.root}.patch`, 'utf8'), /^\+changed$/m);
+    assert.match(outside.end('red', { before: tip }).out, /attempt kept at/);
+    assert.ok(existsSync(join(outside.root, 'dir/in.txt')));
   });
 
   it('keeps an attempt whose commit or patch could lack a part of it', () => {
@@ -1707,16 +1713,6 @@ describe('a pass runs in a worktree of its own', () => {
     };
     const m = major();
     const files = m.bytes();
-    const kept = (a: Attempt, name: string, file: string, result = 'red') => {
-      const done = a.end(result);
-      assert.equal(done.status, 0, `${name}: ${done.out}`);
-      assert.match(done.out, /attempt kept at/, name);
-      assert.ok(existsSync(join(a.root, file)), name);
-    };
-    const hidden = (a: Attempt) => {
-      a.write('.gitignore', 'local.env\n*.log\nhidden.js\n');
-      a.write('hidden.js', 'x\n');
-    };
     const cases: [string, (a: Attempt) => void, string][] = [
       ['a nested repository', (a) => nested(a.root, true), 'vendored/more.txt'],
       [
@@ -1724,7 +1720,14 @@ describe('a pass runs in a worktree of its own', () => {
         (a) => nested(a.root, false),
         'vendored/theirs.txt'
       ],
-      ['a new file the attempt ignores', hidden, 'hidden.js'],
+      [
+        'a new file the attempt ignores',
+        (a) => {
+          a.write('.gitignore', 'local.env\n*.log\ncache/\nhidden.js\n');
+          a.write('hidden.js', 'x\n');
+        },
+        'hidden.js'
+      ],
       [
         'a new file only this clone ignores',
         (a) => {
@@ -1733,21 +1736,129 @@ describe('a pass runs in a worktree of its own', () => {
           a.write('mine.js', 'x\n');
         },
         'mine.js'
+      ],
+      [
+        'a new file only this account ignores',
+        (a) => {
+          const own = join(m.box, '.gitignore');
+          writeFileSync(own, 'account.js\n');
+          git(m.dir, 'config', 'core.excludesFile', own);
+          a.write('account.js', 'x\n');
+        },
+        'account.js'
+      ],
+      [
+        'a name that a rule covers only without regard to case',
+        (a) => {
+          git(m.dir, 'config', 'core.ignoreCase', 'true');
+          a.write('Local.env', 'x\n');
+        },
+        'Local.env'
       ]
     ];
     for (const [name, change, file] of cases) {
       const a = m.attempt();
       change(a);
-      kept(a, name, file);
+      const done = a.end('red');
+      assert.equal(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /attempt kept at/, name);
+      assert.ok(existsSync(join(a.root, file)), name);
       assert.deepEqual(m.bytes(), files, name);
     }
-    // The same for a takeover. The commit lands and the attempt stays.
-    const a = m.attempt();
-    hidden(a);
-    const tip = a.bump();
-    kept(a, 'a green attempt', 'hidden.js', 'green');
-    assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
   });
+
+  /** What Git's settings keep out of a commit or patch, though a gate and a user both see it. */
+  const UNSEEN: [string, (dir: string, root: string) => void, string][] = [
+    [
+      'a second file whose name differs only in case',
+      (dir, root) => {
+        git(dir, 'config', 'core.ignoreCase', 'true');
+        writeFileSync(join(root, 'Package.json'), 'mine\n');
+      },
+      'Package.json'
+    ],
+    [
+      'bytes that a clean filter rewrites',
+      (dir, root) => {
+        git(dir, 'config', 'filter.mirror.clean', 'sed s/mirror/public/g');
+        writeFileSync(join(root, 'pnpm-lock.yaml'), 'from: mirror\n');
+      },
+      'pnpm-lock.yaml'
+    ],
+    [
+      'an executable bit',
+      (dir, root) => {
+        git(dir, 'config', 'core.fileMode', 'false');
+        chmodSync(join(root, 'run.sh'), 0o755);
+      },
+      'run.sh'
+    ]
+  ];
+  const ATTRIBUTES = 'pnpm-lock.yaml filter=mirror\n';
+  for (const [name, change, file] of UNSEEN) {
+    for (const result of ['green', 'red'])
+      it(`keeps a ${result} attempt with ${name}`, () => {
+        const m = major();
+        m.mine('pnpm-lock.yaml', 'from: public\n');
+        const before = commit(m.path, '.gitattributes', ATTRIBUTES);
+        const files = m.bytes();
+        const a = m.attempt();
+        change(m.dir, a.root);
+        const seen = readFileSync(join(a.root, file), 'utf8');
+        if (result === 'green') a.bump();
+        else a.write('package.json', NEW);
+        const done = a.end(result, { before });
+        assert.equal(done.status, 0, done.out);
+        assert.match(done.out, /held.* attempt kept at/);
+        assert.equal(readFileSync(join(a.root, file), 'utf8'), seen);
+        assert.equal(git(m.path, 'rev-parse', 'HEAD'), before);
+        assert.deepEqual(m.bytes(), files);
+      });
+
+    it(`keeps a pass without a commit but with ${name}`, () => {
+      const c = clone();
+      writeFileSync(join(c.dir, '.gitattributes'), ATTRIBUTES);
+      writeFileSync(join(c.dir, 'pnpm-lock.yaml'), 'from: public\n');
+      writeFileSync(join(c.dir, 'package.json'), '{}\n');
+      commit(c.dir, 'run.sh');
+      git(c.dir, 'push', '-q', '-f', 'origin', 'main:dev');
+      c.choose();
+      const { branch, path } = c.start();
+      assert.ok(existsSync(join(path, 'run.sh')));
+      change(c.dir, path);
+      const done = c.end(branch, path);
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /kept: maintain\/1 at /);
+      assert.ok(existsSync(join(path, file)));
+    });
+  }
+
+  it('keeps an attempt with an edit of a tracked file that a rule covers', () => {
+    const m = major();
+    m.mine('kept.log', 'public\n');
+    git(m.path, 'add', '-f', 'kept.log');
+    const before = commit(m.path, '.gitattributes', 'kept.log filter=mirror\n');
+    git(m.dir, 'config', 'filter.mirror.clean', 'sed s/mirror/public/g');
+    const a = m.attempt();
+    a.write('kept.log', 'mirror\n');
+    assert.match(a.end('red', { before }).out, /attempt kept at/);
+    assert.equal(readFileSync(join(a.root, 'kept.log'), 'utf8'), 'mirror\n');
+  });
+
+  it(
+    'keeps an attempt with a file that cannot be read',
+    { skip: process.getuid?.() === 0 && 'root reads everything' },
+    () => {
+      const m = major();
+      const a = m.attempt();
+      a.write('secret.js', 'x\n');
+      chmodSync(join(a.root, 'secret.js'), 0);
+      const done = a.end('red');
+      assert.equal(done.status, 0, done.out);
+      assert.match(done.out, /cannot be listed, attempt kept at/);
+      assert.ok(existsSync(join(a.root, 'secret.js')));
+    }
+  );
 
   it('keeps an attempt with files in a submodule', () => {
     const m = major();
@@ -1765,7 +1876,7 @@ describe('a pass runs in a worktree of its own', () => {
     assert.ok(existsSync(join(a.root, 'sub/theirs.txt')));
   });
 
-  it('stops instead of taking over anything but one commit of the gated tree', () => {
+  it('holds a green major that is not one commit of the files the gate saw', () => {
     const m = major();
     const files = m.bytes();
     const cases: [string, (a: Attempt) => void][] = [
@@ -1804,6 +1915,14 @@ describe('a pass runs in a worktree of its own', () => {
           a.bump();
         }
       ],
+      [
+        'a file that only a new rule of the commit ignores',
+        (a) => {
+          a.write('.gitignore', 'local.env\n*.log\ncache/\nhidden.js\n');
+          a.write('hidden.js', 'x\n');
+          a.bump();
+        }
+      ],
       // The pass's own ignored file stands where the commit wants to write.
       [
         'an ignored file in the way',
@@ -1829,8 +1948,8 @@ describe('a pass runs in a worktree of its own', () => {
       const a = m.attempt();
       change(a);
       const done = a.end('green');
-      assert.notEqual(done.status, 0, `${name}: ${done.out}`);
-      assert.match(done.out, /stopped: .*attempt is at/, name);
+      assert.equal(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /^held: commit \w+ .*attempt kept at/m, name);
       assert.ok(existsSync(a.root), name);
       assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before, name);
       assert.deepEqual(m.bytes(), files, name);
@@ -1931,7 +2050,7 @@ describe('a pass runs in a worktree of its own', () => {
       const done = a.end('red');
       chmodSync(join(a.root, 'dir'), 0o755);
       assert.equal(done.status, 0, done.out);
-      assert.match(done.out, /^held: patch .*attempt kept at .*refused/m);
+      assert.match(done.out, /^held: patch .*attempt left at/m);
       assert.ok(existsSync(`${a.root}.patch`));
       assert.deepEqual(m.bytes(), files);
     }
