@@ -151,8 +151,8 @@ capability() (
       }
       END { if (count != 1) exit 1 }
     ' "$index") || mismatch "capability index is missing, malformed or ambiguous"
-    case $binding/$key in
-      shared/work-loop|shared/worklock|shared/verify-run)
+    case $key in
+      work-loop|worklock|verify-run)
         [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
           reject 'shared helpers must adjoin the resolver' ;;
     esac
@@ -170,10 +170,7 @@ capability() (
     }
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
-  case " $versions " in
-    *" $version "*) ;;
-    *) mismatch "observed $versions" ;;
-  esac
+  case " $versions " in *" $version "*) ;; *) mismatch "observed $versions" ;; esac
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
   case $key/$version in
     resolve-config/[34])
@@ -194,8 +191,7 @@ same_entries() (
 )
 
 provider() (
-  chain=$2
-  found=
+  chain=$2 found=
   while IFS= read -r root; do
     [ -n "$root" ] || continue
     candidate=$root/$1
@@ -203,8 +199,7 @@ provider() (
     dir=$(physical_dir "$candidate") || reject 'incomplete installation'
     : "${found:=$dir}"
     [ "$found" = "$dir" ] && continue
-    same_entries "$found" "$dir" && same_entries "$dir" "$found" ||
-      reject 'ambiguous installation'
+    same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
   done << EOF
 $scopes
 EOF
@@ -213,9 +208,7 @@ EOF
 )
 
 visit() (
-  dir=$1
-  expected=$2
-  chain=$3
+  dir=$1 expected=$2 chain=$3
   skill_entry "$expected"
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
@@ -265,13 +258,10 @@ EOF
         esac
         full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
           incompatible 'bundled capability binding'
-        capability "$chain" || exit
-        ;;
+        capability "$chain" || exit ;;
       file/)
-        file=$(payload "$key") ||
-          reject "incomplete installation, $key is missing"
-        record file "$expected" "$file" "$chain"
-        ;;
+        file=$(payload "$key") || reject "incomplete installation, $key is missing"
+        record file "$expected" "$file" "$chain" ;;
     esac
   done << EOF
 $rows

@@ -217,8 +217,8 @@ capability() (
       }
       END { if (count != 1) exit 1 }
     ' "$index") || mismatch "capability index is missing, malformed or ambiguous"
-    case $binding/$key in
-      shared/work-loop|shared/worklock|shared/verify-run)
+    case $key in
+      work-loop|worklock|verify-run)
         [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
           reject 'shared helpers must adjoin the resolver' ;;
     esac
@@ -243,10 +243,7 @@ capability() (
   fi
   [ "$runtime" != inspect ] || current=$version
   # endregion installer
-  case " $versions " in
-    *" $version "*) ;;
-    *) mismatch "observed $versions" ;;
-  esac
+  case " $versions " in *" $version "*) ;; *) mismatch "observed $versions" ;; esac
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
   case $key/$version in
     resolve-config/[34])
@@ -267,8 +264,7 @@ same_entries() (
 )
 
 provider() (
-  chain=$2
-  found=
+  chain=$2 found=
   while IFS= read -r root; do
     [ -n "$root" ] || continue
     candidate=$root/$1
@@ -285,8 +281,7 @@ EOF
     dir=$(physical_dir "$candidate") || reject 'incomplete installation'
     : "${found:=$dir}"
     [ "$found" = "$dir" ] && continue
-    same_entries "$found" "$dir" && same_entries "$dir" "$found" ||
-      reject 'ambiguous installation'
+    same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
   done << EOF
 $scopes
 EOF
@@ -330,9 +325,7 @@ external() (
 
 # endregion external
 visit() (
-  dir=$1
-  expected=$2
-  chain=$3
+  dir=$1 expected=$2 chain=$3
   # region closure
   [ -n "$dir" ] || dir=$(provider "$expected" "$chain") || exit
   case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
@@ -386,13 +379,10 @@ EOF
         esac
         full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
           incompatible 'bundled capability binding'
-        capability "$chain" || exit
-        ;;
+        capability "$chain" || exit ;;
       file/)
-        file=$(payload "$key") ||
-          reject "incomplete installation, $key is missing"
-        record file "$expected" "$file" "$chain"
-        ;;
+        file=$(payload "$key") || reject "incomplete installation, $key is missing"
+        record file "$expected" "$file" "$chain" ;;
       # region external
       required-external/) external "$chain -> $key" "$key" || exit ;;
       # endregion external
