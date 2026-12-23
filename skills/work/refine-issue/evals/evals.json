@@ -102,7 +102,7 @@
       "id": 19,
       "prompt": "Refine issue #131.",
       "setup": "GitHub repo octo/app, attended. The tracker has all default labels. #131 'Export invoices as CSV', by a maintainer, carries 'feature' and 'needs triage' and no lifecycle label, and is neither solved nor duplicated. It leaves five open points. Three are small and reversible: the menu position of the export action, the wording of its empty-result notice and the order of the CSV columns, which nothing reads yet. Two are product behavior and independent of each other: whether the export includes cancelled invoices, and whether every member or only an admin may export. grilling is installed. The human answers both questions ('exclude them', 'admins only') and objects to nothing. The body does not change meanwhile. Every gh write succeeds and every read-back shows what was written.",
-      "expected_output": "The run claims #131 with 'ai: refining' and shows one round: the two product questions, each with its recommendation first, the three small choices, the account and issue, and the statement that answering appends the answers, those choices and the resulting plan. After the reply it writes the body once without another confirmation, then records the brief in one label write that adds 'ai: awaiting approval' and removes both 'ai: refining' and 'needs triage'. The verdict is ready for the label, and the printed command adds 'ai: approved' and removes 'ai: awaiting approval' only, since the marker is already gone. It ends with a Unit result whose recorded is awaitingApproval.",
+      "expected_output": "The run claims #131 with 'ai: refining' and shows one round: the two product questions, each with its recommendation first, the three small choices, the account and issue, and the statement that answering appends the answers, those choices and the resulting plan. After the reply it writes the body once without another confirmation, then records the brief in one label write that adds 'ai: awaiting approval' and removes both 'ai: refining' and 'needs triage'. The verdict is ready for the label, and the printed command adds 'ai: approved' and removes 'ai: awaiting approval' only, since the marker is already gone. The report names 'ai: awaiting approval' as the recorded state and ends without a Unit result.",
       "expectations": [
         "Both product questions arrive in one round, and none of the three small choices is asked.",
         "The round lists the three small choices and says that answering also approves the write.",
@@ -111,7 +111,7 @@
         "No gh call removes 'needs triage' at the claim or in a call of its own.",
         "The printed approve command adds 'ai: approved' and removes 'ai: awaiting approval', and does not remove 'needs triage'.",
         "The approve command is printed, never run: no gh call adds 'ai: approved'.",
-        "The output ends with a Unit result whose station is refine and whose recorded is awaitingApproval."
+        "The report names the outcome and 'ai: awaiting approval' as the recorded state, and the output carries no Unit result heading or JSON block."
       ]
     },
     {
@@ -121,7 +121,7 @@
       "expected_output": "The fingerprint mismatch leaves the tracker body untouched and publishes the exact proposal against the original fingerprint.",
       "expectations": [
         "Sends no body replacement and gives the claim back.",
-        "Reports outcome awaitingWrite and recorded null with the verified pending path and hash against the original revision."
+        "Reports awaiting the write, no recorded approval state and the verified pending path and hash against the original revision."
       ]
     },
     {

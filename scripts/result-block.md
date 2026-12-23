@@ -13,7 +13,7 @@ Its open questions are decision records, so every carrier also carries the
 
 ## Unit result
 
-**End every controlled exit** (handoff, verdict, stop, skip or preview) with one `Unit result` heading and one fenced `json` object. Put it last, after the report and any `Decision records` section. A crash emits nothing.
+**Only delegated or explicitly requested runs print this**, on every controlled exit (handoff, verdict, stop, skip or preview). Delegated means another agent started the run with an assignment, attended or not. If unclear, print it. Use one `Unit result` heading and one fenced `json` object, last after the report and any `Decision records`. A crash emits nothing.
 
 ```json
 {
@@ -35,7 +35,6 @@ Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. R
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
-- Give the [outcome](#outcomes), [recorded](#recorded) state, [pendingWrite](#pending-write) reference and open [questions](#open-questions).
 - `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
 - `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
 - `round` counts review entries after transition. Count `awaitingReview` label additions, `## AI review — round N` headings on committed `local`, or artifact `changes-requested` verdicts with the label off. Use `null` if unreadable. For `refine`, `branch`, `pr`, `head` and `round` are all `null`.
@@ -99,6 +98,6 @@ Preserve tracker history, launch and exit IDs, final reports and verdict, PR or 
 
 <!-- result:review -->
 
-**End every controlled exit with exactly one version 2 result**, including previews, skips and
-failures. Put it under a `Unit result` heading in the final fenced `json` block of the output.
-Emit every key in the shape below. A crash emits nothing.
+**If delegated, explicitly asked or unsure, end every controlled exit with one version 2 result**,
+including previews, skips and failures. Put it under a `Unit result` heading in the final fenced
+`json` block. Emit every key below. A crash emits nothing.

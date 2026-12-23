@@ -12,7 +12,7 @@ Check for required `implement-issue` before config or any write. Follow [SKILL.m
 - Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
 - Step 5: [Author authority](#author-authority) and [approved outcome](#assessing-the-approved-outcome). Bind the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname), using the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr) on Linear. Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
 - Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
-- Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and [unit result](#unit-result).
+- Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go) and [cleanup](#cleaning-up-a-runner-checkout). Only runs that print a result read [unit result](#unit-result).
 
 For local issues read [the tracker recipe](trackers/local.md) first. **Private review** overrides conflicting selection, scope, range, history, feedback, write and recovery rules throughout. All main-tree recipes assume committed issues.
 
@@ -1203,7 +1203,7 @@ so a pre-write read can only narrow the race.
 
 ## Unit result
 
-**End every controlled exit** (handoff, verdict, stop, skip or preview) with one `Unit result` heading and one fenced `json` object. Put it last, after the report and any `Decision records` section. A crash emits nothing.
+**Only delegated or explicitly requested runs print this**, on every controlled exit (handoff, verdict, stop, skip or preview). Delegated means another agent started the run with an assignment, attended or not. If unclear, print it. Use one `Unit result` heading and one fenced `json` object, last after the report and any `Decision records`. A crash emits nothing.
 
 ```json
 {
@@ -1225,7 +1225,6 @@ Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. R
 
 - `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
-- Give the [outcome](#outcomes), [recorded](#recorded) state, [pendingWrite](#pending-write) reference and open [questions](#open-questions).
 - `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
 - `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
 - `round` counts review entries after transition. Count `awaitingReview` label additions, `## AI review — round N` headings on committed `local`, or artifact `changes-requested` verdicts with the label off. Use `null` if unreadable. For `refine`, `branch`, `pr`, `head` and `round` are all `null`.
