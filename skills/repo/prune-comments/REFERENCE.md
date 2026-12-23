@@ -266,10 +266,10 @@ git diff HEAD -U5
 # Clean tree → this branch's own commits against the integration branch.
 # Never `@{u}` — that is this branch's *own* upstream (origin/<branch>), so on an
 # already-pushed branch the diff is empty and the fallback silently yields nothing.
-# Resolve the integration branch instead: config → the remote's HEAD → `main`.
+# Resolve the integration branch instead: config → `dev` → the remote's HEAD → `main`.
 # $resolved comes from the resolver — see "Reading the config" in this file.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-[ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+[ -n "$base" ] || base=$({ git rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git symbolic-ref --short refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^\(refs/remotes/\)*origin/||')
 [ -n "$base" ] || base=main          # last resort; `git remote set-head origin -a` restores the ref
 ref=origin/$base
 git rev-parse --verify --quiet "$ref" >/dev/null || ref=$base   # no remote copy → the local branch
