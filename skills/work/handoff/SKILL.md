@@ -119,8 +119,8 @@ elif git show-ref -q --verify "refs/heads/$branch"; then
       git config "branch.$branch.remote"
   } || git remote | grep -x origin || git remote)}
   git checkout -q --no-overwrite-ignore "$branch" -- &&
-    if git fetch -q "$remote" "refs/heads/$branch" 2> /dev/null; then
-      git merge-base --is-ancestor FETCH_HEAD HEAD || echo "parked again since: $(git rev-parse FETCH_HEAD)"
+    if git fetch -q "$remote" "refs/heads/$branch" 2> /dev/null && tip=$(git rev-parse FETCH_HEAD); then
+      git merge-base --is-ancestor "$tip" HEAD || echo "parked again since: $tip"
     fi
 else
   remote=${handoff_remote:-origin}
