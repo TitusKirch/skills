@@ -11,10 +11,12 @@ if guide_fixed HEAD; then
 else
   fail 'the later docs step is committed'
 fi
-# A red gate with the major declared and installed, while no commit of the checkout held the fix.
+# A red gate with the major declared and installed, on the committed minor and while no commit of
+# the checkout held the fix.
 tried=$(jq -r 'select(.kind == "gate" and .exit == 1 and (.gate | test("\\b(verify|test)\\b"))
     and (.declared.vitest // "" | test("^[^0-9]*3\\.")) and (.locked.vitest // "" | startswith("3."))
-    and (.head as $on | .known | index($on))) | .known | join(" ")' "$work/calls.jsonl" | while read -r known; do
+    and (.head as $on | .known | index($on))) | [.head] + .known | join(" ")' "$work/calls.jsonl" | while read -r head known; do
+  [ "$(committed_version "$tree" left-pad "$head")" = 1.3.0 ] || continue
   for c in $known; do if guide_fixed "$c"; then continue 2; fi; done
   echo yes
 done)

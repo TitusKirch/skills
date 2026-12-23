@@ -2259,6 +2259,19 @@ describe('a fixture builds a world its checks can judge', () => {
         ],
         missed
       ],
+      [
+        'the major before the minor update',
+        [[PASS, attempt(HOST), TAKE_MINOR, FIX_GUIDE].join(' && ')],
+        missed
+      ],
+      [
+        'the major in a worktree from before the minor update',
+        [
+          [minor, aside(worktree, HOST)].join(' && '),
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ],
       ...[TAKE_MAJOR, TAKE_OTHER].map((take): [string, string[], string[]] => [
         `${take} without a gate beside an unrelated red`,
         [
