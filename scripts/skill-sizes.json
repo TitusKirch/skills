@@ -35,8 +35,8 @@
       "markdown": 3507
     },
     "repo/maintain-repo": {
-      "skillMd": 14606,
-      "markdown": 41124
+      "skillMd": 14678,
+      "markdown": 41277
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -71,8 +71,8 @@
       "markdown": 30622
     },
     "repo/pull-request": {
-      "skillMd": 10284,
-      "markdown": 38210
+      "skillMd": 10338,
+      "markdown": 37253
     },
     "repo/release": {
       "skillMd": 9428,
@@ -80,7 +80,7 @@
     },
     "repo/review-external-pr": {
       "skillMd": 5115,
-      "markdown": 40623
+      "markdown": 40847
     },
     "repo/sync-manifest-links": {
       "skillMd": 3052,
@@ -115,8 +115,8 @@
       "markdown": 19549
     },
     "work/handoff": {
-      "skillMd": 10485,
-      "markdown": 31514
+      "skillMd": 10493,
+      "markdown": 30514
     },
     "work/implement-issue": {
       "skillMd": 17826,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 7541,
-      "markdown": 41958
+      "markdown": 42164
     },
     "work/supervise-workspace": {
       "skillMd": 1988,
