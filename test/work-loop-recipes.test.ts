@@ -7315,8 +7315,9 @@ esac
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
             !command.includes('# upkeep-push:begin') &&
-            // They ask the remote: the suites of pull-request and maintain-repo give them one.
-            !/^# (?:pass-)?base:begin/m.test(command) &&
+            // They ask the remote: the suites of pull-request, maintain-repo and resolve-config
+            // give them one.
+            !/^# (?:(?:pass-)?base|review-target):begin/m.test(command) &&
             // The shared bootstrap is exercised by shared-work-helpers.test.ts.
             !command.includes('TITUSKIRCH_RUNTIME_BINDINGS=') &&
             calls.every(([, , script]) => RUN.includes(script ?? ''))
