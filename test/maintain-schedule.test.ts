@@ -1647,6 +1647,55 @@ describe('a pass runs in a worktree of its own', () => {
     assert.deepEqual(m.bytes(), files);
   });
 
+  it('counts an ignored file the attempt staged as part of it', () => {
+    const m = major();
+    m.mine('.gitignore', 'local.env\n*.log\ncache/\n*.lock\n');
+    git(m.path, 'commit', '-qam', 'chore: ignore locks');
+    m.own.before = git(m.path, 'rev-parse', 'HEAD');
+    const files = m.bytes();
+    const bump = () => {
+      const a = m.attempt();
+      a.write('package.json', NEW);
+      a.write('Cargo.lock', 'new\n');
+      git(a.root, 'add', '-f', 'Cargo.lock', 'package.json');
+      return a;
+    };
+    const red = bump();
+    const held = red.end('red');
+    assert.match(held.out, /^held: patch /m, held.out);
+    assert.match(readFileSync(`${red.root}.patch`, 'utf8'), /Cargo\.lock/);
+
+    const whole = bump();
+    whole.gate();
+    git(whole.root, 'commit', '-qm', 'bump');
+    const tip = git(whole.root, 'rev-parse', 'HEAD');
+    assert.match(whole.end('green').out, new RegExp(`^took ${tip}$`, 'm'));
+    assert.equal(readFileSync(join(m.path, 'Cargo.lock'), 'utf8'), 'new\n');
+    git(m.path, 'reset', '-q', '--hard', m.own.before);
+    assert.deepEqual(m.bytes(), files);
+
+    // A commit without the staged file, by its path list or by a hook that unstages it.
+    for (const partial of ['paths', 'late', 'hook']) {
+      const a = bump();
+      if (partial === 'late') git(a.root, 'rm', '-q', '--cached', 'Cargo.lock');
+      a.gate();
+      if (partial === 'late') git(a.root, 'add', '-f', 'Cargo.lock');
+      if (partial === 'hook')
+        m.hook('pre-commit', 'git rm -q --cached Cargo.lock');
+      git(
+        a.root,
+        'commit',
+        '-qm',
+        'bump',
+        ...(partial === 'hook' ? [] : ['--', 'package.json'])
+      );
+      const done = a.end('green');
+      assert.match(done.out, /^held: commit .* attempt kept at /m, partial);
+      assert.equal(readFileSync(join(a.root, 'Cargo.lock'), 'utf8'), 'new\n');
+      assert.deepEqual(m.bytes(), files, partial);
+    }
+  });
+
   it('puts an edit that Git status hides into the patch', () => {
     const m = major();
     const files = m.bytes();

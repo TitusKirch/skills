@@ -20,7 +20,7 @@ Supporting detail for [`maintain-repo`](SKILL.md).
 
 A skill decides whether work is needed. Creating a missing file or migrating another client's file to `AGENTS.md` takes an explicit request. Show migration file effects in the plan. Skip compaction of a freshly scaffolded README.
 
-Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
+Scaffold a requested README with **Optional** `write-readme`. If it is missing, report that and skip it.
 
 After normal preflight run selected `triage-security` first in this session. Report once. Never file or share sensitive details. Pass even an unknown snapshot in memory. Only the reader can refresh counts.
 
@@ -65,7 +65,7 @@ Each attempt gets its own worktree. Its files on disk are compared with a fresh 
 ```sh
 # pass-files:begin
 # Digest of all paths in $1 but .git: type, executable bit, bytes or link target. Fails on odd names.
-# With a checkout $2, less what its .gitignore files cover and it does not track.
+# With a checkout $2, less what its .gitignore files cover and neither index holds.
 files() (
   cd "${1:?}" && export LC_ALL=C || exit 1
   names=$(find . -path ./.git -prune -o -type d -empty -exec printf '%s/\n' {} + -o ! -type d -print) || exit 1
@@ -91,7 +91,7 @@ fresh() (
   exit "$got"
 )
 whole() { files "$clean"; }
-seen() { files "$1" "$clean"; }
+seen() { git -C "$1" ls-files -s | git -C "$clean" update-index --replace --index-info && files "$1" "$clean"; }
 same() { have=$(seen "$1") && [ "$have" = "$(whole)" ]; }
 # HEAD, index and files of worktree $1 are commit $2.
 holds() {
@@ -124,13 +124,17 @@ now=$(fresh "$before" seen "$try") || kept 'its files cannot be listed'
 if [ "${result:?}" = green ]; then
   new=$(git -C "$try" rev-parse HEAD)
   [ "${gated:?}" = "$now" ] && [ "$(git -C "$try" rev-parse "$new^@")" = "$before" ] &&
-    [ "$(fresh "$new" whole)" = "$now" ] || kept "commit $new is not what the gate saw"
-  git -C "$path" merge -q --ff-only --no-overwrite-ignore "$new" && own "$new" ||
-    stop "$path did not end at $new without changes"
+    [ "$(fresh "$new" whole)" = "$now" ] &&
+    git -C "$try" diff-index --cached --quiet "$new" -- || kept "commit $new is not what the gate saw"
+  git -C "$path" merge -q --ff-only --no-overwrite-ignore "$new" || ! own "$before" ||
+    kept "commit $new does not fit into $path"
+  own "$new" || stop "$path did not end at $new without changes"
   said="took $new"
 else
-  # A checkout with the patch shows whether it is whole.
-  git -C "$try" read-tree "$before" && git -C "$try" add -A -- :/ && tree=$(git -C "$try" write-tree) &&
+  # The old commit, then what was staged, then the files.
+  staged=$(git -C "$try" ls-files -s) && git -C "$try" read-tree "$before" &&
+    printf '%s\n' "$staged" | git -C "$try" update-index --replace --index-info &&
+    git -C "$try" add -A -- :/ && tree=$(git -C "$try" write-tree) &&
     git -C "$try" diff-tree --binary "$before" "$tree" >"$try.patch" &&
     [ "$(fresh "$before" patched)" = "$now" ] || kept "patch $try.patch may lack a part"
   said="held: patch $try.patch"
@@ -154,7 +158,7 @@ Run in the user's checkout. [`fetch-base.sh`](templates/fetch-base.sh) changes o
 
 ```sh
 # pass-base:begin
-# $named is the base the request names. $resolved comes from the resolver, see "Reading the config".
+# $named is the base the request names. $resolved comes from "Reading the config".
 base=$named source=request
 if [ -z "$base" ]; then
   detected=$(sh "$skill/templates/resolve-config.sh" --detect) || exit 1
@@ -187,7 +191,7 @@ printf '%s' "${policy:-null}" | jq -e --arg base "$base" '
   { echo "the config at $base disables the pass or names another base" >&2; exit 1; }
 echo "base: $base ($source) at $start"
 
-# What stays out of the pass, and what earlier passes left.
+# What stays out, and what earlier passes left.
 git --no-optional-locks status --porcelain --untracked-files=all | sed 's/^/left out: /'
 [ "$from" = "refs/heads/$base" ] || ! git show-ref -q --verify "refs/heads/$base" ||
   echo "left out: $(git rev-list --count "$from..refs/heads/$base") unpushed commits on the local $base"
@@ -196,27 +200,27 @@ git for-each-ref --format='%(refname) %(worktreepath)' refs/heads/maintain/ | wh
 done
 # pass-base:end
 
-# Commits of the checked-out branch that stay out too, when it has an upstream: count and list.
+# Commits of the checked-out branch that stay out too, if it has an upstream.
 git rev-list --left-right --count @{upstream}...HEAD
 git log --oneline @{upstream}..HEAD
 
-# Probe the boundary. Exit 0 means available. Exit 3 records the reason it is unavailable.
+# Exit 0: available. Exit 3: the reason it is not.
 sh "$skill/templates/verify-run.sh" --tree -- true
 ```
 
 ## The maintenance worktree
 
-Every pass gets a new branch and worktree. The plan names the number that is free now by the same checks.
+Every pass gets a new branch and worktree. The plan names the number these checks find free now.
 
 ```sh
 # pass-worktree:begin
-# After the plan is shown, with $from and $base from the preflight recipe.
+# After the plan, with $from and $base from the preflight.
 if [ "$from" = "refs/remotes/origin/$base" ]; then
   got=0
   sh "$skill/templates/fetch-base.sh" origin "$base" 'maintain/*' >/dev/null || got=$?
   case $got in
     0) ;;
-    3) echo 'fetch failed: using the last fetched base and the branch names known here, skip bot requests' ;;
+    3) echo 'fetch failed: using the last fetched base and branch names, skip bot requests' ;;
     *) exit 1 ;;
   esac
 fi
@@ -227,7 +231,7 @@ while [ -z "$branch" ]; do
   n=$((n + 1)) path=$work/maintain-$n
   [ ! -e "$path" ] && [ ! -L "$path" ] || continue
   [ -z "$(git for-each-ref "refs/heads/maintain/$n" "refs/remotes/origin/maintain/$n")" ] || continue
-  # Creating the branch is atomic. Another pass that was faster keeps the number.
+  # Atomic. A faster pass keeps the number.
   if git branch --no-track "maintain/$n" "$start"; then branch=maintain/$n
   else git show-ref -q --verify "refs/heads/maintain/$n" || exit 1; fi
 done
@@ -238,14 +242,14 @@ echo "$branch at $path from $start"
 
 - **Settings and gate** come from the worktree's HEAD. It holds no installed dependencies. Install from its committed lockfile [inside the runner](#running-the-repos-checks) with each gate and copy nothing from the user's checkout.
 - **After a bot merge** run `tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") && start=${tip%% *} && git -C "$path" merge -q --ff-only "$start"`, then the gate. Any failure stops the pass, a lost connection too: the last fetched base lacks the merge.
-- **At the end** list the commits with `git log --oneline "$start..refs/heads/$branch"`. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report the printed state.
+- **At the end** list the commits with `git log --oneline "$start..refs/heads/$branch"`. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report what it prints.
 
 ```sh
 # pass-end:begin
-# In the user's checkout, after pass-files. $from is the base ref, $branch and $path are this pass's own.
+# In the user's checkout, after pass-files, with this pass's $from, $branch and $path.
 tip=$(git rev-parse --verify "refs/heads/$branch") || exit 1
 if git merge-base --is-ancestor "$tip" "$from"; then
-  # Detached at its own tip, the worktree lets Git delete the branch without force. A later commit is refused.
+  # Detached, so Git can delete the branch without force. A later commit is refused.
   git -C "$path" switch -q --detach "$tip" && holds "$path" "$tip" &&
     git -C "$path" branch -q -d "$branch" && git worktree remove "$path" || {
     git show-ref -q --verify "refs/heads/$branch" || git branch --no-track "$branch" "$tip"
