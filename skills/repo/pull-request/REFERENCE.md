@@ -39,6 +39,7 @@ else
   base=$(printf '%s\n' "$live" | sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p')
   [ -n "$base" ] || { echo "$remote names no default branch" >&2; exit 1; }
 fi
+git fetch -q "$remote" "+refs/heads/$base:refs/remotes/$remote/$base" || exit 1
 # base:end
 ```
 

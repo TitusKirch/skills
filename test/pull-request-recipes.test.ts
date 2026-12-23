@@ -175,7 +175,11 @@ describe('the published head is refreshed, whoever named the base', () => {
     assert.ok(command?.[1], 'step 1 fetches only for the stack detection');
     return git(
       'here',
-      ...command[1].replace('<remote>', 'origin').split(' ').slice(1)
+      ...command[1]
+        .replaceAll('<remote>', 'origin')
+        .replaceAll('"', '')
+        .split(' ')
+        .slice(1)
     );
   };
 
@@ -561,7 +565,7 @@ describe('the base a request gets', () => {
   commit('init');
   git(work, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:dev', 'HEAD:next');
   const skill = join(ROOT, 'skills/repo/pull-request');
-  const base = (named = '') => {
+  const base = (named = '', cwd = work) => {
     const done = spawnSync(
       'sh',
       [
@@ -569,7 +573,7 @@ describe('the base a request gets', () => {
         `${recipe('base', reference)}\nprintf '%s (%s)' "$base" "$source"`
       ],
       {
-        cwd: work,
+        cwd,
         encoding: 'utf8',
         env: {
           ...process.env,
@@ -605,6 +609,29 @@ describe('the base a request gets', () => {
     git(origin, 'branch', 'dev', 'main');
     git(work, 'update-ref', '-d', 'refs/remotes/origin/dev');
     assert.equal(base(), 'dev (remote dev)');
+    // The name alone is no use: step 2 reads this ref.
+    git(work, 'log', 'HEAD', '--not', 'origin/dev', '--');
+  });
+
+  it('leaves every ref the later reads need in a single-branch clone', () => {
+    const skillText = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+    const refresh = /^- \*\*Refresh\*\* — `(git fetch [^`]*)`/m.exec(skillText);
+    assert.ok(refresh, 'step 1 fetches nothing');
+    const narrow = join(root, 'base-narrow');
+    const init = git(work, 'rev-parse', 'origin/main');
+    git(work, 'switch', '-q', '-C', 'layer', init);
+    const parent = commit('parent layer');
+    git(work, 'push', '-q', 'origin', 'layer');
+    git(root, 'clone', '-q', '--single-branch', '-b', 'main', origin, narrow);
+    git(narrow, 'switch', '-q', '-c', 'child');
+    execFileSync('sh', ['-c', refresh[1]!.replaceAll('<remote>', 'origin')], {
+      cwd: narrow
+    });
+    assert.equal(base('', narrow), 'dev (remote dev)');
+    // The content of step 2, a stack parent's tip and a published head.
+    git(narrow, 'log', 'HEAD', '--not', 'origin/dev', '--');
+    git(narrow, 'merge-base', 'HEAD', 'origin/dev');
+    assert.equal(git(narrow, 'rev-parse', 'origin/layer'), parent);
   });
 
   it('takes a stack parent before dev, and never the dev rollup as one', () => {
