@@ -94,6 +94,7 @@ import { blindReport, exportBlind } from './eval-blind.ts';
 import { noiseReport } from './eval-noise.ts';
 import {
   coldPrimerError,
+  core,
   distributionSchedule,
   distributionSkill,
   installDistribution,
@@ -2359,7 +2360,7 @@ function skillFiles(
     readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
   ) as { skills: string[] };
   // The manifest also names the core, which holds scripts and no instructions.
-  const skills = paths.filter((path) => path.startsWith('./skills/'));
+  const skills = paths.filter((path) => basename(path) !== core);
   return skills.flatMap((path) => {
     const name = basename(path);
     const root = join(ROOT, path);
@@ -3127,7 +3128,7 @@ const codex: Client = {
     const { skills } = JSON.parse(
       readFileSync(join(whole, '.claude-plugin', 'plugin.json'), 'utf8')
     ) as { skills: string[] };
-    for (const path of new Set([...skills, './cores/tituskirch-core']))
+    for (const path of new Set([...skills, `./cores/${core}`]))
       renameSync(join(whole, path), join(work, 'plugin', basename(path)));
     rmSync(whole, { recursive: true });
   },
