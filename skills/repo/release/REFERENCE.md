@@ -312,7 +312,7 @@ A pre-production repo can promote along `dev → staging → main`. Consecutive 
 { "release": { "promote": "auto", "stages": ["dev", "staging", "main"] } }
 ```
 
-Without `stages`, resolve `pr.base` and the forge default branch each run. Use them in that order if they differ. Otherwise release directly. Explicit stages override the inferred chain. Require distinct, literal branch names on the verified remote and at least one branch. [Fetch](#gh-recipes) to verify them. Stop on invalid config or unresolved refs. Removed endpoint keys require `tituskirch-skills-setup reconcile`.
+Without `stages`, [fetch](#gh-recipes) with `--prune`, then resolve `pr.base` and the forge default branch, anew each run. An unset base is detected from the fetched refs. Use them in that order if they differ. Otherwise release directly. Explicit stages override the inferred chain. Require distinct, literal branch names on the verified remote and at least one branch. [Fetch](#gh-recipes) to verify them. Stop on invalid config or unresolved refs. Removed endpoint keys require `tituskirch-skills-setup reconcile`.
 
 Promote the named edge or the topmost pending edge, nearest the release branch. Each invocation handles one edge and uses a merge commit with separate confirmation. The last stage owns release versions and manifests. Staging prereleases are outside this model.
 
