@@ -482,7 +482,7 @@ Lead with **TL;DR** totals. Give each qualified issue one station, outcome, reas
 - **Awaiting checks** — pending checks for the current head.
 - **Skipped or held** — skips, holds, withholds and deferrals with reasons.
 - **Unresolved** — stale, failed or indeterminate results with the evidence gap and any known worker thread.
-- **Needs you** — blockers, escalations, decisions, briefs and full proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and `refine-issue` route.
+- **Needs you** — blockers, escalations, decisions, briefs and full proposals. Include every held upkeep item, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and `refine-issue` route.
 - **Not run** — omitted parts and reasons. Previews and unavailable queues yield zero completions.
 
 Use tracker transitions and exact revisions for approval-to-confirmed-endpoint timing, including review and merge waits, pending waits and interventions.
