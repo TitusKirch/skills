@@ -144,6 +144,12 @@ def names(items):
 def client(route):
     need(route["provider"] in ("claude", "codex") and word(route["model"])
          and word(route["effort"]) and route["billing"] in ("subscription", "local", "api", "unknown"))
+    paid = route.get("paid")
+    # The guard checks account, use and limit against the actual start.
+    need(paid is None or (set(paid) == {"id", "provider", "instance", "account", "billing", "uses", "limit", "message"}
+         and paid["provider"] == route["provider"]
+         and paid["billing"] == ("overage" if route["billing"] == "subscription" else route["billing"])),
+         "the approval does not fit this client")
 
 
 def scope(c):
@@ -216,7 +222,7 @@ def preview(q, stored):
         else:
             new.append(c["path"])
     changes = dict(new=new, moved=moved, missing=missing)
-    plan = dict(v=2, root=root, t3=q["t3"], until=q["until"], choices=choices, **inventory,
+    plan = dict(v=3, root=root, t3=q["t3"], until=q["until"], choices=choices, **inventory,
                 previous=prior, changes=changes, last=last, gaps=gaps)
     if "rehearsal" in q:
         a = q["rehearsal"]
@@ -273,7 +279,7 @@ def narrow(r, q):
 
 
 def covered(route):
-    return route["billing"] in ("local", "subscription") or route.get("paid") is True
+    return route["billing"] in ("local", "subscription") or route.get("paid") is not None
 
 
 def current(r):
@@ -320,7 +326,7 @@ def rehearse(r, q):
         r["rehearsal"] = dict(outcome="blocked", reason=q["hold"])
         return r["rehearsal"]
     a = r["snapshot"]["rehearsal"]
-    need(q["trust"] is True and coordinator(a["path"]) == a["identity"])
+    need(coordinator(a["path"]) == a["identity"])
     need(word(q["launcher"]))
     sid = secrets.token_hex(12)
     r["intent"] = dict(a, repo=None, workspace=r["run"], t3=r["t3"], launcher=q["launcher"],
@@ -657,7 +663,7 @@ def execute(cmd, q):
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     home = base / "tituskirch-skills/workspaces"
     need(home.is_absolute() and home.resolve() == home)
-    old = "this run began with the Herdr version. Finish it with the previous skill set first"
+    old = "this run began with an earlier version. Finish it with the previous skill set first"
     if cmd in ("preview", "confirm"):
         if "rehearsal" in q:
             need(not home.is_relative_to(q["rehearsal"]["path"]))
@@ -690,13 +696,13 @@ def execute(cmd, q):
         if os.path.lexists(active):
             held = read(active)
             key = held["run"]
-            need(read(home / (key + ".json"))["v"] == 2, old)
+            need(read(home / (key + ".json"))["v"] == 3, old)
             age = max(0, now - held["since"])
             raise ValueError(f"owner {key}, age {age}s. After reconciliation use workspace.py unlock in original workspace")
         run = secrets.token_hex(12)
         queue = [{**c, "task": secrets.token_hex(12)} for c in plan["choices"]
                  if c["selection"] == "include"]
-        r = dict(v=2, root=root, t3=q["t3"], until=q["until"], run=run,
+        r = dict(v=3, root=root, t3=q["t3"], until=q["until"], run=run,
                  grant=stamp(q["authority"]), provider=plan["provider"], queue=queue, intent=None,
                  snapshot=plan, history=[])
         save(home / (run + ".json"), r)
@@ -707,7 +713,7 @@ def execute(cmd, q):
     need(re.fullmatch("[0-9a-f]{24}", q["run"]))
     path = home / (q["run"] + ".json")
     r = read(path)
-    need(r["v"] == 2, old)
+    need(r["v"] == 3, old)
     need(r["root"] == root and r["run"] == q["run"] and
          r["t3"] == q["t3"] and r["grant"] == stamp(q["authority"]), "run changed")
     if cmd == "report":
@@ -753,10 +759,7 @@ def execute(cmd, q):
             need(not r["queue"] and not r["intent"] and word(q["change"]))
             c = r["parked"].pop(q["repo"])
             if "pre" in q:
-                p = q["pre"]
-                need(names(p["evidence"]))
-                if p["outcome"] not in ("unknown","blocked"):
-                    need("trust" in p["evidence"])
+                need(names(q["pre"]["evidence"]))
             changes = c.setdefault("changes", [])
             need(q["change"] not in changes)
             changes.append(q["change"])

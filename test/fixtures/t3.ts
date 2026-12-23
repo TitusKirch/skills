@@ -20,6 +20,8 @@ export interface Thread {
   threadId: string;
   parentThreadId: string | null;
   relationshipToParent: string | null;
+  createdBy: string;
+  creationSource: string;
   projectId: string;
   activeRunId: string | null;
   latestRunId?: string | null;
@@ -104,6 +106,8 @@ exit 9
         threadId: id,
         parentThreadId: null,
         relationshipToParent: null,
+        createdBy: 'user',
+        creationSource: 'web',
         projectId: 'project-a',
         activeRunId: `run:thread:${id}:ordinal:1`,
         status: 'running',
@@ -129,6 +133,8 @@ exit 9
         threadId: id,
         parentThreadId: parent,
         relationshipToParent: 'subagent',
+        createdBy: 'agent',
+        creationSource: 'mcp',
         activeRunId: `run:${id}:ordinal:1`,
         status: 'running',
         providerInstanceId: target.providerInstanceId,
@@ -173,6 +179,24 @@ export const authorization = {
   current: true,
   until: null as number | null
 };
+export const signIn = {
+  login: 'chatgpt',
+  account: 'digest-a',
+  overrides: [] as string[],
+  overage: 'unseen'
+};
+export type Approval = typeof approval;
+/** What the operator agreed to for one paid route. */
+export const approval = {
+  id: 'approval-a',
+  provider: 'codex',
+  instance: 'codex',
+  account: signIn.account,
+  billing: 'api',
+  uses: ['implement', 'review'],
+  limit: 'none' as string | { starts: number },
+  message: 'message-7'
+};
 export const issue = 'github:org/project#825';
 
 /** One coordinating clone with a coordinator thread and the installed guard. */
@@ -198,6 +222,8 @@ export function harness(provider = worker) {
     git(cwd, 'commit', '-q', '-m', 'seed');
   };
   seed(clone);
+  // The folder T3 Code starts the client in. A worktree shares the clone and nothing else.
+  git(clone, 'worktree', 'add', '-q', '--detach', launch);
   let guard = join(provider, 'templates/worker-guard.py');
   if (provider === worker) {
     // The real resolver has its own tests. This one answers from `resolved`.
@@ -257,10 +283,10 @@ export function harness(provider = worker) {
     capability: true,
     effortSupported: true,
     billing: 'subscription',
-    billingVerified: true,
+    signIn,
+    paid: null as Approval | null,
     checkout: clone,
     launch,
-    trust: [clone, launch],
     skill: 'implement-issue',
     // Text built in a shell ends with a line break.
     prompt: 'Work issue 825.\n',
@@ -270,6 +296,7 @@ export function harness(provider = worker) {
   const claude = {
     driver: 'claudeAgent',
     instance: 'claudeAgent',
+    signIn: { ...signIn, login: 'claude.ai' },
     model: 'claude-opus-5-6',
     catalog: ['claude-opus-5-6', 'claude-sonnet-5-6']
   };
@@ -326,4 +353,28 @@ export function harness(provider = worker) {
     t3,
     [Symbol.dispose]: () => scratch.remove()
   };
+}
+
+type Harness = ReturnType<typeof harness>;
+export const item = (n: number) => ({ issue: `github:org/project#${n}` });
+export const api = {
+  ...signIn,
+  login: 'api_key',
+  overrides: ['OPENAI_API_KEY']
+};
+export const paid = { billing: 'api', signIn: api, paid: approval };
+export const dry = (h: Harness, change = {}, thread = 'main', vars = {}) =>
+  h.call(thread, ['preflight', '--dry-run'], h.selection(change), vars);
+
+/** A worker that may start its own, accepted and ready to do so. */
+export function parent(h: Harness, change = {}) {
+  const w = h.begin({
+    ...item(900),
+    attempt: 'parent',
+    nested: true,
+    ...change
+  });
+  h.ok(h.accept(w.id, w.child));
+  const vars = { TITUSKIRCH_ASSIGNMENT: w.id };
+  return { ...w, dry: (change = {}) => dry(h, change, w.child, vars), vars };
 }

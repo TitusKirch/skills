@@ -100,10 +100,8 @@ Disable the integration's PR automation, or widen `statuses` only with a positiv
 
 [`accepted`](#terminal-done) means the review passed; the work still sits on `pr.base`. So Linear has two states for the tail:
 
-| Key               | Written when                                     | Written by                                                                               |
-| :---------------- | :----------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `states.accepted` | the review accepts — the `accepted` step         | the **review loop**, with `labels.accepted`, in the same `save_issue` call               |
-| `states.done`     | the change reaches the repo's **default branch** | Linear's integration where `pr.base` **is** the default branch, else the `release` skill |
+- `states.accepted`: the **review loop** writes it when the review accepts, with `labels.accepted` in the same `save_issue` call.
+- `states.done`: written when the change reaches the repo's **default branch**, by Linear's integration where `pr.base` **is** that branch, else by the `release` skill.
 
 - **`states.accepted` is not a terminal column.** Name it for what it is (`Accepted`, `Ready for release`) and list it in `statuses`.
 - **`states.done` is written by neither loop.** A repo that promotes by hand has no writer for it: leave it unmapped.
@@ -1012,10 +1010,8 @@ Use [integration discovery](#integration-discovery) for `resolving-merge-conflic
 
 **Relations are read under both strategies**, from the tracker's own fields and never from issue text:
 
-| `work.branch`   | An unlanded prerequisite means                                  |
-| :-------------- | :-------------------------------------------------------------- |
-| `branch:<name>` | **work it first** — the branch accumulates                      |
-| `worktree`      | **defer the dependent** except for a verified native stack edge |
+- `branch:<name>`: **work an unlanded prerequisite first**, since the branch accumulates.
+- `worktree`: **defer the dependent** except for a verified native stack edge.
 
 ### Native stack layers
 
@@ -1067,14 +1063,11 @@ leaves applicable evidence standing. Check actual prerequisite landing separatel
 
 An edge **A → B** is satisfied when A's work is on B's base or passes the verified GitHub worktree exception. Tracker state alone cannot establish either:
 
-| A's state                                                                                                                    | Satisfied?                     |
-| :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
-| its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
-| `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
-| **its own bound work pushed earlier this run and present on `origin/<name>`**                                                | **`branch:<name>` only**       |
-| a published predecessor verified under [Native stack layers](#native-stack-layers)                                           | **GitHub `worktree` only**     |
-| **closed** with neither of the above                                                                                         | **no**                         |
-| anything else                                                                                                                | **no**                         |
+- **Yes** under either strategy: its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority.
+- **Yes** under `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`**.
+- **`branch:<name>` only**: its own bound work was pushed earlier this run and is present on `origin/<name>`.
+- **GitHub `worktree` only**: a published predecessor verified under [Native stack layers](#native-stack-layers).
+- **No**: **closed** with none of the above, or anything else.
 
 Use [artifact binding](#binding-the-pushed-artifact). On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 

@@ -348,7 +348,7 @@ normalize_plan() {
   ($1=="skill" && $2~/-issue-queue$/) ||
   ($1=="file" && ($3~/\/worker-guard\.py$/ ||
     ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
-    marker = $3~/\.py$/ ? "# worker-preflight: task-v3" : "<!-- worker-preflight: task-v3 -->"
+    marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
     # Units moved it to COORDINATION.md.
     moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
     current=0

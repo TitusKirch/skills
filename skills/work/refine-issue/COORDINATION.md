@@ -1,6 +1,6 @@
 # refine-issue — Coordination
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 
 For consensus runs and for passes that start or are started by another worker. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need.
 
@@ -16,7 +16,7 @@ The direct pass or queued worker 1 owns the issue lock, claim, steps 3 and 4, wr
 
 For every delegation bind and recheck **Optional** `implement-issue` with `--optional implement-issue`. Follow **Launching a worker** in its COORDINATION for singles, pairs, nested work, recovery, retries and resumes. Missing support holds that work. In-session work needs no worker.
 
-1. Run the guard's `preflight --dry-run` for each member before locks, charges, claims and starts. Re-read the original operator delegation, through the parent when nested, for the task, issue and refinement. Children cannot grant or widen it. Verify billing each time. Included use within scope needs no prompt even across providers. API or unknown billing needs exact approval. Check restrictions privately across enclosing runs and attempts.
+1. Run the guard's `preflight --dry-run` for each member before locks, charges, claims and starts. Re-read the original operator delegation, through the parent when nested, for the task, issue and refinement. Children cannot grant or widen it. Verify the sign-in each time and ask only as **Launching a worker** says. Check restrictions privately across enclosing runs and attempts.
 2. Hold the affected assignment on failure. Report the check and remedy. Ask once for equivalent gaps only when attended. Explain client, model and effort. Reserve both members atomically before either starts. Start each with a fresh attempt ID, keeping `$run` for the drain. Give the coordinating worker `nested: true`, and each member a `phase`.
 3. Pass explicit `TITUSKIRCH_SKILLS_UNATTENDED` (0 or 1), checkout, revision, role, phase, issue, verified destination, explicit target and authorized scope. Keep independent first turns blind. Pass previous results and the sorted set from draft onward.
 4. Retain the same pair through the rounds. Each further phase is a follow-up turn with `follows`, its own assignment and receipt. Send it only once the previous phase is settled. It uses the existing reservation and counts against the round limits. Require both valid results. On uncertainty follow the launch hold, retaining locks, claims, slots and charges. On proved failure or invalid result stop, reconcile, save eligible proposals, return the claim when safe and report `error` with phase and cause. Never count silence or an input wait as finished.

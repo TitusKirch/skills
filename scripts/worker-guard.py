@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# worker-preflight: task-v3
+# worker-preflight: task-v4
 # workspace-visit: 1
 """Clone restrictions and one-time worker assignments. Never grants permission."""
 import datetime as dt
@@ -21,6 +21,10 @@ FILE = "rules.json"
 DRIVERS = {"codex": ("codex", "reasoningEffort"), "claudeAgent": ("claude", "effort")}
 ROLES = {"implement": "implementation", "review": "review", "design": "design"}
 PROJECT = ("state", "binding", "tool")
+FREE = ("subscription", "local")
+SIGN_IN = {"claude": ("claude.ai", "Claude"), "codex": ("chatgpt", "ChatGPT")}
+UNSEEN = ("%s uses your %s sign-in. I cannot see whether paid credits are enabled there. If they are, work beyond "
+          "the included limit can cost money. Turn them off or set a limit in the account to rule that out.")
 
 
 def midnight(now):
@@ -169,7 +173,7 @@ def check_recipe(path):
     with open(path, "rb") as src:
         prefixes = (b"<!-- worker-preflight:", b"# worker-preflight:")
         marker = next((s for s in src if s.startswith(prefixes)), b"")
-        if marker.rstrip(b"\r\n") != b"<!-- worker-preflight: task-v3 -->":
+        if marker.rstrip(b"\r\n") != b"<!-- worker-preflight: task-v4 -->":
             sys.exit("Hold: incompatible worker recipe.")
 
 
@@ -250,6 +254,62 @@ def settled_place(a):
     contained(cwd, a["scratch"])
 
 
+def billed(p, provider, own):
+    """The route this start takes. An approval may also only be carried for nested workers."""
+    s, paid, route = p["signIn"], p["paid"], p["billing"]
+    require(set(s) == {"login", "account", "overrides", "overage"} and token(s["login"]) and token(s["account"]) and
+            isinstance(s["overrides"], list) and s["overage"] in ("on", "unseen"))
+    if route in FREE:
+        require(not s["overrides"] and s["login"] == (route if route == "local" else SIGN_IN[provider][0]),
+                "this is no plain subscription sign-in. Treat it as api or unknown")
+        route = "overage" if s["overage"] == "on" else route
+    require(route in (*FREE, "overage", "api", "unknown"))
+    if paid is not None:
+        limit = paid["limit"]
+        require(set(paid) == {"id", "provider", "instance", "account", "billing", "uses", "limit", "message"} and
+                all(token(paid[k]) for k in set(paid) - {"uses", "limit"}) and covers(paid["uses"], paid["uses"][0]) and
+                (limit in ("provider", "none") or
+                 set(limit) == {"starts"} and type(limit["starts"]) is int and limit["starts"] > 0))
+    require(own is None or paid in (None, own["paid"]), "a worker cannot add or change an approval")
+    require(route in FREE or paid and covers(paid["uses"], p["use"]) and
+            [paid[k] for k in ("provider", "instance", "account", "billing")] ==
+            [provider, p["instance"], s["account"], route],
+            "this route can cost money. The operator must approve this account, use and limit once for the run")
+    return route
+
+
+def confirmed(p):
+    """Whether a confirmed workspace run names this very start right now."""
+    if not re.fullmatch("[0-9a-f]{24}", p["task"]):
+        return False
+    try:
+        r = load(os.open(os.path.join(state(), "tituskirch-skills/workspaces"), os.O_DIRECTORY | os.O_NOFOLLOW),
+                 p["task"] + ".json")
+    except FileNotFoundError:
+        return False
+    e = r["intent"]
+    return r["v"] == 3 and not r.get("ended") and e is not None and time.time() < min(r["until"], e["deadline"]) and (
+        [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
+        [p["attempt"], p["use"], p["checkout"], os.getenv("T3CODE_THREAD_ID")])
+
+
+def set_up(p, common, me, own):
+    """The operator's own act that opened this clone to the run."""
+    setup = p.get("setup")
+    if setup is not None and setup == dict(run=p["task"], clone=common, message=setup["message"]) and token(
+            setup["message"]):
+        return True
+    home = None
+    if own:
+        home = own["common"]
+    elif me["createdBy"] == "user" and me["creationSource"] in ("web", "mobile"):
+        try:
+            home = common_dir(p["launch"])
+        except subprocess.CalledProcessError:
+            pass
+    return home == common or confirmed(p)
+
+
 def preflight(common):
     # Private proof from coordinator.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
@@ -270,11 +330,6 @@ def preflight(common):
     instance, model, effort = p["instance"], p["model"], p["effort"]
     require(token(instance) and token(effort) and all(p[k] is True for k in ("capability", "effortSupported")))
     require(covers(p["catalog"], model), "T3 Code does not offer this model")
-    billing = p["billing"]
-    require((billing in ("subscription", "local") and p["billingVerified"] is True) or
-            (billing in ("api", "unknown") and
-             p["paidConsent"] == dict(provider=provider, instance=instance, use=use, billing=billing)),
-            "billing needs proof or explicit consent")
     if use == "review":
         require(p["fresh"] is True and p["readOnly"] is True and p["independent"] is True)
         require(p["reviewed"] is None or re.fullmatch("[0-9a-f]{40,64}", p["reviewed"]))
@@ -284,7 +339,6 @@ def preflight(common):
     cwd, launch = p["checkout"], p["launch"]
     for path in (cwd, launch):
         require(os.path.isabs(path) and os.path.realpath(path) == path and os.path.isdir(path))
-        require(covers(p["trust"], path), "the client does not trust the checkout or launch directory")
     scratch = p.get("scratch")
     if scratch is None:
         require(common_dir(cwd) == common, "the checkout belongs to another clone")
@@ -293,10 +347,16 @@ def preflight(common):
     me = thread(os.getenv("T3CODE_THREAD_ID"))
     signal = os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "0")
     require(signal in ("0", "1"))
+    own = None
     if me["relationshipToParent"] == "subagent":
         require("TITUSKIRCH_SKILLS_UNATTENDED" in os.environ, "attendance is unset")
         own = live(os.getenv("TITUSKIRCH_ASSIGNMENT", ""))
         require(own["nested"], "this worker may not start others")
+    require(provider != "codex" or me["runtimeMode"] != "approval-required",
+            "Codex waits for approvals in this permission mode. Start the run in another one")
+    billing = billed(p, provider, own)
+    require(set_up(p, common, me, own), "T3 Code does not show that the operator set this clone up for the run. "
+            "Ask once for the run and pass the answer as setup")
     project = p.get("project")
     require(not project or private or p.get("projectMode") == "ordinary")
     project_check(cwd, project, p.get("projectMode", "external"))
@@ -310,6 +370,7 @@ def preflight(common):
         issue=issue, run=run, task=task, attempt=attempt, use=use, until=a["until"],
         catalog=p["catalog"], parent=me["threadId"], mode=me["runtimeMode"], launch=launch,
         common=common, cwd=cwd, scratch=scratch, place=place(cwd, None if scratch else common), private=private, project=project,
+        root=own["root"] if own else task, billing=billing, paid=p["paid"],
         projectMode=p.get("projectMode", "external"), unattended=signal, nested=p.get("nested") is True,
         # Someone else may hold a shared tree and change it during the review.
         tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
@@ -322,10 +383,14 @@ def contained(cwd, scratch):
         require(all(os.lstat(d).st_uid == os.geteuid() for d in (cwd, scratch)))
 
 
-def vault():
+def state():
     base = os.getenv("XDG_STATE_HOME") or os.path.join(os.environ["HOME"], ".local/state")
     require(os.path.isabs(base))
-    path = os.path.join(base, STORE)
+    return base
+
+
+def vault():
+    path = os.path.join(state(), STORE)
     os.makedirs(path, 0o700, exist_ok=True)
     folder = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     s = os.fstat(folder)
@@ -370,8 +435,16 @@ def assign(plan, dry):
         same = ("common", "issue", "instance", "model", "effort", "mode", "parent", "cwd")
         require(before["accepted"] and before["settled"] and not before["revoked"] and
                 all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
+    paid = plan["paid"]
+    if paid:
+        same = [a for a in records(folder) if a.get("paid") and a["paid"]["id"] == paid["id"]]
+        require(all(a["paid"] == paid and a["root"] == plan["root"] for a in same),
+                "this approval belongs to another run or was changed")
+        require(plan["billing"] in FREE or isinstance(paid["limit"], str) or
+                sum(a["billing"] not in FREE for a in same) < paid["limit"]["starts"], "all approved starts are used")
     if dry:
-        return {"restricted": False}
+        return {"restricted": False, **({"disclose": UNSEEN % (plan["provider"].title(), SIGN_IN[plan["provider"]][1])}
+                                        if plan["billing"] == "subscription" else {})}
     a = dict(plan, id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
              settled=None, gaveUp=None, result=None, thread=before and before["receipt"]["thread"])
     save(folder, a, key + ".json")
@@ -514,8 +587,8 @@ def assignment(cmd, args):
     require(not rest)
     if cmd == "enter":
         return enter(live(key))
-    if cmd == "input":
-        return live(key)["input"]
+    if cmd in ("input", "paid"):
+        return live(key)[cmd]
     if cmd == "result":
         live(key)
         value = json.load(sys.stdin, object_pairs_hook=distinct)
@@ -530,7 +603,7 @@ def assignment(cmd, args):
 
 def main():
     os.umask(0o077)
-    if sys.argv[1] in ("accept", "enter", "input", "result", "receipt", "tree", "settle", "revoke-assignment"):
+    if sys.argv[1] in ("accept", "enter", "input", "paid", "result", "receipt", "tree", "settle", "revoke-assignment"):
         done = assignment(sys.argv[1], sys.argv[2:])
         return done is None or print(json.dumps(done))
     common = common_dir(".")

@@ -50,7 +50,7 @@ test('design-brand needs a matching local recipe even without implement-issue', 
     const actual = readFileSync(path, 'utf8');
     for (const previous of [
       actual.replace(/^.*worker-preflight: task-v[0-9]+.*\n/m, ''),
-      actual.replace('task-v3', 'task-v2')
+      actual.replace('task-v4', 'task-v3')
     ]) {
       assert.notEqual(actual, previous);
       writeFileSync(path, previous);
@@ -304,7 +304,7 @@ for (const variant of ['standalone', 'shared'] as const) {
     for (const root of [workspace, supervisor]) {
       const path = join(root, 'REFERENCE.md');
       const body = readFileSync(path, 'utf8');
-      writeFileSync(path, body.replace('task-v3', 'task-v2'));
+      writeFileSync(path, body.replace('task-v4', 'task-v3'));
       assert.match(
         preflight(workspace, ...scopes).stderr,
         /incompatible worker guard/
@@ -359,7 +359,7 @@ for (const variant of ['standalone', 'shared'] as const) {
       const current = readFileSync(guard, 'utf8');
 
       // An intact old pair has no missing files or previous checksums to trip.
-      const legacy = current.replace(/^# worker-preflight: task-v3\n/m, '');
+      const legacy = current.replace(/^# worker-preflight: task-v4\n/m, '');
       writeFileSync(guard, legacy);
       const old = preflight(consumer, ...args);
       assert.equal(old.status, 1, old.stderr);
@@ -378,7 +378,7 @@ for (const variant of ['standalone', 'shared'] as const) {
         assert.ok(ready.stdout.includes('\t' + realpathSync(guide) + '\t'));
         writeFileSync(
           guide,
-          live.replace(/^<!-- worker-preflight: task-v3 -->\n/m, '')
+          live.replace(/^<!-- worker-preflight: task-v4 -->\n/m, '')
         );
         const stale = preflight(consumer);
         assert.equal(stale.status, 1);
@@ -387,7 +387,7 @@ for (const variant of ['standalone', 'shared'] as const) {
         // The release before the split kept the marked recipe in REFERENCE.md.
         const reference = join(consumer, 'REFERENCE.md');
         const body = readFileSync(reference, 'utf8');
-        writeFileSync(reference, '<!-- worker-preflight: task-v3 -->\n' + body);
+        writeFileSync(reference, '<!-- worker-preflight: task-v4 -->\n' + body);
         const unsplit = preflight(consumer);
         assert.equal(unsplit.status, 1);
         assert.match(unsplit.stderr, /incompatible worker guard/);

@@ -1,6 +1,6 @@
 # design-brand — Reference
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 
 ## Config
 
@@ -49,7 +49,7 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 Apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION at every hop. It owns the guard, so hold the pair without it or on any missing proof.
 
-- Before admission and each start recheck the original delegation for this run and design through the parent. Check restrictions, expiry, revocation and actual billing for both. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap or hold unattended and report the remedy.
+- Before admission and each start recheck the original delegation for this run and design through the parent. Check restrictions, expiry, revocation and sign-in for both. Ask or hold only as **Launching a worker** says and report the remedy.
 - Explain client, model and effort. Give the coordinator's scratch directory as `checkout` and `scratch`, `design` as `use` and the round as `phase`. No substitutes or permission overrides.
 - Start both, then end the turn. Read each with `worker-result`. Each round is a follow-up turn on the same worker with `follows`, sent once the previous one is settled. Report thread links and failures. On doubt keep attempts for reconciliation and never retry. Missing, blocked or malformed results stop before writing. Keep the pair throughout.
 

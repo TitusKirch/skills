@@ -7,6 +7,8 @@ date: '2026-12-23'
 
 # ADR-0073 — Delegate work through T3 Code
 
+> **Partly superseded by** [ADR-0074](/adr/0074-accept-t3-setup-and-subscription-sign-ins). Setup in T3 Code and the sign-in replace the separate trust and billing proof.
+
 Partly supersedes [ADR-0065](/adr/0065-separate-project-decisions-from-worker-selection), [ADR-0068](/adr/0068-confirm-one-sequential-workspace-run) and [ADR-0069](/adr/0069-recover-locks-after-a-witnessed-worker-exit).
 
 ## Context
