@@ -1023,7 +1023,16 @@ describe('a pass runs in a worktree of its own', () => {
       return { ...done, branch, path };
     };
     const end = (branch: string, path: string) =>
-      sh(recipe('pass-end'), { branch, path, from: 'refs/remotes/origin/dev' });
+      sh(recipe('pass-tree') + recipe('pass-end'), {
+        branch,
+        path,
+        from: 'refs/remotes/origin/dev'
+      });
+    /** A hook of the repository, which every worktree of it runs. */
+    const hook = (name: string, body: string) =>
+      writeFileSync(join(dir, '.git/hooks', name), `#!/bin/sh\n${body}\n`, {
+        mode: 0o755
+      });
     /** What `git clone --single-branch -b main` leaves: every fetch brings `main` alone. */
     const narrow = () =>
       git(
@@ -1032,7 +1041,19 @@ describe('a pass runs in a worktree of its own', () => {
         'remote.origin.fetch',
         '+refs/heads/main:refs/remotes/origin/main'
       );
-    return { box, dir, origin, dev, land, sh, choose, start, end, narrow };
+    return {
+      box,
+      dir,
+      origin,
+      dev,
+      land,
+      sh,
+      choose,
+      start,
+      end,
+      hook,
+      narrow
+    };
   }
 
   /** Everything a user would notice in their checkout, byte for byte. */
@@ -1211,6 +1232,34 @@ describe('a pass runs in a worktree of its own', () => {
     assert.equal(git(c.dir, 'branch', '--list', second.branch), '');
   });
 
+  it('keeps a pass without a commit when Git status hides a file of it', () => {
+    const c = clone();
+    c.choose();
+    const { branch, path } = c.start();
+    const kept = (name: string) => {
+      const done = c.end(branch, path);
+      assert.notEqual(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /kept: maintain\/1 at /, name);
+      assert.equal(git(path, 'symbolic-ref', 'HEAD'), `refs/heads/${branch}`);
+    };
+    const readme = readFileSync(join(path, 'README.md'));
+    for (const flag of ['skip-worktree', 'assume-unchanged']) {
+      git(path, 'update-index', `--${flag}`, 'README.md');
+      writeFileSync(join(path, 'README.md'), 'mine\n');
+      kept(flag);
+      assert.equal(readFileSync(join(path, 'README.md'), 'utf8'), 'mine\n');
+      writeFileSync(join(path, 'README.md'), readme);
+      git(path, 'update-index', `--no-${flag}`, 'README.md');
+    }
+    mkdirSync(join(c.dir, '.git/info'), { recursive: true });
+    writeFileSync(join(c.dir, '.git/info/exclude'), 'notes.md\n');
+    writeFileSync(join(path, 'notes.md'), 'mine\n');
+    kept('a file only this clone ignores');
+    rmSync(join(path, 'notes.md'));
+    assert.equal(c.end(branch, path).status, 0);
+    assert.equal(existsSync(path), false);
+  });
+
   it('keeps branch and worktree together when Git refuses to remove either', () => {
     const c = clone();
     c.choose();
@@ -1252,7 +1301,14 @@ describe('a pass runs in a worktree of its own', () => {
           )
       );
     assert.ok(denied.length > 0);
-    for (const name of ['pass-base', 'pass-worktree', 'pass-end'])
+    for (const name of [
+      'pass-base',
+      'pass-worktree',
+      'pass-tree',
+      'major-try',
+      'major-end',
+      'pass-end'
+    ])
       for (const rule of denied) assert.doesNotMatch(recipe(name), rule);
   });
 
@@ -1444,6 +1500,9 @@ describe('a pass runs in a worktree of its own', () => {
     assert.match(missing.out, /dev is not in this clone/);
   });
 
+  const NEW = '{"vitest":"^3.2.0"}\n';
+  type Attempt = ReturnType<ReturnType<typeof major>['attempt']>;
+
   /** The maintenance worktree with files to break, and settings that hide or restyle changes. */
   function major() {
     const c = clone();
@@ -1474,20 +1533,40 @@ describe('a pass runs in a worktree of its own', () => {
     ])
       git(c.dir, 'config', key!, value!);
     const own = { path, branch, before };
+    const begin = (options = '') =>
+      c.sh(`${options}\n${recipe('pass-tree')}${recipe('major-try')}`, {
+        path,
+        branch
+      });
     /** One attempt in a worktree of its own, as the pass's steps make it. */
-    const attempt = () => {
-      const begun = c.sh(recipe('major-try'), { path, branch });
-      const [, root = '', hidden = ''] =
-        /attempt at (\S+) from \w+, hidden: (\d+)/.exec(begun.out) ?? [];
-      assert.ok(root, begun.out);
+    const attempt = (options = '') => {
+      const begun = begin(options);
+      const [, root = ''] = /attempt at (\S+) from \w+$/m.exec(begun.out) ?? [];
+      assert.ok(root && begun.status === 0, begun.out);
+      let gated = '';
+      const write = writer(root);
       return {
         root,
-        write: writer(root),
+        write,
+        /** The gate passes on the files as they are now. */
+        gate: () => {
+          const tree = c.sh(`${recipe('pass-tree')}files_tree "$try"`, {
+            try: root
+          });
+          assert.equal(tree.status, 0, tree.out);
+          gated = tree.said.trim();
+        },
+        /** The update, its green gate and its commit. */
+        bump() {
+          write('package.json', NEW);
+          this.gate();
+          return commit(root, 'package.json', NEW);
+        },
         end: (result: string, vars: Record<string, string> = {}) =>
-          c.sh(recipe('major-end'), {
+          c.sh(`${options}\n${recipe('pass-tree')}${recipe('major-end')}`, {
             ...own,
             try: root,
-            hidden,
+            gated,
             result,
             ...vars
           })
@@ -1505,7 +1584,7 @@ describe('a pass runs in a worktree of its own', () => {
             readFileSync(file).toString('base64')
           ])
       );
-    return { ...c, path, before, own, mine, attempt, bytes };
+    return { ...c, path, before, own, mine, begin, attempt, bytes };
   }
 
   it('leaves nothing of a failed major behind and keeps it as a patch', () => {
@@ -1548,46 +1627,96 @@ describe('a pass runs in a worktree of its own', () => {
     assert.match(git(again.root, 'ls-files', '-s', 'run.sh'), /^100755/);
   });
 
-  it('keeps ignored and hidden files of the pass through a failed major', () => {
+  it('keeps ignored files of the pass through a failed major', () => {
     const m = major();
-    m.mine('gone.txt', 'edited where status does not look\n');
     const files = m.bytes();
     const a = m.attempt();
     // Without its rule the older file would count as the attempt's own.
     a.write('.gitignore', 'local.env\n');
     a.write('new.log', 'x\n');
-    a.write('package.json', '{"vitest":"^3.2.0"}\n');
+    a.write('package.json', NEW);
     const done = a.end('red');
     assert.equal(done.status, 0, done.out);
     assert.deepEqual(m.bytes(), files);
+  });
+
+  it('puts an edit that Git status hides into the patch', () => {
+    const m = major();
+    const files = m.bytes();
+    // A hook hides the manifest before the attempt begins, so no later comparison of flags shows it.
+    m.hook('post-checkout', 'git update-index --assume-unchanged package.json');
+    for (const flag of ['--assume-unchanged', '--skip-worktree']) {
+      const a = m.attempt();
+      git(a.root, 'update-index', flag, 'package.json');
+      a.write('package.json', NEW);
+      a.write('pnpm-lock.yaml', 'new\n');
+      const done = a.end('red');
+      assert.equal(done.status, 0, done.out);
+      assert.match(done.out, /^held: patch /, flag);
+      const patch = readFileSync(`${a.root}.patch`, 'utf8');
+      assert.match(patch, /\+\{"vitest":"\^3\.2\.0"\}/, flag);
+      assert.equal(existsSync(a.root), false);
+      assert.deepEqual(m.bytes(), files, flag);
+    }
   });
 
   it('takes a green major over as its one commit', () => {
     const m = major();
     const files = m.bytes();
     const a = m.attempt();
-    const tip = commit(a.root, 'package.json', '{"vitest":"^3.2.0"}\n');
+    const tip = a.bump();
     a.write('local.env', 'KEY=2\n');
     const done = a.end('green');
     assert.equal(done.status, 0, done.out);
+    assert.match(done.out, new RegExp(`^took ${tip}$`, 'm'));
     assert.equal(git(m.path, 'rev-parse', 'refs/heads/maintain/1'), tip);
     assert.equal(existsSync(a.root), false);
     assert.deepEqual(m.bytes(), {
       ...files,
-      'package.json': Buffer.from('{"vitest":"^3.2.0"}\n').toString('base64')
+      'package.json': Buffer.from(NEW).toString('base64')
     });
   });
 
-  it('keeps an attempt whose patch could lack a part of it', () => {
+  it('works in a sparse checkout and under a shell that stops at errors', () => {
+    const m = major();
+    git(m.path, 'update-index', '--no-skip-worktree', 'gone.txt');
+    git(m.path, 'sparse-checkout', 'set', 'docs');
+    assert.equal(existsSync(join(m.path, 'dir')), false);
+    const a = m.attempt('set -eu');
+    assert.equal(existsSync(join(a.root, 'dir')), false);
+    const tip = a.bump();
+    const done = a.end('green');
+    assert.equal(done.status, 0, done.out);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
+    // Written where the checkout has no files, and still the attempt's own.
+    const outside = m.attempt('set -eu');
+    outside.write('dir/in.txt', 'changed\n');
+    assert.match(outside.end('red', { before: tip }).out, /^held: patch /m);
+    assert.match(readFileSync(`${outside.root}.patch`, 'utf8'), /^\+changed$/m);
+  });
+
+  it('keeps an attempt whose commit or patch could lack a part of it', () => {
     const nested = (root: string, commits: boolean) => {
       const path = join(root, 'vendored');
       git(root, 'init', '-q', path);
+      git(path, 'config', 'user.name', 'n');
+      git(path, 'config', 'user.email', 'n@example.invalid');
+      git(path, 'config', 'commit.gpgsign', 'false');
       writeFileSync(join(path, 'theirs.txt'), 'x\n');
       if (commits) commit(path, 'more.txt', 'x\n');
     };
-    type Attempt = ReturnType<ReturnType<typeof major>['attempt']>;
     const m = major();
     const files = m.bytes();
+    const kept = (a: Attempt, name: string, file: string, result = 'red') => {
+      const done = a.end(result);
+      assert.equal(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /attempt kept at/, name);
+      assert.ok(existsSync(join(a.root, file)), name);
+    };
+    const hidden = (a: Attempt) => {
+      a.write('.gitignore', 'local.env\n*.log\nhidden.js\n');
+      a.write('hidden.js', 'x\n');
+    };
     const cases: [string, (a: Attempt) => void, string][] = [
       ['a nested repository', (a) => nested(a.root, true), 'vendored/more.txt'],
       [
@@ -1595,52 +1724,84 @@ describe('a pass runs in a worktree of its own', () => {
         (a) => nested(a.root, false),
         'vendored/theirs.txt'
       ],
+      ['a new file the attempt ignores', hidden, 'hidden.js'],
       [
-        'a new file the attempt ignores',
+        'a new file only this clone ignores',
         (a) => {
-          a.write('.gitignore', 'local.env\nhidden.js\n');
-          a.write('hidden.js', 'x\n');
+          mkdirSync(join(m.dir, '.git/info'), { recursive: true });
+          writeFileSync(join(m.dir, '.git/info/exclude'), 'mine.js\n');
+          a.write('mine.js', 'x\n');
         },
-        'hidden.js'
-      ],
-      ...['--skip-worktree', '--assume-unchanged'].map(
-        (flag): [string, (a: Attempt) => void, string] => [
-          `an edit under ${flag}`,
-          (a) => {
-            git(a.root, 'update-index', flag, 'package.json');
-            a.write('package.json', '{"vitest":"^3.2.0"}\n');
-          },
-          'package.json'
-        ]
-      )
+        'mine.js'
+      ]
     ];
     for (const [name, change, file] of cases) {
       const a = m.attempt();
       change(a);
-      const done = a.end('red');
-      assert.equal(done.status, 0, `${name}: ${done.out}`);
-      assert.match(done.out, /held: attempt kept at/, name);
-      assert.ok(existsSync(join(a.root, file)), name);
+      kept(a, name, file);
       assert.deepEqual(m.bytes(), files, name);
     }
+    // The same for a takeover. The commit lands and the attempt stays.
+    const a = m.attempt();
+    hidden(a);
+    const tip = a.bump();
+    kept(a, 'a green attempt', 'hidden.js', 'green');
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
   });
 
-  it('stops instead of taking over anything but one clean commit', () => {
-    type Attempt = ReturnType<ReturnType<typeof major>['attempt']>;
+  it('keeps an attempt with files in a submodule', () => {
+    const m = major();
+    const link = git(m.dir, 'rev-parse', 'main');
+    git(m.path, 'update-index', '--add', '--cacheinfo', '160000', link, 'sub');
+    git(m.path, 'commit', '-q', '-m', 'a submodule');
+    mkdirSync(join(m.path, 'sub'), { recursive: true });
+    const before = git(m.path, 'rev-parse', 'HEAD');
+    const a = m.attempt();
+    a.write('package.json', NEW);
+    a.write('sub/theirs.txt', 'x\n');
+    const done = a.end('red', { before });
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, /attempt kept at/);
+    assert.ok(existsSync(join(a.root, 'sub/theirs.txt')));
+  });
+
+  it('stops instead of taking over anything but one commit of the gated tree', () => {
     const m = major();
     const files = m.bytes();
-    const bump = (a: Attempt) =>
-      commit(a.root, 'package.json', '{"vitest":"^3.2.0"}\n');
     const cases: [string, (a: Attempt) => void][] = [
-      ['no commit', () => {}],
-      ['two commits', (a) => [bump(a), commit(a.root, 'more.js', 'x\n')]],
-      ['a leftover file', (a) => [bump(a), a.write('left.js', 'x\n')]],
+      ['no commit', (a) => a.gate()],
+      ['two commits', (a) => [a.bump(), commit(a.root, 'more.js', 'x\n')]],
+      [
+        'two commits that end at the gated tree',
+        (a) => {
+          a.bump();
+          commit(a.root, 'package.json', '{}\n');
+          commit(a.root, 'package.json', NEW);
+        }
+      ],
+      ['a leftover file', (a) => [a.bump(), a.write('left.js', 'x\n')]],
       [
         'a leftover edit that is hidden',
         (a) => {
-          bump(a);
+          a.bump();
           git(a.root, 'update-index', '--skip-worktree', 'run.sh');
           a.write('run.sh', 'what the gate saw\n');
+        }
+      ],
+      [
+        'an edit between the gate and the commit',
+        (a) => {
+          a.write('package.json', NEW);
+          a.gate();
+          commit(a.root, 'package.json', '{"vitest":"^9.0.0"}\n');
+        }
+      ],
+      [
+        'an edit the commit left out because it is hidden',
+        (a) => {
+          git(a.root, 'update-index', '--assume-unchanged', 'run.sh');
+          a.write('run.sh', 'what the gate saw\n');
+          a.bump();
         }
       ],
       // The pass's own ignored file stands where the commit wants to write.
@@ -1649,7 +1810,18 @@ describe('a pass runs in a worktree of its own', () => {
         (a) => {
           a.write('old.log', 'new\n');
           git(a.root, 'add', '-f', 'old.log');
-          bump(a);
+          a.bump();
+        }
+      ],
+      // Last, since the hook stays.
+      [
+        'a hook that rewrites the commit',
+        (a) => {
+          m.hook(
+            'pre-commit',
+            'echo "{}" > package.json && git add package.json'
+          );
+          a.bump();
         }
       ]
     ];
@@ -1663,6 +1835,54 @@ describe('a pass runs in a worktree of its own', () => {
       assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before, name);
       assert.deepEqual(m.bytes(), files, name);
     }
+    assert.notEqual(m.attempt().end('green', { gated: '' }).status, 0);
+  });
+
+  for (const [name, body] of [
+    ['edits the pass', 'echo "{}" > package.json'],
+    [
+      'edits the pass and hides it',
+      'git update-index --skip-worktree package.json; echo "{}" > package.json'
+    ],
+    [
+      'adds a commit',
+      'echo "{}" > package.json && git commit -qam "chore: more"'
+    ],
+    ['leaves the branch', 'git switch -q --detach']
+  ] as const)
+    it(`stops after a takeover when a hook ${name}`, () => {
+      const m = major();
+      const a = m.attempt();
+      a.bump();
+      m.hook('post-merge', body);
+      const done = a.end('green');
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /stopped: .*attempt is at/);
+      assert.doesNotMatch(done.out, /took/);
+      assert.ok(existsSync(a.root));
+    });
+
+  it('stops where a hidden file of the pass differs from its last commit', () => {
+    const m = major();
+    const a = m.attempt();
+    a.write('package.json', NEW);
+    for (const flag of ['skip-worktree', 'assume-unchanged']) {
+      git(m.path, 'update-index', `--${flag}`, 'package.json');
+      m.mine('package.json', '{"vitest":"7"}\n');
+      const files = m.bytes();
+      for (const done of [a.end('red'), m.begin()]) {
+        assert.notEqual(done.status, 0, `${flag}: ${done.out}`);
+        assert.match(done.out, /stopped: /, flag);
+      }
+      assert.ok(existsSync(join(a.root, 'package.json')), flag);
+      assert.deepEqual(m.bytes(), files, flag);
+      m.mine('package.json', '{"vitest":"^2.0.5"}\n');
+      git(m.path, 'update-index', `--no-${flag}`, 'package.json');
+    }
+    m.hook('post-checkout', 'echo "{}" > package.json');
+    const begun = m.begin();
+    assert.notEqual(begun.status, 0, begun.out);
+    assert.match(begun.out, /starts with changes/);
   });
 
   it('stops when the pass itself changed during an attempt, and removes only attempts', () => {
@@ -1676,7 +1896,6 @@ describe('a pass runs in a worktree of its own', () => {
       { branch: '' },
       { before: '' },
       { result: '' },
-      { hidden: '' },
       { path: m.dir },
       { try: '' },
       { try: m.dir },
@@ -1686,7 +1905,7 @@ describe('a pass runs in a worktree of its own', () => {
     const stops = () => {
       const done = a.end('red');
       assert.notEqual(done.status, 0, done.out);
-      assert.match(done.out, /stopped: .* changed meanwhile/);
+      assert.match(done.out, /stopped: .* is not at \w+ without changes/);
       assert.ok(existsSync(join(a.root, 'package.json')));
     };
     m.mine('stray.js', 'x\n');
@@ -1712,7 +1931,7 @@ describe('a pass runs in a worktree of its own', () => {
       const done = a.end('red');
       chmodSync(join(a.root, 'dir'), 0o755);
       assert.equal(done.status, 0, done.out);
-      assert.match(done.out, /held: attempt kept at .*refused/);
+      assert.match(done.out, /^held: patch .*attempt kept at .*refused/m);
       assert.ok(existsSync(`${a.root}.patch`));
       assert.deepEqual(m.bytes(), files);
     }

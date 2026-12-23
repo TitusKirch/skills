@@ -2,7 +2,7 @@
 
 <!-- worker-preflight: task-v4 -->
 
-Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step needs in order to run, the preflight recipes, the outcome vocabulary, the report's shape, and the contracts for the config and the gate.
+Supporting detail for [`maintain-repo`](SKILL.md).
 
 ## Step catalogue
 
@@ -54,60 +54,90 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), sch
 
 Only a request that names major updates allows them, and only in `update-deps`. Exact pins, Node and Go majors keep that skill's own rules. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
 
-Each attempt gets a worktree of its own, so a failed one leaves nothing to undo in the pass's worktree.
+Each attempt gets its own worktree, so a failed one leaves nothing to undo. Trees made from the files decide, since Git status can hide an edit. Files that a `.gitignore` of the pass covers, such as installed packages, go with the attempt. Put `pass-tree` in front of every command that uses its functions.
 
 1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major, since a failure could not be assigned to one.
 2. Run `major-try`. Hand over one package, or the group that must move together because of a shared version or peer requirement. For this major `$try` stands in for `$path` in the skill, a worker and its check, the gate and the commit.
-3. Green → one commit in `$try`, then `major-end` with `result=green`.
+3. Note `gated=$(files_tree "$try")` right before the gate. Green → one commit in `$try`, then `major-end` with `result=green`.
 4. Red, unavailable or a failed command → `major-end` with `result=red`. Hold the major with the failed check and the printed patch or worktree, and go on with the next one. Never retry it or start a second worker.
 5. If a recipe fails, stop the pass.
 
 ```sh
+# pass-tree:begin
+# The tree that the files of worktree $1 make. A separate index has no flags that hide edits.
+files_tree() (
+  cd "${1:?}" && base=$(git write-tree) && GIT_INDEX_FILE=$(git rev-parse --absolute-git-dir)/files-index || exit 1
+  export GIT_INDEX_FILE
+  # First what lies outside a sparse checkout, then deletions, which skip what is only absent there.
+  git read-tree "$base" && git add --sparse --no-all -- :/ && git add -A -- :/ && made=$(git write-tree) || exit 1
+  # Git does not look into a submodule or nested repository.
+  git ls-files -s | grep '^160000 ' | cut -f2- | while IFS= read -r sub; do
+    [ -d "$sub" ] && [ -z "$(ls -A "$sub")" ] || exit 1
+  done && echo "$made"
+)
+# HEAD, index and files of worktree $1 are commit $2.
+holds() {
+  want=$(git -C "$1" rev-parse --verify "${2:?}^{tree}") && [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] &&
+    [ "$(git -C "$1" write-tree)" = "$want" ] && [ "$(files_tree "$1")" = "$want" ]
+}
+# A .gitignore of worktree $2 covers each file that the tree of $1 leaves out.
+covered() {
+  left=$(git -C "$1" ls-files -oi --exclude-standard) || return 1
+  rules=$(printf %s "$left" | git -C "$2" check-ignore -vn --stdin)
+  [ $? -le 1 ] && ! printf %s "$rules" | grep -Evq '^([^:/][^:]*/)?\.gitignore"?:[0-9]+:[^!]'
+}
+# pass-tree:end
+```
+
+```sh
 # major-try:begin
 # $path and $branch are this pass's own.
-before=$(git -C "${path:?}" rev-parse --verify "refs/heads/${branch:?}") && try=$(mktemp -d "$path.major.XXXXXX") &&
-  git -C "$path" worktree add -q --detach "$try" "$before" || exit 1
-# Files whose changes Git status does not show, as in a sparse checkout.
-hidden=$(git -C "$try" ls-files -v | grep -c '^[a-zS]')
-echo "attempt at $try from $before, hidden: $hidden"
+before=$(git -C "${path:?}" rev-parse --verify "refs/heads/${branch:?}") && holds "$path" "$before" ||
+  { echo "stopped: the files at $path are not the last commit of $branch" >&2; exit 1; }
+try=$(mktemp -d "$path.major.XXXXXX") && git -C "$path" worktree add -q --detach "$try" "$before" &&
+  holds "$try" "$before" || { echo "stopped: the attempt at $try starts with changes" >&2; exit 1; }
+echo "attempt at $try from $before"
 # major-try:end
 ```
 
 ```sh
 # major-end:begin
-# $try, $before and $hidden come from major-try.
+# $try and $before come from major-try.
 stop() { echo "stopped: $1. The attempt is at $try" >&2; exit 1; }
-kept() { echo "held: attempt kept at $try, $1"; exit; }
-state() { git -C "$1" status --porcelain --untracked-files=all --ignore-submodules=none; }
-seen() { [ "$(git -C "$try" ls-files -v | grep -c '^[a-zS]')" = "${hidden:?}" ]; }
+kept() { echo "$said, attempt kept at $try: $1"; exit; }
+own() { [ "$(git -C "$path" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] && holds "$path" "$1"; }
 case ${try:?} in "${path:?}".major.*) ;; *) stop 'not an attempt of this pass' ;; esac
-[ "$(git -C "$path" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] &&
-  [ "$(git -C "$path" rev-parse HEAD)" = "${before:?}" ] && left=$(state "$path") && [ -z "$left" ] ||
-  stop "$path changed meanwhile"
+own "${before:?}" || stop "$path is not at $before without changes"
+# Asked before a takeover changes the rules.
+if covered "$try" "$path"; then rest=; else rest='an ignored file is in no commit or patch'; fi
 if [ "${result:?}" = green ]; then
-  left=$(state "$try") && [ -z "$left" ] && seen &&
-    [ "$(git -C "$try" rev-parse 'HEAD^@')" = "$before" ] || stop 'it is not exactly one commit'
-  git -C "$path" merge -q --ff-only --no-overwrite-ignore "$(git -C "$try" rev-parse HEAD)" &&
-    git -C "$path" worktree remove "$try" || stop 'Git refused'
-  echo "took $(git -C "$path" rev-parse HEAD)"
-  exit
+  new=$(git -C "$try" rev-parse HEAD) && [ "$(git -C "$try" rev-parse "$new^@")" = "$before" ] &&
+    [ "$(git -C "$try" rev-parse "$new^{tree}")" = "${gated:?}" ] && holds "$try" "$new" ||
+    stop 'it is not exactly one commit of the tree the gate passed'
+  git -C "$path" merge -q --ff-only --no-overwrite-ignore "$new" && own "$new" ||
+    stop "$path did not end at $new without changes"
+  said="took $new"
+else
+  said=held
+  made=$(files_tree "$try") && git -C "$try" diff-tree --binary "$before" "$made" >"$try.patch" || kept 'no patch'
+  # The patch has to make the same tree again.
+  git -C "$try" read-tree "$before" &&
+    { [ ! -s "$try.patch" ] || git -C "$try" apply --cached --whitespace=nowarn "$try.patch"; } &&
+    [ "$(git -C "$try" write-tree)" = "$made" ] || kept 'the patch lacks a part'
+  said="held: patch $try.patch"
 fi
-git -C "$try" add -A -- :/ &&
-  git -C "$try" diff-index --cached --binary --ignore-submodules=none "$before" >"$try.patch" || kept 'no patch'
-seen && ! git -C "$try" diff-index --cached "$before" | grep -Eq '^:160000| 160000 |\.gitignore"?$' ||
-  kept 'the patch may lack a part'
-# Everything in here is the attempt's own.
+[ -z "$rest" ] || kept "$rest"
 git -C "$path" worktree remove --force "$try" || kept 'Git refused to remove it'
-echo "held: patch $try.patch"
+echo "$said"
 # major-end:end
 ```
 
 ## Product skills
 
-- Start with an operation the request already covers within selected work. Identify the product from repository evidence or the user's explicit naming. Check installed skill descriptions for a match, then verify the matching skill's supported operation, tool compatibility and scope before calling it. With no relevant operation or identified product, run ordinary upkeep without consultation or a gap report. Use installed capabilities without a fixed catalogue or version table.
+- Start with an operation the request already covers within selected work. Identify the product from repository evidence or the user's explicit naming. Match installed skill descriptions, then verify the skill's supported operation, tool compatibility and scope before calling it. With no relevant operation or product, run ordinary upkeep without consultation or a gap report.
 - Name the target. Maintaining the product and maintaining a project that uses it require separate authority. Ordinary dependencies and pins, including reusable workflow refs, stay with `update-deps`. Give an explicitly requested product migration to the product skill and exclude the same edits from other calls.
-- Pass the exact target, operation and narrowest limit from the request, the pass and the product skill. A check stays read-only. Only an explicit upgrade request permits upgrade work. Discovery, product naming, general upkeep and a due step grant no upgrade authority. The human answers every required confirmation. Apply both sets of unattended restrictions and hold work that exceeds them. Delegation grants no install, commit, scheduling or publishing authority.
-- Calls are optional. If the skill or tool is missing, compatibility is unverified, or the skill cannot honor a limit, skip or hold the operation and continue independent work. Leave the procedure to the product skill. Report what the check could not establish in the skill's words when available. Group each distinct gap once per run by product, with reason and affected scope, in the report only.
+- Pass the exact target, operation and narrowest limit from the request, the pass and the product skill. A check stays read-only. Only an explicit upgrade request permits upgrade work, never discovery, product naming, general upkeep or a due step. The human answers every required confirmation. Apply both sets of unattended restrictions and hold work that exceeds them. Delegation grants no install, commit, scheduling or publishing authority.
+- Calls are optional. If the skill or tool is missing, compatibility is unverified, or the skill cannot honor a limit, skip or hold the operation and continue independent work. Leave the procedure to the product skill. Report each distinct gap once per run by product, in the skill's words when available, with reason and affected scope.
 - Consult within authorized work, one step at a time, including eligible checks inside due steps. The existing schedule, schema and due-step selection govern the pass. An unfinished upgrade or failed gate stops later steps. Leave edits uncommitted and report the repository state, product changes already made and outstanding recovery. Reversal requires approval. Only the pass commits under its green-gate rule.
 
 ## Preflight
@@ -205,17 +235,15 @@ echo "$branch at $path from $start"
 
 ```sh
 # pass-end:begin
-# In the user's checkout. $from is the base ref, $branch and $path are this pass's own.
+# In the user's checkout, after pass-tree. $from is the base ref, $branch and $path are this pass's own.
 tip=$(git rev-parse --verify "refs/heads/$branch") || exit 1
 if git merge-base --is-ancestor "$tip" "$from"; then
-  left=$(git -C "$path" status --porcelain --untracked-files=normal) && [ -z "$left" ] ||
-    { echo "kept: $branch at $path, not clean" >&2; exit 1; }
   # Detached at its own tip, the worktree lets Git delete the branch without force. A later commit is refused.
-  git -C "$path" switch -q --detach "$tip" && git -C "$path" branch -q -d "$branch" &&
-    git worktree remove "$path" || {
+  git -C "$path" switch -q --detach "$tip" && holds "$path" "$tip" && covered "$path" "$path" &&
+    git -C "$path" branch -q -d "$branch" && git worktree remove "$path" || {
     git show-ref -q --verify "refs/heads/$branch" || git branch --no-track "$branch" "$tip"
     git -C "$path" switch -q "$branch"
-    echo "kept: $branch at $path, Git refused to remove it" >&2
+    echo "kept: $branch at $path, not clean or Git refused to remove it" >&2
     exit 1
   }
 fi
@@ -227,24 +255,22 @@ fi
 One word per step, the same in the plan and in the report:
 
 - **ran — changed**: the skill wrote something, the gate passed, the step is committed
-- **ran — nothing to do**: the skill found nothing to change, and said so
+- **ran — nothing to do**: the skill found nothing to change
 - **reported**: read-only alert report with coverage and gaps
 - **held**: the whole step waits for a human or a limit. Held parts of a step that ran are listed under **Needs you**
 - **declined**: the human said no to a confirmation the request asked for
-- **skipped — not installed**: the skill is not available in this session
 - **skipped — nothing to reconcile**: the step's signal is missing; see the catalogue for what the report names
-- **skipped — switched off**: the skill reported itself disabled for this repo by the config
 - **skipped — worker unavailable**: the planned [worker](#steps-as-workers) cannot start. Hold that step and report the remedy
-- **skipped — not asked for**: the request narrowed the pass
+- **skipped — not installed**, **skipped — switched off** by the config or **skipped — not asked for**
 - **stopped**: the pass ended here: a red gate, an unfinishable state, a commit that did not come out as one, or no skill to commit the step with
-- **stopped — gate unavailable**: the gate could not be run as required — no runner, a missing input, another toolchain. Not red and not green; nothing was committed
+- **stopped — gate unavailable**: no runner, a missing input or another toolchain. Neither red nor green, and nothing was committed
 - **held — other target**: a bot request into another branch, left untouched
 
-**"Could not run" is never folded into "nothing to do".** A skill that could not reach the forge, read a registry or find its tool reports that itself; the pass repeats it under what it could not establish, in the skill's words.
+**"Could not run" is never folded into "nothing to do".** The pass repeats in the skill's words what it could not reach, read or find.
 
 ## Schedule
 
-Opt-in, per step, and only for the three scheduled modes — **status**, **due only** and **a forced step**. The ordinary pass neither reads nor writes any of it. [`templates/schedule.sh`](templates/schedule.sh) is the whole mechanism.
+Opt-in, per step, and only for the three scheduled modes — **status**, **due only** and **a forced step**. The ordinary pass neither reads nor writes any of it. [`templates/schedule.sh`](templates/schedule.sh) does the work.
 
 ```sh
 # $skill is this skill's own directory. Run from inside the repo; --base defaults to the resolved base.
@@ -254,15 +280,15 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> --base "$base" --commi
 ```
 
 - **`0`**: **due**, at least one scheduled step; the last line names them (`due: update-deps write-docs`). For `record`: recorded
-- **`10`**: **nothing to act on** — nothing due, no schedule configured, or the skill is switched off; it says which
+- **`10`**: **nothing to act on** — nothing due, no schedule configured, or the skill is switched off
 - **`11`**: **unknown** — no base, the base not in this clone, a corrupt log, no `jq`, a schedule of another shape. For `record`: not recorded
-- **`2`**: a call it cannot serve — a bad verb, an unknown step or outcome
+- **`2`**: a bad verb, step or outcome
 
-**A caller starts an agent on `0` only, and reads only `10` as nothing to act on.** Every other exit, a crash included, is unknown — reported, never folded into either. `check`, `status` and `steps` write nothing: no log, no directory, no ref.
+**A caller starts an agent on `0` only, and reads only `10` as nothing to act on.** Report every other exit, a crash included, as unknown. `check`, `status` and `steps` write nothing.
 
 ### The steps and what makes them due
 
-Only committed HEAD sets the schedule. `check` and `status` stay offline on purpose. After the [preflight](#preflight) of a due-only run repeat `check --base "$base"`, since the live base or its new commits can change the verdict. That one selects the steps. The base defaults to resolved `pr.base`, `dev` included. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the last fetched `origin/<base>`, or the local base without a remote copy, using paths from the repository root. Steps without paths use only the interval.
+Only committed HEAD sets the schedule. `check` and `status` stay offline on purpose. After the [preflight](#preflight) of a due-only run repeat `check --base "$base"`, since the live base or its new commits can change the verdict. That one selects the steps. The base defaults to resolved `pr.base`, `dev` included. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the last fetched `origin/<base>`, or the local base without a remote copy, using paths from the repository root.
 
 - `triage-security`: none — interval only
 - `merge-deps`: none — interval only
@@ -363,24 +389,7 @@ Use one drain run and a fresh attempt ID per worker. Start and read it as **Star
 | `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
 | `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
 
-`held` lists all work left for a human, `[]` for none. Use `failed: null` or supply the command, exit status and last safe output lines. For an identified bot request include the number and full head SHA. Never include alert payloads or diagnostics.
-
-```json
-{
-  "assignment": "<assignment ID>",
-  "step": "merge-deps",
-  "outcome": "failed",
-  "failed": {
-    "command": "pnpm verify",
-    "exit": 1,
-    "request": 412,
-    "head": "<full SHA>",
-    "output": "2 tests failed: …"
-  },
-  "reason": "#412 verifies red on its own head; held, nothing of it merged",
-  "held": []
-}
-```
+`held` lists all work left for a human, `[]` for none. Use `failed: null` or supply the command, exit status and last safe output lines, such as `{"command": "pnpm verify", "exit": 1, "output": "2 tests failed: …"}`. For an identified bot request add its number as `request` and the full `head` SHA. Never include alert payloads or diagnostics.
 
 **The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's thread for the operator.
 
@@ -433,27 +442,15 @@ H1 update-deps  package.json, pnpm-lock.yaml
 
 - **Every held item appears once, under Needs you**, with an id, its paths, its effect and the request that would perform it. For a failed major add the failed check and the patch. Ask nothing about it during the run and store nothing.
 
-- **A step's own report is not repeated in full** — one line per step, plus what it could not establish and its gap report. The detail was already shown when the step ran.
+- **One line per step**, plus what it could not establish and its gap report. Its own report was already shown when it ran.
 - **The headings are in the run's language**; outcomes keep their words in every language, so two reports can be compared.
-- **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran. After a red gate that followed a merge it says instead **what is on the forge**: which requests landed on which branch, and that the base there is red — a merge is not a change waiting in the tree.
+- **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran. After a red gate that followed a merge it says instead **what is on the forge**: which requests landed on which branch, and that the base there is red.
 
 ## Config
 
 Read [resolved settings](#reading-the-config) at the checkout's HEAD to choose the base and at the worktree's HEAD for everything else. `maintainRepo: false` in either stops the pass. So does another `pr.base` in the base commit, also when the request names the base. Use the base for the log scope, `verify` and `verifyRefs` for the [gate](#running-the-repos-checks) and `language` for plans and reports. Each step reads its own settings.
 
-`maintainRepo: false` disables the skill. With no settings the ordinary pass remains available. Only [scheduled modes](#schedule) use the local run log. For example, to schedule two steps:
-
-```json
-{
-  "maintainRepo": {
-    "schedule": {
-      "triage-security": true,
-      "merge-deps": false,
-      "update-deps": true
-    }
-  }
-}
-```
+With no settings the ordinary pass remains available.
 
 <skills-config>
 

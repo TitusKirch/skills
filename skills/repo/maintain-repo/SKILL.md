@@ -199,6 +199,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-- **Open it at preflight** for the recipes that choose the base and create the worktree, and for what each step needs in order to run: [REFERENCE.md](REFERENCE.md).
-- **Open it before the first gate run** — the check-command contract says which command is the gate, what "none declared" means, and where it may run.
-- **Open it at the report** for the outcome vocabulary and the report's shape.
+- **Open [REFERENCE.md](REFERENCE.md) at preflight** for the recipes and what each step needs, **before the first gate run** for the command that is the gate and where it may run, and **at the report** for the outcome words and the shape.
