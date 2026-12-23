@@ -199,7 +199,7 @@ class Inventory:
                 continue
             elif path in POLICY:
                 status = "unresolved"
-                reason = "Herdr only" if path == "launcher" else "retired; check invocation"
+                reason = "T3 Code only" if path == "launcher" else "retired; check invocation"
             elif path in INTEGRATIONS:
                 new, fixed = INTEGRATIONS[path]
                 enabled = value is not None and value is not False

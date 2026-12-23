@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -126,6 +127,12 @@ def scan(data):
     return dict(provider=pin, candidates=candidates, excluded=excluded)
 
 
+def place(t3):
+    need(isinstance(t3, dict) and set(t3) == {"environment", "project"} and all(map(word, t3.values())),
+         "name the T3 environment and project")
+    return t3
+
+
 def count(n):
     return type(n) is int and n >= 0
 
@@ -174,7 +181,7 @@ def coordinator(path):
 def preview(q, stored):
     inventory = scan(q["source"])
     choices, gaps = [], {}
-    need(word(q["core"]) and count(q["until"]) and q["until"] > now)
+    need(place(q["t3"]) and count(q["until"]) and q["until"] > now)
     pending = {c["path"]: c for c in inventory["candidates"]}
     for item in q["choices"]:
         need(set(item) <= {"path","selection","actions","pre","merges","clients","delivery",
@@ -209,7 +216,7 @@ def preview(q, stored):
         else:
             new.append(c["path"])
     changes = dict(new=new, moved=moved, missing=missing)
-    plan = dict(v=1, root=root, core=q["core"], until=q["until"], choices=choices, **inventory,
+    plan = dict(v=2, root=root, t3=q["t3"], until=q["until"], choices=choices, **inventory,
                 previous=prior, changes=changes, last=last, gaps=gaps)
     if "rehearsal" in q:
         a = q["rehearsal"]
@@ -276,7 +283,7 @@ def current(r):
 def entry(r, q):
     current(r)
     e = r["intent"]
-    need(q["supervisor"] == e["supervisor"] and not e.get("observeOnly") and not e.get("stop"))
+    need(q["supervisor"] == e["supervisor"] and not e.get("stop"))
     if e["kind"] == "rehearsal":
         need("rehearsal" not in r and coordinator(e["path"]) == e["identity"])
         deadline = min(r["until"], e["deadline"])
@@ -314,11 +321,10 @@ def rehearse(r, q):
         return r["rehearsal"]
     a = r["snapshot"]["rehearsal"]
     need(q["trust"] is True and coordinator(a["path"]) == a["identity"])
-    need(re.fullmatch("t[a-z0-9]+", q["launcher"]))
+    need(word(q["launcher"]))
     sid = secrets.token_hex(12)
-    r["intent"] = dict(a, repo=None, workspace=r["run"], core=r["core"], launcher=q["launcher"],
-                       task=secrets.token_hex(12), supervisor=sid, name="w" + sid, kind="rehearsal",
-                       turn="describe", actions=["describe"], clients=[a["client"]], merges=[],
+    r["intent"] = dict(a, repo=None, workspace=r["run"], t3=r["t3"], launcher=q["launcher"],
+                       task=secrets.token_hex(12), supervisor=sid, kind="rehearsal", turn="describe", actions=["describe"], clients=[a["client"]], merges=[],
                        started=now, deadline=min(r["until"], now + a["seconds"]),
                        limits=dict(starts=1, seconds=a["seconds"]), used=dict(starts=0, seconds=0))
     return r["intent"]
@@ -398,7 +404,7 @@ def begin(r, q):
         need(q["client"] in c["clients"], "client outside confirmation")
     if not covered(q["client"]):
         return park("no confirmed billing coverage")
-    need(re.fullmatch("t[a-z0-9]+", q["launcher"]))
+    need(word(q["launcher"]))
     used = p["used"]
     limits = {k: min(p["limits"][k], before["limits"][k]) for k in ("starts", "seconds")}
     start = c.setdefault("started", now)
@@ -409,9 +415,9 @@ def begin(r, q):
         return park("time or start allowance", "limit")
     c.update(deadline=deadline, pre=dict(p, limits=limits))
     sid = secrets.token_hex(12)
-    ticket = dict(repo=p["repo"], core=r["core"], constraints=c.get("constraints", []),
+    ticket = dict(repo=p["repo"], t3=r["t3"], constraints=c.get("constraints", []),
                   workspace=r["run"], task=c["task"], path=c["path"],
-                  supervisor=sid, name="w" + sid, kind="supervisor", launcher=q["launcher"],
+                  supervisor=sid, kind="supervisor", launcher=q["launcher"],
                   turn=p["next"], trackerDenied=bool(denied),
                   binding=p["binding"], destination=p["destination"], due=p.get("due"), deadline=deadline,
                   used=used, limits=limits, started=now, actions=c["actions"], client=q["client"],
@@ -425,25 +431,43 @@ def begin(r, q):
     return ticket
 
 
-def terminal(r, q, first):
-    t, e = q["terminal"], r["intent"]
-    a, ms = t["address"], t["created_ms"]
-    persistent = e["kind"] == "supervisor"
-    receipt = dict(address=a, created_ms=ms, name=e["name"], core=r["core"], run=e["supervisor"],
-                   issue=e["task"], launcher=e["launcher"], persistent=persistent)
-    need(re.fullmatch("t[a-z0-9]+", a) and count(ms) and ms >= 1000 * e["started"] and
-         a != e["launcher"] and t["cwd"] == e["path"] and t["name"] == e["name"] and
-         t["labels"]["run"] == e["supervisor"] and t["labels"]["issue"] == e["task"] and
-         t["die_with_parent"] is (not persistent) and t["state"] in ("live", "finished"))
-    if t["parent"] != e["launcher"]:
-        need(t["parent"] is None and persistent and q.get("launcherEnded") is True)
-        e["observeOnly"] = True
+def assigned(e, receipt):
+    """The guard's own record decides which start this receipt belongs to."""
+    need(re.fullmatch("[0-9a-f]{24}", receipt["assignment"]))
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    path = base / "tituskirch-worker-guard" / (receipt["assignment"] + ".json")
+    s = path.lstat()
+    need(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid() and s.st_mode & 0o777 == 0o600)
+    a = json.loads(path.read_text())
+    need(a["id"] == receipt["assignment"] and a["receipt"] == {k: receipt[k] for k in ("task", "run", "thread")} and
+         [a[k] for k in ("task", "run", "issue", "attempt", "use", "cwd", "parent")] ==
+         [e[k] for k in ("workspace", "task", "task", "supervisor", "kind", "path", "launcher")],
+         "the receipt belongs to another start")
+    return a
+
+
+def worker(r, q, first):
+    """Match the T3 thread and task with the guard's receipt."""
+    t, e, got = q["thread"], r["intent"], q["receipt"] if first else r["receipt"]
+    receipt = {k: got[k] for k in ("assignment", "task", "run", "thread")}
+    need(all(map(word, receipt.values())) and t["threadId"] == receipt["thread"] != e["launcher"] and
+         t["parentThreadId"] == e["launcher"] and t["relationshipToParent"] == "subagent" and
+         t["projectId"] == r["t3"]["project"])
     if first:
-        need(q["receipt"] == receipt and r.get("receipt", receipt) == receipt)
+        need(r.get("receipt", receipt) == receipt)
+        assigned(e, receipt)
         r["receipt"] = receipt
         return receipt
-    need(receipt == r["receipt"] and q["supervisor"] == e["supervisor"] and
-         t["state"] == "finished" and count(t["finished_ms"]) and t["finished_ms"] >= ms)
+    s = q["status"]
+    need(q["supervisor"] == e["supervisor"] and t["activeRunId"] is None and
+         s["taskId"] == receipt["task"] and s["childThreadId"] == receipt["thread"] and
+         s["workState"] == "result_available" and s["hasPendingChildRuns"] is False)
+    a, p = assigned(e, receipt), q["result"]
+    # A missing result may settle any end. A reported one needs a completed, accepted run.
+    need(p is None or (a["accepted"] and not a["revoked"] and p.pop("assignment") == receipt["assignment"] and
+                       s["status"] == s["latestTerminalStatus"] == "completed" and
+                       s["latestTerminalRunId"] == t["latestRunId"]),
+         "the result contradicts its run or assignment. Settle it with result null")
 
 
 def settled(q):
@@ -483,7 +507,7 @@ def absent(r, q):
 
 def settle(r, q):
     e = r["intent"]
-    terminal(r, q, False)
+    worker(r, q, False)
     settled(q)
     # The checked supervisor validates its wire format. Cross-check identity and charges here.
     p = q["result"]
@@ -633,6 +657,7 @@ def execute(cmd, q):
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     home = base / "tituskirch-skills/workspaces"
     need(home.is_absolute() and home.resolve() == home)
+    old = "this run began with the Herdr version. Finish it with the previous skill set first"
     if cmd in ("preview", "confirm"):
         if "rehearsal" in q:
             need(not home.is_relative_to(q["rehearsal"]["path"]))
@@ -665,12 +690,13 @@ def execute(cmd, q):
         if os.path.lexists(active):
             held = read(active)
             key = held["run"]
+            need(read(home / (key + ".json"))["v"] == 2, old)
             age = max(0, now - held["since"])
             raise ValueError(f"owner {key}, age {age}s. After reconciliation use workspace.py unlock in original workspace")
         run = secrets.token_hex(12)
         queue = [{**c, "task": secrets.token_hex(12)} for c in plan["choices"]
                  if c["selection"] == "include"]
-        r = dict(v=1, root=root, core=q["core"], until=q["until"], run=run,
+        r = dict(v=2, root=root, t3=q["t3"], until=q["until"], run=run,
                  grant=stamp(q["authority"]), provider=plan["provider"], queue=queue, intent=None,
                  snapshot=plan, history=[])
         save(home / (run + ".json"), r)
@@ -681,8 +707,9 @@ def execute(cmd, q):
     need(re.fullmatch("[0-9a-f]{24}", q["run"]))
     path = home / (q["run"] + ".json")
     r = read(path)
-    need(r["v"] == 1 and r["root"] == root and r["run"] == q["run"] and
-         r["core"] == q["core"] and r["grant"] == stamp(q["authority"]), "run changed")
+    need(r["v"] == 2, old)
+    need(r["root"] == root and r["run"] == q["run"] and
+         r["t3"] == q["t3"] and r["grant"] == stamp(q["authority"]), "run changed")
     if cmd == "report":
         return r.get("final") or report(r)
     owner = read(active)
@@ -712,10 +739,10 @@ def execute(cmd, q):
         need(q["reason"] in ("cancelled", "revoked"))
         output = r.setdefault("ended", q["reason"])
     elif cmd == "stop":
-        t, e = q["terminal"], r["intent"]
-        need(e["supervisor"] == q["supervisor"] and r["receipt"] == terminal(r, dict(q, receipt=r["receipt"]), True))
-        need(t["state"] == "live" and not e.get("stop"))
-        output = e["stop"] = dict(address=t["address"], observeUntil=now + 300)
+        e = r["intent"]
+        need(e["supervisor"] == q["supervisor"] and r["receipt"] == worker(r, dict(q, receipt=r["receipt"]), True))
+        need(q["thread"]["activeRunId"] and not e.get("stop"))
+        output = e["stop"] = dict(task=r["receipt"]["task"], observeUntil=now + 300)
     elif cmd == "landed":
         output = landed(r, q)
     elif cmd == "absent":
@@ -738,7 +765,7 @@ def execute(cmd, q):
     elif cmd == "rehearse":
         output = rehearse(r, q)
     elif cmd == "receipt":
-        output = terminal(r, q, True)
+        output = worker(r, q, True)
     else:
         need(cmd == "settle")
         output = settle(r, q)

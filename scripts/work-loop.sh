@@ -1,5 +1,5 @@
 #!/bin/sh
-# skill-capability: work-loop 3
+# skill-capability: work-loop 4
 case $0 in
   templates/*|*/templates/*)
     helper_dir=${0%/*}
@@ -21,7 +21,7 @@ esac
 #   landing <preview | submit | reconcile | proof>
 #   admit
 #   task help
-#   worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#   worker-result <assignment>        evidence on stdin: {"task": task_status, "rows": [t3_thread_list rows]}
 #   usage-start <run> <implement|review> <issue>
 #   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
 #   usage-records
@@ -530,91 +530,16 @@ hint_input() {
   [ -n "$text" ] || usage
 }
 
-# hc supplies rendered terminal text. Only assistant turns can start a result; fenced
-# examples elsewhere and the client input box cannot. Keep the last heading even if empty.
-rendered_unit_result() {
-  awk '
-    function closes_object(line,    i, c) {
-      if (quoted) sub(/^[ \t]+/, "", line)
-      for (i = 1; i <= length(line); i++) {
-        c = substr(line, i, 1)
-        if (escaped) escaped = 0
-        else if (quoted && c == "\\") escaped = 1
-        else if (c == "\"") quoted = !quoted
-        else if (!quoted && c == "{") depth++
-        else if (!quoted && c == "}" && --depth == 0) return 1
-      }
-      return 0
-    }
-    {
-      sub(/\r$/, "")
-      if ($0 ~ /^[ ]*(›|❯)( |$)/) {
-        if ($0 !~ /^[ ]*(›|❯)[ ]*$/) {
-          prompt = 1
-          if (!composer) seen = 0
-        }
-        assistant = 0; capture = ""; fence = ""
-        next
-      }
-      if ($0 ~ /^[ ]*───/) { assistant = 0; capture = ""; fence = ""; composer = 1; next }
-      if ($0 ~ /^(•|⏺|●)( |$)/) {
-        sub(/^(•|⏺|●) ?/, "")
-        if (prompt) { seen = 0; prompt = 0 }
-        assistant = 1; capture = ""; fence = ""; composer = 0
-      }
-      if (!assistant) next
-      marker = ""; info = ""
-      if (match($0, /^ {0,3}(```+|~~~+)/)) {
-        marker = substr($0, RSTART, RLENGTH)
-        sub(/^ +/, "", marker)
-        info = substr($0, RLENGTH + 1)
-        gsub(/^[ \t]+|[ \t]+$/, "", info)
-      }
-      if (fence != "") {
-        if (index(marker, fence) == 1 && info == "") {
-          if (capture == "fenced") complete = 1
-          fence = ""; capture = ""
-        } else if (capture == "fenced") candidate = candidate $0 "\n"
-        next
-      }
-      if (marker != "") {
-        fence = marker
-        capture = capture == "heading" && (info == "json" || info == "") ? "fenced" : ""
-        next
-      }
-      if ($0 ~ /^ {0,3}(#{1,6} +)?Unit result *$/) {
-        seen = 1; candidate = ""; complete = 0; capture = "heading"
-        next
-      }
-      if (capture == "heading" && $0 ~ /^[ ]*$/) next
-      if (capture == "heading" && $0 ~ /^[ ]*\{/) {
-        depth = quoted = escaped = 0
-        capture = "bare"
-      }
-      if (capture == "bare") {
-        candidate = candidate $0 "\n"
-        if (closes_object($0)) { complete = 1; capture = "" }
-      } else capture = ""
-    }
-    END {
-      if (!seen) exit 3
-      if (!complete) exit 4
-      printf "%s", candidate
-    }
-  '
-}
-
 report_worker() {
-  printf '%s\n' "${3-null}" | jq -c --argjson wait "$waited" --arg state "$1" --arg reason "${2-}" \
-    --argjson observation "${observation:-null}" '
-      . as $result | {state: $state, wait: $wait}
-      + (if $reason == "" then {} else {reason: $reason} end)
-      + (if $observation == null then {} else {observation: $observation} end)
-      + (if $result == null then {} else {result: $result} end)'
+  printf '%s\n' "${3-null}" | jq -c --slurpfile a "$record" --arg state "$1" --arg reason "${2-}" --arg run "$worker_turn" '
+    . as $result | {state: $state, task: $a[0].receipt.task, run: $run}
+    + (if $reason == "" then {} else {reason: $reason} end)
+    + (if $result == null then {} else {result: $result} end)'
 }
 
 unit_result_problem() {
-  jq -er --arg issue "$issue" --arg station "$station" '
+  jq -er --slurpfile a "$record" '
+    $a[0].issue as $issue | $a[0].use as $station |
     def keys_present($keys):
       type == "object" and (. as $object | all($keys[]; . as $key | $object | has($key)));
     def word: type == "string" and length > 0;
@@ -673,6 +598,7 @@ unit_result_problem() {
       and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
       and (.usageEvent == null or (
         .station != "refine" and (.usageEvent | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"))))
+      and (.assignment == null or (.assignment | word))
       and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
       and (.pendingWrite == null or (
         .station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
@@ -680,80 +606,6 @@ unit_result_problem() {
       and station_fields) then ""
     else "invalid-result" end
   '
-}
-
-read_worker_screen() {
-  screen=$(hc read --json --lines "$1" "$address") || return "$?"
-  printf '%s\n' "$screen" | jq -sec '
-    if length == 1 and (.[0].text | type) == "string" and (.[0].complete | type) == "boolean"
-    then .[0] else error("invalid hc read response") end'
-}
-
-worker_drain_deadline() {
-  deadline=
-  tree_lock=
-  [ "$station" != implement ] || tree_lock=tree
-  for name in "$station" $tree_lock; do
-    code=0
-    owner=$(sh "$(dirname "$0")/worklock.sh" judge "$name") || code=$?
-    case $code in 0 | 10 | 11) ;; *) return "$code" ;; esac
-    if [ "$(printf '%s\n' "$owner" | sed -n 's/^run=//p')" != "$drain_run" ]; then
-      [ "$name" != tree ] || continue
-      echo "worker-result: $name drain lock is not held by $drain_run" >&2
-      return 1
-    fi
-    refreshed=$(printf '%s\n' "$owner" | sed -n 's/^refreshed=//p')
-    stale=$(printf '%s\n' "$owner" | sed -n 's/^window=//p')
-    case $refreshed in '' | *[!0-9]*) return 1 ;; esac
-    case $stale in '' | *[!0-9]*) return 1 ;; esac
-    due=$(jq -nr --arg refreshed "$refreshed" --arg stale "$stale" '
-      ($refreshed | tonumber) + ($stale | tonumber) | [., 9007199254740991] | min') || return 1
-    if [ -z "$deadline" ] || [ "$due" -lt "$deadline" ]; then deadline=$due; fi
-  done
-}
-
-observe_working_worker() {
-  history=$(read_worker_screen 2000) || return "$?"
-  if printf '%s\n' "$history" | jq -e '.how == "history"' >/dev/null; then
-    terminal=$(hc get --json "$address") || return "$?"
-    rows=$(printf '%s\n' "$terminal" | jq -ser --arg address "$address" '
-      if length == 1 and (.[0] | .address == $address and
-        (.rows | type == "number" and . > 0 and floor == .))
-      then .[0].rows else error("invalid hc terminal size") end') || return 1
-    # Keep committed rows still in the viewport. Only the viewport has live UI to strip.
-    output=$(printf '%s\n' "$history" | jq -c --argjson rows "$rows" '
-      .text | split("\n") as $lines
-      | $lines[:- $rows] + ($lines[-$rows:]
-        | (map(test("^ *[›❯]([ \u00a0]|$)")) | rindex(true)) as $prompt
-        | .[:($prompt // length)]
-        | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[*✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
-        | (map(test("[^ \t\r]")) | rindex(true)) as $last
-        | .[:(($last // -1) + 1)])') || return 1
-    source=history
-  else
-    screen=$(read_worker_screen 0) || return "$?"
-    output=$(printf '%s\n' "$screen" | jq -c .text) || return 1
-    source=screen
-  fi
-  lock_status=0
-  lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
-  case $lock_status in 0 | 10 | 11) ;; *) return "$lock_status" ;; esac
-  window=${WORKLOCK_STALE_AFTER:-14400}
-  case $window in *[!0-9]*) window=14400 ;; esac
-  now=$(date +%s) || return "$?"
-  stamp=$(printf '%s\n' "$lock" | sed -n '/^run=/p; /^refreshed=/p')
-  digest=$(
-    printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp" "$source" "$output" |
-      git hash-object --stdin
-  ) || return "$?"
-  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" \
-    --argjson checkAt "${check_at:-null}" --argjson window "$window" --argjson lock "$lock_status" '
-    {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
-                        then $previous.since else $now end)}
-    # An early maintenance return must leave the scheduled progress check in place.
-    | if $checkAt != null and $now < $checkAt then .checkAt = $checkAt else . end
-    | if $lock == 10 then . else .silentAt = ([.since + $window, 9007199254740991] | min) end') || return 1
-  silent_at=$(printf '%s\n' "$observation" | jq -r '.silentAt // empty') || return 1
 }
 
 usage_store() {
@@ -884,7 +736,11 @@ find_native_usage() (
   cutoff=$(mktemp) || return 1
   trap 'rm -f -- "$cutoff"' EXIT
   TZ=UTC0 touch -t "$started" "$cutoff" || return 1
-  candidates=$(find "$3" -type f -name '*.jsonl' -newer "$cutoff" 2>/dev/null) || return 1
+  # Codex moves the log of a finished T3 worker out of sessions.
+  archive=
+  case $1:${3%/} in codex:*/sessions) archive=${3%/}/../archived_sessions ;; esac
+  [ -d "$archive" ] || archive=
+  candidates=$(find "$3" ${archive:+"$archive"} -type f -name '*.jsonl' -newer "$cutoff" 2>/dev/null) || return 1
   {
     while IFS= read -r candidate; do
       [ -n "$candidate" ] || continue
@@ -892,7 +748,7 @@ find_native_usage() (
     done << CANDIDATES
 $candidates
 CANDIDATES
-  } | jq -sec 'unique | if length == 1 then first else empty end'
+  } | jq -sec 'if length == 1 then first else empty end'
 )
 
 verb=${1-}
@@ -2074,127 +1930,107 @@ sys.exit(status)
 PY
   ;;
 worker-result)
-  mode='' drain_run=''
-  case ${1-} in
-    --drain | --solo | --observe) [ -n "${2-}" ] || usage; mode=$1 drain_run=$2; shift 2 ;;
+  [ "$#" -eq 1 ] || usage
+  printf '%s\n' "$1" | grep -Eqx '[0-9a-f]{24}' || usage
+  # The record can hold private input. Programs read it from the file and never as an argument.
+  record=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-worker-guard/$1.json
+  jq -e --arg id "$1" '.id == $id and .receipt != null' "$record" >/dev/null ||
+    { echo 'worker-result: this launch has no receipt' >&2; exit 1; }
+  station=$(jq -r .use "$record")
+  child=$(jq -r .receipt.thread "$record")
+  evidence=$(jq -sce 'select(length == 1) | .[0] | objects') || usage
+  shown=$(t3 thread show "$child" --json --messages 200) || exit 1
+  # Only a lock this worker still refreshes counts as its activity.
+  refreshed=0
+  lock_ref=$(jq -r '.ref // empty' "$record")
+  case $station:$lock_ref in implement:?* | review:?* | refine:?*)
+    lock_status=0
+    lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
+    case $lock_status in 0 | 10 | 11) ;; *) exit "$lock_status" ;; esac
+    if [ "$(printf '%s\n' "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
+      refreshed=$(printf '%s\n' "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
+    fi ;;
   esac
-  [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
-  address=$1 station=$2 issue=$3 lock_ref=$4
-  case $address in t[0-9a-z]*) case $address in *[!0-9a-z]*) usage ;; esac ;; *) usage ;; esac
-  case $station in implement | review | refine) ;; *) usage ;; esac
-  [ -n "$issue" ] && [ -n "$lock_ref" ] || usage
-  previous=$(printf '%s\n' "${5-null}" | jq -sc '
-    def time: type == "number" and . >= 0 and floor == .;
-    def deadline: . == null or (time and . <= 9007199254740991);
-    if length == 1 and (.[0] | . == null or (type == "object" and
-      (if .hash == null then .since == null and .checkAt != null
-       else (.hash | type == "string") and (.since | time) end)
-      and (.checkAt | deadline) and (.silentAt | deadline)))
-    then .[0] else error("invalid previous observation") end
-  ') || exit 2
-  timeout=15
-  check_at=
-  if [ -n "$drain_run" ]; then
-    worker_drain_deadline || exit "$?"
-    started=$(date +%s) || exit "$?"
-    check_at=$(printf '%s\n' "$previous" | jq -r '.checkAt // empty') || exit 1
-    check_at=${check_at:-$((started + 15))}
-    left=$((deadline - started - 1))
-    until_check=$((check_at - started))
-    if [ "$until_check" -lt "$left" ]; then left=$until_check; fi
-    if [ "$mode" = --solo ]; then
-      silent_at=$(printf '%s\n' "$previous" | jq -r '.silentAt // empty') || exit 1
-      if [ -n "$silent_at" ] && [ "$((silent_at - started))" -lt "$left" ]; then
-        left=$((silent_at - started))
-      fi
-    fi
-    if [ "$mode" = --observe ]; then timeout=0
-    elif [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
+  window=${WORKLOCK_STALE_AFTER:-14400}
+  case $window in *[!0-9]*) window=14400 ;; esac
+  # The first matching rule wins. Missing evidence never counts as finished.
+  seen=$(printf '%s\n' "$evidence" "$shown" | jq -sce --slurpfile record "$record" \
+    --argjson lock "${refreshed:-0}" --argjson window "$window" '
+    def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
+    # Top-level fenced blocks with their info string. An unclosed one ends the message.
+    def blocks: reduce split("\n")[] as $line ({open: null, all: [], after: ""};
+      if .open == null then
+        ($line | capture("^ {0,3}(?<fence>`{3,}|~{3,})(?<info>.*)$") // null) as $f
+        | if $f == null or ($f.fence[:1] == "`" and ($f.info | contains("`"))) then .after += $line
+          else .open = $f.fence | .after = "" | .all += [{info: ($f.info | gsub("[ \t]"; "")), lines: []}] end
+      elif .open as $open | $line | test("^ {0,3}" + $open + $open[:1] + "*[ \t]*$") then .open = null
+      else .all[-1].lines += [$line] end);
+    select(length == 2) | $record[0] as $a | .[0] as $e | .[1] as $shown
+    | select($shown.thread.threadId == $a.receipt.thread)
+    | ($e.task // {} | if . == {} or (.taskId == $a.receipt.task and .childThreadId == $a.receipt.thread)
+        then . else error("evidence belongs to another task") end) as $task
+    | ($e.rows // []) as $rows
+    | (first($rows[] | select(.threadId == $a.receipt.thread)) // null) as $row
+    | ([$a.receipt.thread] | until(. as $known
+        | ($rows | all(.parentThreadId as $p | .threadId as $t | ($known | index($p)) == null or ($known | index($t)) != null));
+        . as $known | . + [$rows[] | select(.parentThreadId as $p | $known | index($p)) | .threadId] | unique)) as $family
+    | [$rows[] | select(.threadId as $t | $family | index($t))] as $rows
+    | ["running", "starting", "queued", "preparing", "waiting"] as $open
+    | ($shown.thread.activeRunId != null or ([$shown.thread, $row] | any(.status as $s | $open | index($s) != null))
+        or any($rows[]; .pendingBackgroundTasks != [] or (.status as $s | $s == null or ($open | index($s)) != null))) as $live
+    | [$task.status, $task.latestTerminalStatus, $row.status, $shown.thread.status] as $ends
+    | {run: ($task.latestTerminalRunId // $a.receipt.run)}
+      + if $task.hasPendingQuestion == true or $task.pendingApproval != null
+          or $row.waitingForInput == true or ($shown.thread.pendingRequestCount // 0) > 0
+        then {state: "indeterminate", reason: "waiting-for-input"}
+        elif any($ends[]; . == "failed" or . == "interrupted" or . == "cancelled")
+        then {state: "indeterminate", reason: first($ends[] | select(. == "failed" or . == "interrupted" or . == "cancelled"))}
+        elif $task == {} and $row != null and ($live | not)
+        then {state: "unread"}
+        elif $task.workState != "result_available" and $row != null
+          and ([$shown.thread, $rows[]] | map(.updatedAt | at) + [$lock] | max) + $window <= now
+        then {state: "indeterminate", reason: "silent"}
+        elif $task.workState != "result_available" or any($ends[]; . != "completed")
+          or $task.hasPendingChildRuns != false or $task.hasPendingQuestion != false
+          or ($task | has("pendingApproval") | not) or $row == null
+          or ($shown.thread | has("activeRunId") | not)
+          or $shown.thread.latestRunId != $task.latestTerminalRunId or $row.latestRunId != $task.latestTerminalRunId
+          or $live or any($rows[]; .waitingForInput != false)
+        then {state: "working"}
+        else (last($shown.messages[] | select(.role == "assistant" and .runId == $task.latestTerminalRunId) | .text) // ""
+            | gsub("\r"; "") | blocks) as $found
+          | {state: "result"} + if $found.all == [] or ($found.after | test("[^ \t]"))
+              or ($found.all[-1].info | . != "" and . != "json") then {reason: "missing-result"}
+            elif $found.open != null then {reason: "malformed-result"}
+            else {text: ($found.all[-1].lines | join("\n"))} end end') ||
+    { echo 'worker-result: unreadable or foreign evidence' >&2; exit 1; }
+  worker_turn=$(printf '%s\n' "$seen" | jq -r .run)
+  state=$(printf '%s\n' "$seen" | jq -r 'if .reason then "indeterminate" else .state end')
+  if [ "$state" != result ]; then
+    report_worker "$state" "$(printf '%s\n' "$seen" | jq -r '.reason // empty')"
+    exit
   fi
-  for poll in 1 2; do
-    observation=
-    waited=$(hc wait --json --timeout "$timeout" "$address") || exit "$?"
-    waited=$(printf '%s\n' "$waited" | jq -sec --arg address "$address" '
-      if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
-        and (.ended | type) == "boolean" and (.turn | type) == "number"
-        and (.reason != "exit" or .ended))
-      then .[0] | if .reason == "exit" then . else {terminal, ended, reason, status, turn} end
-      else error("invalid hc wait response") end') || exit 1
-    reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
-    status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
-    case $reason:$status in
-      message:*)
-        observation=$previous
-        if [ "$mode" = --drain ]; then
-          observation=$(printf '%s\n' "$previous" | jq -c 'del(.checkAt) | if . == {} then null else . end') || exit 1
-        fi
-        report_worker working; exit ;;
-      exit:* | status:done) break ;;
-      *:blocked) report_worker indeterminate waiting-for-input; exit ;;
-      *:error) report_worker indeterminate worker-error; exit ;;
-      status:idle) if printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then break; fi ;;
-      timeout:* | not_started:* | status:working) ;;
-      *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
-    esac
-    if [ "$mode" = --drain ]; then
-      # Refresh the drain without moving the batch's progress check or rotating its workers.
-      if [ "$reason" = timeout ] && [ "$timeout" -lt "$until_check" ]; then
-        observation=$(printf '%s\n' "$previous" | jq -c --argjson at "$check_at" '. + {checkAt: $at}') || exit 1
-        report_worker working; exit
-      fi
-      check_at=
-    fi
-    observe_working_worker || exit "$?"
-    if [ -n "$silent_at" ] && [ "$now" -ge "$silent_at" ]; then
-      report_worker indeterminate silent; exit
-    fi
-    # Keep the next progress check on the 15-second cadence, or give control back.
-    check_at=$((now + 15))
-    if [ "$mode:$poll:$reason:$status:$timeout" != --solo:1:timeout:working:15 ] ||
-      [ "$check_at" -ge "$deadline" ] ||
-      { [ -n "$silent_at" ] && [ "$check_at" -gt "$silent_at" ]; }
-    then
-      report_worker working; exit
-    fi
-    previous=$observation
-  done
-  screen=$(read_worker_screen 2000) || exit "$?"
-  # The shortcuts footer identifies a dividerless Codex composer.
-  transcript=$(printf '%s\n' "$screen" | jq -r '
-    .text | split("\n")
-    | if (map(select(test("[^ \t\r]"))) | last // "" | test("^ *(← for agents · )?\\? for shortcuts([[:space:]]|$)"))
-      then (map(test("^ *›( |$)")) | rindex(true)) as $composer
-        | if $composer == null then . else .[:$composer] end
-      else . end
-    | join("\n")') || exit 1
-  if raw=$(printf '%s\n' "$transcript" | rendered_unit_result); then
-    # Actual JSON newlines in strings are escaped. A physical line break inside a quoted
-    # token is terminal wrapping, with the continuation indented by the renderer.
-    parsed=$(printf '%s\n' "$raw" | jq -Rsc '
-      . as $raw | try fromjson catch (
-        $raw | gsub("(?s)(?<token>\"(?:[^\"\\\\]|\\\\.)*\")"; .token | gsub("\n[ \t]*"; ""))
-        | fromjson
-      )
-    ' 2>/dev/null) ||
-      { report_worker indeterminate malformed-result; exit; }
-    problem=$(printf '%s\n' "$parsed" | unit_result_problem) || exit 1
-    if [ -n "$problem" ]; then
-      report_worker indeterminate "$problem"
-    else
-      report_worker result '' "$parsed"
-    fi
-  else
-    case $? in
-      3) problem=missing-result ;;
-      4) problem=malformed-result ;;
-      *) exit 1 ;;
-    esac
-    # A short history can still contain the whole result.
-    if ! printf '%s\n' "$screen" | jq -e .complete >/dev/null; then
-      problem=incomplete-read
-    fi
-    report_worker indeterminate "$problem"
+  # The last block of that message is the result. It must name this assignment.
+  parsed=$(printf '%s\n' "$seen" | jq -ce '.text | fromjson | objects' 2>/dev/null) ||
+    { report_worker indeterminate malformed-result; exit; }
+  printf '%s\n' "$parsed" | jq -e --slurpfile a "$record" \
+    '.assignment == $a[0].id and $a[0].accepted != null and $a[0].revoked == null' >/dev/null ||
+    { report_worker indeterminate missing-result; exit; }
+  if jq -e .private "$record" >/dev/null; then
+    parsed=$(jq -ce '.result | objects' "$record") ||
+      { report_worker indeterminate missing-result; exit; }
   fi
+  case $station in implement | review | refine)
+    if jq -e '.phase == null' "$record" >/dev/null; then
+      problem=$(printf '%s\n' "$parsed" | unit_result_problem) || exit 1
+      if [ -n "$problem" ]; then
+        echo "worker-result: $problem" >&2
+        report_worker indeterminate malformed-result
+        exit
+      fi
+    fi ;;
+  esac
+  report_worker result '' "$parsed"
   ;;
 
 skill)
@@ -2560,7 +2396,7 @@ def pressure(run, row, active, now):
         raise ValueError("need a finite deadline")
     if now >= run["deadline"]:
         return "deadline reached", "reconcile before a new drain", None
-    wake = min(now + 15, run["deadline"])
+    wake = run["deadline"]
     if run.get("reconciled") is not True:
         return "occupancy unconfirmed", "reconcile starts and leases", wake
     blocked, unknown = [], []
@@ -2581,6 +2417,8 @@ def pressure(run, row, active, now):
                 and signal["observedAt"] <= now < signal["expiresAt"]):
             unknown.append(key)
             continue
+        # Fresh evidence is due once this one expires.
+        wake = min(wake, signal["expiresAt"])
         known = sum(v for v in peers if amount(v))
         if known >= available or amount(need) and known + need > available:
             blocked.append(key)
@@ -2617,8 +2455,6 @@ def preview(run):
     start = slots = None
     waiting = []
     wakes = []
-    if active:
-        wakes.append(now + 15)
     for row in candidates:
         ref = row["ref"]
         mutex = next((r["ref"] for r in active if set(row.get("mutex", [])).intersection(r.get("mutex", []))), None)
@@ -2655,7 +2491,7 @@ def preview(run):
         if count(run.get("wakeAt")) and run["wakeAt"] > now:
             wakes.append(run["wakeAt"])
     return dict(start=start, slots=slots, waiting=waiting, wakeAt=minimum(*wakes),
-                action="start" if start else "wait" if wakes else "finish")
+                action="start" if start else "wait" if wakes or active else "finish")
 
 
 def identifiers(row):

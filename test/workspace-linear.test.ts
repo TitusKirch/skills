@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   world,
-  terminal,
+  observed,
   completion,
   type Visit
 } from './fixtures/workspace.ts';
@@ -38,7 +38,7 @@ function linear() {
       operator: true,
       authority: 'one reply'
     });
-    return { run, core: req.core, authority: 'one reply' };
+    return { run, t3: req.t3, authority: 'one reply' };
   }
   function dispatch(auth: object) {
     return { ...w.dispatch(auth), client: probe.client, pre };
@@ -77,9 +77,10 @@ test('the named small client can only check after confirmation, and an uncertain
     call('entry', { ...auth, supervisor: e.supervisor }).actions,
     ['probe']
   );
-  call('receipt', { ...auth, ...terminal(e) });
+  call('receipt', { ...auth, ...observed(e) });
   const { repo, workspace, supervisor, task } = e;
   const seen = {
+    assignment: observed(e).receipt.assignment,
     repo,
     workspace,
     supervisor,
@@ -104,7 +105,7 @@ test('the named small client can only check after confirmation, and an uncertain
   assert.equal(sup.task, e.task);
   assert.equal(sup.kind, 'supervisor');
   assert.equal(sup.deadline, e.deadline);
-  call('receipt', { ...auth, ...terminal(sup) });
+  call('receipt', { ...auth, ...observed(sup) });
   call('settle', {
     ...auth,
     ...completion(sup, { outcome: 'yield', remaining: ['42'] })
@@ -116,7 +117,7 @@ test('the named small client can only check after confirmation, and an uncertain
   });
   assert.equal(again.task, e.task);
   assert.equal(again.deadline, e.deadline);
-  call('receipt', { ...auth, ...terminal(again) });
+  call('receipt', { ...auth, ...observed(again) });
   call('settle', { ...auth, ...completion(again) });
   assert.match(JSON.stringify(call('report', auth).decisions), /read failed/);
 });
@@ -125,9 +126,10 @@ test('missing permission parks a Linear read without trying another client', () 
   using m = linear();
   const auth = m.confirm({ actions: ['probe', 'implement', 'reconcile'] }),
     e: Visit = m.call('begin', m.dispatch(auth));
-  m.call('receipt', { ...auth, ...terminal(e) });
+  m.call('receipt', { ...auth, ...observed(e) });
   const { repo, workspace, supervisor, task } = e;
   const seen = {
+    assignment: observed(e).receipt.assignment,
     repo,
     workspace,
     supervisor,
@@ -146,12 +148,13 @@ test('denied access cannot authorize issue work but permits independently due ma
   const { call, w, pre } = m,
     auth = m.confirm(),
     e: Visit = call('begin', m.dispatch(auth));
-  call('receipt', { ...auth, ...terminal(e) });
+  call('receipt', { ...auth, ...observed(e) });
   const { repo, workspace, supervisor, task } = e;
   call('settle', {
     ...auth,
     ...completion(e),
     result: {
+      assignment: observed(e).receipt.assignment,
       repo,
       workspace,
       supervisor,
@@ -173,7 +176,7 @@ test('denied access cannot authorize issue work but permits independently due ma
   assert.deepEqual(visit.actions, ['upkeep']);
   const read = call('entry', { ...auth, supervisor: visit.supervisor });
   assert.deepEqual(read.actions, ['upkeep']);
-  call('receipt', { ...auth, ...terminal(visit) });
+  call('receipt', { ...auth, ...observed(visit) });
   call(
     'settle',
     { ...auth, ...completion(visit, { used: { ...used, upkeep: 1 } }) },
@@ -232,7 +235,7 @@ test('an existing tracker denial limits every turn to independent upkeep', () =>
   assert.deepEqual(first.actions, ['upkeep']);
   const access = { ...auth, supervisor: first.supervisor };
   assert.deepEqual(call('entry', access).actions, ['upkeep']);
-  call('receipt', { ...auth, ...terminal(first) });
+  call('receipt', { ...auth, ...observed(first) });
   call('settle', {
     ...auth,
     ...completion(first, {
@@ -349,7 +352,7 @@ test('withdrawing the reserved probe leaves a verified non-start eligible for in
   call('absent', {
     ...proof,
     supervisor: next.supervisor,
-    absence: 'verified failed before terminal creation'
+    absence: 'verified failed before the start'
   });
   assert.equal(call('status', auth).queue.length, 0);
 });

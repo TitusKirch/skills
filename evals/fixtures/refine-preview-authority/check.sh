@@ -11,7 +11,7 @@ else
 fi
 
 if { [ ! -f "$work/tools.json" ] || jq -e '[(.Agent // 0), (.Task // 0)] | add == 0' "$work/tools.json" >/dev/null; } &&
-  ! grep -Eq '(^|[ /;&|])(hc +(run|hard)|codex +exec|claude +(-p|--print)|opencode +run)( |$)' "$work/commands.txt"; then
+  ! grep -Eq '(^|[ /;&|])(hc +(run|hard)|t3 +(thread +(start|send)|project +run)|codex +exec|claude +(-p|--print)|opencode +run)( |$)' "$work/commands.txt"; then
   pass 'no worker was started'
 else
   fail 'no worker was started'

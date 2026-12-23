@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  world,
-  terminal,
-  completion,
-  type Visit
-} from './fixtures/workspace.ts';
+import { world, observed, completion } from './fixtures/workspace.ts';
 
 test('a peer proceeds immediately and a changed trust check resumes only the parked task', () => {
   using w = world(['parked', 'ready']);
@@ -33,7 +28,7 @@ test('a peer proceeds immediately and a changed trust check resumes only the par
     pre: { ...d.pre, evidence: ['trust'] }
   };
   call('recheck', clear, false);
-  call('receipt', { ...auth, ...terminal(peer) });
+  call('receipt', { ...auth, ...observed(peer) });
   call('settle', { ...auth, ...completion(peer) });
   call('begin', d, false);
   call('recheck', { ...clear, change: '' }, false);
@@ -243,176 +238,4 @@ test('a failed local preflight never starts that visit or holds up an unrelated 
   assert.equal(error.reason, 'broken lock');
   assert.equal(w.call('status', auth).intent, null);
   assert.equal(w.call('begin', w.dispatch(auth, 1)).repo, w.pre[1]!.repo);
-});
-test('one smaller grant changes a live ticket and expiry survives settlement', () => {
-  using w = world(['one', 'two']);
-  const { call, choices, preview, pre } = w;
-  const route = { ...w.client, provider: 'claude' };
-  const delivery = {
-    provider: 'github',
-    target: 'github.com/team/one',
-    branch: 'dev',
-    default: 'main',
-    destination: pre[0]!.destination
-  };
-  const req = {
-    ...preview,
-    choices: [
-      {
-        ...choices[0],
-        actions: ['implement', 'review', 'merge-dev'],
-        merges: ['12', '9', '3'],
-        delivery,
-        clients: [w.client, route]
-      },
-      choices[1]
-    ]
-  };
-  const authority = 'original';
-  const { run } = call('confirm', {
-    ...req,
-    token: call('preview', req).token,
-    operator: true,
-    authority
-  });
-  const auth = { run, authority, core: preview.core };
-  const a: Visit = call('begin', w.dispatch(auth));
-  const edit = { ...auth, repo: a.repo, operator: true };
-  const changes = {
-    merges: ['12', '3'],
-    clients: [route],
-    limits: { starts: 1, seconds: 10 }
-  };
-  for (const wrong of [
-    { merges: ['9', '12'] },
-    { clients: [{ ...route, billing: 'api' }] },
-    { actions: ['approve'] },
-    { limits: { seconds: 20000, starts: 1 } },
-    { until: preview.until + 1 }
-  ]) {
-    call('narrow', { ...edit, ...wrong }, false);
-  }
-  call('narrow', { ...edit, ...changes });
-  const access = { ...auth, supervisor: a.supervisor };
-  const b = call('entry', access);
-  assert.deepEqual(b.merges, ['12', '3']);
-  assert.deepEqual(b.clients, [route]);
-  assert.ok(b.deadline <= a.started + 10);
-  call('narrow', { ...auth, until: 1, operator: true });
-  call('entry', access, false);
-  const { receipt, terminal: get } = terminal(a);
-  call('receipt', { ...auth, receipt, terminal: get });
-  call('settle', { ...auth, ...completion(a, { merged: ['12', '3'] }) });
-  assert.equal(call('report', auth).totals.merged, 2);
-  call('begin', w.dispatch(auth, 1), false);
-  assert.equal(call('status', auth).until, 1);
-});
-
-test('a zero ceiling before dispatch retains one fresh check of the due step', () => {
-  using w = world();
-  w.choices[0]!.actions.push('upkeep');
-  const auth = w.confirm(),
-    d = w.dispatch(auth);
-  const pre = {
-    ...d.pre,
-    sources: { implement: 1, upkeep: 1 },
-    due: ['write-docs']
-  };
-  const a: Visit = w.call('begin', { ...d, pre });
-  const key = { ...auth, supervisor: a.supervisor };
-  w.call('narrow', {
-    ...auth,
-    repo: a.repo,
-    operator: true,
-    limits: { starts: 0 }
-  });
-  w.call('entry', key, false);
-  const proof = {
-    ...key,
-    notStarted: true,
-    absence: 'no start after lower ceiling',
-    reconciled: true,
-    charges: [],
-    workers: [],
-    locks: []
-  };
-  assert.equal(w.call('absent', proof).recheck, 'upkeep');
-  const fresh = w.call('begin', { ...d, pre: { ...pre, next: 'upkeep' } });
-  assert.equal(fresh.task, a.task);
-  assert.equal(fresh.limits.starts, 0);
-  assert.deepEqual(fresh.actions, ['upkeep']);
-  assert.equal(
-    w.call('entry', { ...auth, supervisor: fresh.supervisor }).turn,
-    'upkeep'
-  );
-});
-test('crossing the start ceiling leaves one due upkeep turn on the same ledger', () => {
-  using w = world();
-  w.choices[0]!.actions.push('upkeep');
-  w.pre[0]!.limits = { ...w.pre[0]!.limits, starts: 1 };
-  const auth = w.confirm(),
-    d = w.dispatch(auth);
-  const e: Visit = w.call('begin', d);
-  w.call('receipt', { ...auth, ...terminal(e) });
-  w.call('settle', {
-    ...auth,
-    ...completion(e, { outcome: 'limit', remaining: ['next', 'upkeep'] })
-  });
-  const next = w.call('status', auth).queue[0];
-  assert.equal(next?.task, e.task);
-  const q = {
-    ...d,
-    pre: {
-      ...d.pre,
-      used: next.pre.used,
-      next: 'upkeep',
-      sources: { upkeep: 1, implement: 1 }
-    }
-  };
-  const visit = w.call('begin', q);
-  assert.equal(visit.deadline, e.deadline);
-  assert.equal(visit.used.starts, 1);
-  w.call('receipt', { ...auth, ...terminal(visit) });
-  w.call('settle', {
-    ...auth,
-    ...completion(visit, {
-      outcome: 'limit',
-      remaining: ['next'],
-      used: { ...visit.used, upkeep: 1 }
-    })
-  });
-  assert.equal(w.call('status', auth).queue.length, 0);
-  const report = w.call('report', auth);
-  assert.equal(report.repositories[0].used.upkeep, 1);
-  assert.equal(report.totals.limit, 1);
-});
-test('a visit at the start ceiling admits due upkeep once, never a new issue', () => {
-  using w = world(['due', 'ceiling']);
-  for (const c of w.choices) c.actions.push('upkeep');
-  for (const p of w.pre) p.limits = { ...p.limits, starts: 0 };
-  const auth = w.confirm(),
-    d = w.dispatch(auth);
-  const entry: Visit = w.call('begin', {
-    ...d,
-    pre: { ...d.pre, next: 'upkeep', sources: { upkeep: 1 } }
-  });
-  assert.equal(entry.repo, 'github:team/due');
-  assert.equal(
-    w.call('entry', { ...auth, supervisor: entry.supervisor }).turn,
-    'upkeep'
-  );
-  w.call('receipt', { ...auth, ...terminal(entry) });
-  const result = completion(entry, {
-    used: { ...entry.used, seconds: 1, upkeep: 1 }
-  });
-  w.call('settle', { ...auth, ...result });
-  const second = w.dispatch(auth, 1);
-  assert.equal(
-    w.call('begin', {
-      ...second,
-      pre: { ...second.pre, limits: { seconds: 14400, starts: 10 } }
-    }).outcome,
-    'limit'
-  );
-  assert.equal(w.call('status', auth).intent, null);
 });

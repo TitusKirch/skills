@@ -12,8 +12,8 @@ const resolver = 'templates/resolve-config.sh';
 const checker = 'templates/check-dependencies.sh';
 const revisions: Record<Helper, number> = {
   'resolve-config': 4,
-  'work-loop': 3,
-  worklock: 3,
+  'work-loop': 4,
+  worklock: 4,
   'verify-run': 1
 };
 const skillName = '[a-z0-9]+(?:-[a-z0-9]+)*';

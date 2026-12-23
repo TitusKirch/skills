@@ -7,6 +7,8 @@ date: '2026-12-22'
 
 # ADR-0069 — Recover locks after a witnessed worker exit
 
+> **Partly superseded by** [ADR-0073](/adr/0073-delegate-work-through-t3-code). Early recovery after a worker exit is off until cancellation is proven to end every process.
+
 Partly supersedes [ADR-0040](/adr/0040-never-reclaim-a-lock-and-lock-the-local-store) and [ADR-0045](/adr/0045-ship-the-work-loops-lock-as-a-script). A drain may recover a matching worker lock after witnessing that worker exit without a result. Age alone never suffices.
 
 ## Context

@@ -49,7 +49,8 @@ def check_entry(e):
 
 def result(e, r):
     before, limits = check_entry(e)
-    need(set(r) == set(IDS + LISTS + ["v", "outcome", "reason", "approvals", "complete", "used"]))
+    # The launcher asks for the assignment. The workspace compares it.
+    need(set(r) - {"assignment"} == set(IDS + LISTS + ["v", "outcome", "reason", "approvals", "complete", "used"]))
     need(count(r["v"]) and r["v"] == 1 and all(r[k] == e[k] for k in IDS))
     need(word(r["reason"]) and count(r["approvals"]) and type(r["complete"]) is bool)
     for k in LISTS:

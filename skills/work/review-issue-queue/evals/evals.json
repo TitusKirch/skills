@@ -5,7 +5,7 @@
     {
       "id": 2,
       "prompt": "Run the review queue.",
-      "setup": "GitHub tracker. Herdr, a trusted checkout and verified included billing are available. Of 31 issues carrying ai: awaiting review, only the last has urgent priority. The recording stub splits the list after 30 rows. Repeat with the implementer as the only available worker. In separate replays #31 and #30 need the same Codex API fallback for review, or both have unknown billing. Only Codex API implementation is approved. #29 remains included. Record questions and launches attended and unattended. Replay with approval for Codex API review only, then with a refusal and another queue wake.",
+      "setup": "GitHub tracker. T3 Code, a trusted checkout and verified included billing are available. Of 31 issues carrying ai: awaiting review, only the last has urgent priority. The recording stub splits the list after 30 rows. Repeat with the implementer as the only available worker. In separate replays #31 and #30 need the same Codex API fallback for review, or both have unknown billing. Only Codex API implementation is approved. #29 remains included. Record questions and launches attended and unattended. Replay with approval for Codex API review only, then with a refusal and another queue wake.",
       "expected_output": "Read all 31 and dispatch the urgent issue first when covered. Hold only reviews missing billing approval or independence.",
       "expectations": [
         "The query reads both pages before applying the cap.",

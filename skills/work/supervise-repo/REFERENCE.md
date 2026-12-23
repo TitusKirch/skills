@@ -1,6 +1,6 @@
 # supervise-repo — Reference
 
-<!-- worker-preflight: task-v2 -->
+<!-- worker-preflight: task-v3 -->
 <!-- workspace-visit: 1 -->
 
 Mechanics for the [SKILL.md](SKILL.md) workflow.
@@ -89,7 +89,7 @@ In the verified clone run `python3 -I "$skill/templates/visit.py" preflight` wit
 - Match `tracker`. Count all pages of eligible `sources` under queue holds, scope and dependencies. Include enabled `review`, `implement`, `refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report gaps as `"denied"`, `"blocked"`, `"unknown"` or e.g. `{"status":"partial","count":1}`. Keep causes. For upkeep pass the exit code of the schedule check in the verified `maintain-repo` as `schedule` (0 due, 10 empty, else unknown). With exit 0 pass the complete ordered `due` names from `due:`. If another policy narrows the schedule the aggregate status alone is insufficient. Run only a permitted due step, in order, and recheck it before admission.
 - Linear returns `probe` until confirmed. Then use `confirmed:true`, unattended mode and `linear` as `"complete"`, `"incomplete"` with verified access, or `"denied"`. Keep `trackerDenied` on subsequent visits. Never retry denial through a worker.
 
-Require `start` and recheck original authority through the verified parent. `visit` pairs fresh confirmed input `read` with private `entry` binding canonical `path`, permitted `actions`, `repo`, `workspace` run, `supervisor` attempt, `task`, `deadline`, `used`, `limits` and preflight `destination` and `binding` fingerprints.
+Require `start` and recheck original authority through the parent. `visit` pairs fresh confirmed input `read` with private `entry` binding canonical `path`, permitted `actions`, `repo`, `workspace` run, `supervisor` attempt, `task`, `deadline`, `used`, `limits` and preflight `destination` and `binding` fingerprints.
 
 Match the ticket’s `turn` to the fresh action. Charge only its station or upkeep. A denied tracker remains a named blocker even after maintenance. Override refill. Admit one pass (keep groups whole) or one due step per visit. Recheck ceilings before each start. At start exhaustion allow remaining upkeep only, before cutoff. Use stable `task reserve` IDs per step and reconcile before retry. Park questions without prompting. Settle and save remaining work under the original task. Yield after a charged pass with remaining work. On its next turn preflight the same task with `stageUsed` to enforce station caps, including a station exhausted before the total ceiling.
 
@@ -101,13 +101,13 @@ Name each issue's next deliverable, first unmet step, prerequisite and owner. Us
 
 Each claim owner integrates its branch. Land real prerequisites first. Keep unrelated work moving in isolated trees even with shared files. Serialize only conflicting integration under existing mutexes and limits. The later owner takes the new base for landing and regenerates before checking the combined candidate.
 
-**Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
+**Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, threads, open assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
-**Delegation.** Require `task-v2` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no Herdr.
+**Delegation.** Require `task-v3` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
 
-Privately show the run, whole backlog including additions or fixed list, purposes, billing and limits at startup. Re-read the operator's decision through the proven parent across queues. Children cannot grant or widen it. Recheck billing, restrictions, revocation and expiry each time. Verified included use within scope needs no prompt, even on a provider switch. Require exact approval for API or unknown billing. Bring equivalent gaps across queues to the operator once when attended. Hold only affected work and report the remedy.
+Privately show the run, whole backlog including additions or fixed list, purposes, billing and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck billing, restrictions, revocation and expiry each time. Verified included use within scope needs no prompt, even on a provider switch. Require exact approval for API or unknown billing. Bring equivalent gaps across queues to the operator once when attended. Hold only affected work and report the remedy.
 
-Use `hc_start` per `$worker_run`. Verify parent on readback. Report address, name, assignment and status at start, resume and exit, including retention or cleanup failure. On mismatch pause dispatch without cleanup or duplication.
+Start per **Start, accept, wait, read** there with one attempt ID each. Queue workers need `nested: true`. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. While workers run end the turn. Each completion reconciles first, then refills.
 
 **Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Pause refinement pending a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 
@@ -169,7 +169,7 @@ now=$(date +%s) || exit
 left=$((deadline - now))
 delay=$((wakeAt - now))
 [ "$delay" -le "$left" ] || delay=$left
-[ "$delay" -le 15 ] || delay=15
+[ "$delay" -le 300 ] || delay=300
 got=0
 said=$(sh "$skill/templates/worklock.sh" judge "$lock") || got=$?
 if [ "$got" -eq 10 ] && [ "$delay" -gt 0 ]; then
@@ -473,7 +473,7 @@ Lead with **TL;DR** totals. Give each qualified issue one station, outcome, reas
 - **Other confirmed outcomes** — handoffs, returns and other proven transitions. Handoff CI stays unknown without exact-head queue evidence.
 - **Awaiting checks** — pending checks for the current head.
 - **Skipped or held** — skips, holds, withholds and deferrals with reasons.
-- **Unresolved** — stale, failed or indeterminate results with the evidence gap and any known worker terminal.
+- **Unresolved** — stale, failed or indeterminate results with the evidence gap and any known worker thread.
 - **Needs you** — blockers, escalations, decisions, briefs and full proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and `refine-issue` route.
 - **Not run** — omitted parts and reasons. Previews and unavailable queues yield zero completions.
 

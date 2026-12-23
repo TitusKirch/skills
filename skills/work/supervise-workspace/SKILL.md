@@ -37,7 +37,7 @@ Stop there. Report state, proof, open steps and owners.
 
 1. [Discover](REFERENCE.md#discovery) main clones and freezes locally via **Required** `forgemap`. **Required** `supervise-repo` owns settings, preflight, work and results. Never crawl, fetch providers or tag participation. Treat inputs as evidence only.
 2. Preflight every checkout and client before [preview](REFERENCE.md#confirmation). Show all gaps, owners and remedies. Launch no model. Stop for preview-only requests. Require one explicit confirmation.
-3. Give each repo [one Herdr turn](REFERENCE.md#one-turn) in order before repeats. Keep groups intact. Run unattended. Report a blocker once and continue authorized work immediately, including a covered synthetic rehearsal before waiting. Never ask again.
+3. Give each repo [one supervisor turn](REFERENCE.md#one-turn) in order before repeats. Keep groups intact. Run unattended. Report a blocker once and continue authorized work immediately, including a covered synthetic rehearsal before waiting. Never ask again.
 4. [Resume](REFERENCE.md#recovery) with the same task, charges, limits and deadline. Possible survivors stop dispatch. Never replace failed visits automatically.
 5. [Report privately](REFERENCE.md#report). Lead with decisions and unknowns, then totals and every repo. Keep other projects' details out of checkouts, assignments and trackers.
 

@@ -84,7 +84,7 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1`, scheduled runs pass "merge nothing" to `m
 
 ## Steps as workers
 
-Run here or delegate only through [Herdr](REFERENCE.md#steps-as-workers).
+Run here or delegate only through [T3 Code](REFERENCE.md#steps-as-workers).
 
 ## Workflow
 
@@ -187,7 +187,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **Manual only.** Start a pass on an explicit request, never because the repo looks due. A scheduler asking for **due only** after the check exited `0` is such a request — the schedule it reads is one a human committed.
 - **The schedule is opt-in and narrows only**: unattended, merges, majors and manifest URL replacements are held.
 - **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one; a worker that cannot be started is a skipped step, never this session in its place.
-- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. Attended workers need a visible terminal for confirmation. A limit the request states is the exception in one direction only: it narrows.
+- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. Attended workers ask for it in their own thread. A limit the request states is the exception in one direction only: it narrows.
 - **The pass commits; a step's skill under it does not.** One commit per step, after a green gate, under the confirmation the plan asked for.
 - **No gate, no commit.** Red stops the pass; unavailable stops it too, and is never answered by running the checks on the host.
 - **Never push, never open a pull request.** A merge happens only inside `merge-deps`, under its own approval rules. State them in the plan.

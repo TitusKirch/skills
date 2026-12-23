@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { server, worker } from './fixtures/t3.ts';
+import { world } from './fixtures/workspace.ts';
+import { ROOT, copyStandalone } from './helpers.ts';
+
+const source = join(worker, 'templates/worker-guard.py');
+
+test('workspace preview can inspect active guard coverage without even initializing a directory', () => {
+  using w = world();
+  const cwd = w.rows[0]!.localPath;
+  const status = (...args: string[]) =>
+    spawnSync('python3', ['-I', source, ...args], {
+      cwd,
+      env: w.env,
+      encoding: 'utf8'
+    });
+  const r = status('status');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).rules, []);
+  assert.equal(existsSync(join(cwd, '.git/tituskirch-worker-guard')), false);
+  const a = status(
+    'restrict',
+    'codex',
+    '-',
+    '-',
+    'workspace',
+    '-',
+    '--operator'
+  );
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(JSON.parse(status('status').stdout).rules[0].run, 'workspace');
+});
+
+for (const describe of [false, true])
+  test(
+    describe
+      ? 'a rehearsal gets one read-only start in the coordinator and may start no workers'
+      : 'a visit starts one supervisor in the target clone under the original grant and restrictions',
+    () => {
+      using w = world();
+      Object.assign(w.choices[0]!, { constraints: ['sensitive-private-note'] });
+      if (describe)
+        Object.assign(w.pre[0]!, {
+          outcome: 'blocked',
+          next: null,
+          reason: 'verify trust'
+        });
+      const auth = w.confirm(
+        describe ? { ...w.preview, rehearsal: w.rehearsal() } : w.preview
+      );
+      const first = w.call('begin', w.dispatch(auth));
+      const e = describe
+        ? w.call('rehearse', {
+            ...auth,
+            trust: true,
+            launcher: 'main',
+            reconciled: true,
+            workers: [],
+            locks: [],
+            charges: []
+          })
+        : first;
+      const git = (...args: string[]) =>
+        spawnSync(
+          'git',
+          ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args],
+          { cwd: e.path, env: w.env }
+        );
+      git('commit', '-q', '--allow-empty', '-m', 'seed');
+      const t3 = server(w.bin, w.home);
+      t3.root('main');
+      const block = readFileSync(
+        join(ROOT, 'skills/work/supervise-workspace/REFERENCE.md'),
+        'utf8'
+      ).match(
+        /^# workspace-launch:begin\n([\s\S]*?)^# workspace-launch:end$/m
+      )?.[1];
+      assert.ok(block);
+      const script = join(w.home, 'launch.sh');
+      writeFileSync(script, block);
+      const provider = join(w.home, 'implement-issue');
+      copyStandalone('work/implement-issue', provider);
+      const guard = join(provider, 'templates/worker-guard.py');
+      const callers = [
+        join(ROOT, 'skills/work/supervise-workspace/REFERENCE.md'),
+        join(ROOT, 'skills/work/supervise-repo/REFERENCE.md'),
+        join(provider, 'REFERENCE.md')
+      ];
+      const selection = {
+        driver: 'codex',
+        instance: 'codex',
+        model: w.client.model,
+        effort: w.client.effort,
+        billing: w.client.billing,
+        catalog: [w.client.model],
+        billingVerified: true,
+        capability: true,
+        effortSupported: true,
+        task: auth.run,
+        issue: e.task,
+        run: e.task,
+        attempt: e.supervisor,
+        use: e.kind,
+        nested: !describe,
+        readOnly: describe,
+        callers,
+        checkout: e.path,
+        launch: w.home,
+        trust: [e.path, w.home],
+        skill: 'supervise-repo',
+        prompt: 'Read the target instructions first. Then follow the entry.',
+        authorization: {
+          run: auth.run,
+          current: true,
+          issues: [e.task],
+          uses: [e.kind],
+          until: e.deadline
+        }
+      };
+      const launch = (update: object = {}, change: object = {}) =>
+        spawnSync('sh', ['-e', '--', script], {
+          cwd: w.home,
+          env: {
+            ...w.env,
+            T3CODE_THREAD_ID: 'main',
+            TITUSKIRCH_SKILLS_UNATTENDED: '1',
+            guard,
+            workspace_ref: callers[0]!,
+            supervisor_ref: callers[1]!,
+            worker_ref: callers[2]!,
+            ticket: JSON.stringify({ ...e, ...change }),
+            selection: JSON.stringify({ ...selection, ...update })
+          },
+          encoding: 'utf8'
+        });
+      const refused = (update: object = {}, change: object = {}) => {
+        const r = launch(update, change);
+        assert.notEqual(r.status, 0, JSON.stringify({ update, change }));
+        assert.equal(r.stdout, '');
+      };
+      // The target clone is trusted, the folder T3 starts the client in is not.
+      refused({ trust: [e.path] });
+      refused({ billingVerified: false });
+      refused({ callers: callers.slice(1) });
+      refused({ nested: describe });
+      refused({ checkout: w.home });
+      refused({ authorization: { ...selection.authorization, until: null } });
+      refused({}, { launcher: 'other' });
+      refused({}, { actions: ['review'] });
+      if (describe) refused({ readOnly: false });
+      else refused({}, { constraints: ['describe-only'] });
+      refused({}, { limits: { ...e.limits, starts: e.used.starts } });
+      const operator = (...args: string[]) =>
+        spawnSync('python3', ['-I', guard, ...args], {
+          cwd: e.path,
+          env: w.env,
+          encoding: 'utf8'
+        });
+      const id = JSON.parse(
+        operator('restrict', 'codex', '-', '-', auth.run, '-', '--operator')
+          .stdout
+      ).id;
+      refused();
+      assert.equal(operator('revoke', id, '--operator').status, 0);
+
+      const r = launch();
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(!r.stdout.includes('sensitive-private-note'));
+      const plan = JSON.parse(r.stdout);
+      const reply = t3.start(plan, 'main');
+      const as = (thread: string, args: string[], input = '') =>
+        spawnSync('python3', ['-I', guard, ...args], {
+          cwd: w.home,
+          env: { ...w.env, T3CODE_THREAD_ID: thread },
+          input,
+          encoding: 'utf8'
+        });
+      const bound = as(
+        'main',
+        ['receipt', plan.assignment],
+        JSON.stringify(reply)
+      );
+      assert.equal(bound.status, 0, bound.stderr);
+      const accepted = as(reply.childThreadId, ['accept', plan.assignment]);
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.equal(JSON.parse(accepted.stdout).cwd, e.path);
+      const receipt = {
+        assignment: plan.assignment,
+        task: reply.taskId,
+        run: reply.childRunId,
+        thread: reply.childThreadId
+      };
+      assert.deepEqual(
+        w.call('receipt', {
+          ...auth,
+          receipt,
+          thread: t3.get(reply.childThreadId)
+        }),
+        receipt
+      );
+    }
+  );
+
+test('a run begun with the Herdr version is refused with its remedy and left alone', () => {
+  using w = world();
+  const auth = w.confirm();
+  // Rewrite the stored run the way the previous version saved it.
+  const rewrite = `
+import hashlib, json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data.pop("checksum")
+data.pop("t3")
+data.update(v=1, core="core1")
+text = json.dumps(data, sort_keys=True, separators=(",", ":"))
+data["checksum"] = hashlib.sha256(text.encode()).hexdigest()
+open(path, "w").write(json.dumps(data, sort_keys=True, separators=(",", ":")))
+`;
+  const path = join(
+    w.env.XDG_STATE_HOME,
+    'tituskirch-skills/workspaces',
+    auth.run + '.json'
+  );
+  assert.equal(spawnSync('python3', ['-c', rewrite, path]).status, 0);
+  const before = readFileSync(path, 'utf8');
+  for (const command of ['status', 'cancel', 'finish'])
+    assert.match(
+      w.call(command, { ...auth, reason: 'cancelled' }, false),
+      /previous skill set/
+    );
+  const { token } = w.call('preview', w.preview);
+  assert.match(
+    w.call(
+      'confirm',
+      { ...w.preview, token, operator: true, authority: 'again' },
+      false
+    ),
+    /previous skill set/
+  );
+  assert.equal(readFileSync(path, 'utf8'), before);
+});

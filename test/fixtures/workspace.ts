@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempDisposableSync,
@@ -15,6 +16,7 @@ export const program = join(
   'skills/work/supervise-workspace/templates/workspace.py'
 );
 export const used = { starts: 0, seconds: 0, upkeep: 0 };
+export const t3 = { environment: 'env-a', project: 'project-a' };
 export const limits = { starts: 10, seconds: 14400 };
 export function world(names = ['work']) {
   const tmp = mkdtempDisposableSync(join(tmpdir(), 'workspace '));
@@ -105,8 +107,14 @@ export function world(names = ['work']) {
     merges: [],
     pre: pre[i]
   }));
-  const preview = { source, choices, until, core: 'core1' };
+  const preview = { source, choices, until, t3 };
   function call(cmd: string, input: unknown, expected = true, dir = cwd) {
+    const vault = join(home, 'state/tituskirch-worker-guard');
+    mkdirSync(vault, { recursive: true, mode: 0o700 });
+    for (const [id, record] of assignments)
+      writeFileSync(join(vault, id + '.json'), JSON.stringify(record), {
+        mode: 0o600
+      });
     const r = spawnSync('python3', ['-I', program, cmd], {
       env,
       cwd: dir,
@@ -134,7 +142,7 @@ export function world(names = ['work']) {
       operator: true,
       authority: 'approved scope'
     });
-    return { run, core: 'core1', authority: 'approved scope' };
+    return { run, t3, authority: 'approved scope' };
   }
   function dispatch(auth: object, i = 0) {
     return {
@@ -142,7 +150,7 @@ export function world(names = ['work']) {
       source,
       pre: pre[i],
       repo: pre[i]!.repo,
-      launcher: 't1',
+      launcher: 'main',
       reconciled: true,
       client
     };
@@ -180,38 +188,58 @@ export type Visit = {
   deadline: number;
   started: number;
   kind: string;
-  name: string;
   used: typeof used;
 };
-export function terminal(e: Visit) {
-  const persistent = e.kind === 'supervisor';
+// Every start the guard would have stored. `call` puts them where the coordinator looks.
+export const assignments = new Map<string, Record<string, unknown>>();
+// What the guard's receipt, t3 thread show and task_status say about a finished visit.
+export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
   const receipt = {
-    core: 'core1',
-    run: e.supervisor,
-    name: e.name,
+    assignment: createHash('sha256').update(thread).digest('hex').slice(0, 24),
+    task: 'node:' + thread,
+    run: `run:${thread}:ordinal:1`,
+    thread
+  };
+  const { assignment: id, ...started } = receipt;
+  assignments.set(id, {
+    id,
+    receipt: started,
+    task: e.workspace,
+    run: e.task,
     issue: e.task,
-    address: 't23',
-    created_ms: e.started * 1000 + 120,
-    launcher: e.launcher,
-    persistent
-  };
-  const terminal = {
-    address: receipt.address,
-    created_ms: receipt.created_ms,
-    labels: { issue: e.task, run: e.supervisor },
-    parent: e.launcher,
+    attempt: e.supervisor,
+    use: e.kind,
     cwd: e.path,
-    name: e.name,
-    state: 'finished',
-    die_with_parent: !persistent,
-    finished_ms: receipt.created_ms + 500
+    parent: e.launcher,
+    accepted: 1,
+    revoked: null
+  });
+  return {
+    receipt,
+    thread: {
+      threadId: thread,
+      parentThreadId: e.launcher,
+      relationshipToParent: 'subagent',
+      projectId: t3.project,
+      activeRunId: null as string | null,
+      latestRunId: receipt.run
+    },
+    status: {
+      taskId: receipt.task,
+      childThreadId: thread,
+      status: 'completed',
+      workState: 'result_available',
+      latestTerminalStatus: 'completed',
+      latestTerminalRunId: receipt.run,
+      hasPendingChildRuns: false
+    }
   };
-  return { receipt, terminal };
 }
 export function completion(e: Visit, over: object = {}) {
-  const { terminal: ended } = terminal(e);
+  const { thread, status, receipt } = observed(e);
   const { repo, workspace, supervisor, task } = e;
   const result = {
+    assignment: receipt.assignment,
     repo,
     workspace,
     supervisor,
@@ -234,7 +262,8 @@ export function completion(e: Visit, over: object = {}) {
     ...over
   };
   return {
-    terminal: ended,
+    thread,
+    status,
     supervisor: e.supervisor,
     reconciled: true,
     workers: [],

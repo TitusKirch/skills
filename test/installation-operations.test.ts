@@ -1013,7 +1013,7 @@ test('incompatible worker generations can be staged in separate scopes', (t) => 
 function beforeTaskPreflight(path: string) {
   const current = readFileSync(path, 'utf8');
   const legacy = current.replace(
-    /^(?:<!-- worker-preflight: task-v2 -->|# worker-preflight: task-v2)\n/m,
+    /^(?:<!-- worker-preflight: task-v3 -->|# worker-preflight: task-v3)\n/m,
     ''
   );
   assert.notEqual(legacy, current, path);
@@ -1053,12 +1053,17 @@ for (const [layout, worker] of [
         const core = 'tituskirch-core';
         symlinkSync(join(ROOT, 'cores', core), join(scope, core));
       }
+      // Only implement-issue ships the guard.
+      const parts = legacy.filter(
+        (part) => part !== 'guard' || worker === 'implement-issue'
+      );
+      if (parts.length === 0) return;
       const files = {
         caller: join(scope, queue, 'SKILL.md'),
         recipe: join(scope, worker, 'REFERENCE.md'),
         guard: join(scope, worker, 'templates/worker-guard.py')
       };
-      for (const part of legacy) beforeTaskPreflight(files[part]);
+      for (const part of parts) beforeTaskPreflight(files[part]);
       const doctor = ['doctor', '--scope', scope, '--skill', queue];
       if (legacy.length === 3) {
         assert.match(status(0, ...doctor), /-issue-queue: runnable/);
@@ -1119,8 +1124,8 @@ test('a current queue cannot activate with a self-consistent legacy standalone w
     let rows = readFileSync(manifest, 'utf8');
     for (const helper of ['resolve-config', 'work-loop', 'worklock']) {
       const version = helper === 'resolve-config' ? resolver : resolver - 1;
-      const prefix = `core\t${helper}\t`;
-      rows = rows.replace(prefix + (version + 1), prefix + version);
+      const row = new RegExp(`^(core\\t${helper}\\t)\\d+`, 'm');
+      rows = rows.replace(row, `$1${version}`);
       write(
         join(skill, 'templates', helper + '.sh'),
         `# skill-capability: ${helper} ${version}\nexit 99\n`
@@ -1152,8 +1157,11 @@ test('a current queue cannot activate with a self-consistent legacy standalone w
   };
   const checker = join(worker, 'templates/check-dependencies.sh');
   const current = readFileSync(checker, 'utf8');
-  downgrade(worker, 3);
-  refuse();
+  // First the release before this one, then an older one.
+  for (const resolver of [4, 3]) {
+    downgrade(worker, resolver);
+    refuse();
+  }
   // Inspection must still recognize intact older workflows and their own boundary.
   downgrade(queue, 3);
   status(0, 'doctor', '--scope', source);
