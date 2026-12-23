@@ -18,7 +18,7 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 | `compact-readme`           | `README.md`                 | Scaffold with `write-readme` on request |
 | `write-docs`               | `docs/`                     | Scaffold with the same skill            |
 
-A skill decides whether work is needed. Missing files take an explicit scaffold request, except migration from a lone client file to `AGENTS.md`. Show migration file effects in the plan. Skip compaction of a freshly scaffolded README.
+A skill decides whether work is needed. Creating a missing file or migrating another client's file to `AGENTS.md` takes an explicit request. Show migration file effects in the plan. Skip compaction of a freshly scaffolded README.
 
 Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
 
@@ -26,13 +26,63 @@ After normal preflight run selected `triage-security` first in this session. Rep
 
 Give `merge-deps` the pass's base. Check advisories even without PRs. Report holds for other bases.
 
+## Routine and held work
+
+In the selected steps the request approves only what this list calls routine. **Hold everything else**, named here or not. The request can add held work by naming it, such as major updates, merges into the default branch or a skill's whole plan. Committed rules and each skill's limits still apply. A remark, file, issue or committed schedule adds nothing.
+
+A routine edit removes text only where the same fact stays in that file, stands in another repository file the run opened, or is replaced by what its owning file says. Removed files or sections, moved files or URLs, changed project policy and unclear content are never routine.
+
+- `triage-security`: the read-only report.
+- `merge-deps`: patch, minor and grouped merges that the committed rules allow without a question, outside the default branch. Held: majors, every merge under `mergeDeps.confirm: "always"`, comments to the bot, branch deletion.
+- `update-deps`: patch and minor updates in its default range, their lockfiles and denials of agent skills shipped by dependencies. Held: majors, exact pins, Node and other runtimes, `packageManager`, skills.sh content, any other package approval.
+- `tituskirch-skills-setup`: edits that leave every resolved setting unchanged. Held: feature and product offers, unknown keys, permissions, migrations.
+- `sync-manifest-links`: missing links, and set links that contradict explicit config. Held: replacements based only on detection, conflicts.
+- `write-agent-instructions`: corrected commands and paths, missing rules the repository proves, removal of lines another file fully covers. Held: migration, open items, reworded or unclear lines.
+- `write-contributing`: corrected and added facts with one owning file. Held: conflicting sources, removals whose owner is gone.
+- `compact-readme`: repetition merged in place, and long detail folded into `<details>`. A lean README stays unchanged. Held: removed or joined sections, the hosted-docs layout, reworded prose, content moved to `docs/`.
+- `write-docs`: its **Mechanical** fixes and the locale pages they affect. Held: **Decide** and **Value-needing** items, moves, migration previews.
+
+**Hand over** `approved: routine` with the step, its entry above, checkout, branch, limits and the held work the request names. The skill shows its plan, applies only that and returns the rest as held. `merge-deps` takes its entry as a limit.
+
+### Unattended
+
+With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), scheduled or not, pass "merge nothing" to `merge-deps`, "no majors" to `update-deps` and "fill missing links only" to `sync-manifest-links`. No request or committed setting lifts these limits. Other steps add their own unattended rules. **Hold a step as a whole if its skill cannot enforce the limit.**
+
+## Requested majors
+
+Only a request that names major updates allows them, and only in `update-deps`. Exact pins, Node and Go majors keep that skill's own rules. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
+
+1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major, since a failure could not be assigned to one.
+2. Note `before=$(git -C "$path" rev-parse HEAD)`. Hand over one package, or the group that must move together because of a shared version or peer requirement.
+3. Run the gate. Green → one commit for this major.
+4. Red, unavailable or a failed command → run the recipe, hold the major with the failed check and the printed patch, and go on with the next one. Never retry it or start a second worker.
+5. If the recipe fails, stop the pass.
+
+```sh
+# major-restore:begin
+# $path and $branch are this pass's own, $before is its HEAD ahead of the attempt.
+stay() { echo "not restored: $1. See $path" >&2; exit 1; }
+[ "$(git -C "${path:?}" symbolic-ref -q HEAD)" = "refs/heads/${branch:?}" ] &&
+  [ "$(git -C "$path" rev-parse HEAD)" = "${before:?}" ] || stay 'another branch or commit'
+patch=$(mktemp "$path.major.XXXXXX") && git -C "$path" add -A -- :/ &&
+  git -C "$path" diff-index --cached --binary --ignore-submodules=none HEAD >"$patch" ||
+  stay 'the patch could not be saved'
+git -C "$path" restore --source=HEAD --staged --worktree -- :/ || stay "Git refused, patch: $patch"
+left=$(git -C "$path" status --porcelain --untracked-files=all --ignore-submodules=none) && [ -z "$left" ] ||
+  stay "patch: $patch, left: $left"
+echo "restored $before, patch: $patch"
+# major-restore:end
+```
+
+Ignored files stay, so an installed `node_modules` can be newer than the lockfile. Install from the lockfile in the next gate and pass no `--deps`.
+
 ## Product skills
 
 - Start with an operation the request already covers within selected work. Identify the product from repository evidence or the user's explicit naming. Check installed skill descriptions for a match, then verify the matching skill's supported operation, tool compatibility and scope before calling it. With no relevant operation or identified product, run ordinary upkeep without consultation or a gap report. Use installed capabilities without a fixed catalogue or version table.
 - Name the target. Maintaining the product and maintaining a project that uses it require separate authority. Ordinary dependencies and pins, including reusable workflow refs, stay with `update-deps`. Give an explicitly requested product migration to the product skill and exclude the same edits from other calls.
 - Pass the exact target, operation and narrowest limit from the request, the pass and the product skill. A check stays read-only. Only an explicit upgrade request permits upgrade work. Discovery, product naming, general upkeep and a due step grant no upgrade authority. The human answers every required confirmation. Apply both sets of unattended restrictions and hold work that exceeds them. Delegation grants no install, commit, scheduling or publishing authority.
 - Calls are optional. If the skill or tool is missing, compatibility is unverified, or the skill cannot honor a limit, skip or hold the operation and continue independent work. Leave the procedure to the product skill. Report what the check could not establish in the skill's words when available. Group each distinct gap once per run by product, with reason and affected scope, in the report only.
-- Consult within authorized work, one step at a time, including eligible checks inside due steps. The existing schedule, schema and due-step selection govern the pass. An unfinished upgrade or failed gate stops later steps. Leave edits uncommitted and report the repository state, product changes already made and outstanding recovery. Reversal requires approval. Only the pass commits under its confirmed green-gate rule.
+- Consult within authorized work, one step at a time, including eligible checks inside due steps. The existing schedule, schema and due-step selection govern the pass. An unfinished upgrade or failed gate stops later steps. Leave edits uncommitted and report the repository state, product changes already made and outstanding recovery. Reversal requires approval. Only the pass commits under its green-gate rule.
 
 ## Preflight
 
@@ -96,7 +146,7 @@ Every pass gets a new branch and worktree. The plan names the number that is fre
 
 ```sh
 # pass-worktree:begin
-# After the confirmation, with $from and $base from the preflight recipe.
+# After the plan is shown, with $from and $base from the preflight recipe.
 if [ "$from" = "refs/remotes/origin/$base" ]; then
   got=0
   sh "$skill/templates/fetch-base.sh" origin "$base" 'maintain/*' >/dev/null || got=$?
@@ -153,7 +203,8 @@ One word per step, the same in the plan and in the report:
 - **ran — changed**: the skill wrote something, the gate passed, the step is committed
 - **ran — nothing to do**: the skill found nothing to change, and said so
 - **reported**: read-only alert report with coverage and gaps
-- **declined**: the human said no to the skill's plan
+- **held**: the whole step waits for a human or a limit. Held parts of a step that ran are listed under **Needs you**
+- **declined**: the human said no to a confirmation the request asked for
 - **skipped — not installed**: the skill is not available in this session
 - **skipped — nothing to reconcile**: the step's signal is missing; see the catalogue for what the report names
 - **skipped — switched off**: the skill reported itself disabled for this repo by the config
@@ -226,18 +277,6 @@ Record in the maintenance worktree, landed or not. The recorded commit keeps the
 
 A step that ran and **held part** of its work — merges, majors or manifest link replacements — records `changed` or `unchanged` with `--note` naming what it held.
 
-### Unattended
-
-With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)) a scheduled run takes **only the part of a step its own skill can be limited to**, and holds the merges and the major updates:
-
-- `triage-security`: aggregate report only. All filing is held.
-- `merge-deps`: triage and report, since the pass passes "merge nothing". Every merge is held, whatever `mergeDeps.merge` and `confirm` allow.
-- `update-deps`: its default range, since the pass passes "no majors". Every major is held and reported by the skill.
-- `sync-manifest-links`: fill missing links only. Replacements of set links are held.
-- Other steps: each skill's unattended rules decide what runs and what is held.
-
-**A standing approval permits; it does not make scheduled upkeep perform.** `mergeDeps.merge` is no reason for a scheduled pass to merge. **A step whose skill cannot enforce the limit is held as a whole**: recorded `held`, not run.
-
 ## Steps as workers
 
 Keep alerts here. The pass owns verification, commits and reporting.
@@ -246,7 +285,7 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and sign-in. Explain client, model and effort. Ask only as that recipe says. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
 
-Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After the confirmation and [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
+Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
 
 ```sh
 # pass-worker:begin
@@ -266,11 +305,12 @@ The worker runs in the maintenance worktree, one at a time, never elsewhere. Its
 - the **skill** and the **request** from the step table;
 - all **limits** from the request and [scheduled run](#unattended), the pass’s base as the only target for bot requests and any safe, reusable aggregate result;
 - the worktree, HEAD, task ID, inherited attendance and the instruction to leave commits to the pass;
+- [`approved: routine`](#routine-and-held-work) as its direct parent and the instruction to return held work instead of asking;
 - its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
 
 Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue` says, with the step as `phase`. Recheck HEAD and attendance before writes.
 
-Attended, the human answers the step plan in the worker's thread. Unattended, a worker waiting for input is **indeterminate**.
+If the request asks to confirm each step, the human answers in the worker's thread. Otherwise a worker waiting for input is **indeterminate**.
 
 **The worker ends with a step result**, the last thing in its output:
 
@@ -280,19 +320,26 @@ Attended, the human answers the step plan in the worker's thread. Unattended, a 
   "step": "update-deps",
   "outcome": "done",
   "failed": null,
-  "reason": "3 minor bumps"
+  "reason": "3 minor bumps",
+  "held": [
+    {
+      "paths": ["package.json", "pnpm-lock.yaml"],
+      "effect": "vitest 2.0.5 → 3.2.0, breaking",
+      "request": "update vitest to 3.2.0"
+    }
+  ]
 }
 ```
 
 | `outcome`  | The worker                                                             |
 | :--------- | :--------------------------------------------------------------------- |
 | `done`     | did what it was asked, or found nothing to do                          |
-| `declined` | the human said no to its skill's plan                                  |
+| `declined` | the human said no to a confirmation the request asked for              |
 | `handOn`   | first of an escalation: assessed the task as hard and changed nothing  |
 | `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
 | `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
 
-Use `failed: null` or supply the command, exit status and last safe output lines. For an identified bot request include the number and full head SHA. Never include alert payloads or diagnostics.
+`held` lists all work left for a human, `[]` for none. Use `failed: null` or supply the command, exit status and last safe output lines. For an identified bot request include the number and full head SHA. Never include alert payloads or diagnostics.
 
 ```json
 {
@@ -306,7 +353,8 @@ Use `failed: null` or supply the command, exit status and last safe output lines
     "head": "<full SHA>",
     "output": "2 tests failed: …"
   },
-  "reason": "#412 verifies red on its own head; held, nothing of it merged"
+  "reason": "#412 verifies red on its own head; held, nothing of it merged",
+  "held": []
 }
 ```
 
@@ -317,7 +365,7 @@ Use `failed: null` or supply the command, exit status and last safe output lines
 Only `merge-deps` and `update-deps` may plan a second attempt. Keep the same base and limits. Retry failures only with a fresh reservation carrying `retry:{id,authorized:true,evidence}` for the last failure and verified progress or changed conditions. Without authority or progress, stop.
 
 1. Before planning or changing anything, the first worker assesses difficulty. Do routine patch or minor work. Hand hard cases such as breaking changes, many packages or known trouble spots to the second worker immediately (`handOn`).
-2. Apply the retry rule to a red gate, failed command or `blocked` outcome. A bot request whose own head verifies red counts as `failed` even on a clean pass tree. Keep it unmerged and include the request, head, command and safe output. Conflicts follow the step’s own rules. A major awaiting confirmation or a decline does not escalate. Missing results stop the pass.
+2. Apply the retry rule to a red gate, failed command or `blocked` outcome. A bot request whose own head verifies red counts as `failed` even on a clean pass tree. Keep it unmerged and include the request, head, command and safe output. Conflicts follow the step’s own rules. A held item, a [requested major](#requested-majors) or a decline does not escalate. Missing results stop the pass.
 3. Give the second worker the same tree, diff, untracked files, failures and completed merges. It may build on the first attempt or start over. Keep merges and hold affected requests until reassessment clears them.
 4. A second failure or `blocked` result [stops the pass](SKILL.md#4-stop--and-leave-it-readable) for a human even with a clean tree and green gate. Identify any failing request, head and check. Report both attempts and the reason for escalation. Log only the final outcome.
 
@@ -336,12 +384,15 @@ One decision needed: the held major below. Secret scanning unknown.
                      handOn (breaking-change note) → second worker done
 …
 
-## Held, and why
 ## Missing — not created
 ## Needs you
+H1 update-deps  package.json, pnpm-lock.yaml
+   vitest 2.0.5 → 3.2.0, breaking. To do it: "update vitest to 3.2.0"
 ```
 
-- **A step's own report is not repeated in full** — one line per step, plus what it held, what it could not establish and its gap report. The detail was already shown when the step ran.
+- **Every held item appears once, under Needs you**, with an id, its paths, its effect and the request that would perform it. For a failed major add the failed check and the patch. Ask nothing about it during the run and store nothing.
+
+- **A step's own report is not repeated in full** — one line per step, plus what it could not establish and its gap report. The detail was already shown when the step ran.
 - **The headings are in the run's language**; outcomes keep their words in every language, so two reports can be compared.
 - **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran. After a red gate that followed a merge it says instead **what is on the forge**: which requests landed on which branch, and that the base there is red — a merge is not a change waiting in the tree.
 

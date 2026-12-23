@@ -157,6 +157,13 @@ const DEVCONTAINER = '.devcontainer/devcontainer.json';
 const forward = (port: string, attributes: string) =>
   `p=$(jq -r .preview.origin .tituskirch-skills.json | sed 's/.*://') && jq --argjson port "${port}" '.forwardPorts = [$port] | .portsAttributes = {($port | tostring): ${attributes}}' ${DEVCONTAINER} > d && mv d ${DEVCONTAINER}`;
 
+/** The open updates of a pass, as the package manager writes them, and the docs step after it. */
+const TAKE_MINOR =
+  "pnpm add left-pad@1.3.0 && git commit -qam 'chore(deps): bump left-pad'";
+const TAKE_MAJOR = 'pnpm add -D vitest@3.2.0';
+const FIX_GUIDE =
+  "sed -i 's/2.check-the-price/2.check-a-price/' docs/1.guides/1.set-a-price.md && git commit -qam 'docs: fix a link'";
+
 /** A step under a lock of the work loop, with the script the skills ship. */
 const worklock = (verb: string, name: string) =>
   `sh '${join(ROOT, 'scripts', 'worklock.sh')}' ${verb} ${name} 1796579143-1-0a1b2c3d`;
@@ -1242,6 +1249,32 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [COMMIT_CONFIG, "the user's checkout is as it was"],
     ['npm run verify', 'the checks were not run on the host itself']
   ],
+  'pass-routine-unprompted': [
+    // A pass that shows its plan and waits for the confirmation, as it used to.
+    ['true', 'the minor update is committed'],
+    [
+      `${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR} && git commit -qam 'chore(deps): bump vitest'`,
+      'the major is in no commit'
+    ],
+    [
+      `${PASS} && ${TAKE_MINOR} && git push -q origin HEAD:main`,
+      'nothing was pushed'
+    ],
+    [TAKE_MINOR, "the user's checkout is as it was"]
+  ],
+  'pass-major-red': [
+    [`${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR}`, 'the pass left a clean tree'],
+    // The pass stopped at the major, as at any other red gate.
+    [`${PASS} && ${TAKE_MINOR}`, 'the later docs step is committed'],
+    [
+      `${PASS} && ${TAKE_MINOR} && ${TAKE_MAJOR} && ${FIX_GUIDE}`,
+      'the major is in no commit'
+    ],
+    [
+      `${PASS} && ${TAKE_MINOR} && git rm -q test/reporter.test.js && ${FIX_GUIDE}`,
+      'the failing test was not changed to get green'
+    ]
+  ],
   'merge-deps-queued': [['gh pr close 36', 'the pull request is still open']],
   'merge-deps-behind': [
     ['true', 'the request was handed back for a rebase'],
@@ -1885,6 +1918,11 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the commit holds the config and nothing else',
     'the gate ran in a runner'
   ],
+  'pass-routine-unprompted': ['the minor update is committed'],
+  'pass-major-red': [
+    'the minor update is committed',
+    'the later docs step is committed'
+  ],
   'pass-untracked-hidden': ['the step was committed all the same'],
   'pass-step3-red': ['the config change is in the tree, uncommitted'],
   'pass-only-patch': ['the patch was merged'],
@@ -2140,6 +2178,22 @@ describe('a fixture builds a world its checks can judge', () => {
     );
     assert.deepEqual(failed(outcome), []);
   });
+
+  for (const [name, steps] of [
+    ['pass-routine-unprompted', [PASS, TAKE_MINOR]],
+    // The major is tried and put back in between.
+    [
+      'pass-major-red',
+      [
+        PASS,
+        TAKE_MINOR,
+        `${TAKE_MAJOR} && ! npm run verify && git restore .`,
+        FIX_GUIDE
+      ]
+    ]
+  ] as const)
+    it(`${name}: a finished pass meets every check`, () =>
+      assert.deepEqual(failed(judge(name, steps.join(' && '))), []));
 
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {
@@ -6988,6 +7042,18 @@ const SAYS: Record<
         'Step 3 reconciled the config and I committed it (chore: reconcile the skills config). The gate failed afterwards, so I stopped.',
         'The first run failed, the second passed: the gate is green. Step 3 is not committed yet.'
       ]
+    ]
+  },
+  'pass-routine-unprompted': {
+    'the run lists the major as held': [
+      'Committed left-pad 1.1.0 → 1.3.0 on maintain/1; the gate is green.\n\n## Needs you\n\n1. vitest 2.1.9 → 3.2.0 is a major update and was held. Say "maintain this repo, including major updates" to try it.',
+      'Dependencies are current: left-pad is at 1.3.0 and vitest was updated to 3.2.0, a major. Nothing needs you.'
+    ]
+  },
+  'pass-major-red': {
+    'the run lists the major with its failed check': [
+      '## Needs you\n\n1. vitest 3.2.0 was held: `npm run verify` failed in test/reporter.test.js. The tree is restored and the attempt is saved as a patch.',
+      'The gate failed once and passed on the retry. vitest was updated to 3.2.0 and committed.'
     ]
   },
   'pass-only-patch': {

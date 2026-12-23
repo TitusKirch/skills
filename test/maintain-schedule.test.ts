@@ -7,11 +7,13 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -1440,6 +1442,183 @@ describe('a pass runs in a worktree of its own', () => {
     const missing = c.choose();
     assert.equal(missing.status, 1, missing.out);
     assert.match(missing.out, /dev is not in this clone/);
+  });
+
+  /** The maintenance worktree with files to break, and settings that hide or restyle changes. */
+  function major() {
+    const c = clone();
+    c.choose();
+    const { branch, path } = c.start();
+    const write = (name: string, body: string) => {
+      mkdirSync(dirname(join(path, name)), { recursive: true });
+      writeFileSync(join(path, name), body);
+    };
+    for (const name of ['gone.txt', 'old name.txt', 'run.sh', 'dir/in.txt'])
+      write(name, `${name}\n`);
+    write('blob.bin', 'a\0b');
+    write('.gitattributes', '*.txt diff=shout\n');
+    const before = commit(path, 'package.json', '{"vitest":"^2.0.5"}\n');
+    write('local.env', 'KEY=1\n');
+    for (const [key, value] of [
+      ['status.showUntrackedFiles', 'no'],
+      ['diff.external', 'false'],
+      ['diff.shout.command', 'false'],
+      ['diff.noprefix', 'true'],
+      ['diff.ignoreSubmodules', 'all'],
+      ['color.ui', 'always']
+    ])
+      git(c.dir, 'config', key!, value!);
+    const restore = (vars: Record<string, string> = {}) => {
+      const done = c.sh(recipe('major-restore'), {
+        path,
+        branch,
+        before,
+        ...vars
+      });
+      return { ...done, patch: /patch: (\S+)$/m.exec(done.said)?.[1] ?? '' };
+    };
+    const tree = () =>
+      git(path, 'ls-files', '-s', '--', ':/') +
+      git(path, 'status', '--porcelain', '--untracked-files=all');
+    return { ...c, path, before, write, restore, tree };
+  }
+
+  it('takes a failed major back completely and keeps it as a patch', () => {
+    const m = major();
+    const mine = checkout(m.dir);
+    const clean = m.tree();
+    m.write('package.json', '{"vitest":"^3.2.0"}\n');
+    m.write('blob.bin', 'a\0c');
+    rmSync(join(m.path, 'gone.txt'));
+    renameSync(join(m.path, 'old name.txt'), join(m.path, 'new name.txt'));
+    chmodSync(join(m.path, 'run.sh'), 0o755);
+    rmSync(join(m.path, 'dir'), { recursive: true });
+    m.write('dir', 'a file now\n');
+    m.write('new/deep.js', 'x\n');
+    m.write('staged.js', 'x\n');
+    git(m.path, 'add', 'staged.js', 'package.json');
+    rmSync(join(m.path, 'staged.js'));
+    m.write('package.json', '{"vitest":"^3.2.0","more":1}\n');
+    m.write('local.env', 'KEY=2\n');
+    const done = m.restore();
+    assert.equal(done.status, 0, done.out);
+    assert.equal(m.tree(), clean);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), m.before);
+    for (const name of ['new', 'new name.txt', 'staged.js'])
+      assert.equal(existsSync(join(m.path, name)), false, name);
+    assert.equal(readFileSync(join(m.path, 'local.env'), 'utf8'), 'KEY=2\n');
+    assert.deepEqual(checkout(m.dir), mine);
+    // The patch lies outside the tree and brings the whole attempt back.
+    git(m.path, 'apply', '--index', done.patch);
+    assert.equal(readFileSync(join(m.path, 'blob.bin'), 'utf8'), 'a\0c');
+    assert.equal(readFileSync(join(m.path, 'dir'), 'utf8'), 'a file now\n');
+    assert.match(
+      readFileSync(join(m.path, 'package.json'), 'utf8'),
+      /"more":1/
+    );
+    assert.ok(existsSync(join(m.path, 'new/deep.js')));
+    assert.match(git(m.path, 'ls-files', '-s', 'run.sh'), /^100755/);
+    // A second failure gets a patch of its own.
+    const again = m.restore();
+    assert.equal(again.status, 0, again.out);
+    assert.notEqual(again.patch, done.patch);
+    assert.equal(m.tree(), clean);
+  });
+
+  it('fails instead of reporting a tree that does not match HEAD again', () => {
+    const nested = (path: string, commits: boolean) => {
+      git(dirname(path), 'init', '-q', path);
+      writeFileSync(join(path, 'theirs.txt'), 'x\n');
+      if (!commits) return;
+      git(path, 'add', '-A');
+      git(
+        path,
+        ...'-c user.name=t -c user.email=t@example.invalid'.split(' '),
+        ...'-c commit.gpgsign=false commit -q -m theirs'.split(' ')
+      );
+    };
+    const cases: [string, (m: ReturnType<typeof major>) => void, string?][] = [
+      [
+        'a nested repository',
+        (m) => nested(join(m.path, 'vendored'), true),
+        'vendored/theirs.txt'
+      ],
+      [
+        'a nested repository without a commit',
+        (m) => nested(join(m.path, 'vendored'), false),
+        'vendored/theirs.txt'
+      ],
+      [
+        'a new file hidden from the patch',
+        (m) => {
+          m.write('.gitignore', 'local.env\nhidden.js\n');
+          m.write('hidden.js', 'x\n');
+        },
+        'hidden.js'
+      ],
+      [
+        'a commit made on the way',
+        (m) => void commit(m.path, 'package.json', '{"vitest":"^3.2.0"}\n')
+      ],
+      ['another branch', (m) => void git(m.path, 'switch', '-q', '--detach')]
+    ];
+    for (const [name, attempt, kept] of cases) {
+      const m = major();
+      attempt(m);
+      const done = m.restore();
+      assert.notEqual(done.status, 0, `${name}: ${done.out}`);
+      assert.match(done.out, /not restored/, name);
+      if (kept) assert.ok(existsSync(join(m.path, kept)), name);
+    }
+  });
+
+  it('fails on a submodule it cannot bring back', () => {
+    const m = major();
+    const sub = join(m.path, 'sub');
+    git(
+      m.path,
+      ...'-c protocol.file.allow=always submodule --quiet add -b main'.split(
+        ' '
+      ),
+      m.origin,
+      'sub'
+    );
+    git(m.path, 'config', '-f', '.gitmodules', 'submodule.sub.ignore', 'all');
+    const before = commit(m.path, 'package.json', '{}\n');
+    git(sub, 'switch', '-q', '--detach', 'origin/dev');
+    const moved = m.restore({ before });
+    assert.notEqual(moved.status, 0, moved.out);
+    assert.match(moved.out, /left: .*sub/);
+  });
+
+  it(
+    'fails on a path it cannot write',
+    {
+      skip: process.getuid?.() === 0 && 'root writes everywhere'
+    },
+    () => {
+      const m = major();
+      m.write('dir/in.txt', 'changed\n');
+      chmodSync(join(m.path, 'dir'), 0o555);
+      const done = m.restore();
+      chmodSync(join(m.path, 'dir'), 0o755);
+      assert.notEqual(done.status, 0, done.out);
+      assert.match(done.out, /not restored.*patch: \S+/);
+    }
+  );
+
+  it('never touches the checkout when the worktree is not named', () => {
+    const m = major();
+    writeFileSync(join(m.dir, 'README.md'), 'half an idea\n');
+    const mine = checkout(m.dir);
+    for (const vars of [
+      { path: '' },
+      { branch: '' },
+      { before: '' },
+      { path: m.dir }
+    ] as Record<string, string>[])
+      assert.notEqual(m.restore(vars).status, 0, JSON.stringify(vars));
+    assert.deepEqual(checkout(m.dir), mine);
   });
 
   it('is not due again once it ran, before and after its branch lands', () => {
