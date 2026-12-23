@@ -744,6 +744,13 @@ describe('coordinator refusals', () => {
 });
 
 describe('the upkeep commits are pushed under the push lock, or stay local', () => {
+  /** The pass's own worktree and branch. The checkout stays on its `dev`. */
+  const pass = () => {
+    const c = checkout();
+    const tree = join(c.dir, '..', 'maintain-1');
+    c.git('worktree', 'add', '-q', '-b', 'maintain/1', tree, 'origin/dev');
+    return { ...c, commit: (file: string) => c.commit(file, tree) };
+  };
   const push = (
     c: ReturnType<typeof checkout>,
     made: string[],
@@ -754,17 +761,23 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
       deadline: String(Math.floor(Date.now() / 1000) + 60),
       branch: 'branch:dev',
       base: 'dev',
+      upkeep: 'maintain/1',
       made: made.join('\n'),
       ...vars
     });
 
-  it('pushes the commits of the pass and gives the lock back', () => {
-    const c = checkout();
+  it('pushes the maintenance branch, not the local base, and gives the lock back', () => {
+    const c = pass();
+    writeFileSync(join(c.dir, 'mine.md'), 'mine\n');
+    c.git('add', '-A');
+    c.git('commit', '-q', '-m', 'chore: not pushed yet');
+    const local = c.git('rev-parse', 'dev');
     const made = [c.commit('a.md'), c.commit('b.md')];
     const r = push(c, made);
     assert.equal(r.status, 0, r.out + r.err);
     assert.match(r.out, /^pushed/m);
     assert.equal(c.remote(), made[1]);
+    assert.equal(c.git('rev-parse', 'dev'), local);
     assert.equal(c.lock('judge', 'push:dev').stdout.trim(), 'free');
   });
 
@@ -779,17 +792,17 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   };
 
   it('keeps them local when the remote refuses the push, and never forces it', () => {
-    const c = checkout();
+    const c = pass();
     const theirs = c.landElsewhere();
     const mine = c.commit('a.md');
     staysLocal(c, push(c, [mine]), /^local: .*refused/m);
     assert.equal(c.remote(), theirs);
-    assert.equal(c.git('rev-parse', 'dev'), mine);
+    assert.equal(c.git('rev-parse', 'maintain/1'), mine);
   });
 
   it('keeps them local where work.branch does not name the base', () => {
     for (const branch of ['worktree', 'branch:next', '']) {
-      const c = checkout();
+      const c = pass();
       const before = c.remote();
       staysLocal(c, push(c, [c.commit('a.md')], { branch }), /^local: /m);
       assert.equal(c.remote(), before, branch);
@@ -797,7 +810,7 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   });
 
   it('pushes nothing where a commit the pass did not make would go along', () => {
-    const c = checkout();
+    const c = pass();
     const before = c.remote();
     const theirs = c.commit('theirs.md');
     const first = c.commit('a.md');
@@ -809,7 +822,7 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   });
 
   it('makes no exception for a local tracker’s store commit', () => {
-    const c = checkout();
+    const c = pass();
     const before = c.remote();
     const store = c.commit('.agents/issues/0001-x.md');
     const r = push(c, [c.commit('a.md')]);
@@ -818,17 +831,17 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   });
 
   it('publishes the last upkeep commit, never a commit that came after its gate', () => {
-    const c = checkout();
+    const c = pass();
     const made = [c.commit('a.md'), c.commit('b.md')];
     const later = c.commit('.agents/issues/0001-x.md');
     const r = push(c, made);
     assert.equal(r.status, 0, r.out + r.err);
     assert.equal(c.remote(), made[1]);
-    assert.equal(c.git('rev-parse', 'dev'), later);
+    assert.equal(c.git('rev-parse', 'maintain/1'), later);
   });
 
   it('waits behind a review’s gate and pushes once it is released', () => {
-    const c = checkout();
+    const c = pass();
     c.lock('acquire', 'gate:dev', 'review-1', '7');
     const before = c.remote();
     const mine = c.commit('a.md');
@@ -841,7 +854,7 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   });
 
   it('asks to be called again while the gate runs on, keeping its place', () => {
-    const c = checkout();
+    const c = pass();
     const before = c.remote();
     c.lock('acquire', 'gate:dev', 'review-1', '7');
     const mine = c.commit('a.md');
@@ -854,8 +867,8 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
     assert.equal(c.remote(), before);
   });
 
-  it('says there is nothing to push when the base is not ahead', () => {
-    const c = checkout();
+  it('says there is nothing to push when the pass made no commit', () => {
+    const c = pass();
     const r = push(c, []);
     assert.equal(r.status, 0);
     assert.match(r.out, /^nothing to push/m);

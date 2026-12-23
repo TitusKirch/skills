@@ -188,9 +188,9 @@ printf '%s\n' "$said"
 
 ### The upkeep holds the tree lock
 
-Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in its checkout.
+Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in your own checkout.
 
-- **`0`** → pass the lock's run id. `heartbeat tree "$run" upkeep` before every step. Stop on `12`.
+- **`0`** → `heartbeat tree "$run" upkeep` before every step. Stop on `12`. Keep the run id: the pass works in its own worktree, where a step takes its own `tree` lock.
 - **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
 - **Release after the pass**, before any push.
 
@@ -224,12 +224,12 @@ fi
 
 Require explicit push approval and pushed `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended.
 
-Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
+Take the maintenance branch and its worktree path from the pass's report. The push sends that branch to the base and leaves the local base alone. Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
 
 ```sh
 # upkeep-push:begin
-# deadline in epoch seconds, run from tree lock, branch=work.branch,
-# base=pr.base, made=verified upkeep commits, one per line.
+# deadline in epoch seconds, run from tree lock, branch=work.branch, base=pr.base,
+# upkeep=maintain/<n> as reported, made=its verified commits, one per line.
 lock() { sh "$skill/templates/worklock.sh" "$@"; }
 stay() {
   lock release "push:$base" "$run" >/dev/null 2>&1    # a place an earlier call kept
@@ -239,7 +239,7 @@ stay() {
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
 git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || stay "origin/$base could not be fetched"
 own=$(for c in $made; do git rev-parse -q --verify "$c^{commit}"; done)
-ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$base") || stay "$base could not be read"
+ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$upkeep") || stay "$upkeep could not be read"
 # The newest commit of the pass is the tree its gate passed; what came after it stays local.
 head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
 [ -n "$head" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
@@ -261,7 +261,7 @@ echo "pushed $head"
 ```
 
 - **Exit 10** → keep the place behind reviews. Recheck authority and retry on gate release or the next bounded wake. Report any gates overtaken at the four-hour stale window. At deadline release and report local commits.
-- **Exit 1** → keep commits local for the user and report them with reasons. Never rebase, merge or force. Any foreign commit in range blocks the push, including earlier upkeep or local tracker commits.
+- **Exit 1** → keep commits local for the user and report them with reasons. Never rebase, merge or force. Any foreign commit in range blocks the push.
 - On stop release the place with `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
 ## Protected delivery
