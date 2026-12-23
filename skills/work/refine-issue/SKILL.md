@@ -96,11 +96,11 @@ Leave naming, layout, helpers and test shape to the implementer. Before asking o
 
 For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
-**None open.** Report it and go to step 7. Reuse an adequate plan already in the brief.
+**None open.** Report it, settle any small choice as step 6 says and go to step 7. Reuse an adequate plan already in the brief.
 
 ### 6. Close them — drive the interview engine
 
-Attended, use **Optional** `grilling` via `grilling` for step 5's decisions. Ask one at a time in dependency order, recommendation first. [Check enablement and provider](REFERENCE.md#grilling). If disabled or unavailable, report why, list open decisions and stop.
+Attended, settle small, reversible choices yourself. Ask the rest in [rounds](REFERENCE.md#attended-rounds) of up to four independent questions, recommendation first, through **Optional** `grilling` via `grilling`. [Check enablement and provider](REFERENCE.md#grilling). If disabled or unavailable, report why, list open decisions and stop. Small choices alone need no engine.
 
 - **A question the human defers stays open**, and the report names it as what holds the issue.
 
@@ -130,8 +130,8 @@ Build the [implementation plan](REFERENCE.md#implementation-plan) from the curre
 
 Under queue proposal scope, save the assembled brief through the pending-write path and continue at step 8.
 
-- **Preview the whole edited body, then write only after confirmation.** Respect [autonomous grants](#autonomous-mode) and the [consensus](#consensus-mode) exception above.
-- **Every write is bound to the revision it was built from** ([how](REFERENCE.md#bound-to-the-revision-it-was-built-from)): re-read the body right before writing. Where it changed, write nothing: attended, rebuild the preview on the new text; autonomous, report the pending write.
+- **One approval covers the write.** Attended, the answers give it if [the round said so](REFERENCE.md#attended-rounds). Otherwise preview the whole edited body and write only after confirmation. Respect [autonomous grants](#autonomous-mode) and the [consensus](#consensus-mode) exception above.
+- **Every write is bound to the revision it was built from** ([how](REFERENCE.md#bound-to-the-revision-it-was-built-from)): re-read the body right before writing. Where it changed, write nothing: attended, preview on the new text and ask again; autonomous, report the pending write.
 - **Plan-only** ("nur den Plan", "dry run", "just show me", "don't write it", "nicht schreiben") → print the exact write call the tracker recipe names and **stop**.
 
 ### 8. Report readiness — the human applies the label
