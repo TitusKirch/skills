@@ -11,6 +11,8 @@ allowed-tools:
   - Bash(git --no-optional-locks status:*)
   - Bash(git rev-parse:*)
   - Bash(git for-each-ref:*)
+  - Bash(git rev-list --left-right --count @{upstream}...HEAD)
+  - Bash(git log --oneline @{upstream}..HEAD)
 ---
 
 # maintain-repo

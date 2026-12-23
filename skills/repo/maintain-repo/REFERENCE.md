@@ -85,6 +85,10 @@ git for-each-ref --format='%(refname) %(worktreepath)' refs/heads/maintain/ | wh
 done
 # pass-base:end
 
+# Commits of the checked-out branch that stay out too, when it has an upstream: count and list.
+git rev-list --left-right --count @{upstream}...HEAD
+git log --oneline @{upstream}..HEAD
+
 # Probe the boundary. Exit 0 means available. Exit 3 records the reason it is unavailable.
 sh "$skill/templates/verify-run.sh" --tree -- true
 ```
