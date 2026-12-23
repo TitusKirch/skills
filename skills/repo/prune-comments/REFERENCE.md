@@ -271,8 +271,8 @@ git diff HEAD -U5
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 [ -n "$base" ] || base=$({ git rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git symbolic-ref --short refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^\(refs/remotes/\)*origin/||')
 [ -n "$base" ] || base=main          # last resort; `git remote set-head origin -a` restores the ref
-ref=origin/$base
-git rev-parse --verify --quiet "$ref" >/dev/null || ref=$base   # no remote copy → the local branch
+ref=refs/remotes/origin/$base        # in full: a local branch can be named origin/dev
+git rev-parse --verify --quiet "$ref" >/dev/null || ref=refs/heads/$base   # no remote copy → the local branch
 git diff "$ref"...HEAD -U5
 
 # A named path: tracked files only, so ignored build output stays out.

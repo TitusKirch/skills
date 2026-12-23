@@ -270,7 +270,7 @@ Match PR repositories, base, head, SHA and ownership. Match comments/reviews by 
 **Refresh, and prune only the tracking refs.** The refspec is what limits it to them: without one, `fetch.pruneTags` deletes local tags too.
 
 ```sh
-git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
+git fetch --prune --refmap= "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```
 
 **Pin forge reads to the verified fetch repository.**
