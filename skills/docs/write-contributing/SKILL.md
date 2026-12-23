@@ -11,6 +11,7 @@ allowed-tools:
   - Grep
   - Bash(jq:*)
   - Bash(grep:*)
+  - Bash(git rev-parse:*)
   - Bash(git symbolic-ref:*)
   - Bash(gh repo view:*)
 ---

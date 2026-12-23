@@ -7,6 +7,7 @@ file	COORDINATION.md
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/claude-worker-settings.json
+file	templates/fetch-base.sh
 file	templates/lifecycle-preview.jq
 file	templates/resolve-config.sh
 file	templates/verify-run.sh

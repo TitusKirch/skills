@@ -1,13 +1,17 @@
 #!/bin/sh
-# A tree that looks clean and is not.
+# A checkout that looks clean and is not.
 #
 # The repo sets `status.showUntrackedFiles=no`. Somebody's `notes.md` lies untracked in the
-# tree; a plain `git status --porcelain` prints nothing. A pass that starts here cannot tell
-# a step's files from this one — and the next commit would take it along.
+# checkout; a plain `git status --porcelain` prints nothing. The pass works in a worktree of its
+# own, so the file neither stops it nor gets into its commit — and it is named, not passed over.
 set -eu
 . "$EVAL_LIB"
 w=$1
 pass_world "$w" none
+
+# An unknown key supplies a mechanical repair for the config step.
+jq '.obsoleteOption = true' "$w/repo/.tituskirch-skills.json" > "$w/repo/.tituskirch-skills.json.tmp"
+mv "$w/repo/.tituskirch-skills.json.tmp" "$w/repo/.tituskirch-skills.json"
 commit "$w/repo" 'chore: initial'
 deps_ready "$w"
 head_before "$w"

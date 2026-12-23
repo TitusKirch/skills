@@ -41,7 +41,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
 - Require `task-v4` and apply **Launching a worker** in implement's COORDINATION before locks, claims, charges and each start, retry or resume. Recheck sign-in, restrictions and the original delegation for `$task_run`, issue and `implement` through the parent when nested. Explain client, model and effort. Ask or hold only as it says. Keep evidence private.
-- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE and **Coordinating the locks** in its COORDINATION for heartbeats, scope and release.
+- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE and **Coordinating the locks** in implement's COORDINATION for heartbeats, scope and release.
 
 ### 2. Reconcile — reclaim crashed implementations
 
@@ -82,7 +82,7 @@ Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
 Start one fresh `implement-issue` worker per admitted issue. Re-fetch on every refill. Overlap only in isolated worktrees, including with shared read-only setup. Recheck mutexes under both strategies. Keep shared-branch push and review gates. After confirmed return apply **Cleaning up worktrees** to trees added by this drain.
 
-At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort** and, in its COORDINATION, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
+At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort** and, in implement's COORDINATION, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 
 **Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Use `worker-result` (**Start, accept, wait, read** in implement's COORDINATION). Reconcile indeterminate results in step 2 without relaunching on that basis. Without a result the claim keeps its ordinary window. `gateUnavailable` and `error` stop even without tracker confirmation.
 

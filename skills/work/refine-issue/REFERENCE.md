@@ -467,7 +467,7 @@ Reconcile pending questions using the [issue closure rule](#where-the-records-li
 
 ### The write and its approval
 
-Use native append where available. Standing approval requires the matching pushed `work.refine.append` or `work.refine.replaceBody` (both default off). Verify native grants against origin's live branch tips.
+Use native append where available. Standing approval requires the matching pushed `work.refine.append` or `work.refine.replaceBody` (both default off), for a committed local store also a pushed `pr.base`. Verify native grants against origin's live branch tips.
 
 ```sh
 sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant --proof         # native append

@@ -71,7 +71,7 @@ glab mr list --repo "$webUrl" --per-page 100 --output json --author "$bot_login"
 - Labels, titles and branches do not prove bot authorship.
 - Leave other authors' requests untouched and unreported, including other automation.
 
-**Under `maintain-repo`** work only the pass’s branch. List other selected bases as **held — other target**, untouched until standalone assessment. Apply the narrower of the caller’s limit (e.g. "only patch" or "merge nothing") and `mergeDeps.merge`.
+**Under `maintain-repo`** work only the pass’s base. List other selected bases as **held — other target**, untouched until standalone assessment. Apply the narrower of the caller’s limit (e.g. "only patch" or "merge nothing") and `mergeDeps.merge`.
 
 An empty queue still needs [step 5](#5-security-advisories).
 

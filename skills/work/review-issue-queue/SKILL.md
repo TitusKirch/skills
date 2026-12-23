@@ -37,13 +37,13 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Require an explicit loop or work request. Otherwise explain how to request it and preview at most. Preview queue and reconciliation without locks or writes. Re-read before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
 - Require `task-v4` and apply **Launching a worker** in implement's COORDINATION before locks, claims, charges and each start, retry or resume. Recheck sign-in, restrictions and the original delegation for `$task_run`, issue and `review` through the parent when nested. Explain client, model and effort. Ask or hold only as it says. Keep evidence private.
-- Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE and **Coordinating the locks** in its COORDINATION.
+- Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE and **Coordinating the locks** in review's COORDINATION.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
 
 **Private tracker** — preview without locks, writes or cleanup. On live runs recover interrupted writes through setup. Reconcile submitted heads, completed verdicts and verified landings from private evidence. Skip lease recovery and automatic closure or late CI writes. Report unresolved cases and red checks. Require reconciled linkage and confirmed verdict for cleanup.
 
-**Ordinary** — after taking the drain lock, sweep leftover review worktrees, even with an empty queue, by **Sweeping worktrees at startup** in `implement-issue`'s COORDINATION and **Sweeping runner checkouts** in `review-issue`'s. Report removed and kept paths with reasons, including cleanup reported by workers. A preview skips cleanup and reports the four tracker sweeps without writes or hand-offs. Each tracker sweep respects **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
+**Ordinary** — after taking the drain lock, sweep leftover review worktrees, even with an empty queue, by **Sweeping worktrees at startup** in `implement-issue`'s COORDINATION and **Sweeping runner checkouts** in `review-issue`'s COORDINATION. Report removed and kept paths with reasons, including cleanup reported by workers. A preview skips cleanup and reports the four tracker sweeps without writes or hand-offs. Each tracker sweep respects **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
 
 **Before a sweep write**, acquire `review:<ref>`. Skip held locks. Re-read issue and PR under lock, write only on agreement and release. A shared assignee proves no abandonment.
 
@@ -94,7 +94,7 @@ Start one fresh read-only `review-issue` worker per admitted issue, independent 
 
 **Per-issue lease.** With `labels.reviewing` on, the worker claims before review and clears the lease on exit by **Lease assignee** in `implement-issue`'s REFERENCE. Server labels narrow races across clones. On local, with reviewing off or for late CI, workers take just the issue lock and preserve assignees.
 
-At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort** and, in its COORDINATION, **Launching a worker** and **Worker usage records**. Reconcile admissions, reservations and verdicts before retry. Apply review's **Effort stop**.
+At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort** and, in implement's COORDINATION, **Launching a worker** and **Worker usage records**. Reconcile admissions, reservations and verdicts before retry. Apply review's **Effort stop**.
 
 **Confirm unit results against the tracker.** Use `templates/work-loop.sh worker-result` (**Start, accept, wait, read** in implement's COORDINATION). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. Without a result the lease keeps its ordinary window. Run the guard's `tree` check on every return. `gateUnavailable` and `error` stop even without tracker confirmation.
 

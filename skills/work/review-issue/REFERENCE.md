@@ -878,7 +878,7 @@ After confirming the verdict, stay under `review:<ref>` and follow **Cleaning up
 
 ## Sizing the gate to the change
 
-For a bound request, `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>` returns the first `verifyTiers` entry covering the merge-base diff, including deletions, both sides of renames and submodules. Each entry has `name`, Git glob `paths` and `verify`. Config changes, empty or unreadable diffs, missing tiers, unbound requests and shared branches use the full gate. Keep the runner, snapshot and install.
+For a bound request, `sh "$skill/templates/work-loop.sh" tier refs/remotes/origin/<base> <head sha>` returns the first `verifyTiers` entry covering the merge-base diff, including deletions, both sides of renames and submodules. Each entry has `name`, Git glob `paths` and `verify`. Config changes, empty or unreadable diffs, missing tiers, unbound requests and shared branches use the full gate. Keep the runner, snapshot and install.
 
 Without `verifyCi`, keep the existing tier then full-local sequence before acceptance. With it, pass `--ci` to `tier`; a missing result or unproven applicability means run the full local gate. Name the tier or fallback reason and its result in the verdict.
 
