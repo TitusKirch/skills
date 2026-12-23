@@ -1,6 +1,6 @@
 # supervise-repo — Reference
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 <!-- workspace-visit: 1 -->
 
 Mechanics for the [SKILL.md](SKILL.md) workflow.
@@ -84,7 +84,7 @@ Only the winner proceeds. On 10 observe, on 11 report owner, age and removal com
 
 In the verified clone run `python3 -I "$skill/templates/visit.py" preflight` with checked bindings, trusted PATH and private JSON stdin. Repeat before launch and on resume. No fetch, project commands, model or writes. Supply fresh permitted observations only.
 
-- Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `trust`, `billing`, `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
+- Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `billing` (sign-in, or an approved route), `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
 - `limits` for `starts` and `seconds`, cumulative `used` for both plus `upkeep` steps, original epoch `deadline` narrowed by the workspace and task `stageUsed` counts under `work.cap`.
 - Match `tracker`. Count all pages of eligible `sources` under queue holds, scope and dependencies. Include enabled `review`, `implement`, `refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report gaps as `"denied"`, `"blocked"`, `"unknown"` or e.g. `{"status":"partial","count":1}`. Keep causes. For upkeep pass the exit code of the schedule check in the verified `maintain-repo` as `schedule` (0 due, 10 empty, else unknown). With exit 0 pass the complete ordered `due` names from `due:`. If another policy narrows the schedule the aggregate status alone is insufficient. Run only a permitted due step, in order, and recheck it before admission.
 - Linear returns `probe` until confirmed. Then use `confirmed:true`, unattended mode and `linear` as `"complete"`, `"incomplete"` with verified access, or `"denied"`. Keep `trackerDenied` on subsequent visits. Never retry denial through a worker.
@@ -103,9 +103,9 @@ Each claim owner integrates its branch. Land real prerequisites first. Keep unre
 
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, threads, open assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
-**Delegation.** Require `task-v3` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
+**Delegation.** Require `task-v4` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
 
-Privately show the run, whole backlog including additions or fixed list, purposes, billing and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck billing, restrictions, revocation and expiry each time. Verified included use within scope needs no prompt, even on a provider switch. Require exact approval for API or unknown billing. Bring equivalent gaps across queues to the operator once when attended. Hold only affected work and report the remedy.
+Privately show the run, whole backlog including additions or fixed list, purposes, sign-ins and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck sign-in, restrictions, revocation and expiry each time. Ask only as **Launching a worker** says, once for equivalent gaps across queues. Hold only affected work and report the remedy.
 
 Start per **Start, accept, wait, read** there with one attempt ID each. Queue workers need `nested: true`. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. While workers run end the turn. Each completion reconciles first, then refills.
 

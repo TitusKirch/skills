@@ -15,6 +15,8 @@ redirectFrom:
 
 > **Partly superseded by** [ADR-0073](/adr/0073-delegate-work-through-t3-code). T3 Code replaces Herdr as the only launcher.
 
+> **Partly superseded by** [ADR-0074](/adr/0074-accept-t3-setup-and-subscription-sign-ins). The operator's setup in T3 Code replaces the check of saved checkout trust.
+
 Partly supersedes [ADR-0051](/adr/0051-let-the-operator-choose-a-workers-model-and-effort-in-the-config), [ADR-0058](/adr/0058-allow-global-defaults-with-scoped-refinement-grants) and [ADR-0060](/adr/0060-select-workers-by-role-with-skill-exceptions). Their client trust checks and separation of refinement permissions stand.
 
 ## Context
