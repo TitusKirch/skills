@@ -8,17 +8,15 @@
 
 [Resolve project settings](#reading-the-config) before routing. Check trust against the [verified pushed base](#whose-head-it-is), the sole source of bot grants. Use `--attended` for this invocation.
 
-| Key                    | Effect                                                                                                                                                                              |
-| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify` (root)        | the check command stage 2 runs; absent → detected, nothing detected → stage 2 is **unavailable** ([Running the repo's checks](#running-the-repos-checks))                           |
-| `verifyRefs` (root)    | the Git refs that command reads, from this checkout's config and never the head's ([Running the repo's checks](#running-the-repos-checks))                                          |
-| `trust.test` (root)    | the [test policy](#the-test-policy): `authority` (default) or `manual`                                                                                                              |
-| `--attended`           | `false` → nobody confirms: post only under a [standing approval](#posting-the-result), and clear an outsider's head only by an [approval comment](#an-approval-that-names-the-head) |
-| `language` (root)      | the language the comment and the report are written in                                                                                                                              |
-| `trustedBots` (root)   | the apps and bots whose text and pull requests count as an authorized author's ([Author authority](#author-authority))                                                              |
-| `work.tracker`         | the tracker whose issue links bind a [work-loop pull request](#work-loop-pull-requests); absent → `issue.tracker`. `work: false` → no pull request is the loop's                    |
-| `pr.base` (root)       | the base a work-loop pull request targets; absent → `dev` on the remote, else the default branch                                                                                    |
-| `mergeDeps.gitlab.bot` | the GitLab identity whose requests are `merge-deps`' ([scope](#scope)); read even where `mergeDeps` is `false`                                                                      |
+- `verify` (root): the check command stage 2 runs; absent → detected, nothing detected → stage 2 is **unavailable** ([Running the repo's checks](#running-the-repos-checks))
+- `verifyRefs` (root): the Git refs that command reads, from this checkout's config and never the head's ([Running the repo's checks](#running-the-repos-checks))
+- `trust.test` (root): the [test policy](#the-test-policy): `authority` (default) or `manual`
+- `--attended`: `false` → nobody confirms: post only under a [standing approval](#posting-the-result), and clear an outsider's head only by an [approval comment](#an-approval-that-names-the-head)
+- `language` (root): the language the comment and the report are written in
+- `trustedBots` (root): the apps and bots whose text and pull requests count as an authorized author's ([Author authority](#author-authority))
+- `work.tracker`: the tracker whose issue links bind a [work-loop pull request](#work-loop-pull-requests); absent → `issue.tracker`. `work: false` → no pull request is the loop's
+- `pr.base` (root): the base a work-loop pull request targets; absent → `dev` on the remote, else the default branch
+- `mergeDeps.gitlab.bot`: the GitLab identity whose requests are `merge-deps`' ([scope](#scope)); read even where `mergeDeps` is `false`
 
 ```sh
 # review-target:begin
@@ -34,7 +32,10 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit 1
 # "off" when the work loop is switched off: then no pull request is the loop's.
 tracker=$(printf '%s' "$resolved" | jq -r 'if .work == false then "off" else (.work.tracker? // .issue.tracker? // empty) end') || exit 1
 loop_base=$(printf '%s' "$resolved" | jq -r '.pr.base // empty') || exit 1
-[ -n "$loop_base" ] || ! git rev-parse -q --verify refs/remotes/origin/dev >/dev/null || loop_base=dev
+if [ -z "$loop_base" ]; then
+  live=$(git ls-remote origin refs/heads/dev) || exit 1
+  [ -z "$live" ] || loop_base=dev
+fi
 if [ -z "$loop_base" ]; then
   case $forge in
     github) loop_base=$(gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name) || exit 1 ;;

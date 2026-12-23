@@ -113,8 +113,18 @@ esac
     GITLAB_HOST: 'other.example.test',
     HOME: box.repo,
     TMPDIR: tmpdir(),
-    forge_target
+    forge_target,
+    // The project's own repository, behind the SSH address above.
+    GIT_SSH_COMMAND: `sh ${join(bin, 'ssh')}`,
+    GIT_SSH_VARIANT: 'ssh'
   };
+  const published = join(bin, 'published.git');
+  git('init', '-q', '--bare', '-b', 'main', published);
+  git('push', '-q', published, 'HEAD:refs/heads/main');
+  writeFileSync(
+    join(bin, 'ssh'),
+    `#!/bin/sh\nexec git upload-pack '${published}'\n`
+  );
   const snippet = (skill: string, marker: string) => {
     const text = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
     const start = text.indexOf(`# ${marker}:begin`);
@@ -146,16 +156,20 @@ esac
     ),
     '[]'
   );
-  assert.equal(
+  const loopBase = () =>
     printed(
       'repo/review-external-pr',
       (skill) => `
 resolved=$(sh "$skill/templates/resolve-config.sh" | jq 'del(.pr.base)') || exit 1
 ${snippet(skill, 'review-target')}
 printf '%s\\n' "$loop_base"`
-    ),
-    'main'
-  );
+    );
+  // A dev this clone still remembers is gone on the remote, then one it never fetched is there.
+  git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  assert.equal(loopBase(), 'main');
+  git('push', '-q', published, 'HEAD:refs/heads/dev');
+  git('branch', '-q', '-d', '-r', 'origin/dev');
+  assert.equal(loopBase(), 'dev');
   assert.equal(
     printed(
       'work/supervise-repo',
