@@ -35,20 +35,20 @@
       "markdown": 3507
     },
     "repo/maintain-repo": {
-      "skillMd": 13640,
-      "markdown": 41407
+      "skillMd": 14215,
+      "markdown": 39545
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
       "markdown": 3187
     },
     "repo/merge-deps": {
-      "skillMd": 15341,
-      "markdown": 77620
+      "skillMd": 15339,
+      "markdown": 77618
     },
     "repo/modernize-pr": {
       "skillMd": 7115,
-      "markdown": 13394
+      "markdown": 13420
     },
     "repo/optimize": {
       "skillMd": 4853,
@@ -64,15 +64,15 @@
     },
     "repo/prune-branches": {
       "skillMd": 8010,
-      "markdown": 53283
+      "markdown": 53336
     },
     "repo/prune-comments": {
       "skillMd": 12380,
-      "markdown": 30434
+      "markdown": 30541
     },
     "repo/pull-request": {
-      "skillMd": 9263,
-      "markdown": 37619
+      "skillMd": 9378,
+      "markdown": 38493
     },
     "repo/release": {
       "skillMd": 9428,
@@ -80,7 +80,7 @@
     },
     "repo/review-external-pr": {
       "skillMd": 5115,
-      "markdown": 43394
+      "markdown": 43523
     },
     "repo/sync-manifest-links": {
       "skillMd": 3052,
@@ -96,7 +96,7 @@
     },
     "repo/unslop": {
       "skillMd": 3913,
-      "markdown": 4960
+      "markdown": 4977
     },
     "repo/update-deps": {
       "skillMd": 23470,
@@ -115,12 +115,12 @@
       "markdown": 19549
     },
     "work/handoff": {
-      "skillMd": 10432,
-      "markdown": 31485
+      "skillMd": 10448,
+      "markdown": 31477
     },
     "work/implement-issue": {
       "skillMd": 17730,
-      "markdown": 208317
+      "markdown": 208713
     },
     "work/implement-issue-queue": {
       "skillMd": 15928,
@@ -128,7 +128,7 @@
     },
     "work/issue": {
       "skillMd": 7809,
-      "markdown": 53017
+      "markdown": 53112
     },
     "work/refine-issue": {
       "skillMd": 17872,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 7541,
-      "markdown": 41233
+      "markdown": 41436
     },
     "work/supervise-workspace": {
       "skillMd": 1977,
@@ -192,15 +192,15 @@
     },
     "docs/write-adr": {
       "skillMd": 8020,
-      "markdown": 37311
+      "markdown": 37323
     },
     "docs/write-agent-instructions": {
       "skillMd": 16881,
       "markdown": 55548
     },
     "docs/write-contributing": {
-      "skillMd": 13976,
-      "markdown": 31815
+      "skillMd": 14002,
+      "markdown": 31949
     },
     "docs/write-docs": {
       "skillMd": 7348,
