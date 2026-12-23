@@ -309,7 +309,7 @@ normalize_plan() {
     ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
     marker = $3~/\.py$/ ? "# worker-preflight: task-v3" : "<!-- worker-preflight: task-v3 -->"
     # Units moved it to COORDINATION.md.
-    old = $3~/REFERENCE\.md$/ && $2~/-issue$/
+    moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
     current=0
     while ((ok=getline line < $3)>0) {
       sub(/\r$/, "", line)
@@ -317,12 +317,12 @@ normalize_plan() {
       if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
     }
     close($3)
-    if (ok<0 || (old ? current : (!current && mode=="current") || (launch && current!=protocol))) {
+    if (ok<0 || (moved ? current : (!current && mode=="current") || (launch && current!=protocol))) {
       rejected=1
       print $5 ": incompatible worker guard"
       exit 1
     }
-    if (!old) { launch=1; protocol=current }
+    if (!moved) { launch=1; protocol=current }
   }
   $1 == "shared" {
     if ($2 in provider && provider[$2] != $3) {

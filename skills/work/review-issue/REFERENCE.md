@@ -4,17 +4,17 @@ Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same 
 
 ## Reading this file
 
-Check for required `implement-issue` before config or any write. Follow [SKILL.md](SKILL.md) and read each step's sections together. Bold headings with a named skill point to its REFERENCE or tracker recipe.
+**Load single sections, never the whole file.** `grep -n '^##'` lists the headings. Read a step's sections together, each up to the next heading. Bold headings with a named skill point to its REFERENCE or tracker recipe.
 
-- Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues and delegated reviewers, read [Launching a reviewer](COORDINATION.md#launching-a-reviewer).
-- Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
-- Step 5: [Author authority](#author-authority) and [approved outcome](#assessing-the-approved-outcome). Bind the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname), using the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr) on Linear. Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
-- Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
-- Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go) and [cleanup](#cleaning-up-a-runner-checkout). Only runs that print a result read [unit result](#unit-result).
+Open [COORDINATION.md](COORDINATION.md) only for queues, recovery and [delegated reviewers](COORDINATION.md#launching-a-reviewer). Drains recover through **Reconcile** in implement's COORDINATION.
 
-For local issues read [the tracker recipe](trackers/local.md) first. **Private review** overrides conflicting selection, scope, range, history, feedback, write and recovery rules throughout. All main-tree recipes assume committed issues.
+For local issues read [the tracker recipe](trackers/local.md) first. **Private review** overrides conflicting selection, scope, range, history, feedback, write and recovery rules throughout. All main-tree recipes assume committed issues. Local tracker writes follow implement's local recipe.
 
-For recovery use **Reconcile** in implement's COORDINATION and the worker-exit proof above. Local tracker writes follow implement's local recipe.
+- Steps 1–2: [Config](#config), [reading it](#reading-the-config), the tracker recipe and [forge](#the-forge-and-its-host).
+- Steps 3–4: implement's **Lifecycle state machine** and **The hold**, [lock](#the-single-flight-lock), and [lease](#the-reviewing-lease), with it on also [assignee and claim](#lease-assignee). Recheck state and assignee on resume. Lock refused: [held or orphaned](#a-held-or-orphaned-lock).
+- Step 5: [Author authority](#author-authority), [approved outcome](#assessing-the-approved-outcome) and [diff](#fetching-the-diff). Unbound: [find it](#without-a-known-request). Shared branch: [range](#review-after-land-branchname). Linear: [attached PR](trackers/linear.md#binding-an-attached-github-pr). Later rounds: [follow-up](#follow-up-reviews), [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push).
+- Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Where applicable: [gate not green](#a-gate-without-a-clear-result), [manual count](#counting-without-the-command), [closed request](#a-request-no-longer-open) and [late CI](#a-late-ci-result).
+- Step 7: [feedback](#feedback-recipes) ([Linear, local](#feedback-on-linear-and-local-issues)), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go) and [cleanup](#cleaning-up-a-runner-checkout). Printed result: [unit result](#unit-result).
 
 ## Principle
 
@@ -32,7 +32,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) stays off on `local`. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
 - Wait on events within the remaining deadline. See **Queue state** in `implement-issue`'s COORDINATION.
 - Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
-- `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
+- `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](COORDINATION.md#late-ci-label-mirror), off by default.
 
 <skills-config>
 
@@ -983,8 +983,8 @@ Check all four conditions in the read-only sweep, under the issue lock and immed
 2. **Same head** — the PR head matches the marker's full SHA.
 3. **Timeout only** — the issue's newest verdict is the escalation with that marker and no blocking finding.
 4. **No intervening activity** — check complete issue and PR histories since the marker, ignoring check results. The first issue transition adds `escalated` and removes `reviewing` (or `awaitingReview` if `reviewing` is off and `awaitingReview` is on). The issue stays open with only `escalated` for lifecycle state.
-   Count proven lease removal in the escalation write as part of the transition. Match separate events via [GitHub](trackers/github.md#late-ci-assignee-removal) or [GitLab](trackers/gitlab.md#late-ci-assignee-removal). Other assignee events stop late CI.
-   On GitHub and Linear ignore a **completed hold** paired in history and now absent, even if added before the marker. Count [one proven GitHub PR mirror](trackers/github.md#late-ci-label-mirror) with the transition. Active holds, incomplete history or unexplained activity stop reuse.
+   Count proven lease removal in the escalation write as part of the transition. Match separate events via [GitHub](COORDINATION.md#late-ci-assignee-removal) or [GitLab](trackers/gitlab.md#late-ci-assignee-removal). Other assignee events stop late CI.
+   On GitHub and Linear ignore a **completed hold** paired in history and now absent, even if added before the marker. Count [one proven GitHub PR mirror](COORDINATION.md#late-ci-label-mirror) with the transition. Active holds, incomplete history or unexplained activity stop reuse.
 
 Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
@@ -1029,8 +1029,7 @@ Put the counts and effective ceilings in the explanation on that same line, for 
   the comment and report the refusal.
 - **Confirmed no PR/MR in `pr` mode** → write to the issue and report the fallback.
 - **Failed required read or post** → stop without advancing the ordinary verdict. Report the
-  intended destination, failure and last confirmed state. Preserve landed writes. On Linear,
-  a binding failure still escalates only on the confirmed in-scope issue.
+  intended destination, failure and last confirmed state. Preserve landed writes.
 
 **De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
 
@@ -1039,7 +1038,7 @@ Put the counts and effective ceilings in the explanation on that same line, for 
 
 ### Feedback on Linear and local issues
 
-- **Linear** — use `gh` for `pr` comments and reviews after [binding](trackers/linear.md#binding-an-attached-github-pr). Post `issue` comments via MCP. Follow implement's **Linear transitions** for the single `save_issue` and separate readback checks. There is no separate `update_issue`.
+- **Linear** — use `gh` for `pr` comments and reviews after [binding](trackers/linear.md#binding-an-attached-github-pr). Post `issue` comments via MCP. A binding failure still escalates only on the confirmed in-scope issue. Follow implement's **Linear transitions** for the single `save_issue` and separate readback checks. There is no separate `update_issue`.
 
 **`local`** — the verdict is **appended to the issue file**, newest last, under its own heading:
 
@@ -1053,8 +1052,8 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 
 ## What the review writes
 
-1. Where enabled, claim with `reviewing` and [record the assignment](#lease-assignee). Apply that rule on every verdict, return or reclaim.
-2. Before an `accepted` label, only what [`work.review.hints`](#where-hints-go) names: the hint list in the bound pull request's body, follow-up issues, entries in the one configured collection, and — attended, on a yes — the collection itself.
+1. Where enabled, the `reviewing` claim and its [assignment](#lease-assignee).
+2. Before an `accepted` label, only the hint writes [`work.review.hints`](#where-hints-go) names and — attended, on a yes — a new collection.
 3. One **verdict**: the comment, and one of `accepted`, `changesRequested`, `escalated`, `blocked`.
 
 It never writes `implementing` or `approved`, never takes a hint write back, and never touches the work under review or `.tituskirch-skills.json`. Each tracker's spelling is its recipe under `trackers/`.

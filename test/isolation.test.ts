@@ -136,6 +136,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
     verify: withVerifyBase,
     'verify-isolated': withVerifyIsolated,
     worklock: skillsWithTag('<skills-worklock>'),
+    'worklock-coordination': skillsWithTag('<skills-worklock-coordination>'),
     plan: withPlanBlock,
     tldr: withTldrBlock,
     forge: withForgeBlock,
@@ -1307,6 +1308,7 @@ describe('a skill that cannot run alone names its worker instead of mirroring', 
       for (const tag of [
         '<skills-config>',
         '<skills-worklock>',
+        '<skills-worklock-coordination>',
         '<skills-forge>'
       ]) {
         assert.ok(

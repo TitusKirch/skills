@@ -41,7 +41,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
 - Require `task-v3` and apply **Launching a worker** in implement's COORDINATION before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `implement` through the parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
-- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **Coordinating the locks** in implement's COORDINATION for heartbeats, scope and release.
+- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE and **Coordinating the locks** in its COORDINATION for heartbeats, scope and release.
 
 ### 2. Reconcile — reclaim crashed implementations
 

@@ -4,18 +4,18 @@ Shared mechanics for [`implement-issue`](SKILL.md) and its queue. Config selects
 
 ## Reading this file
 
+**Load single sections, never the whole file.** `grep -n '^##'` lists the headings. Read a section up to the next heading, together with the others of its step. Every section applies once the run reaches what it governs.
+
+**Open [COORDINATION.md](COORDINATION.md) only to** drain, start or supervise workers, split one issue or recover another run. A delegated worker checks its hand-off [there](COORDINATION.md#before-any-issue-is-claimed) before locks.
+
 **Local tracker** — first [choose the store](trackers/local.md). With confirmed external issues use **Private delivery** throughout, including recovery. All local Git, file, footer, branch naming and feedback recipes below assume committed issues.
 
-Follow [SKILL.md](SKILL.md). Read each step's sections together and use the resolved tracker's recipe from step 1.
-
-- **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and, for GitHub or GitLab operations, [The forge and its host](#the-forge-and-its-host). With `issue: false` use [Setup](#setup) before resolving the tracker. Check a queue hand-off under [Launching a worker](COORDINATION.md#launching-a-worker) before locks. For selection use [Selection query](#selection-query) and [Dependency ordering](#dependency-ordering).
-- **Read the state and settle scope (step 3, before claiming).** [Lifecycle state machine](#lifecycle-state-machine), [The hold](#the-hold), [Contradictory labels](#contradictory-labels), [Author authority](#author-authority), [Which revision the label approved](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [Label vs body precedence](#label-vs-body-precedence) and [Body vs comment precedence](#body-vs-comment-precedence). For a named blocked issue, add [An explicit re-run of a blocked issue](#an-explicit-re-run-of-a-blocked-issue).
-- **Claim and prepare (steps 4–5).** [Finding the kept work](#finding-the-kept-work) before either lock, then [Lease & race rules](#lease--race-rules), [The single-flight lock](#the-single-flight-lock), [Lease assignee](#lease-assignee) and [bind the claim](#a-worker-seen-to-end). Use [Branch strategy](#branch-strategy) for the configured mode.
-- **Implement and verify (steps 6–7).** [Approved plan and base](#approved-plan-and-base), [Simpler options](#simpler-options) for additions, [Review fixes and open decisions](#review-fixes-and-open-decisions) for rework or design. Code adds [TDD](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). For bugs or red checks use [Diagnosis discipline](#diagnosis-discipline). Verify with [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
-- **Publish and hand off (step 8).** [Optional skill calls](#optional-skill-calls), [Binding the pushed artifact](#binding-the-pushed-artifact), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) (including [The brief record](#the-brief-record)) and [Feedback destination](#feedback-destination). With a PR, add [The draft gate](#the-draft-gate) and [Cleaning up worktrees](#cleaning-up-worktrees). On a shared branch use [The shared-branch gate lock](#the-shared-branch-gate-lock) and [the commit guard](#kept-work-on-a-shared-branch). A rebase conflict goes to [Rebase conflicts](#rebase-conflicts).
-- **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](COORDINATION.md#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). Only runs that print a result read [Unit result](#unit-result).
-
-Drains also use [Queue state](COORDINATION.md#queue-state), [Cap and concurrency](COORDINATION.md#cap-and-concurrency), [Launching a worker](COORDINATION.md#launching-a-worker) and, for a parallel batch, [Parallel-batch mutex](COORDINATION.md#parallel-batch-mutex). Every section still applies when the run reaches what it governs.
+- **Steps 1–2** — [Config](#config), [reading it](#reading-the-config) and, for GitHub or GitLab, [the forge](#the-forge-and-its-host). With `issue: false` start at [Setup](#setup). To select an issue: [query](#selection-query) and [dependencies](#dependency-ordering).
+- **Step 3** — [Lifecycle](#lifecycle-state-machine), [hold](#the-hold), [contradictory labels](#contradictory-labels), [author authority](#author-authority), [approved revision](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [label vs body](#label-vs-body-precedence) and [body vs comment](#body-vs-comment-precedence). Named blocked issue: [re-run](#an-explicit-re-run-of-a-blocked-issue).
+- **Steps 4–5** — [Kept work](#finding-the-kept-work) before either lock, then [lease rules](#lease--race-rules), [lock](#the-single-flight-lock), [assignee and claim](#lease-assignee) and [branch](#branch-strategy). Lock refused: [held or orphaned](#a-held-or-orphaned-lock).
+- **Steps 6–7** — [Plan and base](#approved-plan-and-base), [checks](#running-the-repos-checks) and [evidence](#outcome-evidence). Code: [TDD](#test-discipline-tdd) and [comments](#comments-in-the-change). Additions: [simpler options](#simpler-options). Rework or design: [review fixes](#review-fixes-and-open-decisions). Bugs or red checks: [diagnosis](#diagnosis-discipline).
+- **Step 8** — [Skill calls](#optional-skill-calls), [artifact](#binding-the-pushed-artifact), [`Decided` blocks](#a-humans-decided-block-on-an-in-flight-issue), [brief record](#the-brief-record) and [feedback](#feedback-destination). With a PR: [draft gate](#the-draft-gate) and [cleanup](#cleaning-up-worktrees). Shared branch: [gate lock](#the-shared-branch-gate-lock), [commits](#commits-on-a-shared-branch), [commit guard](#kept-work-on-a-shared-branch) and [rebase conflicts](#rebase-conflicts). GitLab, Linear or local: [binding](#binding-on-other-trackers) and [thread](#finding-the-thread-on-other-trackers). Late `Decided` block: [after the push](#after-the-push-or-on-a-confirmation).
+- **Stop** — [Block and way back](#what-the-block-carries-and-the-way-back) and [feedback](#feedback-destination). Authority stop: [author authority](#author-authority) and [approved revision](#which-revision-the-label-approved). Lease return: [assignee](#lease-assignee) and [setting `approved` back](#setting-approved-back). Printed result: [unit result](#unit-result).
 
 ## Principle
 
@@ -29,10 +29,8 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 
 `work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). All delegations follow [launching a worker](COORDINATION.md#launching-a-worker). `work: false` disables the work skills.
 
-Use [Lifecycle state machine](#lifecycle-state-machine) for state ownership and [Tracker mapping preview](#tracker-mapping-preview) for effective provider mappings.
-
-Read enabled values and the priority ladder with `sh "$skill/templates/work-loop.sh" mappings resolved`.
-Use the tracker recipe for optional defaults, local keys and Linear state resolution. Before a
+Read enabled values and the priority ladder with `sh "$skill/templates/work-loop.sh" mappings resolved`
+([preview](#tracker-mapping-preview)). Use the tracker recipe for optional defaults, local keys and Linear state resolution. Before a
 claim or transition, confirm the applicable required and configured values against the verified
 catalog. An absent optional default leaves its mechanic off. Missing required or explicit
 resources, ambiguous mappings and incomplete reads stop the affected operation. Preserve the last
@@ -46,7 +44,6 @@ confirmed state and read back any uncertain write before recovery.
 - Rank urgent, high, medium and low in that order. GitHub and GitLab labels and the local
   priority field accept each bare name or its `priority: ` spelling. Keep existing labels.
   Linear uses native priority. Unranked items follow ranked items.
-  See the [local](trackers/local.md) and [Linear](trackers/linear.md) recipes for tracker settings.
 
 Use the canonical names. Set `work.labels.<key>: false` to opt out. Only `repo` accepts a
 custom string. Local mechanics default on except for the review lease, which stays off. On a server an absent optional default
@@ -549,11 +546,13 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 Use follows the issue across heads and drains. Report plan, checks, reviewer, limits, remaining use, unknowns and stops. Keep stricter progress, review, consensus and verification rules.
 
-Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Reserve initial consensus together with the first ID as `coordinator`. Only the refine coordinator reserves further starts. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`.
-
-Pass authorized `limits` (starts, attempts, rounds) and exact `models`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. Use `baseline: {counts,evidence}` only with complete history; an unknown under a hard limit stops work. Fresh authorization with `renewal: {id,limits?,models?}` changes named limits once per ID; `models: null` clears the restriction. On the reserve request, pair `retry` for authorized failed IDs with `progress` explaining the fresh evidence. A new timestamp alone never counts.
+Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Reserve initial consensus together with the first ID as `coordinator`. Only the refine coordinator reserves further starts. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. See below for limits, renewals and retries.
 
 Finish is complete, failed, indeterminate or proved noStart with nonsecret proof. Failed and indeterminate stay charged. The launcher settles queued starts. On refusal or failed write retain uncertainty. Implement returns or blocks, review escalates, and refine retains any eligible pending write and returns. At handoff report attempts, outstanding work, known costs in their own units, unknowns, checks owed, findings, unpublished work and resumption conditions. Never price work from tokens. Revalidate kept evidence against its revision and assumptions.
+
+### Limits, renewals and retries
+
+Pass authorized `limits` (starts, attempts, rounds) and exact `models`. Use `baseline: {counts,evidence}` only with complete history; an unknown under a hard limit stops work. Fresh authorization with `renewal: {id,limits?,models?}` changes named limits once per ID; `models: null` clears the restriction. On the reserve request, pair `retry` for authorized failed IDs with `progress` explaining the fresh evidence. A new timestamp alone never counts.
 
 ## Catalog cache
 

@@ -4,7 +4,7 @@
 
 For runs that start, supervise or recover other work. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need.
 
-- **Drain**: [Reconcile](#reconcile), [Rolling admission](#rolling-admission), [Parallel-batch mutex](#parallel-batch-mutex), [Queue state](#queue-state), [Between issues](#between-issues).
+- **Drain**: [Reconcile](#reconcile), [Rolling admission](#rolling-admission), [Parallel-batch mutex](#parallel-batch-mutex), [Queue state](#queue-state), [Between issues](#between-issues), [the locks](#coordinating-the-locks).
 - **Delegate**: [Launching a worker](#launching-a-worker). A delegated worker checks its hand-off [here](#before-any-issue-is-claimed).
 - **Split one issue**: [Integrating contributions](#integrating-contributions).
 
@@ -41,7 +41,7 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 - **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
 - **Cross-repo isolation** on a shared Linear team comes from repo scope (`trackers/linear.md`).
 
-**At startup**, each drain compares its derived paths with `git worktree list --porcelain -z`, even if the queue is empty. Report unregistered directories and keep them. Previews skip cleanup.
+**At startup**, each drain compares its derived paths with `git worktree list --porcelain -z`, even if the queue is empty. Report unregistered directories and keep them. Check the rest by [Cleaning up worktrees](REFERENCE.md#cleaning-up-worktrees). Previews skip cleanup.
 
 - **Implement startup:** The unique [bound request](REFERENCE.md#binding-the-pushed-artifact) is merged or closed, even for an `accepted` or `blocked` issue.
 

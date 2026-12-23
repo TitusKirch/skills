@@ -4,12 +4,14 @@ Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo. A failed r
 
 ## Reading this file
 
-Read **Config**, **Reading the config**, **Author authority**, **What counts as an open decision**, **The refinement states**, **The single-flight lock** and the configured tracker recipe under `trackers/`. Only runs that print a result read **Unit result**.
+**Load single sections, never the whole file.** `grep -n '^##'` lists the headings. Read each up to the next heading.
 
-For candidates use [Finding the candidates](#finding-the-candidates). After claiming check [previous work](#already-solved--duplicate). For existing claims see [recovery](#a-stale-refining-claim).
+Every pass reads [Config](#config), [reading it](#reading-the-config), [author authority](#author-authority), [open decisions](#what-counts-as-an-open-decision), [refinement states](#the-refinement-states), [the lock](#the-single-flight-lock) and the tracker recipe. After claiming check [previous work](#already-solved--duplicate). Attended passes add [rounds](#attended-rounds), [body writes](#writing-the-answers-into-the-body) and [reports](#report-output).
 
-- Attended passes use [rounds](#attended-rounds), [body writes](#writing-the-answers-into-the-body) and [reports](#report-output). For [autonomous runs](#autonomous-mode) check [attendance](#attended-or-not), [revision binding](#bound-to-the-revision-it-was-built-from) and [decision records](#decision-records). Read those records for export or returned answers too.
-- [Consensus](COORDINATION.md#consensus-mode) uses [consensus blocks](COORDINATION.md#the-consensus-blocks) based on [autonomous blocks](#the-blocks-it-writes). [Consensus workers](COORDINATION.md#as-a-consensus-worker) need config, authority, open decisions, [rounds](COORDINATION.md#the-rounds), [sorting](#what-it-settles-what-it-collects) and blocks for drafts or checks. Require the tracker recipe for private reads.
+- Choosing an issue: [candidates](#finding-the-candidates). Lock refused: [held or orphaned](#a-held-or-orphaned-lock). Existing claim: [recovery](#a-stale-refining-claim).
+- [Autonomous](#autonomous-mode): [attendance](#attended-or-not), [revision binding](#bound-to-the-revision-it-was-built-from) and [decision records](#decision-records), also for export or returned answers.
+- [Consensus](COORDINATION.md#consensus-mode), and only it, opens COORDINATION.md. [Its workers](COORDINATION.md#as-a-consensus-worker) need config, authority, open decisions, [rounds](COORDINATION.md#the-rounds), [sorting](#what-it-settles-what-it-collects), [blocks](COORDINATION.md#the-consensus-blocks) based on [autonomous ones](#the-blocks-it-writes) and, for private reads, the tracker recipe.
+- Printed result: [unit result](#unit-result).
 
 ## Config
 
@@ -132,7 +134,10 @@ prerequisites. On GitHub verify node IDs, read `parent` and page `subIssues` and
 On Linear read `get_issue` with relations and page `list_issues` by `parentId`. On `local` read
 `parent:` and `blockedBy:` via the selected store recipe. Report unsupported membership on GitLab.
 An incomplete read withholds the affected write or recommendation. A missing sibling page
-leaves the aggregate incomplete while children with verified inputs can continue.
+leaves the aggregate incomplete while children with verified inputs can continue. On any relation
+read the next section.
+
+### With a parent, children or prerequisites
 
 Keep the parent read-only; withhold it from refinement while children are open. Verify shared choices against authorized parent
 body revisions and comments under **Author authority**. Cite each applicable choice, its
