@@ -96,7 +96,7 @@ describe('checks before a worker starts', () => {
       }
     });
     assert.ok(title.includes(issue));
-    assert.ok(!clientRequestId.includes('825'));
+    assert.match(clientRequestId, /^w-[0-9a-f]{24}$/);
     const lines = task.split('\n');
     assert.ok(lines.includes('Worker run id: attempt-a'));
     assert.ok(lines.some((line: string) => /You own this item/.test(line)));
