@@ -33,8 +33,8 @@ Report stale branches by evidence, then act on the entries a human confirms. Inv
 ## 1. Read the repo
 
 - Resolve the config via [the resolver](REFERENCE.md#reading-the-config). Stop immediately if `pruneBranches: false`.
-- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use only `gh` for GitHub. Verify the integration branch’s remote or `origin` for fetch and select the base. For remote deletion verify push with `--single-url`. See [Git and forge recipes](REFERENCE.md#git--forge-recipes).
-- Refresh with the [branch-only fetch](REFERENCE.md#git--forge-recipes), then resolve the full integration ref to a commit. Stop on either failure. Read the actual remote `refs/heads` separately from locally fetched request heads, symbolic HEAD and unverified tracking refs. Only actual branches may enter the remote plan.
+- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use only `gh` for GitHub. Verify the integration branch’s remote or `origin` for fetch. For remote deletion verify push with `--single-url`. See [Git and forge recipes](REFERENCE.md#git--forge-recipes).
+- Refresh with the [branch-only fetch](REFERENCE.md#git--forge-recipes), then select the base and resolve its full ref to a commit. Stop on either failure. Read the actual remote `refs/heads` separately from locally fetched request heads, symbolic HEAD and unverified tracking refs. Only actual branches may enter the remote plan.
 - Scope is `local`, `remote` or both by default. It controls what can be offered. Classification still reads both sides.
 
 ## 2. Establish protection

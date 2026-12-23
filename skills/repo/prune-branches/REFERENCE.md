@@ -15,10 +15,8 @@ Resolve [the committed config](#reading-the-config). `pruneBranches: false` disa
 }
 ```
 
-| Key                     | Effect                                                                                                                    |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------------------ |
-| `pr.base` _(shared)_    | The integration branch every merge check runs against, and the protected branch. Default: `dev`, else the repo's default. |
-| `pruneBranches.protect` | Extra protected-branch globs, **added to** the built-in set. Default: `[]`.                                               |
+- `pr.base` _(shared)_: The integration branch every merge check runs against, and the protected branch. Default: `dev`, else the repo's default.
+- `pruneBranches.protect`: Extra protected-branch globs, **added to** the built-in set. Default: `[]`.
 
 Also reads the shared root `language` (report wording).
 
