@@ -29,11 +29,13 @@ if [ -z "$base" ]; then
   base=$(sh "$skill/templates/resolve-config.sh" --detect | jq -er '
     if .sources["pr.base"] // "remote" | startswith("remote") then "" else .values["pr.base"] end') || exit 1
 fi
-tip=$(sh "$skill/templates/fetch-base.sh" "$remote" "$base" '*') || exit
+got=0
+tip=$(sh "$skill/templates/fetch-base.sh" "$remote" "$base" '*') || got=$?
 if [ -z "$base" ]; then
   base=${tip#* } source='remote HEAD'
   [ "$base" != dev ] || source='remote dev'
 fi
+[ "$got" = 0 ] || { echo "not refreshed, base: ${base:-unknown}" >&2; exit "$got"; }
 # base:end
 ```
 
@@ -138,11 +140,9 @@ On GitLab `number` is the `iid`, shown as `!42`.
 
 ### Creating and updating
 
-| Step                        | GitHub                                                                             | GitLab                                                                                                        |
-| :-------------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| Create                      | `gh pr create --repo "$qualified" --base <b> --head <h> --title … --body-file <f>` | `glab mr create --repo "$webUrl" --target-branch <b> --source-branch <h> --title … --description "${body%x}"` |
-| Update your own description | `gh pr edit --repo "$qualified" <n> --body-file <f>`                               | `glab mr update --repo "$webUrl" <iid> --description "${body%x}"`                                             |
-| Open as a draft             | `--draft`                                                                          | `--draft`                                                                                                     |
+- Create: GitHub `gh pr create --repo "$qualified" --base <b> --head <h> --title … --body-file <f>`, GitLab `glab mr create --repo "$webUrl" --target-branch <b> --source-branch <h> --title … --description "${body%x}"`
+- Update your own description: GitHub `gh pr edit --repo "$qualified" <n> --body-file <f>`, GitLab `glab mr update --repo "$webUrl" <iid> --description "${body%x}"`
+- Open as a draft: `--draft` on both
 
 **`glab` has no `--body-file`**, so `$body` is read from the same temporary file the GitHub path writes, in the same call as the command that sends it.
 
@@ -262,13 +262,11 @@ If the API is unavailable, stop and report the intended branches, bases and miss
 
 Keys this skill reads:
 
-| Key                   | Effect                                                                                         |
-| :-------------------- | :--------------------------------------------------------------------------------------------- |
-| `pr.language`         | PR title/body language — any code/name or `match`; overrides root `language` (default English) |
-| `language` (root)     | shared default language; used when `pr.language` is unset; shared with `atomic-commit`         |
-| `pr.base`             | PR base branch. Default: `dev` on the remote, else the remote's default branch                 |
-| `pr.title.convention` | `conventional` (default) or `plain`                                                            |
-| `pr.instructions`     | free-text wording guidance for the PR title/body — additive, never overrides guardrails        |
+- `pr.language`: PR title/body language — any code/name or `match`; overrides root `language` (default English)
+- `language` (root): shared default language; used when `pr.language` is unset; shared with `atomic-commit`
+- `pr.base`: PR base branch. Default: `dev` on the remote, else the remote's default branch
+- `pr.title.convention`: `conventional` (default) or `plain`
+- `pr.instructions`: free-text wording guidance for the PR title/body — additive, never overrides guardrails
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.

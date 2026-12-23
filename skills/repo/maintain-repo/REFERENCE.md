@@ -55,11 +55,12 @@ if ! git remote get-url origin >/dev/null 2>&1; then
 else
   got=0
   tip=$(sh "$skill/templates/fetch-base.sh" origin "$fixed") || got=$?
+  if [ -z "$fixed" ] && [ -n "$tip" ]; then
+    base=${tip#* } source='remote HEAD'
+    [ "$base" != dev ] || source='remote dev'
+  fi
   case $got in
-    0) if [ -z "$fixed" ]; then
-        base=${tip#* } source='remote HEAD'
-        [ "$base" != dev ] || source='remote dev'
-      fi ;;
+    0) ;;
     3) echo 'fetch failed: using the last fetched base, skip bot requests' ;;
     *) echo "stopped: base ${fixed:-undetected} ($source)" >&2; exit 1 ;;
   esac
@@ -101,7 +102,7 @@ if [ "$from" = "refs/remotes/origin/$base" ]; then
   sh "$skill/templates/fetch-base.sh" origin "$base" 'maintain/*' >/dev/null || got=$?
   case $got in
     0) ;;
-    3) echo 'origin cannot be read: using the last fetched base and the branch names known here' ;;
+    3) echo 'fetch failed: using the last fetched base and the branch names known here, skip bot requests' ;;
     *) exit 1 ;;
   esac
 fi
@@ -122,7 +123,7 @@ echo "$branch at $path from $start"
 ```
 
 - **Settings and gate** come from the worktree's HEAD. It holds no installed dependencies. Install from its committed lockfile [inside the runner](#running-the-repos-checks) with each gate and copy nothing from the user's checkout.
-- **After a bot merge** run `tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") && start=${tip%% *} && git -C "$path" merge -q --ff-only "$start"`, then the gate. A refusal stops the pass.
+- **After a bot merge** run `tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") && start=${tip%% *} && git -C "$path" merge -q --ff-only "$start"`, then the gate. Any failure stops the pass, a lost connection too: the last fetched base lacks the merge.
 - **After each step** require one commit by the pass and a clean tree. Leftovers or an unexpected commit stop it.
 - **At the end** list the commits with `git log --oneline "$start..refs/heads/$branch"`. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report the printed state.
 

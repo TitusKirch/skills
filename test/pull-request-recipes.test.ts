@@ -131,19 +131,13 @@ describe('the content of a branch is read against the base the request gets', ()
     at(clone)('switch', '-q', '-c', 'topic');
     commit(clone, 'export.md', 'Describe export');
     const { log, stat } = content('origin/main');
+    const both = content('ahead', 'origin/main');
     at(clone)('switch', '-q', 'feature');
     assert.match(log, /Describe export[\s\S]*Add export/);
     assert.match(stat, /export\.ts/);
     // `ahead` beside it would hide that commit. So a fetched ref is read alone; without a fetch
     // the local base can be the newer copy (above), and the plan names what it hides.
-    assert.match(
-      step,
-      /the PR goes to where step 1 fetched that ref; otherwise `refs\/heads\/<base>` and, where it exists, that ref/
-    );
-    assert.match(
-      step,
-      /Where both are read and the local one holds commits that ref lacks, one plan line names them/
-    );
+    assert.doesNotMatch(both.log, /Add export/);
   });
 
   it('a published head that is ahead shows what the plan would leave out', () => {
@@ -596,6 +590,25 @@ describe('the base a request gets', () => {
     assert.equal(base(), 'dev (remote dev)');
     // The name alone is no use: step 2 reads this ref.
     git(work, 'log', 'HEAD', '--not', 'origin/dev', '--');
+  });
+
+  it('names the base the remote gave when the transfer is lost, not an older guess', () => {
+    const lost = join(root, 'base-lost');
+    git(root, 'clone', '-q', '--single-branch', '-b', 'main', origin, lost);
+    writeFileSync(
+      `${lost}.sh`,
+      `[ ! -e '${lost}.called' ] || exit 1\n: > '${lost}.called'\nexec git-upload-pack "$@"\n`
+    );
+    git(lost, 'config', 'remote.origin.uploadpack', `sh '${lost}.sh'`);
+    assert.match(base('', lost), /not refreshed, base: dev\n$/);
+  });
+
+  it('still names the base when an unrelated ref cannot be written', () => {
+    const stuck = join(root, 'base-stuck');
+    git(root, 'clone', '-q', origin, stuck);
+    git(work, 'push', '-q', 'origin', 'HEAD:refs/heads/stuck');
+    writeFileSync(join(stuck, '.git/refs/remotes/origin/stuck.lock'), '');
+    assert.match(base('', stuck), /not refreshed, base: dev\n$/);
   });
 
   it('leaves every ref the later reads need in a single-branch clone', () => {

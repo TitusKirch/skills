@@ -1109,7 +1109,7 @@ describe('a pass runs in a worktree of its own', () => {
     git(c.dir, 'remote', 'set-url', 'origin', join(c.box, 'nowhere.git'));
     const offline = c.start();
     assert.equal(offline.branch, 'maintain/3', offline.out);
-    assert.match(offline.out, /origin cannot be read/);
+    assert.match(offline.out, /fetch failed/);
   });
 
   it('takes a merged request by fast-forward only', () => {
@@ -1396,6 +1396,50 @@ describe('a pass runs in a worktree of its own', () => {
     git(c.dir, 'remote', 'remove', 'origin');
     assert.equal(c.choose().status, 1);
     assert.match(c.choose('main').out, /main\|request\|refs\/heads\/main/);
+  });
+
+  it('goes on from the last fetched base when the connection breaks off, not after a bot merge', () => {
+    const c = clone();
+    c.choose();
+    const cached = git(c.dir, 'rev-parse', 'refs/remotes/origin/dev');
+    c.land('dev', 'docs/b.md');
+    /** The remote still lists its branches, and every transfer fails. */
+    const breakOff = () => {
+      writeFileSync(join(c.box, 'calls'), '');
+      writeFileSync(
+        join(c.box, 'pack.sh'),
+        'cd "${0%/*}" || exit 1\nprintf x >> calls\n[ "$(wc -c < calls)" -le 1 ] || exit 1\nexec git-upload-pack "$@"\n'
+      );
+      git(
+        c.dir,
+        'config',
+        'remote.origin.uploadpack',
+        `sh '${join(c.box, 'pack.sh')}'`
+      );
+    };
+    for (const named of ['', 'dev']) {
+      breakOff();
+      const done = c.choose(named);
+      assert.equal(done.status, 0, done.out);
+      assert.match(done.out, /fetch failed.*skip bot requests/);
+      assert.match(done.out, new RegExp(`base: dev .* at ${cached}`));
+    }
+    breakOff();
+    const { status, out, path } = c.start();
+    assert.equal(status, 0, out);
+    assert.match(out, /skip bot requests/);
+    assert.equal(git(path, 'rev-parse', 'HEAD'), cached);
+    // The merged request is on the remote, so the last fetched base would lack it.
+    breakOff();
+    assert.ok(forward);
+    assert.notEqual(c.sh(forward, { base: 'dev', path }).status, 0);
+    // The remote named a base this clone has no copy of. Another base is no substitute.
+    git(c.dir, 'branch', '-q', '-d', '-r', 'origin/dev');
+    git(c.dir, 'remote', 'set-head', 'origin', 'main');
+    breakOff();
+    const missing = c.choose();
+    assert.equal(missing.status, 1, missing.out);
+    assert.match(missing.out, /dev is not in this clone/);
   });
 
   it('is not due again once it ran, before and after its branch lands', () => {

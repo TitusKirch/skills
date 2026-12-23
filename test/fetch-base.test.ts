@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -48,6 +48,7 @@ function world(clone: string[] = []): World {
   const there = (...args: string[]) => git(origin, ...args);
   here('switch', '-q', '-c', 'feature');
   here('branch', '-f', 'main', made(dir, 'unpushed'));
+  writeFileSync(join(dir, '.git/FETCH_HEAD'), 'of another task\n');
   for (const name of ['main', 'dev'])
     there('update-ref', `refs/heads/${name}`, made(origin, `remote ${name}`));
   there('tag', 'theirs', 'dev');
@@ -61,8 +62,19 @@ function world(clone: string[] = []): World {
   };
   return { origin, dir, here, there, run };
 }
-/** What belongs to the user: every ref outside the tracking namespace, HEAD and the config. */
-const own = ({ here }: World) => [
+/** The remote answers `calls` times and is gone after that. */
+function lose({ dir, here }: World, calls: number) {
+  const count = `${dir}.calls`;
+  writeFileSync(count, '');
+  writeFileSync(
+    `${dir}.sh`,
+    `printf x >> '${count}'\n[ "$(wc -c < '${count}')" -le ${calls} ] || exit 1\nexec git-upload-pack "$@"\n`
+  );
+  here('config', 'remote.origin.uploadpack', `sh '${dir}.sh'`);
+}
+/** What belongs to the user: refs outside the tracking namespace, HEAD, the last fetch, config. */
+const own = ({ dir, here }: World) => [
+  readFileSync(join(dir, '.git/FETCH_HEAD'), 'utf8'),
   here('for-each-ref', 'refs/heads', 'refs/tags', 'refs/keep'),
   here('rev-parse', '--symbolic-full-name', 'HEAD'),
   here('rev-parse', 'HEAD'),
@@ -243,6 +255,50 @@ describe('a base that cannot be refreshed', () => {
     assert.equal(w.run('origin', 'dev').status, 3);
     assert.equal(w.run('origin').status, 3);
     assert.equal(tracking(w), before);
+  });
+
+  // Listing the branches and fetching one are two connections. Either can be lost.
+  for (const { state, args = [], prepare, base = 'dev', copy = true } of [
+    { state: 'a named base', args: ['dev'] },
+    { state: 'a detected dev' },
+    {
+      state: 'the default branch, after dev was deleted',
+      prepare: ({ there }: World) => there('branch', '-D', 'dev'),
+      base: 'main'
+    },
+    {
+      state: 'a dev this clone never fetched',
+      prepare: ({ here }: World) =>
+        here('branch', '-q', '-d', '-r', 'origin/dev'),
+      copy: false
+    }
+  ])
+    it(`names ${state} and keeps its last copy when the transfer is lost`, () => {
+      const w = world();
+      prepare?.(w);
+      const cached = `refs/remotes/origin/${base}`;
+      const before = w.here('for-each-ref', cached);
+      lose(w, 1);
+      // No commit comes with it, so nobody takes the old copy for a fetched one.
+      assert.deepEqual(w.run('origin', ...args), { status: 3, out: base });
+      assert.equal(w.here('for-each-ref', cached), before);
+      assert.equal(before !== '', copy);
+    });
+
+  it('is missing, not offline, when the branch goes away before the transfer', () => {
+    const w = world();
+    w.here('config', 'remote.origin.uploadpack', `sh '${w.dir}.sh'`);
+    writeFileSync(
+      `${w.dir}.sh`,
+      `git-upload-pack "$@"; git -C '${w.origin}' branch -q -m dev retired 2>/dev/null; :\n`
+    );
+    assert.equal(w.run('origin', 'dev').status, 1);
+  });
+
+  it('is not offline when a tracking ref cannot be written', () => {
+    const w = world();
+    writeFileSync(join(w.dir, '.git/refs/remotes/origin/dev.lock'), '');
+    assert.deepEqual(w.run('origin'), { status: 4, out: 'dev' });
   });
 
   it('is no guess when the remote has neither dev nor a default branch', () => {
