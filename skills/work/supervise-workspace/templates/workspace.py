@@ -465,7 +465,8 @@ def worker(r, q, first):
     a, p = assigned(e, receipt), q["result"]
     # A missing result may settle any end. A reported one needs a completed, accepted run.
     need(p is None or (a["accepted"] and not a["revoked"] and p.pop("assignment") == receipt["assignment"] and
-                       s["status"] == s["latestTerminalStatus"] == "completed"),
+                       s["status"] == s["latestTerminalStatus"] == "completed" and
+                       s["latestTerminalRunId"] == t["latestRunId"]),
          "the result contradicts its run or assignment. Settle it with result null")
 
 

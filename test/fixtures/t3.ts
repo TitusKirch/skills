@@ -23,6 +23,7 @@ export interface Thread {
   projectId: string;
   activeRunId: string | null;
   latestRunId?: string | null;
+  status?: string;
   providerInstanceId: string;
   model: string;
   runtimeMode: string;
@@ -84,8 +85,11 @@ exit 9
       );
     return thread;
   }
-  const change = (id: string, values: Partial<Thread>) =>
-    put({ ...threads.get(id)!, ...values });
+  const change = (id: string, values: Partial<Thread>) => {
+    const status = values.activeRunId ? 'running' : 'completed';
+    const moved = 'activeRunId' in values ? { status } : {};
+    return put({ ...threads.get(id)!, ...moved, ...values });
+  };
   const say = (id: string, text: string, run?: string) => {
     const thread = threads.get(id)!;
     messages.set(id, [
@@ -102,6 +106,7 @@ exit 9
         relationshipToParent: null,
         projectId: 'project-a',
         activeRunId: `run:thread:${id}:ordinal:1`,
+        status: 'running',
         providerInstanceId: 'claudeAgent',
         model: 'claude-opus-5-6',
         runtimeMode: 'full-access',
@@ -125,6 +130,7 @@ exit 9
         parentThreadId: parent,
         relationshipToParent: 'subagent',
         activeRunId: `run:${id}:ordinal:1`,
+        status: 'running',
         providerInstanceId: target.providerInstanceId,
         model: target.model
       },

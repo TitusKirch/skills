@@ -69,6 +69,9 @@ test('a visit settles only on its own assignment and a run that really completed
   const foreign = { ...end.result, assignment: other.receipt.assignment };
   call('settle', { ...end, result: foreign }, false);
   call('settle', { ...end, result: anonymous }, false);
+  // A newer run on the thread makes the completed snapshot old. That run may be the reported one.
+  const newer = { ...end.thread, latestRunId: 'run:later:ordinal:2' };
+  call('settle', { ...end, thread: newer }, false);
   // A stopped task keeps its state even when a later run on the thread completes.
   const stopped = { ...end, status: { ...end.status, status: 'interrupted' } };
   call('settle', stopped, false);

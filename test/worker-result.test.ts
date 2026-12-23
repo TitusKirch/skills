@@ -1,102 +1,19 @@
 // What a coordinator may believe about a worker. T3's status, thread rows and last message are
 // recorded shapes. A wrong "result" here lands unreviewed work, a wrong "silent" abandons a live one.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ROOT } from './helpers.ts';
-import { harness, issue } from './fixtures/t3.ts';
 
-const script = join(ROOT, 'scripts/work-loop.sh');
-const hash = '0123456789abcdef0123456789abcdef01234567';
-const verdict = {
-  version: 2,
-  station: 'review',
-  issue,
-  outcome: 'accepted',
-  recorded: null,
-  branch: 'ai/42-example',
-  pr: 'https://github.com/org/project/pull/43',
-  head: hash,
-  round: 1,
-  questions: []
-};
-const review = {
-  use: 'review',
-  skill: 'review-issue',
-  fresh: true,
-  readOnly: true,
-  independent: true,
-  reviewed: hash
-};
-const block = (value: unknown) =>
-  '## Unit result\n\n```json\n' + JSON.stringify(value, null, 2) + '\n```';
-const WINDOW = 600;
-const ago = (seconds: number) =>
-  new Date(Date.now() - seconds * 1000).toISOString();
-
-/** One accepted worker and the evidence T3 has once its run completed. */
-function started(change: object = review, accept = true) {
-  const h = harness();
-  const w = h.begin(change);
-  if (accept) h.ok(h.accept(w.id, w.child));
-  const done = {
-    taskId: w.reply.taskId,
-    childThreadId: w.child,
-    status: 'completed',
-    workState: 'result_available',
-    hasPendingChildRuns: false,
-    latestTerminalRunId: w.reply.childRunId,
-    latestTerminalStatus: 'completed',
-    hasPendingQuestion: false,
-    pendingApproval: null as object | null
-  };
-  const idle = {
-    threadId: w.child,
-    parentThreadId: 'main',
-    status: 'completed',
-    latestRunId: w.reply.childRunId,
-    updatedAt: ago(0),
-    waitingForInput: false,
-    pendingBackgroundTasks: [] as object[]
-  };
-  const run = (evidence: object, id = w.id) =>
-    spawnSync('sh', [script, 'worker-result', id], {
-      cwd: h.clone,
-      encoding: 'utf8',
-      input: JSON.stringify(evidence),
-      env: { ...h.env, WORKLOCK_STALE_AFTER: String(WINDOW) }
-    });
-  const read = (
-    task: {
-      latestTerminalRunId?: string | null;
-      activeRunId?: string;
-      [key: string]: unknown;
-    } = {},
-    row: object = {},
-    ...others: object[]
-  ) => {
-    // A completed run is also the newest one unless a case says otherwise.
-    const latest = task.latestTerminalRunId ?? w.reply.childRunId;
-    if (task.activeRunId)
-      h.t3.change(w.child, { activeRunId: task.activeRunId });
-    else h.t3.change(w.child, { activeRunId: null, latestRunId: latest });
-    return h.ok(
-      run({
-        task: { ...done, ...task },
-        rows: [{ ...idle, latestRunId: latest, ...row }, ...others]
-      })
-    );
-  };
-  const say = (value: object, runId?: string) =>
-    h.t3.say(
-      w.child,
-      'Done.\n\n' + block({ assignment: w.id, ...value }),
-      runId
-    );
-  return { ...h, h, w, done, idle, run, read, say };
-}
+import {
+  verdict,
+  review,
+  block,
+  WINDOW,
+  ago,
+  started
+} from './fixtures/worker-result.ts';
 
 describe('when a worker counts as finished', () => {
   it('returns the result only once the run, its children and its commands have all ended', () => {
@@ -114,6 +31,9 @@ describe('when a worker counts as finished', () => {
       [{ hasPendingChildRuns: true }, {}],
       [{ hasPendingChildRuns: undefined }, {}],
       [{ latestTerminalStatus: null }, {}],
+      [{ status: undefined }, {}],
+      [{}, { status: undefined }],
+      [{}, { status: 'queued' }],
       [{}, { pendingBackgroundTasks: [{ taskId: 'shell-1' }] }],
       [{}, { pendingBackgroundTasks: undefined }],
       [{}, { waitingForInput: undefined }],
@@ -142,8 +62,15 @@ describe('when a worker counts as finished', () => {
     };
     assert.equal(s.read({}, {}, busy, child).state, 'working');
     assert.equal(s.read({}, {}, busy).state, 'result');
-    // A lock wake has rows only, and a missing row proves nothing.
-    assert.equal(s.ok(s.run({ rows: [s.idle] })).state, 'working');
+    for (const status of ['queued', 'preparing', 'waiting', 'running'])
+      assert.equal(s.read({}, {}, { ...child, status }).state, 'working');
+    // A lock wake has rows only. An ended run asks for its status, however old it is.
+    for (const updatedAt of [ago(0), ago(WINDOW * 2)]) {
+      s.t3.change(s.w.child, { updatedAt });
+      const seen = s.ok(s.run({ rows: [{ ...s.idle, updatedAt }] }));
+      assert.deepEqual([seen.state, seen.reason], ['unread', undefined]);
+    }
+    // A missing row proves nothing.
     assert.equal(s.ok(s.run({ task: s.done, rows: [] })).state, 'working');
   });
 
@@ -163,6 +90,10 @@ describe('when a worker counts as finished', () => {
       assert.deepEqual([seen.state, seen.reason], ['indeterminate', reason]);
       assert.equal('result' in seen, false);
     }
+    // A Stop after the status was read shows up in the row or the thread first.
+    const stopped = { status: 'interrupted' };
+    assert.equal(s.read({}, stopped).reason, 'interrupted');
+    assert.equal(s.reading(stopped).reason, 'interrupted');
     s.t3.change(s.w.child, { pendingRequestCount: 1 });
     assert.equal(s.read().reason, 'waiting-for-input');
   });
@@ -175,11 +106,11 @@ describe('when a worker counts as finished', () => {
       latestTerminalRunId: null,
       latestTerminalStatus: null
     };
-    const old = { updatedAt: ago(WINDOW + 60) };
+    const old = { status: 'running', updatedAt: ago(WINDOW + 60) };
     s.t3.change(s.w.child, old);
     assert.equal(s.read(running, old).reason, 'silent');
     assert.equal(
-      s.read(running, { updatedAt: ago(WINDOW - 60) }).state,
+      s.read(running, { ...old, updatedAt: ago(WINDOW - 60) }).state,
       'working'
     );
     // A grandchild that still works is activity too.
@@ -297,188 +228,5 @@ describe('which message is the result', () => {
       issue: 'github:org/project#1'
     });
     s.held(s.run({ rows: [] }, plan.assignment), /no receipt/);
-  });
-});
-
-describe('what a result must contain', () => {
-  const refined = {
-    ...verdict,
-    station: 'refine',
-    outcome: 'awaitingWrite',
-    branch: null,
-    pr: null,
-    head: null,
-    round: null
-  };
-  const implemented = {
-    ...verdict,
-    station: 'implement',
-    outcome: 'awaitingReview'
-  };
-  const decision = {
-    version: 1,
-    id: 'format',
-    question: 'Which format?',
-    options: [{ id: 'json', text: 'Use JSON.' }],
-    recommended: 'json',
-    dependsOn: [],
-    status: 'answerable',
-    target: { type: 'issue', ref: issue, revision: '2026-12-01T12:00:00Z' },
-    answer: null
-  };
-  const asked = {
-    ...refined,
-    outcome: 'awaitingAnswers',
-    recorded: 'awaitingApproval',
-    questions: [decision]
-  };
-  const pendingWrite = { path: '/tmp/proposal', hash };
-
-  for (const [use, good, bad] of [
-    [
-      'refine',
-      [
-        { ...asked, added: true },
-        {
-          ...asked,
-          recorded: null,
-          pendingWrite,
-          questions: [
-            { ...decision, target: { ...decision.target, proposal: hash } }
-          ]
-        },
-        refined,
-        { ...refined, pendingWrite: null },
-        { ...refined, pendingWrite },
-        { ...refined, outcome: 'error', pendingWrite }
-      ],
-      [
-        { ...asked, round: 1 },
-        { ...asked, outcome: 'accepted' },
-        { ...asked, questions: [{ ...decision, recommended: 'csv' }] },
-        { ...asked, questions: [{ ...decision, answer: { option: 'json' } }] },
-        { ...refined, pendingWrite: false },
-        { ...refined, pendingWrite: { path: '/tmp/proposal' } },
-        {
-          ...refined,
-          pendingWrite: { ...pendingWrite, path: 'relative/path' }
-        },
-        { ...refined, pendingWrite: { ...pendingWrite, hash: 'no-hash' } },
-        { ...refined, outcome: 'preview', pendingWrite }
-      ]
-    ],
-    [
-      'implement',
-      [implemented, { ...implemented, pendingWrite: null }],
-      [{ ...implemented, pendingWrite }]
-    ],
-    [
-      'review',
-      [{ ...verdict, pendingWrite: null }],
-      [{ ...verdict, pendingWrite }]
-    ]
-  ] as const)
-    it(`checks ${use} outcomes, decision records and pending writes`, () => {
-      using s = started(
-        use === 'review' ? review : { use, skill: use + '-issue' }
-      );
-      for (const [values, state] of [
-        [good, 'result'],
-        [bad, 'indeterminate']
-      ] as const)
-        for (const [i, value] of values.entries()) {
-          const run = `run:${state}:ordinal:${i}`;
-          s.say(value, run);
-          const seen = s.read({ latestTerminalRunId: run });
-          assert.equal(seen.state, state, JSON.stringify(value));
-          if (state === 'result')
-            assert.deepEqual(seen.result, { assignment: s.w.id, ...value });
-          else assert.equal(seen.reason, 'malformed-result');
-        }
-    });
-
-  it('leaves the shape of a phase result to its caller', () => {
-    using s = started({ use: 'refine', phase: 'cross-check' });
-    s.say({ findings: [] });
-    assert.deepEqual(s.read().result, { assignment: s.w.id, findings: [] });
-  });
-
-  it('takes a private result from the owner-only record, never from the message', () => {
-    using h = harness();
-    const state = join(h.base, 'private-state');
-    mkdirSync(state, { mode: 0o700 });
-    chmodSync(state, 0o700);
-    mkdirSync(join(h.base, 'templates'), { mode: 0o700 });
-    const tool = join(h.base, 'templates/project-store.py');
-    const binding = 'ab'.repeat(16);
-    const answer = { mode: 'external', state, id: binding };
-    writeFileSync(tool, `print('${JSON.stringify(answer)}')\n`, {
-      mode: 0o600
-    });
-    const resolved = JSON.stringify(answer);
-    const w = h.begin(
-      {
-        issue: 'local:7',
-        private: true,
-        storedOutput: true,
-        prompt: undefined,
-        project: { state, binding, tool },
-        input: { brief: 'secret'.repeat(40_000) },
-        phase: 'inspect'
-      },
-      'main',
-      { resolved }
-    );
-    h.ok(h.call(w.child, ['accept', w.id, '0'], undefined, { resolved }));
-    h.t3.say(w.child, block({ assignment: w.id }));
-    h.t3.change(w.child, { activeRunId: null });
-    // The arguments of every program the helper starts are visible to other users.
-    const seen = join(h.base, 'arguments');
-    const jq = execFileSync('sh', ['-c', 'command -v jq'], {
-      encoding: 'utf8'
-    }).trim();
-    writeFileSync(
-      join(h.base, 'bin/jq'),
-      `#!/bin/sh\nprintf '%s\\n' "$@" >>'${seen}'\nexec '${jq}' "$@"\n`,
-      { mode: 0o700 }
-    );
-    const read = () =>
-      h.ok(
-        spawnSync('sh', [script, 'worker-result', w.id], {
-          cwd: h.clone,
-          encoding: 'utf8',
-          env: h.env,
-          input: JSON.stringify({
-            task: {
-              taskId: w.reply.taskId,
-              childThreadId: w.child,
-              status: 'completed',
-              workState: 'result_available',
-              hasPendingChildRuns: false,
-              latestTerminalRunId: w.reply.childRunId,
-              latestTerminalStatus: 'completed',
-              hasPendingQuestion: false,
-              pendingApproval: null
-            },
-            rows: [
-              {
-                threadId: w.child,
-                parentThreadId: 'main',
-                status: 'completed',
-                waitingForInput: false,
-                latestRunId: w.reply.childRunId,
-                updatedAt: ago(0),
-                pendingBackgroundTasks: []
-              }
-            ]
-          })
-        })
-      );
-    assert.equal(read().reason, 'missing-result');
-    h.ok(h.call(w.child, ['result', w.id], { found: 'secret' }));
-    assert.deepEqual(read().result, { found: 'secret' });
-    const shown = readFileSync(seen, 'utf8');
-    for (const value of ['secret', binding, state, h.clone])
-      assert.ok(!shown.includes(value));
   });
 });

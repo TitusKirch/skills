@@ -221,7 +221,8 @@ export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
       parentThreadId: e.launcher,
       relationshipToParent: 'subagent',
       projectId: t3.project,
-      activeRunId: null as string | null
+      activeRunId: null as string | null,
+      latestRunId: receipt.run
     },
     status: {
       taskId: receipt.task,
@@ -229,6 +230,7 @@ export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
       status: 'completed',
       workState: 'result_available',
       latestTerminalStatus: 'completed',
+      latestTerminalRunId: receipt.run,
       hasPendingChildRuns: false
     }
   };

@@ -359,7 +359,11 @@ def assign(plan, dry):
     require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
                     for a in outstanding(plan["common"])), "an earlier launch for this item is unresolved")
     key, before = secrets.token_hex(12), None
-    if plan["follows"]:
+    if not plan["follows"]:
+        # The attempt names the lock owner, so two workers with one attempt would share the lock.
+        require(not any(all(a[k] == plan[k] for k in ("common", "issue", "attempt")) for a in records(folder)),
+                "this attempt was already started. A retry needs a fresh attempt ID")
+    else:
         before = recall(folder, plan["follows"])
         require(not any(a["follows"] == plan["follows"] and (a["accepted"] or not a["settled"])
                         for a in records(folder)), "the earlier phase already has a successor")
@@ -385,8 +389,9 @@ def assign(plan, dry):
         "That result is one object in a fenced `json` block with `\"assignment\": \"%s\"` in it. "
         "Write nothing after the block." % key,
         "You may start your own workers with delegate_task." if a["nested"] else "Start no workers.",
-        "Take your issue lock with this worker run id.",
         "Worker run id: " + a["attempt"],
+    ] + (["You own this item. Take its lock with this run id."]
+         if a["use"] in ("implement", "review", "refine") and not a["phase"] else []) + [
         "Use the `%s` skill." % a["skill"] + (
             " Read your input with `%s input %s`. Store the full result with `%s result %s` on stdin and "
             'end with only `{"assignment": "%s"}` in a json block.' % (call, key, call, key, key)
@@ -444,6 +449,7 @@ def accept(key, wait=240):
     # The lock decides a race with revocation.
     require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
     require(not a["accepted"], "this assignment was already accepted")
+    require(not a["gaveUp"], "this worker gave up before. Only a fresh start can continue")
     if not checked or checked != a["receipt"]:
         t = thread(os.getenv("T3CODE_THREAD_ID"))
         a["gaveUp"] = {"thread": t["threadId"], "run": t["activeRunId"]}

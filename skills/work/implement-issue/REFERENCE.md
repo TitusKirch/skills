@@ -656,6 +656,8 @@ Read the [approved text](#which-revision-the-label-approved) with authorized edi
 
 ### Start, accept, wait, read
 
+**After a restart** of this session, its client or the T3 server, first reconcile `guard status`, thread rows, scheduled wakes, locks, charges and tracker claims, and report what is outstanding. Only then start anything, follow-up phases included, inside a drain or not.
+
 A child runs before its parent can check it, so a start needs two keys. After all gates and charges, one launch at a time:
 
 1. Pipe `selection` to `python3 -I "$guard" preflight`. It repeats every check, stores an owner-only assignment and prints `{assignment, tool, arguments}`.
@@ -665,7 +667,7 @@ A child runs before its parent can check it, so a start needs two keys. After al
 
 Use this for every hop, including queues, consensus, reviews, upkeep, refills, escalation, design pairs, retries and resumes. Each coordinator parents its own children. A listed thread, title or request ID is no evidence of a start.
 
-**Lost or doubtful reply.** Pause starts for that item and run `revoke-assignment`. Exactly one of `accept` and `revoke-assignment` wins. The provider may still have started and charged. Keep charge, capacity, locks and work until completion or non-start is proven, then run `settle`. Until then `preflight` and its dry run refuse that item, even after a late receipt. A phase takes one successor. `t3_thread_list` by `clientRequestId` can find a launch, a miss proves nothing. A retry needs settlement, authorization and a fresh attempt ID. A worker that declines the task counts as a missing result and is never retried automatically.
+**Lost or doubtful reply.** Pause starts for that item and run `revoke-assignment`. Exactly one of `accept` and `revoke-assignment` wins. The provider may still have started and charged. Keep charge, capacity, locks and work until completion or non-start is proven, then run `settle`. Until then `preflight` and its dry run refuse that item, even after a late receipt. A phase takes one successor. `t3_thread_list` by `clientRequestId` can find a launch, a miss proves nothing. A retry needs settlement, authorization and a fresh attempt ID, which the guard enforces. A worker that declines the task counts as a missing result and is never retried automatically.
 
 **End the turn instead of polling.** Do other ready work, heartbeat the locks and end the turn. T3 wakes the coordinator once per finished task. Never call `task_status` on a running task. Reconcile on every wake before refilling.
 
@@ -680,7 +682,7 @@ On completion read `task_status` once and the thread's row with its descendants 
 sh "$skill/templates/work-loop.sh" worker-result "$assignment"
 ```
 
-A wake for locks passes only `rows`. Each needs every page of the thread's subtree. The helper reads that run's last message, requires one final JSON block with this assignment's ID and prints `{state, reason?, task, run, result?}`. On `working` end the turn again. `indeterminate` gives a reason: `waiting-for-input`, `failed`, `interrupted`, `cancelled`, `silent`, `missing-result` or `malformed-result`.
+A wake for locks passes only `rows`. Each needs every page of the thread's subtree. The helper reads that run's last message, requires one final JSON block with this assignment's ID and prints `{state, reason?, task, run, result?}`. On `working` end the turn again. `unread` means the run has ended: read `task_status` once and pass it too. `indeterminate` gives a reason: `waiting-for-input`, `failed`, `interrupted`, `cancelled`, `silent`, `missing-result` or `malformed-result`.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
