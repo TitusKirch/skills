@@ -82,7 +82,7 @@ An explicit request or caller can name an issue. A readiness remark alone merits
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-Before leasing, revalidate native binding and apply **Task effort** in `implement-issue`'s REFERENCE ([effort stop](REFERENCE.md#effort-stop)).
+Before leasing, revalidate any [native stack](REFERENCE.md#native-stack-review) binding and apply **Task effort** in `implement-issue`'s REFERENCE ([effort stop](REFERENCE.md#effort-stop)).
 
 When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular reviews before the diff. Move `awaitingReview → reviewing`, record [added assignment](REFERENCE.md#lease-assignee) and [bind it](REFERENCE.md#a-worker-seen-to-end).
 

@@ -57,8 +57,8 @@ Use the established checkout. For a named repo without one, [discover it](REFERE
 ### 2. Resolve the target issue
 
 - **Require an implementation request.** Readiness alone calls for a preview of the issue and proposed work.
-- **Human-named** — work a named issue despite an unlanded prerequisite and report it. Stacking still requires verification.
-- **Queue or self-selection** — apply [dependency ordering](REFERENCE.md#dependency-ordering), including the verified GitHub worktree exception. For self-selection, take the first eligible issue from the [query](REFERENCE.md#selection-query), or report none.
+- **Human-named** — work a named issue despite an unlanded prerequisite and report it ([its relations](REFERENCE.md#edges)). Stacking still requires verification.
+- **Queue or self-selection** — apply [dependency ordering](REFERENCE.md#when-an-edge-is-satisfied), including the verified GitHub worktree exception. For self-selection, take the first eligible issue from the [query](REFERENCE.md#selection-query), or report none.
 
 ### 3. Read the issue's state → pick the action
 
@@ -88,7 +88,7 @@ In this order:
    - **Tree lock held** → stop before any tracker write and name the holder's issue. If attended and the issue branch is elsewhere, offer a separate worktree.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
-4. **Recheck eligibility under lock** including holds, [related plans](REFERENCE.md#related-plans) and [stack admission](REFERENCE.md#native-stack-layers). Resume committed work where step 3 allows.
+4. **Recheck eligibility under lock** including holds, [related plans](REFERENCE.md#related-plans) for a parent, child or cited plan and [stack admission](REFERENCE.md#native-stack-layers) for a prerequisite or stacked branch. Resume committed work where step 3 allows.
 5. **Lease** where enabled: set `implementing`, [record assignment](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
@@ -142,7 +142,7 @@ For `blocked`, follow [the block and return rules](REFERENCE.md#what-the-block-c
 
 Keep `implementing` through push. **Private delivery uses [publication proof](trackers/local.md#publication-proof) from branch planning onward.** Keep the gate, turn, rechecks and cleanup below. Skip ordinary publication, footers, `keep-work` and public handoffs.
 
-1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#commits-on-a-shared-branch) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
+1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. Bind each commit with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
 2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and use **Optional** `resolving-merge-conflicts` via `work.resolveConflicts` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: after a base refresh [revalidate the plan](REFERENCE.md#approved-plan-and-base). Rerun the gate if its tree changed. Before push or same-head confirmation refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.

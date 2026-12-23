@@ -47,7 +47,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 
 **Private tracker** — preview without locks, writes or cleanup. On live runs recover interrupted writes through setup. Require same-run claim proof. Reconcile linked work and authenticated publication before advance or cleanup. Never infer ownership from age, assignee or exit. Only for starts in the drain-locked tree pass its verified owner as `treeRun` separately from the worker run.
 
-**Ordinary** — under the drain lock, follow **Reconcile** and **Between issues** in implement's COORDINATION before selection. Match outstanding admissions to launch records and live claims for **Rolling admission** there. Check newer bound artifacts, including any required GitHub declaration, without repair before advancing. Otherwise apply the assignee/age guard only where reclaim is allowed. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
+**Ordinary** — under the drain lock, follow **Reconcile**, **Sweeping worktrees at startup** and **Between issues** in implement's COORDINATION before selection. Match outstanding admissions to launch records and live claims for **Rolling admission** there. Check newer bound artifacts, including any required GitHub declaration, without repair before advancing. Otherwise apply the assignee/age guard only where reclaim is allowed. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
 
 ### 3. Build the queue
 
@@ -55,7 +55,7 @@ Run the **Selection query** in implement's REFERENCE for all `approved` or `chan
 
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
-- **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
+- **The hold.** Name held issues apart before the cap. See **Holds in a queue** in `implement-issue`'s COORDINATION.
 - **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. Keep the ordered selection whole and apply the cap at dispatch.

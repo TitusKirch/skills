@@ -2,7 +2,7 @@
 
 <!-- worker-preflight: task-v4 -->
 
-For review drains, delegated reviewers and late CI results. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need.
+For review drains, delegated reviewers and late CI results. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need, with its subsections.
 
 ## Launching a reviewer
 
@@ -10,7 +10,7 @@ Require a fresh independent read-only reviewer. For delegation follow **Worker e
 
 ## Sweeping runner checkouts
 
-On drain startup, find the authorized verdict in issue and bound PR history or the committed local round. Match the exact reviewed SHA or gated tip and verify any required lifecycle write. Keep the tree on incomplete evidence or a newer unfinished review of that checkout.
+**Sweeping worktrees at startup** in `implement-issue`'s COORDINATION runs this sweep and removes the tree. For its proof find the authorized verdict in issue and bound PR history or the committed local round. Match the exact reviewed SHA or gated tip and verify any required lifecycle write. Keep the tree on incomplete evidence or a newer unfinished review of that checkout.
 
 ## Late CI on GitHub
 

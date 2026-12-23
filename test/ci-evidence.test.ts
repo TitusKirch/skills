@@ -82,13 +82,10 @@ for (const [id, item] of readJsonLines<Recording>(
   test(item.name, () => selected.check(id));
 }
 
-const reviewPolling = readFileSync(
-  join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
-  'utf8'
-)
-  .split('### GitHub evidence\n')[1]
-  ?.split('### GitLab evidence\n')[0]
-  ?.match(/```jq\n([\s\S]+?)\n```/)?.[1];
+const reviewPolling = join(
+  ROOT,
+  'skills/work/review-issue/templates/ci-state.jq'
+);
 
 type ProgressRow = {
   file: string;
@@ -123,7 +120,6 @@ function reviewSnapshot(
   workflows: ProgressRow[];
   next?: string;
 } {
-  assert.ok(reviewPolling);
   const input = {
     binding,
     anchor: 1000,
@@ -133,7 +129,7 @@ function reviewSnapshot(
     ...overrides
   };
   return JSON.parse(
-    execFileSync('jq', ['-ce', reviewPolling], {
+    execFileSync('jq', ['-ce', '-f', reviewPolling], {
       encoding: 'utf8',
       input: JSON.stringify(input)
     })

@@ -2,9 +2,9 @@
 
 <!-- worker-preflight: task-v4 -->
 
-For runs that start, supervise or recover other work. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need.
+For runs that start, supervise or recover other work. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need, with its subsections.
 
-- **Drain**: [Reconcile](#reconcile), [Rolling admission](#rolling-admission), [Parallel-batch mutex](#parallel-batch-mutex), [Queue state](#queue-state), [Between issues](#between-issues), [the locks](#coordinating-the-locks).
+- **Drain**: [Cap](#cap-and-concurrency), [Reconcile](#reconcile) with [holds](#holds-in-a-queue), [Rolling admission](#rolling-admission), [Parallel-batch mutex](#parallel-batch-mutex), [Queue state](#queue-state), [Between issues](#between-issues), [the startup sweep](#sweeping-worktrees-at-startup), [the locks](#coordinating-the-locks).
 - **Delegate**: [Launching a worker](#launching-a-worker). A delegated worker checks its hand-off [here](#before-any-issue-is-claimed).
 - **Split one issue**: [Integrating contributions](#integrating-contributions).
 
@@ -14,7 +14,7 @@ Ordinary drains cap at 10. Explicit `work.cap` caps each loop across the task an
 
 ## Reconcile
 
-Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [the hold](REFERENCE.md#the-hold).
+Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [holds](#holds-in-a-queue).
 
 **Implement reconcile** considers open, sole `implementing` leases. Leave live locks alone and report orphaned locks. With no lock, acquire it and look for the [newer bound artifact](REFERENCE.md#binding-the-pushed-artifact). Before advancing a proved artifact to `awaitingReview`, require native read-back and hand-off for stacks and verify the applicable [closing declaration](trackers/github.md#closing-declaration) without repair. Failure stops both advance and reclaim. After confirmed handoff include the [PR lifecycle report](REFERENCE.md#pr-lifecycle-report). Without a newer artifact reclaim only if unassigned, yours under distinct identities, or older than a legitimate lease. Assume shared identity without proof. Restore the opening label or block. A reclaim to `approved` takes [the check](REFERENCE.md#setting-approved-back) first.
 
@@ -35,15 +35,27 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 
 (c) and (d) in full: **A late CI result** in `review-issue`'s REFERENCE.
 
+### Holds in a queue
+
+These extend [the hold](REFERENCE.md#the-hold).
+
+- **A queue names a held issue, never counts it**: listed before the cap, it takes no slot and keeps no loop alive. A running lease still counts.
+- **Reconcile waits** before reclaiming, advancing, recording an out-of-band review transition or handing off late CI. Local checks the [snapshot under the store lock](trackers/local.md#writing-a-transition). `supervise-repo` follows its closing rules.
+
 ## Between issues
 
 - **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop and never works from a snapshot. [Dependency ordering](REFERENCE.md#dependency-ordering) plans the sequence, and each issue is still re-checked.
 - **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
 - **Cross-repo isolation** on a shared Linear team comes from repo scope (`trackers/linear.md`).
 
-**At startup**, each drain compares its derived paths with `git worktree list --porcelain -z`, even if the queue is empty. Report unregistered directories and keep them. Check the rest by [Cleaning up worktrees](REFERENCE.md#cleaning-up-worktrees). Previews skip cleanup.
+## Sweeping worktrees at startup
 
-- **Implement startup:** The unique [bound request](REFERENCE.md#binding-the-pushed-artifact) is merged or closed, even for an `accepted` or `blocked` issue.
+Every implement and review drain, even with an empty queue. Previews skip it.
+
+1. Compare the paths [Cleaning up worktrees](REFERENCE.md#cleaning-up-worktrees) derives for this loop with `git worktree list --porcelain -z`. Report unregistered directories and keep them.
+2. Take each registered tree's locks as named there, after any worker released them.
+3. Prove that its work is done. **Implement:** the unique [bound request](REFERENCE.md#binding-the-pushed-artifact) is merged or closed, even for an `accepted` or `blocked` issue. **Review:** the verdict for that checkout by **Sweeping runner checkouts** in `review-issue`'s COORDINATION.
+4. Finish as there.
 
 ## Rolling admission
 
@@ -60,6 +72,9 @@ Keep priority order under `worktree`. Under `branch:<name>`, topologically order
 ### Parallel
 
 At [rolling admission](#rolling-admission), preserve dependency order and recheck each edge. A sibling hand-off can prove shared-branch landing or GitHub worktree stack eligibility while it still occupies a slot.
+
+- **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
+- **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](REFERENCE.md#the-shared-branch-gate-lock).
 
 ## Parallel-batch mutex
 
@@ -253,6 +268,8 @@ Checked on Claude Code 2.1.337 against [permissions](https://code.claude.com/doc
 ### Worker effort
 
 Explain the available client, model and reasoning effort chosen for this assignment. Weigh complexity, impact and confidence. Favor high effort for risky implementations and reviews. Old effort markers are context. They confer no access.
+
+For [Task effort](REFERENCE.md#task-effort) reserve initial consensus together with the first ID as `coordinator`. Only the refine coordinator reserves further starts. The launcher settles queued starts.
 
 ## Integrating contributions
 

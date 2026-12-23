@@ -2,7 +2,7 @@
 
 <!-- worker-preflight: task-v4 -->
 
-For consensus runs and for passes that start or are started by another worker. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need.
+For consensus, queues, delegated passes and early recovery. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need, with its subsections.
 
 ## Consensus mode
 
@@ -18,6 +18,9 @@ For every delegation bind and recheck **Optional** `implement-issue` with `--opt
 
 1. Run the guard's `preflight --dry-run` for each member before locks, charges, claims and starts. Re-read the original operator delegation, through the parent when nested, for the task, issue and refinement. Children cannot grant or widen it. Verify the sign-in each time and ask only as **Launching a worker** says. Check restrictions privately across enclosing runs and attempts.
 2. Hold the affected assignment on failure. Report the check and remedy. Ask once for equivalent gaps only when attended. Explain client, model and effort. Reserve both members atomically before either starts. Start each with a fresh attempt ID, keeping `$run` for the drain. Give the coordinating worker `nested: true`, and each member a `phase`.
+
+   For **Task effort** reserve all planned starts together before claiming, with `coordinator` naming worker 1 under the queue or the direct pass's own attempt included alongside both starts. Additional starts need fresh admission and effort under the live lock owner's action as `parent`.
+
 3. Pass explicit `TITUSKIRCH_SKILLS_UNATTENDED` (0 or 1), checkout, revision, role, phase, issue, verified destination, explicit target and authorized scope. Keep independent first turns blind. Pass previous results and the sorted set from draft onward.
 4. Retain the same pair through the rounds. Each further phase is a follow-up turn with `follows`, its own assignment and receipt. Send it only once the previous phase is settled. It uses the existing reservation and counts against the round limits. Require both valid results. On uncertainty follow the launch hold, retaining locks, claims, slots and charges. On proved failure or invalid result stop, reconcile, save eligible proposals, return the claim when safe and report `error` with phase and cause. Never count silence or an input wait as finished.
 
@@ -39,7 +42,7 @@ After cleanup run `task finish "$task" "$id" "$outcome" "$proofs"` with a JSON a
 
 ### The rounds
 
-1. **Refine.** Both workers independently refine the same revision without seeing each other’s work. Follow steps 4 and 5 and sort points by the [autonomous mode's table](REFERENCE.md#what-it-settles-what-it-collects) — except that a point an agent may not decide is answered too where the worker can answer it, and marked `open` where it cannot. Implementation detail is neither raised nor answered.
+1. **Refine.** Both workers independently refine the same revision without seeing each other’s work. Follow steps 4 and 5 and sort points by the [autonomous mode's table](REFERENCE.md#what-it-settles-what-it-collects) — except that a point an agent may not decide is answered too where the worker can answer it, and marked `open` where it cannot. Each [frames the outcome](REFERENCE.md#frame-the-intended-outcome) independently. The agreement and dispute rules below also cover framing, central terms, approaches and the plan. Implementation detail is neither raised nor answered.
 2. **Cross.** Each worker gets the other's points and states, **per point**, `agree`, `counter` with its own position and reason, or `open`: it cannot answer it either. A point both raised is one point once a worker says so, and its two answers are compared like any other. A point with a `counter` goes back to both in the next cross round; **at most two cross rounds**.
 3. **Sort.** The run sorts each point by the statements ([what counts as agreed](#what-counts-as-agreed)) into the **sorted set**: every point by its id, its disposition (agreed, disputed, open on both sides) and both workers' positions. A point a worker named as the choice a **pending** `OQ-<n>` of the revision already asks carries that id, whatever its disposition. The whole set goes to worker 1, and to worker 2 with the draft.
 4. **Draft.** Worker 1 drafts the blocks from the sorted set, one entry per point — the agreed ones as agent-decided entries, the rest as questions with both positions — and adds nothing the set does not hold. A point that carries a pending id gets **no** entry.
@@ -85,6 +88,7 @@ Open questions (consensus refine-issue pass, 2026-12-05):
   - Found: the existing export writes UTF-8; nothing in the repo names an encoding for third-party files.
 ```
 
+- **An agreed plan** is an entry `- **agent-decided: Implementation plan.**`. Cross-check its material points and keep dissent open.
 - **The header names the consensus pass**, and tells a reader which grammar its questions follow.
 - **No option is `(recommended)`**, and each question's decision record has `recommended` `null`.
 - **`(disputed)`** — the workers ended on different positions; each option names the worker holding it and that worker's reason.
@@ -94,7 +98,7 @@ Open questions (consensus refine-issue pass, 2026-12-05):
 
 ### Writing the consensus
 
-An explicit attended request authorizing the agreed [revision-bound write](REFERENCE.md#bound-to-the-revision-it-was-built-from) can skip preview for that block alone. Otherwise preview and confirm. Choosing consensus grants no write. A moved body leaves the proposal pending. Interview on disputed or open points with both positions, then preview and confirm the human's `Decided` block. With no engine, list the points and stop.
+An explicit attended request authorizing the agreed [revision-bound write](REFERENCE.md#bound-to-the-revision-it-was-built-from) can skip preview for that block alone. Otherwise preview and confirm. Choosing consensus grants no write. A moved body leaves the proposal pending. Interview on disputed or open points in [the same rounds](REFERENCE.md#attended-rounds), with both positions and no recommendation, then preview and confirm the human's `Decided` block. With no engine, list the points and stop.
 
 **Autonomous** uses the [same grant checks](REFERENCE.md#the-write-and-its-approval) for both blocks.
 
@@ -120,6 +124,7 @@ The report of the mode the run was in, with one line added after `standard`:
 
 A run started **as a consensus worker** — its prompt names the issue, revision, role, phase and any verified forge identity and explicit target — is not a pass:
 
+- **It reads** config, attendance, author authority, open decisions with the four questions, [the rounds](#the-rounds), [sorting](REFERENCE.md#what-it-settles-what-it-collects), [the blocks](#the-consensus-blocks) and, for private reads, the tracker recipe.
 - **It writes nothing and takes nothing**: no lock, claim, label, comment, body write or record. It prints no undecided-feature lines.
 - **It starts nothing.** Revalidate attendance, assignment, forge selection and repository before any native read.
 - **It reads the revision it was handed.** A current body that differs from it is stated in the result; the worker never refines the newer text instead.

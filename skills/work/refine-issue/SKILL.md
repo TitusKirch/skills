@@ -119,10 +119,7 @@ Skip interviews when explicitly unattended or asked for autonomous refinement. S
 
 On direct and queued passes [both workers](COORDINATION.md#consensus-mode) independently refine the same revision, cross-check each point, draft and check the block. The queue's first worker coordinates. Never proceed with a partial pair.
 
-- **Only what both explicitly state they agree on is written as settled**, as **agent-decided** entries.
-- **What they still dispute, or both hold open, goes to the human** with both positions and no recommended option: attended through the engine, autonomous as collected questions.
-- **This run decides no point beyond what it states as a worker.** An agreed entry that still differs after the last check round, and carries no pending id, goes to the human as disputed. A draft otherwise not accepted, or a worker that fails, stops publication. Give the claim back once failure is proved.
-- **Attended**, skip preview only for an explicitly authorized agreed block on the revision step 3 read. The report lists every block written with its link. **Autonomous**, the autonomous mode's write rules hold unchanged.
+Only what both explicitly state they agree on is written as settled, as **agent-decided** entries. The rest goes to the human [with both positions and no recommended option](COORDINATION.md#what-counts-as-agreed). A draft that is not accepted or a worker that fails stops publication. [Writing it](COORDINATION.md#writing-the-consensus) has its own preview rule.
 
 ### 7. Write the plan and answers into the issue body
 
@@ -130,7 +127,7 @@ Build the [implementation plan](REFERENCE.md#implementation-plan) from the curre
 
 Under queue proposal scope, save the assembled brief through the pending-write path and continue at step 8.
 
-- **One approval covers the write.** Attended, the answers give it if [the round said so](REFERENCE.md#attended-rounds). Otherwise preview the whole edited body and write only after confirmation. Respect [autonomous grants](#autonomous-mode) and the [consensus](#consensus-mode) exception above.
+- **One approval covers the write.** Attended, the answers give it if [the round said so](REFERENCE.md#attended-rounds). Otherwise preview the whole edited body and write only after confirmation. Respect [autonomous grants](#autonomous-mode) and the [consensus](COORDINATION.md#writing-the-consensus) exception.
 - **Every write is bound to the revision it was built from** ([how](REFERENCE.md#bound-to-the-revision-it-was-built-from)): re-read the body right before writing. Where it changed, write nothing: attended, preview on the new text and ask again; autonomous, report the pending write.
 - **Plan-only** ("nur den Plan", "dry run", "just show me", "don't write it", "nicht schreiben") → print the exact write call the tracker recipe names and **stop**.
 

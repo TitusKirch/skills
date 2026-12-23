@@ -43,7 +43,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 
 **Private tracker** — preview without locks, writes or cleanup. On live runs recover interrupted writes through setup. Reconcile submitted heads, completed verdicts and verified landings from private evidence. Skip lease recovery and automatic closure or late CI writes. Report unresolved cases and red checks. Require reconciled linkage and confirmed verdict for cleanup.
 
-**Ordinary** — after taking the drain lock, sweep leftover review worktrees by **Sweeping runner checkouts** in `review-issue`'s COORDINATION. Report removed and kept paths with reasons, including cleanup reported by workers. A preview skips cleanup and reports the four tracker sweeps without writes or hand-offs. Each tracker sweep respects **The hold** in `implement-issue`'s REFERENCE.
+**Ordinary** — after taking the drain lock, sweep leftover review worktrees, even with an empty queue, by **Sweeping worktrees at startup** in `implement-issue`'s COORDINATION and **Sweeping runner checkouts** in `review-issue`'s. Report removed and kept paths with reasons, including cleanup reported by workers. A preview skips cleanup and reports the four tracker sweeps without writes or hand-offs. Each tracker sweep respects **Holds in a queue** in `implement-issue`'s COORDINATION.
 
 **Before a sweep write**, acquire `review:<ref>`. Skip held locks. Re-read issue and PR under lock, write only on agreement and release. A shared assignee proves no abandonment.
 
