@@ -799,6 +799,21 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
     assert.equal(c.lock('judge', 'push:dev').stdout.trim(), 'free');
   };
 
+  it('leaves the local base alone where a fetch mapping names it', () => {
+    const c = pass();
+    const local = c.git('rev-parse', 'refs/heads/dev');
+    const mapping = '+refs/heads/dev:refs/heads/dev';
+    c.git('config', '--replace-all', 'remote.origin.fetch', mapping);
+    // Read by its short name, this branch would hide the commit from the push.
+    const mine = c.commit('a.md');
+    c.git('branch', 'origin/dev', mine);
+    const r = push(c, [mine]);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.equal(c.remote(), mine);
+    assert.equal(c.git('rev-parse', 'refs/heads/dev'), local);
+    assert.equal(c.git('rev-parse', 'refs/remotes/origin/dev'), mine);
+  });
+
   it('keeps them local when the remote refuses the push, and never forces it', () => {
     const c = pass();
     const theirs = c.landElsewhere();

@@ -237,16 +237,17 @@ stay() {
   exit 1
 }
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
-git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || stay "origin/$base could not be fetched"
-sh "$skill/templates/resolve-config.sh" --revision "refs/remotes/origin/$base" --committed-only |
+tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") || stay "origin/$base could not be fetched"
+tip=${tip%% *}
+sh "$skill/templates/resolve-config.sh" --revision "$tip" --committed-only |
   jq -e --arg base "$base" '.pr.base? == $base and .work.branch? == "branch:" + $base' >/dev/null ||
   stay "origin/$base does not commit pr.base and work.branch for this push"
 own=$(for c in $made; do git rev-parse -q --verify "$c^{commit}"; done)
-ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$upkeep") || stay "$upkeep could not be read"
+ahead=$(git rev-list --topo-order "$tip..refs/heads/$upkeep") || stay "$upkeep could not be read"
 # The newest commit of the pass is the tree its gate passed; what came after it stays local.
 head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
 [ -n "$head" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
-ahead=$(git rev-list "refs/remotes/origin/$base..$head") || stay "$head could not be read"
+ahead=$(git rev-list "$tip..$head") || stay "$head could not be read"
 foreign=$(printf '%s\n' "$ahead" | grep -vxF "$own")
 [ -z "$foreign" ] || stay "not commits of this pass:" $foreign
 [ "$(date +%s)" -lt "$deadline" ] || stay "push deadline reached"
@@ -257,8 +258,10 @@ case $got in
 10) echo waiting; printf '%s\n' "$said"; exit 10 ;;
 *) stay "the push lock could not be taken: $said" ;;
 esac
-refusal=$(git push -q origin "$head:refs/heads/$base" 2>&1) || stay "the push was refused: $refusal"
+# By URL: a push by name also writes the local branches a fetch mapping names.
+refusal=$(git push -q "$(git remote get-url --push --all origin)" "$head:refs/heads/$base" 2>&1) || stay "the push was refused: $refusal"
 lock release "push:$base" "$run" >/dev/null
+sh "$skill/templates/fetch-base.sh" origin "$base" >/dev/null
 echo "pushed $head"
 # upkeep-push:end
 ```
@@ -369,11 +372,11 @@ printf '%s\n' "$proof" | jq -c '
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
+**1. Read approval** at the `pr.base` tip (`$governing`) that `sh "$skill/templates/fetch-base.sh" origin "$base"` prints. On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
 
 For Linear bind the fresh authorized verdict's full `head` and the verified repository's
 current default branch (`defaultBranch`) and full tip (`defaultTip`). Fetch that ref
-from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
+the same way from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
 merge commit of the same merged PR with that exact head and base, for a squash. Leave
 the issue accepted if the evidence is missing, stale or conflicting. Re-read before writing.
 
@@ -426,9 +429,9 @@ if close_approval; then echo true; else echo false; fi
 # close-approval:end
 ```
 
-**2. Verify landing.** Fetch and check the accepted full SHA `$head`.
+**2. Verify landing.** Fetch the base again and check the accepted full SHA `$head`.
 
-- `git merge-base --is-ancestor "$head" "origin/$base"` exits 0, or
+- `git merge-base --is-ancestor "$head" <the printed commit>` exits 0, or
 - the issue's bound pull request is **merged**, into `pr.base`, with `$head` as its head — a squash leaves no ancestor.
 
 Keep open for an open PR or missing or unreadable base.

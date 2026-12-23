@@ -148,6 +148,8 @@ The config contract lives in [`scripts/config-block.md`](../scripts/config-block
 
 [`scripts/work-loop.sh`](../scripts/work-loop.sh) owns the fixed procedures used by the work loops and their coordinators. Each procedure is one command.
 
+**The base refresh** lives at [`scripts/fetch-base.sh`](../scripts/fetch-base.sh). `pnpm skills:sync` copies it into every skill that names `templates/fetch-base.sh`. Use it wherever a skill fetches a base to start a branch, open a request or push, and read the commit it prints. A plain `git fetch` also applies the user's own fetch mappings, which can move local branches, and a short `origin/dev` can name a local branch.
+
 **The brand renderer** lives at [`scripts/brand.py`](../scripts/brand.py). `pnpm skills:sync` copies it into `build-brand` and `design-brand` for builds and previews.
 
 The two README skills and setup share the [published documentation URL rules](../scripts/docs-url-block.md), mirrored into their references by `pnpm skills:sync`.

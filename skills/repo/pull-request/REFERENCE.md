@@ -22,24 +22,18 @@ Then resolve the base. A [stack parent](#stacked-branches) replaces every source
 
 ```sh
 # base:begin
-# After the fetch. $named is the base the user names, $remote the verified base remote.
+# Refreshes every branch. $named is the base the user names, $remote the verified base remote.
 base=$named source=request
 if [ -z "$base" ]; then
   source=pr.base
   base=$(sh "$skill/templates/resolve-config.sh" --detect | jq -er '
     if .sources["pr.base"] // "remote" | startswith("remote") then "" else .values["pr.base"] end') || exit 1
 fi
-live=$(git ls-remote --symref "$remote" HEAD "refs/heads/${base:-dev}") || exit 1
-if printf '%s\n' "$live" | grep -q "[[:space:]]refs/heads/${base:-dev}\$"; then
-  [ -n "$base" ] || base=dev source='remote dev'
-elif [ -n "$base" ]; then
-  echo "$base ($source) is not on $remote" >&2; exit 1
-else
-  source='remote HEAD'
-  base=$(printf '%s\n' "$live" | sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p')
-  [ -n "$base" ] || { echo "$remote names no default branch" >&2; exit 1; }
+tip=$(sh "$skill/templates/fetch-base.sh" "$remote" "$base" '*') || exit
+if [ -z "$base" ]; then
+  base=${tip#* } source='remote HEAD'
+  [ "$base" != dev ] || source='remote dev'
 fi
-git fetch -q "$remote" "+refs/heads/$base:refs/remotes/$remote/$base" || exit 1
 # base:end
 ```
 

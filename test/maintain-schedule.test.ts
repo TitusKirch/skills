@@ -954,7 +954,7 @@ describe('a pass runs in a worktree of its own', () => {
     assert.ok(block, `${name} is gone`);
     return block;
   };
-  const forward = /`(git -C "\$path" fetch [^`]*)`/.exec(text)?.[1];
+  const forward = /\*\*After a bot merge\*\* run `([^`]*)`/.exec(text)?.[1];
 
   /** A clone standing on `main`, whose origin also has `dev`. Neither has a config. */
   function clone() {
@@ -1105,10 +1105,10 @@ describe('a pass runs in a worktree of its own', () => {
     const first = c.start();
     assert.equal(first.branch, 'maintain/2', first.out);
     assert.equal(git(first.path, 'rev-parse', 'HEAD'), moved);
-    // Without the remote the names known here decide, and the output says so.
+    // Without the remote the names fetched so far decide, and the output says so.
     git(c.dir, 'remote', 'set-url', 'origin', join(c.box, 'nowhere.git'));
     const offline = c.start();
-    assert.equal(offline.branch, 'maintain/1', offline.out);
+    assert.equal(offline.branch, 'maintain/3', offline.out);
     assert.match(offline.out, /origin cannot be read/);
   });
 
@@ -1126,6 +1126,74 @@ describe('a pass runs in a worktree of its own', () => {
     assert.notEqual(c.sh(forward, vars).status, 0);
     assert.equal(git(path, 'rev-parse', 'HEAD'), own);
   });
+
+  it('keeps an unpushed local base where a fetch mapping names it, with and without dev', () => {
+    const c = clone();
+    const mine = commit(c.dir, 'mine.md');
+    git(c.dir, 'switch', '-q', '-c', 'feature');
+    git(c.dir, 'branch', '-f', 'dev', 'main');
+    for (const name of ['main', 'dev']) {
+      c.land(name, 'docs/remote.md');
+      const mapping = `+refs/heads/${name}:refs/heads/${name}`;
+      git(c.dir, 'config', '--add', 'remote.origin.fetch', mapping);
+    }
+    git(c.origin, 'tag', 'theirs', 'main');
+    const whole = checkout(c.dir);
+    const untouched = (out: string) => {
+      assert.deepEqual(checkout(c.dir), whole, out);
+      assert.equal(git(c.dir, 'tag', '--list'), '', out);
+    };
+    const chosen = c.choose();
+    untouched(chosen.out);
+    assert.match(chosen.out, /left out: 1 unpushed commits on the local dev/);
+    const { path, out } = c.start();
+    untouched(out);
+    c.land('dev', 'docs/bot.md');
+    assert.equal(c.sh(forward ?? 'exit 9', { path, base: 'dev' }).status, 0);
+    untouched('after the fast-forward');
+    git(c.origin, 'branch', '-D', 'dev');
+    const fallback = c.choose();
+    untouched(fallback.out);
+    assert.match(
+      fallback.out,
+      /left out: 1 unpushed commits on the local main/
+    );
+    assert.equal(git(c.dir, 'rev-parse', 'main'), mine);
+  });
+
+  it('takes the merged request, not a local branch called origin/dev', () => {
+    const c = clone();
+    c.choose();
+    const { path, branch } = c.start();
+    const merged = c.land('dev', 'docs/bot.md');
+    git(c.dir, 'switch', '-q', '--no-track', '-c', 'origin/dev', branch);
+    const shadow = commit(c.dir, 'docs/mine.md');
+    const done = c.sh(forward ?? 'exit 9', { path, base: 'dev' });
+    assert.equal(done.status, 0, done.out);
+    assert.equal(git(path, 'rev-parse', 'HEAD'), merged);
+    assert.notEqual(merged, shadow);
+  });
+
+  for (const [from, to] of [
+    ['dev', 'dev/stable'],
+    ['dev/team', 'dev']
+  ] as const)
+    it(`goes on when the remote replaced ${from} by ${to}`, () => {
+      const c = clone();
+      if (from !== 'dev') git(c.origin, 'branch', '-m', 'dev', from);
+      git(c.dir, 'fetch', '-q', '--prune', 'origin');
+      git(c.origin, 'branch', '-m', from, to);
+      git(c.origin, 'symbolic-ref', 'HEAD', `refs/heads/${to}`);
+      const chosen = c.choose();
+      assert.equal(chosen.status, 0, chosen.out);
+      assert.match(
+        chosen.out,
+        new RegExp(`^base: ${to} \\(.*at ${c.dev}`, 'm')
+      );
+      const { status, out, path } = c.start(to);
+      assert.equal(status, 0, out);
+      assert.equal(git(path, 'rev-parse', 'HEAD'), c.dev);
+    });
 
   it('removes what it created only after a clean end without a commit', () => {
     const c = clone();
@@ -1215,7 +1283,7 @@ describe('a pass runs in a worktree of its own', () => {
     config({ pr: { base: 'dev' } });
     const gone = c.choose();
     assert.equal(gone.status, 1, gone.out);
-    assert.match(gone.out, /dev \(pr\.base\) is not on origin/);
+    assert.match(gone.out, /dev\b.* is not on origin/);
     assert.match(c.choose('main').out, /main\|request\|/);
     // The base's own config decides as well.
     config({ maintainRepo: false });
@@ -1236,7 +1304,7 @@ describe('a pass runs in a worktree of its own', () => {
     git(c.origin, 'branch', '-D', 'dev');
     const named = c.choose('dev');
     assert.equal(named.status, 1, named.out);
-    assert.match(named.out, /dev \(request\) is not on origin/);
+    assert.match(named.out, /dev\b.* is not on origin/);
     const chosen = c.choose();
     assert.equal(chosen.status, 0, chosen.out);
     assert.match(chosen.out, /main\|remote HEAD\|/);

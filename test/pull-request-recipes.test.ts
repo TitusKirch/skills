@@ -25,6 +25,31 @@ import { ROOT, checkoutRuntime } from './helpers.ts';
 const root = mkdtempSync(join(tmpdir(), 'pull-request-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
+/** Step 1's refresh as printed. It names the base and leaves the refs step 2 reads. */
+const refreshBase = (cwd: string, named = '') => {
+  const skill = join(ROOT, 'skills/repo/pull-request');
+  const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8')
+    .split('# base:begin')[1]
+    ?.split('# base:end')[0];
+  assert.ok(recipe, 'the base recipe is gone');
+  const done = spawnSync(
+    'sh',
+    ['-c', `${recipe}\nprintf '%s (%s)' "$base" "$source"`],
+    {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ...checkoutRuntime(skill),
+        skill,
+        remote: 'origin',
+        named
+      }
+    }
+  );
+  return done.status === 0 ? done.stdout : done.stderr;
+};
+
 describe('the content of a branch is read against the base the request gets', () => {
   const seed = join(root, 'seed');
   const clone = join(root, 'clone');
@@ -113,16 +138,16 @@ describe('the content of a branch is read against the base the request gets', ()
     // the local base can be the newer copy (above), and the plan names what it hides.
     assert.match(
       step,
-      /the PR goes to where step 1 fetched that ref; otherwise `<base>` and, where it exists, that ref/
+      /the PR goes to where step 1 fetched that ref; otherwise `refs\/heads\/<base>` and, where it exists, that ref/
     );
     assert.match(
       step,
-      /Where both are read and `<base>` holds commits that ref lacks, one plan line names them/
+      /Where both are read and the local one holds commits that ref lacks, one plan line names them/
     );
   });
 
   it('a published head that is ahead shows what the plan would leave out', () => {
-    const command = step.match(/`(git log <remote>[^`]*)`/)?.[1];
+    const command = step.match(/`(git log refs\/remotes\/<remote>[^`]*)`/)?.[1];
     assert.ok(command, 'nothing compares the head with its published copy');
     /** The subjects the published `feature` holds and the checkout does not. */
     const missing = () =>
@@ -155,12 +180,7 @@ describe('the published head is refreshed, whoever named the base', () => {
     join(ROOT, 'skills/repo/pull-request/SKILL.md'),
     'utf8'
   );
-  const [command, guard] = [
-    text.match(
-      /^- \*\*Refresh\*\* — `(git fetch [^`]*)` for the verified base remote, (.*)$/m
-    ),
-    text.match(/`(git log <remote>[^`]*)`/)
-  ];
+  const guard = text.match(/`(git log refs\/remotes\/<remote>[^`]*)`/);
   const world = mkdtempSync(join(root, 'published-'));
   const git = (cwd: string, ...args: string[]) => {
     const done = spawnSync(
@@ -171,17 +191,8 @@ describe('the published head is refreshed, whoever named the base', () => {
     assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
     return done.stdout;
   };
-  const refresh = () => {
-    assert.ok(command?.[1], 'step 1 fetches only for the stack detection');
-    return git(
-      'here',
-      ...command[1]
-        .replaceAll('<remote>', 'origin')
-        .replaceAll('"', '')
-        .split(' ')
-        .slice(1)
-    );
-  };
+  const refresh = () =>
+    assert.equal(refreshBase(join(world, 'here'), 'main'), 'main (request)');
 
   it('a branch that is not on the remote yet is an ordinary run', () => {
     git('.', 'init', '-q', '--bare', '-b', 'main', 'remote.git');
@@ -543,11 +554,6 @@ describe('the base a request gets', () => {
     join(ROOT, 'skills/repo/pull-request/REFERENCE.md'),
     'utf8'
   );
-  const recipe = (name: string, source: string) => {
-    const text = source.split(`# ${name}:begin`)[1]?.split(`# ${name}:end`)[0];
-    assert.ok(text, `${name} is gone`);
-    return text;
-  };
   const origin = join(root, 'base-origin.git');
   const work = join(root, 'base-work');
   const git = (cwd: string, ...args: string[]) =>
@@ -564,28 +570,7 @@ describe('the base a request gets', () => {
   git(root, 'clone', '-q', origin, work);
   commit('init');
   git(work, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:dev', 'HEAD:next');
-  const skill = join(ROOT, 'skills/repo/pull-request');
-  const base = (named = '', cwd = work) => {
-    const done = spawnSync(
-      'sh',
-      [
-        '-c',
-        `${recipe('base', reference)}\nprintf '%s (%s)' "$base" "$source"`
-      ],
-      {
-        cwd,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          ...checkoutRuntime(skill),
-          skill,
-          remote: 'origin',
-          named
-        }
-      }
-    );
-    return done.status === 0 ? done.stdout : done.stderr;
-  };
+  const base = (named = '', cwd = work) => refreshBase(cwd, named);
   const configured = (config: string) => {
     writeFileSync(join(work, '.tituskirch-skills.json'), config);
     git(work, 'add', '-A');
@@ -599,8 +584,8 @@ describe('the base a request gets', () => {
     assert.equal(base(), 'next (pr.base)');
     assert.equal(base('main'), 'main (request)');
     configured('{"pr":{"base":"gone"}}');
-    assert.match(base(), /gone \(pr\.base\) is not on origin/);
-    assert.match(base('typo'), /typo \(request\) is not on origin/);
+    assert.match(base(), /gone\b.* is not on origin/);
+    assert.match(base('typo'), /typo\b.* is not on origin/);
     configured('{}');
     // Deleted on the remote, while this clone still holds its ref.
     git(origin, 'branch', '-D', 'dev');
@@ -614,9 +599,6 @@ describe('the base a request gets', () => {
   });
 
   it('leaves every ref the later reads need in a single-branch clone', () => {
-    const skillText = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-    const refresh = /^- \*\*Refresh\*\* — `(git fetch [^`]*)`/m.exec(skillText);
-    assert.ok(refresh, 'step 1 fetches nothing');
     const narrow = join(root, 'base-narrow');
     const init = git(work, 'rev-parse', 'origin/main');
     git(work, 'switch', '-q', '-C', 'layer', init);
@@ -624,14 +606,42 @@ describe('the base a request gets', () => {
     git(work, 'push', '-q', 'origin', 'layer');
     git(root, 'clone', '-q', '--single-branch', '-b', 'main', origin, narrow);
     git(narrow, 'switch', '-q', '-c', 'child');
-    execFileSync('sh', ['-c', refresh[1]!.replaceAll('<remote>', 'origin')], {
-      cwd: narrow
-    });
     assert.equal(base('', narrow), 'dev (remote dev)');
     // The content of step 2, a stack parent's tip and a published head.
     git(narrow, 'log', 'HEAD', '--not', 'origin/dev', '--');
     git(narrow, 'merge-base', 'HEAD', 'origin/dev');
     assert.equal(git(narrow, 'rev-parse', 'origin/layer'), parent);
+  });
+
+  it('reads the fetched base, whatever a mapping, a branch name or a stale ref suggests', () => {
+    const step = readFileSync(
+      join(ROOT, 'skills/repo/pull-request/SKILL.md'),
+      'utf8'
+    );
+    const named = /`<bases>` is `([^`]*)`/.exec(step)?.[1];
+    assert.ok(named, 'step 2 no longer says which base it reads');
+    const far = join(root, 'base-far.git');
+    const near = join(root, 'base-near');
+    git(root, 'clone', '-q', '--bare', origin, far);
+    git(root, 'clone', '-q', '-b', 'main', far, near);
+    git(near, 'commit', '-q', '--allow-empty', '-m', 'unpushed on main');
+    const unpushed = git(near, 'rev-parse', 'HEAD');
+    // A second mapping writes a local branch, unless the fetch leaves it out.
+    git(near, 'switch', '-q', '-c', 'feature');
+    const mapping = '+refs/heads/main:refs/heads/main';
+    git(near, 'config', '--add', 'remote.origin.fetch', mapping);
+    assert.equal(base('', near), 'dev (remote dev)');
+    assert.equal(git(near, 'rev-parse', 'refs/heads/main'), unpushed);
+    // The branch carries this commit, and a local `origin/dev` hides it from a short name.
+    git(near, 'branch', 'origin/dev', 'feature');
+    const log = ['HEAD', '--not', named, '--'].map((part) =>
+      part.replace('<remote>', 'origin').replace('<base>', 'dev')
+    );
+    assert.match(git(near, 'log', ...log), /unpushed on main/);
+    // `dev` becomes a folder of branches, while its old ref is still here.
+    git(far, 'branch', '-m', 'dev', 'dev/stable');
+    git(far, 'symbolic-ref', 'HEAD', 'refs/heads/dev/stable');
+    assert.equal(base('', near), 'dev/stable (remote HEAD)');
   });
 
   it('takes a stack parent before dev, and never the dev rollup as one', () => {

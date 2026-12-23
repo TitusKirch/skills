@@ -36,7 +36,7 @@ Give `merge-deps` the pass's base. Check advisories even without PRs. Report hol
 
 ## Preflight
 
-Run in the user's checkout. The recipe asks the remote, then changes only remote-tracking refs, also for a preview. "Base" is the branch chosen here, "maintenance branch" the new `maintain/<n>`.
+Run in the user's checkout. [`fetch-base.sh`](templates/fetch-base.sh) changes only remote-tracking refs, also for a preview. "Base" is the branch chosen here, "maintenance branch" the new `maintain/<n>`.
 
 ```sh
 # pass-base:begin
@@ -53,26 +53,16 @@ if ! git remote get-url origin >/dev/null 2>&1; then
   [ -n "$fixed" ] || { echo 'no remote and no named base: ask, or hold unattended' >&2; exit 1; }
   from=refs/heads/$base
 else
-  # Only this read says whether the remote answers. A fetch also fails on a branch that is gone.
-  if live=$(git ls-remote --symref origin HEAD "refs/heads/${fixed:-dev}"); then
-    if printf '%s\n' "$live" | grep -q "[[:space:]]refs/heads/${fixed:-dev}\$"; then
-      [ -n "$fixed" ] || base=dev source='remote dev'
-    elif [ -n "$fixed" ]; then
-      echo "$base ($source) is not on origin" >&2; exit 1
-    else
-      source='remote HEAD'
-      base=$(printf '%s\n' "$live" | sed -n 's|^ref: refs/heads/\(.*\)[[:space:]]HEAD$|\1|p')
-    fi
-    [ -n "$base" ] && git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" ||
-      { echo 'origin names no base: ask, or hold unattended' >&2; exit 1; }
-    if [ "$source" = 'remote HEAD' ]; then
-      # The schedule and other offline readers choose from these refs, so they have to agree.
-      ! git show-ref -q --verify refs/remotes/origin/dev || git branch -q -d -r origin/dev || exit 1
-      git remote set-head origin "$base" >/dev/null || exit 1
-    fi
-  else
-    echo 'fetch failed: using the last fetched base, skip bot requests'
-  fi
+  got=0
+  tip=$(sh "$skill/templates/fetch-base.sh" origin "$fixed") || got=$?
+  case $got in
+    0) if [ -z "$fixed" ]; then
+        base=${tip#* } source='remote HEAD'
+        [ "$base" != dev ] || source='remote dev'
+      fi ;;
+    3) echo 'fetch failed: using the last fetched base, skip bot requests' ;;
+    *) echo "stopped: base ${fixed:-undetected} ($source)" >&2; exit 1 ;;
+  esac
   from=refs/remotes/origin/$base
 fi
 start=$(git rev-parse -q --verify "$from^{commit}") || { echo "${base:-no base} is not in this clone" >&2; exit 1; }
@@ -106,12 +96,14 @@ Every pass gets a new branch and worktree. The plan names the number that is fre
 ```sh
 # pass-worktree:begin
 # After the confirmation, with $from and $base from the preflight recipe.
-live=
 if [ "$from" = "refs/remotes/origin/$base" ]; then
-  # Both by name: a single-branch clone fetches neither the base nor earlier maintenance branches.
-  if live=$(git ls-remote origin 'refs/heads/maintain/*'); then
-    git fetch -q origin "+refs/heads/$base:$from" || exit 1
-  else echo 'origin cannot be read: using the last fetched base and the branch names known here'; fi
+  got=0
+  sh "$skill/templates/fetch-base.sh" origin "$base" 'maintain/*' >/dev/null || got=$?
+  case $got in
+    0) ;;
+    3) echo 'origin cannot be read: using the last fetched base and the branch names known here' ;;
+    *) exit 1 ;;
+  esac
 fi
 start=$(git rev-parse --verify "$from^{commit}") || exit 1
 work=$(git rev-parse --path-format=absolute --git-common-dir)/tituskirch-skills/work
@@ -120,7 +112,6 @@ while [ -z "$branch" ]; do
   n=$((n + 1)) path=$work/maintain-$n
   [ ! -e "$path" ] && [ ! -L "$path" ] || continue
   [ -z "$(git for-each-ref "refs/heads/maintain/$n" "refs/remotes/origin/maintain/$n")" ] || continue
-  ! printf '%s\n' "$live" | grep -qE "[[:space:]]refs/heads/maintain/$n(/|\$)" || continue
   # Creating the branch is atomic. Another pass that was faster keeps the number.
   if git branch --no-track "maintain/$n" "$start"; then branch=maintain/$n
   else git show-ref -q --verify "refs/heads/maintain/$n" || exit 1; fi
@@ -131,9 +122,9 @@ echo "$branch at $path from $start"
 ```
 
 - **Settings and gate** come from the worktree's HEAD. It holds no installed dependencies. Install from its committed lockfile [inside the runner](#running-the-repos-checks) with each gate and copy nothing from the user's checkout.
-- **After a bot merge** run `git -C "$path" fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" && git -C "$path" merge -q --ff-only "origin/$base"`, then the gate. A refusal stops the pass.
+- **After a bot merge** run `tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") && start=${tip%% *} && git -C "$path" merge -q --ff-only "$start"`, then the gate. A refusal stops the pass.
 - **After each step** require one commit by the pass and a clean tree. Leftovers or an unexpected commit stop it.
-- **At the end** list the commits with `git log --oneline "$start..$branch"`, or from `origin/<base>` after a fast-forward. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report the printed state.
+- **At the end** list the commits with `git log --oneline "$start..refs/heads/$branch"`. A pass that ends clean without a commit removes what it created. If Git refuses either removal, both stay. Report the printed state.
 
 ```sh
 # pass-end:begin
