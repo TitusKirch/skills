@@ -799,19 +799,41 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
     assert.equal(c.lock('judge', 'push:dev').stdout.trim(), 'free');
   };
 
-  it('leaves the local base alone where a fetch mapping names it', () => {
+  // Git writes the pushed commit to the first fetch mapping that covers the branch.
+  const local = '+refs/heads/dev:refs/heads/dev';
+  const tracking = '+refs/heads/*:refs/remotes/origin/*';
+  for (const { mappings, held } of [
+    { mappings: [local, tracking], held: true },
+    { mappings: ['+refs/*:refs/*'], held: true },
+    { mappings: [tracking, local], held: false },
+    { mappings: ['+refs/heads/main:refs/heads/main'], held: false }
+  ])
+    it(`${held ? 'holds the push' : 'pushes'} and leaves the local base alone with ${mappings.join(' ')}`, () => {
+      const c = pass();
+      const before = c.git('rev-parse', 'refs/heads/dev');
+      const theirs = c.remote();
+      c.git('config', '--unset-all', 'remote.origin.fetch');
+      for (const mapping of mappings)
+        c.git('config', '--add', 'remote.origin.fetch', mapping);
+      // Read by its short name, this branch would hide the commit from the push.
+      const mine = c.commit('a.md');
+      c.git('branch', 'origin/dev', mine);
+      const r = push(c, [mine]);
+      if (held)
+        staysLocal(c, r, /^local: .*refs\/heads\/dev.*remote\.origin\.fetch/m);
+      else assert.equal(r.status, 0, r.out + r.err);
+      assert.equal(c.remote(), held ? theirs : mine);
+      assert.equal(c.git('rev-parse', 'refs/heads/dev'), before);
+    });
+
+  it('gives the hooks of the repository the name of the remote', () => {
     const c = pass();
-    const local = c.git('rev-parse', 'refs/heads/dev');
-    const mapping = '+refs/heads/dev:refs/heads/dev';
-    c.git('config', '--replace-all', 'remote.origin.fetch', mapping);
-    // Read by its short name, this branch would hide the commit from the push.
-    const mine = c.commit('a.md');
-    c.git('branch', 'origin/dev', mine);
-    const r = push(c, [mine]);
-    assert.equal(r.status, 0, r.out + r.err);
-    assert.equal(c.remote(), mine);
-    assert.equal(c.git('rev-parse', 'refs/heads/dev'), local);
-    assert.equal(c.git('rev-parse', 'refs/remotes/origin/dev'), mine);
+    const before = c.remote();
+    const hook = join(c.dir, '.git/hooks/pre-push');
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, '#!/bin/sh\n[ "$1" != origin ]\n', { mode: 0o755 });
+    staysLocal(c, push(c, [c.commit('a.md')]), /^local: the push was refused/m);
+    assert.equal(c.remote(), before);
   });
 
   it('keeps them local when the remote refuses the push, and never forces it', () => {

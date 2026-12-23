@@ -250,6 +250,10 @@ head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
 ahead=$(git rev-list "$tip..$head") || stay "$head could not be read"
 foreign=$(printf '%s\n' "$ahead" | grep -vxF "$own")
 [ -z "$foreign" ] || stay "not commits of this pass:" $foreign
+# A push also writes the ref its fetch mapping names. Git tells which.
+also=$(git -c "branch.$upkeep.remote=origin" -c "branch.$upkeep.merge=refs/heads/$base" \
+  for-each-ref --format='%(upstream)' "refs/heads/$upkeep") || stay "the fetch mappings could not be read"
+case $also in ''|refs/remotes/*) ;; *) stay "the push would also write $also here, see remote.origin.fetch" ;; esac
 [ "$(date +%s)" -lt "$deadline" ] || stay "push deadline reached"
 got=0
 said=$(lock acquire "push:$base" "$run" upkeep) || got=$?
@@ -258,10 +262,8 @@ case $got in
 10) echo waiting; printf '%s\n' "$said"; exit 10 ;;
 *) stay "the push lock could not be taken: $said" ;;
 esac
-# By URL: a push by name also writes the local branches a fetch mapping names.
-refusal=$(git push -q "$(git remote get-url --push --all origin)" "$head:refs/heads/$base" 2>&1) || stay "the push was refused: $refusal"
+refusal=$(git push -q origin "$head:refs/heads/$base" 2>&1) || stay "the push was refused: $refusal"
 lock release "push:$base" "$run" >/dev/null
-sh "$skill/templates/fetch-base.sh" origin "$base" >/dev/null
 echo "pushed $head"
 # upkeep-push:end
 ```
