@@ -56,7 +56,7 @@ Stop there. Report state, proof, open steps and owners.
 ### 2. Make the work reachable — before writing anything
 
 - Commit the work via `atomic-commit` and push its branch. Use a `wip` commit for unfinished edits. Record "nothing uncommitted" in `Progress` when appropriate.
-- If on the base (`pr.base`, else the remote's default) or a branch that disallows direct pushes, create `handoff/<id>-<slug>` from the current checkout first, carrying uncommitted work with it. Commit and push on that branch and record it in `branch`.
+- If on the base (`pr.base`, else the remote's `dev`, else its default) or a branch that disallows direct pushes, create `handoff/<id>-<slug>` from the current checkout first, carrying uncommitted work with it. Commit and push on that branch and record it in `branch`.
 - The request covers committing and pushing the work, the note and its eventual deletion on the named branch. Pass that scope to `atomic-commit` without another confirmation. Respect branch protection. Never force-push, merge or open a pull request for the handoff.
 - When a push is unavailable or the work must stay on disk, omit `branch` and state the limitation in `Progress`. This is a **local note**.
 

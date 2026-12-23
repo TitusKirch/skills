@@ -172,7 +172,7 @@ Give the resumer enough context, ordered steps and reasons for past dead ends to
 
 ## Rechecking the goal
 
-Use the explicitly established target when available. Otherwise use `pr.base` or the remote's default per step 2. Identify the target ref and its current commit. Use current Git evidence, such as a successful refresh of that ref or a remote ref lookup whose commit is available locally. A local target can be resolved directly. No forge or tracker read is required.
+Use the explicitly established target when available. Otherwise use the base from step 2. Identify the target ref and its current commit. Use current Git evidence, such as a successful refresh of that ref or a remote ref lookup whose commit is available locally. A local target can be resolved directly. No forge or tracker read is required.
 
 At that commit, inspect the relevant code, tests, contracts and authoritative repository requirements. Compare them with the restored work, `Goal` and the material assumptions in `Context`, `Progress` and `Next steps`. A change is material if it affects the need for the goal or the validity of a decision, constraint, assumption or step. A cleanly applicable patch only shows textual compatibility. Merge-base history can support the comparison. The point of divergence alone cannot date when work was parked.
 

@@ -2,7 +2,7 @@
 
 ## Config
 
-Run `sh "$skill/templates/resolve-config.sh" --with-provenance`. Keep provenance for `verify` and `verifyRefs`. Read `language`, `work`, `work.tracker` (else `issue.tracker`) and `pr.base` (else the default branch). Check `--attended` separately. False or uncertain attendance permits assessment only.
+Run `sh "$skill/templates/resolve-config.sh" --with-provenance`. Keep provenance for `verify` and `verifyRefs`. Read `language`, `work`, `work.tracker` (else `issue.tracker`) and `pr.base` (else `dev` on the remote, else the default branch). Check `--attended` separately. False or uncertain attendance permits assessment only.
 
 <skills-config>
 
