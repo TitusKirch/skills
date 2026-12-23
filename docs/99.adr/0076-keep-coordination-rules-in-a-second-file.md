@@ -32,7 +32,7 @@ ADR-0025 kept the reference whole because the conditional part was 5.1 KB. It as
 
 ## Consequences
 
-The path a normal direct run on GitHub must read shrank by 28 % in `implement-issue`, 24 % in `review-issue` and 26 % in `refine-issue`, in bytes against the revision before the split. It counts `SKILL.md`, the GitHub recipe and every section those, the reading map and the sections read name for such a run, in sibling skills too. Nothing keeps the figures from drifting, and real token savings are unmeasured. A rule about a lock can now sit in either file, so a change to one part has to check the other. A subsection nobody names is never read, so moving text below a heading needs a pointer to it. A coordinating run opens one more file.
+The path a normal direct run on GitHub must read shrank by 25 % in `implement-issue`, 23 % in `review-issue` and 25 % in `refine-issue`, in bytes against the revision before the split. It counts `SKILL.md`, the GitHub recipe and every section those, the reading map and the sections read name for such a run, in sibling skills too. Nothing keeps the figures from drifting, and real token savings are unmeasured. A rule about a lock can now sit in either file, so a change to one part has to check the other. A subsection nobody names is never read, so moving text below a heading needs a pointer to it. A coordinating run opens one more file.
 
 ## Alternatives considered
 

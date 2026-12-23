@@ -4,7 +4,7 @@ Shared mechanics for [`implement-issue`](SKILL.md) and its queue. Config selects
 
 ## Reading this file
 
-**Load single sections, never the whole file.** `grep -n '^##'` lists the headings. A section ends at the next heading of any level. Read a subsection only where this map, [SKILL.md](SKILL.md) or a section you read sends you there. Every section applies once the run reaches what it governs.
+**Load single sections, never the whole file.** `grep -n '^##'` lists the headings. A section ends at the next heading of any level. Read a subsection only where this map, [SKILL.md](SKILL.md) or a section you read sends you there, and each step's sections together. Every section applies once the run reaches what it governs.
 
 **Open [COORDINATION.md](COORDINATION.md) only to** drain, start or supervise workers, split one issue or recover another run. A delegated worker checks its hand-off [there](COORDINATION.md#before-any-issue-is-claimed) before locks.
 
@@ -13,7 +13,7 @@ Shared mechanics for [`implement-issue`](SKILL.md) and its queue. Config selects
 - **Steps 1–2** — [Config](#config), [reading it](#reading-the-config), [attendance](#attended-or-not) and, for GitHub or GitLab, [the forge](#the-forge-and-its-host). [Relations](#dependency-ordering) and [how to read them](#edges). With `issue: false` start at [Setup](#setup). To select an issue: [query](#selection-query) and [satisfied edges](#when-an-edge-is-satisfied).
 - **Step 3** — [Lifecycle](#lifecycle-state-machine), [hold](#the-hold), [contradictory labels](#contradictory-labels), [author authority](#author-authority), [approved revision](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [label vs body](#label-vs-body-precedence) and [body vs comment](#body-vs-comment-precedence). Named blocked issue: [re-run](#an-explicit-re-run-of-a-blocked-issue).
 - **Steps 4–5** — [Kept work](#finding-the-kept-work) before either lock, then [lease rules](#lease--race-rules), [lock](#the-single-flight-lock), [assignee and claim](#lease-assignee), [effort](#task-effort) and [branch](#branch-strategy). A parent, children or a cited plan: [related plans](#related-plans). An unlanded prerequisite or a stacked branch: [stack layers](#native-stack-layers). Lock refused: [held or orphaned](#a-held-or-orphaned-lock).
-- **Steps 6–7** — [Plan and base](#approved-plan-and-base), [open decisions](#review-fixes-and-open-decisions), [gate](#selecting-the-implementation-gate), [checks](#running-the-repos-checks), [isolation](#separate-verification-from-operator-authority) and [evidence](#outcome-evidence). Fresh tree: [install](#when-the-tree-is-not-the-working-tree). Code: [TDD](#test-discipline-tdd) and [comments](#comments-in-the-change). Additions: [simpler options](#simpler-options). Bugs or red checks: [diagnosis](#diagnosis-discipline).
+- **Steps 6–7** — [Plan and base](#approved-plan-and-base), [open decisions](#review-fixes-and-open-decisions), [gate](#selecting-the-implementation-gate) with [its check plan](#reusing-checks), [checks](#running-the-repos-checks), [isolation](#separate-verification-from-operator-authority) and [evidence](#outcome-evidence). Fresh tree: [install](#when-the-tree-is-not-the-working-tree). Code: [TDD](#test-discipline-tdd) and [comments](#comments-in-the-change). Additions: [simpler options](#simpler-options). Bugs or red checks: [diagnosis](#diagnosis-discipline).
 - **Step 8** — [Skill calls](#optional-skill-calls), [artifact](#binding-the-pushed-artifact), [`Decided` blocks](#a-humans-decided-block-on-an-in-flight-issue), [brief record](#the-brief-record) and [feedback](#feedback-destination). With a PR: [draft gate](#the-draft-gate), [lifecycle report](#pr-lifecycle-report) and [cleanup](#cleaning-up-worktrees). Shared branch: [gate lock](#the-shared-branch-gate-lock), [commits](#commits-on-a-shared-branch), [commit guard](#kept-work-on-a-shared-branch) and [rebase conflicts](#rebase-conflicts). GitLab, Linear or local: [binding](#binding-on-other-trackers) and [thread](#finding-the-thread-on-other-trackers).
 - **Stop** — [Block and way back](#what-the-block-carries-and-the-way-back) and [feedback](#feedback-destination). Authority stop: [author authority](#author-authority) and [approved revision](#which-revision-the-label-approved). Lease return: [assignee](#lease-assignee) and [setting `approved` back](#setting-approved-back). Printed result: [unit result](#unit-result) with its subsections. Open questions: [decision records](#decision-records) with their subsections.
 - **On their occasion** — [Principle](#principle), [catalog cache](#catalog-cache), [`accepted` on the board](#terminal-accepted-and-what-awaitingreview--reviewing-mean-now) and, for a status request, [delivery status](#delivery-status).
@@ -179,9 +179,9 @@ same_github() (
 same_github && [ "$approved" = yes ] || exit 1
 ```
 
-Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404, wait on rate 403/429 with any known reset, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
+Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
 
-Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. Before repeating an uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write).
+Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. On any uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write) at once, also without a planned retry.
 
 ### After an uncertain write
 
@@ -428,7 +428,7 @@ jq -ce '
 
 ## Outcome evidence
 
-In the hand-off or same-head confirmation, map each material criterion to the change, disposition, expected and actual check results, tested revision or tree, environment and any gap. Include the approved revision, applied amendments and, on rework, the reviewed revision and each finding's disposition alongside the candidate's evidence. Record skipped or unrun checks as gaps. A check, gate tests included, needs authority and complete current inputs (head, tree, base, generated bytes, command, dependencies, toolchain, refs, isolation), else hold it. Before reusing, sharing or repeating a result and after any base move follow [Reusing checks](#reusing-checks). For prose, record the inspection and result beside the full gate.
+In the hand-off or same-head confirmation, map each material criterion to the change, disposition, expected and actual check results, tested revision or tree, environment and any gap. Include the approved revision, applied amendments and, on rework, the reviewed revision and each finding's disposition alongside the candidate's evidence. Follow [Reusing checks](#reusing-checks) for all evidence including gate tests, from the first check on. Record skipped or unrun checks as gaps. For prose, record the inspection and result beside the full gate.
 
 For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalence across inputs and evidence order while preserving incomplete evidence as a distinct case.
 
@@ -556,7 +556,7 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 Use follows the issue across heads and drains. Report plan, checks, reviewer, limits, remaining use, unknowns and stops. Keep stricter progress, review, consensus and verification rules.
 
-Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. See [limits, renewals and retries](#limits-renewals-and-retries).
+Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. With authorized limits or models, a renewal or a retry follow [these rules](#limits-renewals-and-retries).
 
 Finish is complete, failed, indeterminate or proved noStart with nonsecret proof. Failed and indeterminate stay charged. On refusal or failed write retain uncertainty. Implement returns or blocks, review escalates, and refine retains any eligible pending write and returns. At handoff report attempts, outstanding work, known costs in their own units, unknowns, checks owed, findings, unpublished work and resumption conditions. Never price work from tokens. Revalidate kept evidence against its revision and assumptions.
 
@@ -633,7 +633,7 @@ equivalent settings and reverse live changes only with separate authorization.
 
 ### Binding the pushed artifact
 
-For [private delivery](trackers/local.md#publication-proof) use linkage exclusively. Otherwise bind the loop's actual publication. A claim in PR text or a closing link proves nothing. Check every candidate:
+For [private delivery](trackers/local.md#publication-proof) use linkage exclusively. Otherwise bind the loop's actual publication: a pull request, or on `branch:<name>` [the issue's commits](#commits-on-a-shared-branch). GitLab, Linear and local [look it up their own way](#binding-on-other-trackers). A claim in PR text or a closing link proves nothing. Check every candidate:
 
 - Its head and base are in this repository.
 - Its head starts with `ai/<ref>-`, including the delimiter.
@@ -653,6 +653,12 @@ printf '%s' "$prs" | sort -un
 # then each candidate against the four conditions
 gh pr view --repo "$qualified" "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
 ```
+
+**A failed read is not "no artifact".** A 404, a rate limit, a 5xx, a binding error or a `stop:` stops this issue's reconcile and neither reclaims nor advances the lease.
+
+**New since the claim.** For a **re-work**, the head or commit must not be the one the last `changes-requested` verdict named, nor older: that is the earlier round's artifact, and a claimed re-work with nothing newer is a crash **before** the push. In a **first** round any bound artifact is new.
+
+**A merge is an acceptance only when someone with authority made it.** Judge `mergedBy` by [author authority](#author-authority); any other merge is named in the report and decides nothing.
 
 ### Binding on other trackers
 
@@ -794,7 +800,7 @@ place and equivalent verdicts count once.
   confirmed state. Keep landed writes. Inaccessible evidence or a failed binding cannot trigger
   the no-request fallback or license an ordinary lifecycle advance.
 
-**Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
+**Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository ([GitLab, Linear](#finding-the-thread-on-other-trackers)):
 
 - **GitHub** — `gh pr list --repo "$qualified" --head <branch>`, or the pull request the reconcile found; write with `gh pr comment --repo "$qualified" <pr>`.
   On GitHub a body reference links the thread. Preserve the [closing declaration](trackers/github.md#closing-declaration). Where no automatic link exists, post the PR URL once, except for a missing Linear attachment which you only report.
@@ -904,9 +910,9 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 ## The single-flight lock
 
-One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. [Coordinating the locks](COORDINATION.md#coordinating-the-locks) adds the rules for drains, parallel trees, other machines and recovery. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir.
+One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. [Coordinating the locks](COORDINATION.md#coordinating-the-locks) adds the rules for drains, parallel trees, other machines, recovery and changed versions or labels. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir.
 
-Use the tracker number, Linear key or local file ID as `<ref>`.
+Use the tracker number, Linear key or local file ID as `<ref>`. Private issues first read [their naming rules](#local-store-locks).
 
 **Use [`templates/worklock.sh`](templates/worklock.sh) inside the repo for every lock step.** Set `$skill` to this skill's directory. Mint one literal ID per run. A worker uses the one in its prompt.
 

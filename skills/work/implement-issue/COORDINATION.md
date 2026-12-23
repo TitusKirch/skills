@@ -20,12 +20,6 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 
 **Witnessed-exit recovery** bypasses this guard only for the [verified claim](#early-recovery).
 
-**A failed read is not "no artifact".** A 404, a rate limit, a 5xx, a binding error or a `stop:` stops this issue's reconcile and neither reclaims nor advances the lease.
-
-**New since the claim.** For a **re-work**, the head or commit must not be the one the last `changes-requested` verdict named, nor older: that is the earlier round's artifact, and a claimed re-work with nothing newer is a crash **before** the push. In a **first** round any bound artifact is new.
-
-**A merge is an acceptance only when someone with authority made it.** Judge `mergedBy` by [author authority](REFERENCE.md#author-authority); any other merge is named in the report and decides nothing.
-
 **Review reconcile** (`review-issue-queue`) — four jobs:
 
 - **(a)** For `awaitingReview`, a human's action on the [bound](REFERENCE.md#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted` (native layers require matching acceptance and trunk landing); closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.

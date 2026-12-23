@@ -12,7 +12,7 @@ For local issues read [the tracker recipe](trackers/local.md) first. **Private r
 
 - Steps 1–2: [Config](#config), [reading it](#reading-the-config), [attendance](#attended-or-not), the tracker recipe, [forge](#the-forge-and-its-host) and implement's **CI opt-in notice**. To select an issue: [query](#selection-query).
 - Steps 3–4: implement's **Lifecycle state machine**, **The hold** and **Task effort**, [lock](#the-single-flight-lock), and [lease](#the-reviewing-lease), with it on also [assignee and claim](#lease-assignee). Recheck state and assignee on resume. Lock refused: [held or orphaned](#a-held-or-orphaned-lock). A recorded stack binding or a base other than `pr.base`: [native stack](#native-stack-review).
-- Step 5: [Author authority](#author-authority), [approved outcome](#assessing-the-approved-outcome) and [diff](#fetching-the-diff). Unbound: [find it](#without-a-known-request). Shared branch: [range](#review-after-land-branchname) and [gate lock](#the-shared-branch-gate-lock). Linear: [attached PR](trackers/linear.md#binding-an-attached-github-pr). Later rounds: [follow-up](#follow-up-reviews), [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push).
+- Step 5: [Author authority](#author-authority), [approved outcome](#assessing-the-approved-outcome) and [diff](#fetching-the-diff). Unbound: [find it](#without-a-known-request). Shared branch: [range](#review-after-land-branchname) and [gate lock](#the-shared-branch-gate-lock). Linear: [attached PR](trackers/linear.md#binding-an-attached-github-pr). Later rounds: [follow-up](#follow-up-reviews) or [confirmation](#a-confirmation-round). A `Decided` entry the brief record lacks: [changed brief](#a-decided-block-after-the-push).
 - Gate: [pushed head](#verifying-the-pushed-head), [checks](#running-the-repos-checks), [isolation](#separate-verification-from-operator-authority), [install](#when-the-tree-is-not-the-working-tree) and [tier](#sizing-the-gate-to-the-change). With `verifyCi`: [CI substitution](#substituting-ci-for-the-full-local-gate). Not green: [unclear result](#a-gate-without-a-clear-result). Red forge check: [attribution](#attributing-a-red-check).
 - Steps 6–7: [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Where applicable: [manual count](#counting-without-the-command), [closed request](#a-request-no-longer-open) and [late CI](#a-late-ci-result).
 - Step 7: [feedback](#feedback-recipes) ([Linear, local](#feedback-on-linear-and-local-issues)), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and implement's **PR lifecycle report**. Before writing: [what the review writes](#what-the-review-writes). Printed result: [unit result](#unit-result) with its subsections. Open questions: [decision records](#decision-records) with their subsections.
@@ -106,9 +106,9 @@ same_github() (
 same_github && [ "$approved" = yes ] || exit 1
 ```
 
-Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404, wait on rate 403/429 with any known reset, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
+Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
 
-Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. Before repeating an uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write).
+Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. On any uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write) at once, also without a planned retry.
 
 ### After an uncertain write
 
@@ -172,9 +172,9 @@ GitLab, Linear, local issues and files add [Authors outside GitHub](#authors-out
 
 ## The single-flight lock
 
-One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. [Coordinating the locks](COORDINATION.md#coordinating-the-locks) adds the rules for drains, parallel trees, other machines and recovery. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir.
+One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. [Coordinating the locks](COORDINATION.md#coordinating-the-locks) adds the rules for drains, parallel trees, other machines, recovery and changed versions or labels. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir.
 
-Use the tracker number, Linear key or local file ID as `<ref>`.
+Use the tracker number, Linear key or local file ID as `<ref>`. Private issues first read [their naming rules](#local-store-locks).
 
 **Use [`templates/worklock.sh`](templates/worklock.sh) inside the repo for every lock step.** Set `$skill` to this skill's directory. Mint one literal ID per run. A worker uses the one in its prompt.
 
@@ -444,6 +444,7 @@ sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 - Escalate unresolved labels, failed reads and missing or unreadable files.
 - **Exit 3** means `labels.awaitingReview: false`. Count `changes-requested` verdicts on the artifact or escalate if unreadable.
 - Reclaims from `reviewing` or after a push can add an entry. Keep it in the count.
+- Linear, `local` and any count by hand: [without the command](#counting-without-the-command).
 
 ### Counting without the command
 
@@ -553,7 +554,7 @@ Give each finding a **kind**, an impact **severity** and a **blocking** flag der
 
 Use the first applicable kind. The first three always block.
 
-1. `gate` — the required gate is red on the reviewed head, or on the gated tip and [attributed](#verifying-the-pushed-head) to this issue on a shared branch.
+1. `gate` — the required gate is red on the reviewed head, or on the gated tip and [attributed](#a-gate-without-a-clear-result) to this issue on a shared branch.
 2. `severe` — reachable data loss, privilege escalation, crash or demonstrable disclosure of protected data, including a committed secret.
 3. `requirement` — a violated approved requirement (including `Decided` entries), applicable repository rule or supported contract. Check ordinary use, named cases and realistic triggers.
 4. `hardening` — a defect under a hypothetical or unsupported condition, such as an injected fault or future caller, or an edge case without a realistic trigger. Blocks when `blockOn` lists `hardening`.
@@ -767,7 +768,7 @@ gh pr diff "$pr" --repo "$pr_repo"     # GitHub: the bound number, and HOST/OWNE
 glab mr diff --repo "$webUrl" "$iid"                    # GitLab: the project-scoped iid, `!42` to a human, never the global id
 ```
 
-**Bind the GitHub target first.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, obtain `$pr` as a number through [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), never from an attachment URL. This one binding covers the diff, feedback, draft/ready and check reads and writes, timeline API paths included, and **a binding failure is not the no-request case** below. Restore the recorded literals in every tool call, and revalidate the association before a mutation.
+**Bind the GitHub target first.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, obtain `$pr` as a number through [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), never from an attachment URL. This one binding covers the diff, feedback, draft/ready and check reads and writes, timeline API paths included, and **a binding failure is not the [no-request case](#without-a-known-request)**. Restore the recorded literals in every tool call, and revalidate the association before a mutation.
 
 ### Without a known request
 
@@ -818,7 +819,7 @@ sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<si
 - **The gate lock holds the tip still** ([the shared-branch gate lock](#the-shared-branch-gate-lock)), but a push that waited its full window, another clone or a human can still move it. So both re-reads below stay.
 - **Check containment**: `git merge-base --is-ancestor <issue head> <gated tip>`. A tip that does not contain the issue head means the branch was rewritten: no verdict, report it.
 - **Before the verdict, re-read both.** The **issue head moved** → unreviewed work: review afresh, or inside a drain leave the issue in `awaitingReview` and report. Only the **tip moved** → the judgement stands and the gate is stale, also where that push touched none of this issue's files: release the gate lock and take it again, so that a waiting push lands first, run the gate on the new tip, and re-read once more. A drain may leave the issue in `awaitingReview` and report instead of chasing a busy branch.
-- **Every verdict is written only when the tip read just before it is the tip the gate ran on.** `accepted` needs that run green. A recorded red routes as [attribution](#verifying-the-pushed-head) says and is never held back waiting for a green tip.
+- **Every verdict is written only when the tip read just before it is the tip the gate ran on.** `accepted` needs that run green. A recorded red routes as [attribution](#a-gate-without-a-clear-result) says and is never held back waiting for a green tip.
 - **The verdict names both**: the issue head as the head it judged, and the gated tip with its run's result.
 
 ## Accepted is not shipped
@@ -859,15 +860,15 @@ sh "$skill/templates/verify-run.sh" --commit "$assessed_head" "$@" --log "${scra
 
 For a GitHub pull request `$source_ref` is `refs/pull/<pr>/head`, forks too, and `$assessed_head` the bound PR's `headRefOid`, read before the fetch. GitLab: [its merge request ref](trackers/gitlab.md#the-merge-request-head). Shared branch: [its tip](#two-shas-on-a-shared-branch).
 
+**Another runner than the shipped one**, whichever way it was chosen, takes that exact SHA and provides every control under [Another runner](#another-runner). The shipped one creates no worktree. Another uses only `<absolute git-common-dir>/tituskirch-skills/work/review-<ref>` under the review issue lock, where the startup sweep finds it.
+
 `origin` must be the bound base repository; never substitute an identically named branch on it for a fork's PR ref. A mismatch needs a fresh assessment.
 
-- **The trusted orchestrator records the result**: the runner's last line, the exit status with the full SHA and the toolchain. Keep it with the bounded gate output and restore it in later calls. A failed cleanup is reported separately.
+- **The trusted orchestrator records the result**: the runner's last line, the exit status with the full SHA and the toolchain. Keep it with the bounded gate output and restore it in later calls. A failed cleanup is reported separately. Not green: [what that means](#a-gate-without-a-clear-result).
 
 ### A gate without a clear result
 
-- **Another runner than the shipped one** takes that exact SHA and provides every control of that section.
 - **`unavailable` (exit `3`) is `unknown`**: no verdict, the issue back to `awaitingReview`, and the run ends as `gate unavailable` with the reason from the record.
-- **The shipped runner creates no worktree.** Another runner uses only `<absolute git-common-dir>/tituskirch-skills/work/review-<ref>` under the review issue lock.
 - **On a shared branch, red is not automatically _this_ issue's fault**: the gate judges the combined tree. Check whether the failure touches this issue's own commit range before writing `changes-requested`. It does not → the finding belongs on the branch: `escalated`.
 - **A gate that cannot be run at all** — no `verify`, nothing detectable, an install that fails for reasons outside the diff — is `unknown`, never a pass.
 
@@ -948,7 +949,7 @@ CI is inert under `branch:<name>` and on `local` without a forge. On Linear use 
 - **Each finding carries three facts**: the **failing job** (workflow and job name), the **head** it ran on (full SHA) and the **log link**. With them goes the evidence: the runner record, the diagnostic lines and the diff paths they hit, or the environment lines. An inconclusive red says which attributions were tried and why neither held.
 - **Failed jobs are never re-run** — no `gh run rerun`, `glab ci retry` or re-run button. That is a person's call.
 - **An infrastructure or inconclusive red at step 5 is no finding against the change.** Judge the diff all the same: other blocking findings → `changes-requested`, naming the red and its attribution in the same comment; none → the `blocked` or `escalated` above. An attribution adds no count of its own to the round limits.
-- **The integration branch is out of scope**: a check that fails on `pr.base` or `branch:<name>` after a push belongs to no pull request of the loop. Under `branch:<name>` the review's own gate on the shared tip is the check ([attribution](#verifying-the-pushed-head)).
+- **The integration branch is out of scope**: a check that fails on `pr.base` or `branch:<name>` after a push belongs to no pull request of the loop. Under `branch:<name>` the review's own gate on the shared tip is the check ([attribution](#a-gate-without-a-clear-result)).
 
 ## A late CI result
 
@@ -1001,7 +1002,7 @@ AI review — accepted (head <sha>): …
 
 Put the counts and effective ceilings in the explanation on that same line, for example `blocking verdicts 2, review 3 of 6`. With a blocking ceiling, give its value too. Name any unreadable count or rejected ceiling.
 
-- **On GitHub**: `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` for `pr`, `gh issue comment --repo "$qualified" <n> --body-file <file>` for `issue`. [GitLab](trackers/gitlab.md#the-verdict-comment).
+- **On GitHub**: `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` for `pr`, `gh issue comment --repo "$qualified" <n> --body-file <file>` for `issue`. [GitLab](trackers/gitlab.md#the-verdict-comment), [Linear and local](#feedback-on-linear-and-local-issues).
 - **Post or reuse the verdict comment first.** Then, for `changes-requested` alone, on GitHub in
   `pr` mode, a reviewer confirmed to differ from the PR author may add the same body with
   `gh pr review "$pr" --repo "$pr_repo" --request-changes --body-file <file>`. If refused, keep
@@ -1031,8 +1032,8 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 
 ## What the review writes
 
-1. Where enabled, the `reviewing` claim and its [assignment](#lease-assignee).
-2. Before an `accepted` label, only the hint writes [`work.review.hints`](#where-hints-go) names and — attended, on a yes — a new collection.
+1. Where enabled, the `reviewing` claim and its [assignment](#lease-assignee). Apply that rule on every verdict, return or reclaim.
+2. Before an `accepted` label, only what [`work.review.hints`](#where-hints-go) names: the hint list in the bound pull request's body, follow-up issues, entries in the one configured collection, and — attended, on a yes — the collection itself.
 3. One **verdict**: the comment, and one of `accepted`, `changesRequested`, `escalated`, `blocked`.
 
 It never writes `implementing` or `approved`, never takes a hint write back, and never touches the work under review or `.tituskirch-skills.json`. Each tracker's spelling is its recipe under `trackers/`.

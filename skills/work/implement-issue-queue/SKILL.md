@@ -55,7 +55,7 @@ Run the **Selection query** in implement's REFERENCE for all `approved` or `chan
 
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
-- **The hold.** Name held issues apart before the cap. See **Holds in a queue** in `implement-issue`'s COORDINATION.
+- **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
 - **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. Keep the ordered selection whole and apply the cap at dispatch.

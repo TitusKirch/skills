@@ -10,7 +10,7 @@ Run directly in session unless consensus is requested or a specific risk justifi
 
 ### Who does what
 
-The direct pass or queued worker 1 owns the issue lock, claim, steps 3 and 4, writes and report. It sorts points only by the workers' statements. Worker 1 drafts and worker 2 checks. Both refine and respond to each other.
+The direct pass or queued worker 1 owns the issue lock, claim, steps 3 and 4, writes and report. It sorts points only by the workers' statements and decides none beyond what it states as a worker. Worker 1 drafts and worker 2 checks. Both refine and respond to each other.
 
 ### Starting the pair
 

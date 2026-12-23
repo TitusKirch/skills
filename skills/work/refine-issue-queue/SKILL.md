@@ -39,7 +39,7 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
 - Require `task-v4` and run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles and pairs before locking, charging, claiming or launching. Revalidate the original task and billing on every hop, refill, recovery, retry and resume. Hold only affected work.
-- Use [`templates/worklock.sh`](templates/worklock.sh) `id` once for `$run` and `acquire refine "$run"`. On `10` (held) or `11` (orphaned), stop and report the holder and any age, path, reason and human removal command. Workers and direct passes use the refine issue lock. See **Coordinating the locks** in `refine-issue`'s COORDINATION.
+- Use [`templates/worklock.sh`](templates/worklock.sh) `id` once for `$run` and `acquire refine "$run"`. On `10` (held) or `11` (orphaned), stop and report the holder and any age, path, reason and human removal command. Workers and direct passes use the refine issue lock. See **The single-flight lock** in `refine-issue`'s REFERENCE and **Coordinating the locks** in its COORDINATION.
 
 ### Dispatch preflight
 
