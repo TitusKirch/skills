@@ -744,9 +744,17 @@ describe('coordinator refusals', () => {
 });
 
 describe('the upkeep commits are pushed under the push lock, or stay local', () => {
+  const committed = { pr: { base: 'dev' }, work: { branch: 'branch:dev' } };
   /** The pass's own worktree and branch. The checkout stays on its `dev`. */
-  const pass = () => {
+  const pass = (config: object = committed) => {
     const c = checkout();
+    writeFileSync(
+      join(c.dir, '.tituskirch-skills.json'),
+      JSON.stringify(config)
+    );
+    c.git('add', '-A');
+    c.git('commit', '-q', '-m', 'chore: settings');
+    c.git('push', '-q', 'origin', 'dev');
     const tree = join(c.dir, '..', 'maintain-1');
     c.git('worktree', 'add', '-q', '-b', 'maintain/1', tree, 'origin/dev');
     return { ...c, commit: (file: string) => c.commit(file, tree) };
@@ -807,6 +815,13 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
       staysLocal(c, push(c, [c.commit('a.md')], { branch }), /^local: /m);
       assert.equal(c.remote(), before, branch);
     }
+  });
+
+  it('keeps them local where the pushed config leaves the base to detection', () => {
+    const c = pass({ work: committed.work });
+    const before = c.remote();
+    staysLocal(c, push(c, [c.commit('a.md')]), /does not commit pr\.base/);
+    assert.equal(c.remote(), before);
   });
 
   it('pushes nothing where a commit the pass did not make would go along', () => {

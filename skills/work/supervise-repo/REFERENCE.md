@@ -222,7 +222,7 @@ fi
 
 ## Pushing the upkeep commits
 
-Require explicit push approval and pushed `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended.
+Require explicit push approval and pushed `pr.base`, `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended. A detected base grants no push.
 
 Take the maintenance branch and its worktree path from the pass's report. The push sends that branch to the base and leaves the local base alone. Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
 
@@ -238,6 +238,9 @@ stay() {
 }
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
 git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || stay "origin/$base could not be fetched"
+sh "$skill/templates/resolve-config.sh" --revision "refs/remotes/origin/$base" --committed-only |
+  jq -e --arg base "$base" '.pr.base? == $base and .work.branch? == "branch:" + $base' >/dev/null ||
+  stay "origin/$base does not commit pr.base and work.branch for this push"
 own=$(for c in $made; do git rev-parse -q --verify "$c^{commit}"; done)
 ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$upkeep") || stay "$upkeep could not be read"
 # The newest commit of the pass is the tree its gate passed; what came after it stays local.
