@@ -142,7 +142,7 @@ For `blocked`, follow [the block and return rules](REFERENCE.md#what-the-block-c
 
 Keep `implementing` through push. **Private delivery uses [publication proof](trackers/local.md#publication-proof) from branch planning onward.** Keep the gate, turn, rechecks and cleanup below. Skip ordinary publication, footers, `keep-work` and public handoffs.
 
-1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
+1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#commits-on-a-shared-branch) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
 2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and use **Optional** `resolving-merge-conflicts` via `work.resolveConflicts` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: after a base refresh [revalidate the plan](REFERENCE.md#approved-plan-and-base). Rerun the gate if its tree changed. Before push or same-head confirmation refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.

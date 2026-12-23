@@ -95,8 +95,7 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   const readers = [
     'work/implement-issue-queue',
     'work/review-issue',
-    'work/review-issue-queue',
-    'work/supervise-repo'
+    'work/review-issue-queue'
   ];
   const implicit = JSON.parse(run.stdout).paths;
   for (const entry of readers) {

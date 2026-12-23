@@ -61,16 +61,16 @@ when `awaitingReview` is off. A comment or Linear state carries a blocked exit w
 is off. Turning off `needsTriage`, `hold` or
 `repo` disables the respective independent filter.
 
-Linear team states have no default. Write a mapped workflow state alongside the label in
-`save_issue`. Leave the workflow state alone when unmapped. Include every startable workflow
-state in `statuses`, including those a human can hand back from. See
-[The board has a second writer](#the-board-has-a-second-writer).
-
 ### Integration discovery
 
 Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bugs` or `resolving-merge-conflicts`. The output is empty when disabled. Otherwise run the dependency check in the active client scopes with `--optional work.diagnosingBugs` or `--optional work.resolveConflicts`, respectively. Recheck the selected binding before invocation. Report missing, ambiguous, unusable and manual-only providers and follow the call's fallback. A provider lost before invocation takes the same fallback. Unattended, skip any step requiring a person.
 
 ### Linear transitions
+
+Linear team states have no default. Write a mapped workflow state alongside the label in
+`save_issue`. Leave the workflow state alone when unmapped. Include every startable workflow
+state in `statuses`, including those a human can hand back from. See
+[The board has a second writer](#the-board-has-a-second-writer).
 
 Implement and review use one `save_issue` per transition. From [verified mappings](trackers/linear.md) supply JSON on stdin with the immutable issue `id`, lifecycle label IDs `from` and `to`, and team workflow state ID `state`. Use `null` for absent labels or unmapped state. Include `assignee` only for a [lease change](#lease-assignee). Use the output as arguments, skipping a no-op.
 
@@ -645,9 +645,13 @@ printf '%s' "$prs" | sort -un
 gh pr view --repo "$qualified" "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
 ```
 
+### Binding on other trackers
+
 - **GitLab** — `glab api --hostname "$host" "projects/$project/issues/:iid/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by`.
 - **Linear** — [bind the attachment](trackers/linear.md#binding-an-attached-github-pr) first, then query only its validated number in the bound repository (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`) and apply the four conditions.
 - **`local`** — where the repo has a forge, bind the pull request from the issue’s branch using the same four conditions. Otherwise use the issue’s commits.
+
+### Commits on a shared branch
 
 **A commit is this issue's** (`branch:<name>`, where no pull request exists) when its footer carries the issue's reference line:
 
@@ -656,12 +660,6 @@ sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<si
 ```
 
 Fetch first. Read `origin/<name>` oldest first. Last line = issue head, empty = no range. Pass the previous verdict head as `<since>`. Match only exact trailer lines in an all-trailer final paragraph. Use `Refs #42` (GitHub/GitLab), `Refs ENG-42` (Linear, accept legacy bare keys) or `Refs <path>` (committed local, repo-relative path and store directory). Exclude store-only transitions. For age use `git log -1 --format=%cI <sha>`.
-
-**A failed read is not "no artifact".** A 404, a rate limit, a 5xx, a binding error or a `stop:` stops this issue's reconcile and neither reclaims nor advances the lease.
-
-**New since the claim.** For a **re-work**, the head or commit must not be the one the last `changes-requested` verdict named, nor older: that is the earlier round's artifact, and a claimed re-work with nothing newer is a crash **before** the push. In a **first** round any bound artifact is new.
-
-**A merge is an acceptance only when someone with authority made it.** Judge `mergedBy` by [author authority](#author-authority); any other merge is named in the report and decides nothing.
 
 ### Label vs body precedence
 
@@ -685,7 +683,9 @@ Before claim follow **Approved revision** in the tracker recipe. Read the approv
 
 Unreadable approved text stops work for a human. Set `escalated` (else `blocked`) and name the text, author and previous approval. Ask for removal or confirmation and renewed approval.
 
-<a id="setting-approved-back"></a>**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
+### Setting `approved` back
+
+**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
 
 - **Every edit since is covered** → set it, without a comment.
 - **Uncovered body edit, missing or unreadable approval, or failed read** → the authority stop with [lease cleanup](#lease-assignee). Report the reason and retained work. Keep `gateUnavailable` or `error` where it stopped the run. Otherwise report the state written, including on `brief changed`.
@@ -713,24 +713,30 @@ A human may settle a question after the loop picked the issue up, by appending a
 - **takes the way back** in [step 4](SKILL.md), including [lease cleanup](#lease-assignee) and the [approval check](#setting-approved-back). Release the issue lock first. For a [`blocked` re-run](#an-explicit-re-run-of-a-blocked-issue), use its return state.
 - **reports `brief changed`**, or the state that check wrote: the block, its author and time, and where the kept work is.
 
-<a id="kept-work-on-a-shared-branch"></a>**Kept work on a shared branch leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
+### Kept work on a shared branch
+
+**It leaves the branch.** The next worker's push would publish everything in `origin/<name>..HEAD`. So before releasing anything:
 
 ```sh
 sh "$skill/templates/work-loop.sh" keep-work <name> <path-safe ref> <tracker> <reference> [<store dir>]
 ```
 
-Use [issue-range](#binding-the-pushed-artifact) arguments. Move unpushed work to `ai/kept/<ref>` at HEAD, resetting only local `<name>` to its fork point. For committed local issues replay store-only commits in order under the [store lock](trackers/local.md), held from before the command through lease return after replay.
+Use [issue-range](#commits-on-a-shared-branch) arguments. Move unpushed work to `ai/kept/<ref>` at HEAD, resetting only local `<name>` to its fork point. For committed local issues replay store-only commits in order under the [store lock](trackers/local.md), held from before the command through lease return after replay.
 
 - Exit 1 (`stop:`) leaves the branch intact on dirty work, ignored-file collision, unknown fork point, merge, foreign or mixed commit, failed ref creation or kept work outside HEAD. Still take the way back. Report `brief changed`, reason and local branch. Treat leftover commits as dirty on next claim, stopping serial work.
 - At [step 4](SKILL.md) and immediately before push require every commit in `origin/<name>..HEAD` to carry this issue's reference or touch only the committed local store. Mixed commits fail. Report foreign commits before lease without tracker writes, or take the way back if already leased. Never push, rebase away, drop or reset foreign work.
 
-<a id="finding-the-kept-work"></a>**Resume kept work against the approved brief.**
+### Finding the kept work
+
+**Resume kept work against the approved brief.**
 
 - **`worktree`** — before [step 4](SKILL.md) locks find local or remote `ai/<ref>-<slug>`. Reuse it, never duplicate or overwrite with `checkout -B`. Locate its checkout with `git worktree list --porcelain`. Lock that tree and assert clean before issue lock and lease. A drain covers only its own tree. Report a busy holder before any write (self-selection skips). If no checkout holds the branch, switch in the locked tree at step 5.
 - **`branch:<name>`** — at step 5 `git cherry-pick` work commits only from `origin/<name>..ai/kept/<ref>` in order. Apply [rebase conflict](#rebase-conflicts) rules on failure. Delete the kept ref after push lands.
 - **Either mode** — after branch preparation, use the template’s `restore-pending <ref>` in the clean tree. It restores the index, tracked edits and untracked files. On conflict, report the affected path and retained snapshot; resolve or stop before verification.
 
-<a id="the-brief-record"></a>**Record the brief in the handoff.** Use the PR body for `worktree` and an issue comment for `branch:<name>`:
+### The brief record
+
+**Record the brief in the handoff.** Use the PR body for `worktree` and an issue comment for `branch:<name>`:
 
 - **Full head SHA**. For `branch:<name>`, the last line from `issue-range`.
 - **Body revision**. Use the latest edit time where available, or blob id for local.
@@ -739,6 +745,8 @@ Use [issue-range](#binding-the-pushed-artifact) arguments. Move unpushed work to
 For delegated work include the task and implementation admission IDs.
 
 An entry the body carries and the record does not list is one the implementer never saw for this head. Neither the push time nor the label event shows that.
+
+### After the push or on a confirmation
 
 **After the push, the block is the review's.** One that the brief record of the head under review does not list returns the issue as `changes-requested`, **whether or not the head already meets it**. Branch and PR are kept, and anything missing goes forward on top (**A `Decided` block after the push** in `review-issue`'s REFERENCE).
 
@@ -777,10 +785,12 @@ place and equivalent verdicts count once.
 **Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
 
 - **GitHub** — `gh pr list --repo "$qualified" --head <branch>`, or the pull request the reconcile found; write with `gh pr comment --repo "$qualified" <pr>`.
+  On GitHub a body reference links the thread. Preserve the [closing declaration](trackers/github.md#closing-declaration). Where no automatic link exists, post the PR URL once, except for a missing Linear attachment which you only report.
+
+### Finding the thread on other trackers
+
 - **GitLab** — `glab mr list --repo "$webUrl" --source-branch <branch>`, or `related_merge_requests`; write with `glab mr note --repo "$webUrl" <iid> --message <text>`.
 - **Linear** — the code PR is a **GitHub** PR: [bind it](trackers/linear.md#binding-an-attached-github-pr), then `gh pr comment "$pr" --repo "$pr_repo" …`. Never Linear's own diff threads. Only a complete, readable attachment set with no PR candidate is the no-pull-request case. A foreign, ambiguous, malformed or unreadable PR attachment stops this issue, and the failure is reported on the Linear issue's immutable id, never on the candidate PR.
-
-On GitHub a body reference links the thread. Preserve the [closing declaration](trackers/github.md#closing-declaration). Where no automatic link exists, post the PR URL once, except for a missing Linear attachment which you only report.
 
 ## PR lifecycle report
 
@@ -882,74 +892,54 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 ## The single-flight lock
 
-One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir. Keep this layout for both local stores.
+One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. [Coordinating the locks](COORDINATION.md#coordinating-the-locks) adds the rules for drains, parallel trees, other machines and recovery. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir.
 
-Use the tracker number, Linear key or local file ID as `<ref>`. For private local issues use only the bare decimal number in issue slots, stamps and worktree suffixes. Never include a private path, slug, title or text. Disclose coordination metadata and approved worktrees.
+Use the tracker number, Linear key or local file ID as `<ref>`.
 
-**Use [`templates/worklock.sh`](templates/worklock.sh) inside the repo for every lock step.** Set `$skill` to this skill's directory. Mint one literal ID per run. A drain mints each worker's ID and the worker uses the one in its prompt.
+**Use [`templates/worklock.sh`](templates/worklock.sh) inside the repo for every lock step.** Set `$skill` to this skill's directory. Mint one literal ID per run. A worker uses the one in its prompt.
 
 ```sh
-run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command — a drain's worker takes the id its prompt names
+run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command
 sh "$skill/templates/worklock.sh" acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
 sh "$skill/templates/worklock.sh" heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
 sh "$skill/templates/worklock.sh" release   implement:42 "$run"   # 0 released · 12 not this run's
 sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10 held · 11 orphaned
-sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped · free · 12 not that worker's
 ```
 
 Branch on exit status. `2` means call failure. Held and orphaned reports include path, `host=`, `run=`, `issue=`, `refreshed=`, `age=` and `window=`. **On ownership loss (`12`) stop and report before any further tracker write.**
 
 **Acquire in order** and explicitly release this run's locks in reverse on every exit. A command trap releases too soon.
 
-1. **Drain** (`implement`, `review`, `refine`). A queue holds its loop from reconciliation through batch report. Direct workers run independently.
-2. **Tree** (`tree`). Implementers lock before the issue and edits through handoff. A sequential implement drain keeps the lock across workers for its batch. Parallel workers lock separate trees. Each contributor takes only its own `tree`, while the owner keeps the issue lock. A supervisor locks during upkeep.
-3. **Issue** (`implement:<ref>`, `review:<ref>`, `refine:<ref>`). Direct and queued workers lock before any lease through handoff, block, verdict or record. Review's lock covers its isolated gate tree. Refine locks even with `refining` off. Work loops skip refinement states. To reconcile labels, assignees or local state, lock the issue, reread state and artifact, write and release. Leave locked issues alone.
-4. **Tracker lease** where enabled. Reread under the issue lock. Server leases narrow races but lack compare-and-swap. Local leases offer no cross-clone protection. **Neither local store takes a review lease.**
-5. **[Shared branch gate](#the-shared-branch-gate-lock)** (`gate:<name>` or `push:<name>`) for each gate or push.
-6. **Local store** (`store`) for each transition. In-tree, protect index and branch tip. Assert the branch, reread state, write and commit only the issue file, then release.
+1. **Tree** (`tree`). Implementers lock before the issue and edits through handoff.
+2. **Issue** (`implement:<ref>`, `review:<ref>`, `refine:<ref>`). Direct and queued workers lock before any lease through handoff, block, verdict or record. Review's lock covers its isolated gate tree. Refine locks even with `refining` off. Leave locked issues alone.
+3. **Tracker lease** where enabled. Reread under the issue lock. Server leases narrow races but lack compare-and-swap. Local leases offer no cross-clone protection. **Neither local store takes a review lease.**
+4. **[Shared branch gate](#the-shared-branch-gate-lock)** (`gate:<name>` or `push:<name>`) for each gate or push.
+5. **[Local store](#local-store-locks)** (`store`) for each transition.
 
-**Private local store.** Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE for confirmed `resolve.issues`. Hold on unresolved storage. Use the same short `store` lock last for each mutation including allocation, holds, review entries and linkage. Keep long work and publication outside it. Use the station run for store and claim. Verify any separate coordinating tree owner (`treeRun`). Recheck owners, binding, authority, expected hash, state and hold under lock. For transitions use the verified tool through atomic replacement, readback, journal completion and operational checkpoint. Release on every exit. Never use private Git or a tracker commit. On interruption preserve work, drafts and pending proposals. Use setup's locked recovery, reread and hold outside edits or missing history. Never replay a transition.
+**Heartbeat** the issue and tree locks together at every step boundary.
 
-**Heartbeat** the drain once per issue and the worker's issue and tree together at every step boundary. A drain holding the tree names the current issue with `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`.
+### A held or orphaned lock
 
 **Contention.** Wait only for gate or push turns below and for `store` (retry about a minute, then stop and report).
 
-- Held drain → exit and report.
-- Held issue → stop and report the holder if named. For self-selection or queue intake skip to the next. Never lease, label or comment on it.
-- Held tree → stop before tracker writes and report the holder's issue. Drains and unattended runs stop without leasing. A direct attended `implement-issue` offers a separate worktree, explaining the full install cost. Only on yes use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy. Lock that tree before installing or editing, then lock the issue. After confirmed handoff clean up from the original checkout under both locks per **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
+- Held issue → stop and report the holder if named. For self-selection skip to the next. Never lease, label or comment on it.
+- Held tree → stop before tracker writes and report the holder's issue. Unattended runs stop without leasing. A direct attended `implement-issue` offers a separate worktree, explaining the full install cost. Only on yes use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy. Lock that tree before installing or editing, then lock the issue. After confirmed handoff clean up from the original checkout under both locks per **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
 
 **Orphans.** The 14400-second window must cover the longest step. Within it a lock is held, beyond it orphaned. Malformed stamps count as live. No thread or agent state orphans a lock earlier, because a finished T3 turn can wake again.
 
-Treat an orphan as held except for gate and push pacing below. Never reclaim automatically. A suspended holder may resume and competing removers can both enter. Report **probably orphaned** with host, run, issue, age, path and printed removal command. Unattended, skip that issue in a drain and stop on a drain or tree lock. Attended, offer removal. Only on explicit yes run the printed command and acquire again. Another run may win.
-
-During reconcile a live issue lock rules out an orphan regardless of assignee or age. Leave an orphaned lock and issue unchanged and report. Absence proves only that no local worker holds it. Keep the assignee and age guard.
+Treat an orphan as held except for gate and push pacing below. Never reclaim automatically. A suspended holder may resume and competing removers can both enter. Report **probably orphaned** with host, run, issue, age, path and printed removal command. Unattended, leave it and stop. Attended, offer removal. Only on explicit yes run the printed command and acquire again. Another run may win.
 
 ### Lease assignee
 
 A unit or reconcile ending `implementing` or `reviewing` removes only the assignment that lease added, including on confirmed handoffs, verdicts, returns and reclaims. Without a lease preserve assignees.
 
 1. Before claiming read assignees. Add the runner only if absent and existing assignments can be preserved. Confirm label and assignment. Retain before and after lists and proof of addition in the claim write.
-2. At exit under issue lock (also `store` on local), reread claim, assignees and assignment history. Remove only a proven addition still in effect. Preserve later assignments including re-adds of the same account. Reconcile needs the original write evidence or complete history tying assignment to claim. Login, claim actor, age and lifecycle alone prove nothing. Preserve and report uncertainty. Leave existing leftovers for the maintainer.
+2. At exit under issue lock (also `store` on local), reread claim, assignees and assignment history. Remove only a proven addition still in effect. Preserve later assignments including re-adds of the same account. Login, claim actor, age and lifecycle alone prove nothing. Preserve and report uncertainty. Leave existing leftovers for the maintainer.
 3. Write and read back lifecycle and assignees together where supported. Failure means `error` with last confirmed state. Never reverse a landed transition or retry assignment alone.
 
-<a id="a-worker-seen-to-end"></a>**Bind the claim under the issue lock.** Confirm by write event ID or complete before/after history showing only expected transitions by the writer. For a multi-event swap join claim ID and final lifecycle event ID with `:`. Use the issue commit in-tree. For private issues use the completed journal sequence after matching binding, number, run, claim, transition and hashes. Missing or ambiguous history proves nothing.
+<a id="a-worker-seen-to-end"></a>**Bind the claim under the issue lock.** Confirm by write event ID or complete before/after history showing only expected transitions by the writer. For a multi-event swap join claim ID and final lifecycle event ID with `:`. Use the issue commit in-tree and [the journal](#local-store-locks) for private issues. Missing or ambiguous history proves nothing.
 
 Stamp `heartbeat <loop>:<ref> <worker run> <ref> <proof>`. Later heartbeats retain `claim=`. Implement and review workers include a confirmed start event ID as optional `usageEvent` in the [unit result](#unit-result).
-
-**Early recovery is off.** A finished, cancelled or failed worker keeps its window. Report its thread and state so a human can decide sooner. Only for a client whose exit is proven by a repository decision may the launching drain recover once per issue, in this order: assignment revoked, `task_cancel` finished rather than requested, no active run, child work or background task, and `accept` refusing the revoked assignment. No later drain inherits this evidence.
-
-1. Use `reap <loop>:<ref> <worker run>`. Reap only matching host and worker. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read leaving the lock intact. Never reap tree, store, drain, gate or push records.
-2. Reconcile under issue lock. Reread issue, claim history and artifact. Bypass age and assignee guards only if reaped `claim=` matches the current claim with no replacement during the worker's life and no later lifecycle transition. Otherwise use ordinary guards. **Private claims never transfer.** Neither age nor a finished turn proves ownership. Only the proven original run may resume or release a private claim. Otherwise hold for operator reconciliation.
-
-Failed required reads, writes or readbacks stop recovery for that issue without retry this run. Keep unpublished work. Report per issue the evidence, each reaped owner and confirmed tracker state. On failure name the step, lock disposition, last confirmed state and, after failed readback, unknown current state.
-
-**Other machines** may work only under a coordinating claim. The coordinator locks the issue and takes any lease first, heartbeats throughout and releases after handoff. Remote workers never lock, write leases or reconcile. Stop before another tracker write on released or orphaned claims. Private workers must also verify the same binding and operational state. Independent clones are unsupported even on one host. Never rely on detection or reconcile guards to protect against them.
-
-**Changing versions or labels**
-
-- Finish every earlier drain and direct run first. Older copies can lock different paths, omit tree or store locks or delete stale locks.
-- Missing label queries can succeed with empty results. Use setup’s mapping preview and confirm required migrations before retiring old names.
-- Enable `reviewing` only when all drains understand it. Older drains review straight from `awaitingReview`, compete on verdicts and miss `reviewing` orphans.
 
 ### The shared-branch gate lock
 
@@ -972,6 +962,16 @@ Heartbeat all other locks before **every** call including the first. `12` stops 
 - Orphaned records alone do not block (`0`). Report them and the printed removal commands. Only a human removes them.
 
 Recheck the tip before verdict. Pacing cannot exclude humans, other clones or overtaking pushes.
+
+### Local store locks
+
+Keep the lock layout above for both local stores.
+
+**In-tree**, protect index and branch tip. Assert the branch, reread state, write and commit only the issue file, then release.
+
+**Private issues** use only the bare decimal number in issue slots, stamps and worktree suffixes. Never include a private path, slug, title or text. Disclose coordination metadata and approved worktrees. Bind a claim by the completed journal sequence after matching binding, number, run, claim, transition and hashes.
+
+**Private local store.** Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE for confirmed `resolve.issues`. Hold on unresolved storage. Use the same short `store` lock last for each mutation including allocation, holds, review entries and linkage. Keep long work and publication outside it. Use the station run for store and claim. Verify any separate coordinating tree owner (`treeRun`). Recheck owners, binding, authority, expected hash, state and hold under lock. For transitions use the verified tool through atomic replacement, readback, journal completion and operational checkpoint. Release on every exit. Never use private Git or a tracker commit. On interruption preserve work, drafts and pending proposals. Use setup's locked recovery, reread and hold outside edits or missing history. Never replay a transition.
 
 </skills-worklock>
 

@@ -37,7 +37,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Require an explicit loop or work request. Otherwise explain how to request it and preview at most. Preview queue and reconciliation without locks or writes. Re-read before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
 - Require `task-v3` and apply **Launching a worker** in implement's COORDINATION before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `review` through the parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
-- Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
+- Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **Coordinating the locks** in review's COORDINATION.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
 

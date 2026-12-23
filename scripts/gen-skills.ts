@@ -720,7 +720,25 @@ function contracts(p: Paths, read = readText, legacy = false): Contract[] {
     branch: 'ai/42-review-unit-result',
     pr: 'https://github.com/octo/app/pull/43'
   };
+  // A size baseline from before the split has the first part only.
+  const split = (read(p.worklockBlock) as string).includes(
+    '<!-- worklock:coordination -->'
+  );
+  const [lock, coordination] = sections(
+    p.worklockBlock,
+    ['worklock:body', ...(split ? ['worklock:coordination'] : [])],
+    read
+  );
   return [
+    {
+      label: 'worklock',
+      variants: [
+        variant('worklock', lock as string),
+        ...(split
+          ? [variant('worklock-coordination', coordination as string)]
+          : [])
+      ]
+    },
     {
       label: 'authority',
       variants: [
@@ -747,7 +765,6 @@ function contracts(p: Paths, read = readText, legacy = false): Contract[] {
     },
     ...(
       [
-        ['worklock', p.worklockBlock],
         ['journey', p.journeyBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
