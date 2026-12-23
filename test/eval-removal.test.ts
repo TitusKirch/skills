@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -57,6 +58,54 @@ function assess(root: string, plan: string, ...args: string[]) {
     { cwd: root, encoding: 'utf8' }
   );
 }
+
+test('every skill that names a section of a COORDINATION.md counts as its reader', () => {
+  const entries = globSync('skills/*/*/SKILL.md').map((file) =>
+    file.split('/').slice(1, 3).join('/')
+  );
+  const sources = globSync('skills/*/*/**/*.md')
+    .filter((file) => !file.split('/').includes('evals'))
+    .map((file) => ({
+      entry: file.split('/').slice(1, 3).join('/'),
+      file,
+      text: readFileSync(file, 'utf8')
+    }));
+  const units = sources.filter(({ file }) => file.endsWith('/COORDINATION.md'));
+  assert.ok(units.length >= 3);
+  // Units share some titles, and a reader of any of them is one. A title that a SKILL.md has too
+  // can mean that one, and a skill that never names the file uses the word on its own.
+  const elsewhere = sources
+    .filter(({ file }) => file.endsWith('/SKILL.md'))
+    .map(({ text }) => text)
+    .join('\n');
+  const readers = new Map<string, Set<string>>();
+  for (const { entry, file, text } of units) {
+    const headings = [...text.matchAll(/^#{2,6} (.+)$/gm)];
+    for (const [at, { index, 1: title = '' }] of headings.entries()) {
+      if (elsewhere.includes(`# ${title}\n`)) continue;
+      const cut = {
+        skill: entry,
+        file,
+        name: 'COORDINATION.md',
+        before: text,
+        after: '',
+        removed: [{ from: index, to: headings[at + 1]?.index ?? text.length }]
+      };
+      const known = readers.get(title) ?? new Set();
+      for (const reader of standaloneReaders(sources, cut, entries).keys())
+        known.add(reader);
+      readers.set(title, known);
+    }
+  }
+  const missed = sources.flatMap(({ entry, file, text }) =>
+    (text.includes('COORDINATION') ? [...readers] : [])
+      .filter(([title, known]) => {
+        return text.includes(`**${title}**`) && !known.has(entry);
+      })
+      .map(([title]) => `${file}: ${title}`)
+  );
+  assert.deepEqual(missed, []);
+});
 
 test('a cut to the shared hold rule requires paths from readers outside its skill', (t) => {
   const root = snapshot(t);
