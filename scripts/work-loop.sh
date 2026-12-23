@@ -4071,9 +4071,8 @@ grant)
   pushed "$head" || refuse "$head is on no branch of origin"
   revs=$head
   if [ "$tracker" = local ]; then
-    base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || base=
-    [ -n "$base" ] || base=$(detected_base "$gov")
-    [ -n "$base" ] || refuse "pr.base does not resolve"
+    # A detected base selects a store and grants nothing.
+    base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || refuse "pr.base is not set"
     tip=$(git -C "$gov" rev-parse -q --verify "refs/remotes/origin/$base^{commit}") ||
       refuse "origin/$base is not there to read"
     revs="$revs $tip"
@@ -4124,9 +4123,8 @@ grant)
     printf '%s' "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
       refuse "the config at $rev names another destination"
     if [ "$tracker" = local ]; then
-      rev_base=$(printf '%s' "$evidence" | jq -r '.config.pr.base? // empty') || unread "pr.base at $rev"
-      [ -n "$rev_base" ] || rev_base=$(detected_base "$gov")
-      [ "$base" = "$rev_base" ] || refuse "pr.base at $rev names another store branch"
+      printf '%s' "$evidence" | jq -e --arg base "$base" '.committed.pr.base? == $base' >/dev/null ||
+        refuse "pr.base at $rev is not $base"
     fi
   done
   [ -z "$native" ] || verify_origin ||

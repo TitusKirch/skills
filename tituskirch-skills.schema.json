@@ -1158,7 +1158,7 @@
             "append": {
               "type": "boolean",
               "default": false,
-              "description": "Allow appending dated agent decisions and open questions. Revalidate the destination. A standing repository grant requires pushed config. For an external issue store, require a revocable operator grant specific to appending there. A pushed refusal wins. Existing text and labels stay untouched. Default off.",
+              "description": "Allow appending dated agent decisions and open questions. Revalidate the destination. A standing repository grant requires pushed config, for committed issue files including pr.base. For an external issue store, require a revocable operator grant specific to appending there. A pushed refusal wins. Existing text and labels stay untouched. Default off.",
               "x-feature": {
                 "id": "refine-append",
                 "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
