@@ -1449,6 +1449,38 @@ describe('project detection', () => {
     assert.equal(existsSync(join(box.repo, 'ran')), false);
   });
 
+  test('dev on the remote is the detected base, whatever the remote HEAD names', () => {
+    const box = open(null);
+    snapshot(box);
+    const ref = (name: string) => `refs/remotes/origin/${name}`;
+    const base = (...args: string[]) => {
+      const { values, sources } = detect(box, ...args);
+      return [values['pr.base'] ?? null, sources['pr.base'] ?? null];
+    };
+    fixtureGit(box, 'remote', 'add', 'origin', 'git@github.com:org/repo.git');
+    fixtureGit(box, 'update-ref', ref('main'), 'HEAD');
+    fixtureGit(box, 'update-ref', ref('dev/next'), 'HEAD');
+    assert.deepEqual(base(), [null, null]);
+    fixtureGit(box, 'symbolic-ref', ref('HEAD'), ref('main'));
+    assert.deepEqual(base(), ['main', 'remote HEAD']);
+    fixtureGit(box, 'update-ref', '-d', ref('dev/next'));
+    fixtureGit(box, 'update-ref', ref('dev'), 'HEAD');
+    assert.deepEqual(base(), ['dev', 'remote dev']);
+    assert.deepEqual(base('--committed-only'), [null, null]);
+    fixtureGit(box, 'symbolic-ref', '-d', ref('HEAD'));
+    assert.deepEqual(base(), ['dev', 'remote dev']);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      '{"pr":{"base":"next"}}'
+    );
+    snapshot(box);
+    assert.deepEqual(base(), ['next', 'repo']);
+    writeFileSync(join(box.repo, '.tituskirch-skills.json'), '{}');
+    snapshot(box);
+    fixtureGit(box, 'remote', 'add', 'fork', 'git@github.com:me/repo.git');
+    assert.deepEqual(base(), [null, null]);
+  });
+
   test('attendance requires an explicit invocation signal even on CI', () => {
     const box = open(null);
     const ask = (env: Record<string, string>) =>

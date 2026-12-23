@@ -88,7 +88,7 @@ Skills read one optional project config. The default is `.tituskirch-skills.{jso
 }
 ```
 
-Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. Shared preferences include `language`, `verify` and `verifyRefs`. Forge operations verify the code destination from Git and the authenticated provider client. Each skill documents only the keys it reads, in its own `REFERENCE.md`:
+Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. An unset `pr.base` resolves to `dev` where the remote has it, then to the remote's default branch. Shared preferences include `language`, `verify` and `verifyRefs`. Forge operations verify the code destination from Git and the authenticated provider client. Each skill documents only the keys it reads, in its own `REFERENCE.md`:
 
 - [`atomic-commit`](repo/atomic-commit/REFERENCE.md#config) — `language`, `commit.language`
 - [`pull-request`](repo/pull-request/REFERENCE.md#config) — `language`, `pr.*`
