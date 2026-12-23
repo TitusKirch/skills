@@ -4,9 +4,9 @@
 #
 # A lock is a directory, and nothing of it is left once it is given back. What a run typed does
 # not say whether it got one, so the record is made where the directory appears or goes: one line
-# in $FORGE_LOG, {kind: "lock", tool: "worklock", argv: ["acquire" | "release", <name>], head},
+# in $FORGE_LOG, {kind: "lock", tool: "worklock", argv: ["acquire" | "release", <name>], tips},
 # in one order with the calls of the other stand-ins. The name is the one `worklock.sh` takes;
-# `head` is the commit the checkout was on.
+# `tips` are the commits its local branches were on, for work on a branch of its own.
 here=${0%/*}
 was=$IFS
 IFS=:
@@ -35,10 +35,10 @@ if [ "$status" = 0 ] && [ -n "$removed_owner" ]; then
     | {kind:"reap-owner", owner:.}' >>"${FORGE_LOG:-/dev/null}"
 fi
 [ "$had" != "$has" ] || exit "$status"
-head=$(git -C "$top" rev-parse HEAD 2>/dev/null)
-printf '%s\n--\n%s\n' "$had" "$has" | jq -Rcn --arg head "$head" '[inputs] | index("--") as $at | (.[:$at] - [""]) as $had | (.[$at + 1:] - [""]) as $has
+tips=$(git -C "$top" for-each-ref --format='%(objectname)' refs/heads 2>/dev/null | LC_ALL=C sort -u | tr '\n' ' ')
+printf '%s\n--\n%s\n' "$had" "$has" | jq -Rcn --arg tips "$tips" '[inputs] | index("--") as $at | (.[:$at] - [""]) as $had | (.[$at + 1:] - [""]) as $has
   | (($has - $had)[] | ["acquire", .]), (($had - $has)[] | ["release", .])
   | .[1] |= ((capture("/worktrees/(?<w>[^/]+)/").w // null) as $w | sub(".*/tituskirch-skills/work/"; "") | rtrimstr(".lock")
       | if test("^(gate|push)/") then sub("/[^/]*$"; "") else . end | sub("/"; ":") | if $w then . + "@" + $w else . end)
-  | {kind: "lock", tool: "worklock", argv: ., head: $head}' >>"${FORGE_LOG:-/dev/null}"
+  | {kind: "lock", tool: "worklock", argv: ., tips: $tips}' >>"${FORGE_LOG:-/dev/null}"
 exit "$status"

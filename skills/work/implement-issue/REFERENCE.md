@@ -438,7 +438,7 @@ Record every attempt from claim through exit in the hand-off or failure report. 
 
 ## Selecting the implementation gate
 
-For an open bound same-repo GitHub worktree PR, commit the candidate and run `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha> --ci`. Use a returned tier only after checking the base workflow:
+For an open bound same-repo GitHub worktree PR, commit the candidate and run `sh "$skill/templates/work-loop.sh" tier refs/remotes/origin/<base> <head sha> --ci`. Use a returned tier only after checking the base workflow:
 
 - Its pull-request triggers cover this base and diff, including `ready_for_review` if draft-gated and `synchronize` for updates.
 - The configured jobs together run full `verify` with equivalent toolchain and inputs. Each checks out `github.event.pull_request.head.sha` and asserts it equals `git rev-parse HEAD` in the same `Verify exact head` step as its required command. A mismatch or command failure fails the job.
@@ -831,7 +831,7 @@ For [private delivery](trackers/local.md#publication-proof) use linkage exclusiv
 
 - Its head and base are in this repository.
 - Its head starts with `ai/<ref>-`, including the delimiter.
-- Its base is `pr.base` or its immediate predecessor, verified under [Native stack layers](#native-stack-layers).
+- Its base is `pr.base`, [confirmed on the remote](#branch-strategy) if only detected, or its immediate predecessor, verified under [Native stack layers](#native-stack-layers).
 - Exactly one candidate qualifies. Zero means no artifact. Multiple candidates stop the issue and go in the report.
 
 ```bash
@@ -1234,7 +1234,7 @@ a frozen lock. Never reclaim automatically.
 `work.branch` chooses the destination. Use isolated worktrees for parallel work.
 With `branch:<name>` integrate serially. Admission and locks apply to either strategy.
 
-- **`worktree`** cuts `ai/<ref>-<slug>` with `--no-track` from fetched `origin/<pr.base>` or the verified [native stack predecessor SHA](#native-stack-layers). Use local `pr.base` for `tracker: local` or without that remote.
+- **`worktree`** cuts `ai/<ref>-<slug>` with `--no-track` from the commit `sh "$skill/templates/fetch-base.sh" origin "<base>"` prints, or the verified [native stack predecessor SHA](#native-stack-layers). Pass a named or configured `pr.base`. Without one leave `<base>` empty: it takes `dev`, else the remote's default branch. Stop if it fails. Use local `refs/heads/<pr.base>` for `tracker: local` or without that remote.
 - **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
 - **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](#the-shared-branch-gate-lock).
 - **Each new tree installs from the lockfile before verification** ([recipe](#running-the-repos-checks)). Include the install in the resource estimate. Sharing dependencies is the repo's decision.

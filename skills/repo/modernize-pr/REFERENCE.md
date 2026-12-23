@@ -2,7 +2,7 @@
 
 ## Config
 
-Run `sh "$skill/templates/resolve-config.sh" --with-provenance`. Keep provenance for `verify` and `verifyRefs`. Read `language`, `work`, `work.tracker` (else `issue.tracker`) and `pr.base` (else the default branch). Check `--attended` separately. False or uncertain attendance permits assessment only.
+Run `sh "$skill/templates/resolve-config.sh" --with-provenance`. Keep provenance for `verify` and `verifyRefs`. Read `language`, `work`, `work.tracker` (else `issue.tracker`) and `pr.base`. If it is unset or its `layer` is `detected`, ask the remote: `dev` if it is there now, else the default branch. Check `--attended` separately. False or uncertain attendance permits assessment only.
 
 <skills-config>
 
@@ -131,7 +131,7 @@ Read `trust` and `trustedBots` with `--revision` and `--committed-only` on the v
 
 Read the account with `gh api --hostname "$host" user` or `glab api --hostname "$host" user` on the target host. On GitHub match `app/dependabot` with `is_bot: true`. On GitLab match `mergeDeps.gitlab.bot.id` from the verified target base SHA using `--revision` and `--committed-only`. Read `trustedBots` from the same commit.
 
-Unless `work: false`, check same-repository heads named `ai/<ref>-…` targeting `pr.base`. Read the tracker links for that exact issue ref. On GitHub use all pages of issue timeline cross-references from requests in this repo. On GitLab use related merge requests. On Linear use attachments bound to this repository. On a local tracker look up requests on the issue branch. Only a sole linked request matching repository, branch prefix and base is bound. For multiple matches or a failed binding read, stop the assessment and name the ambiguity or failure. A fork or a bare issue mention never establishes binding.
+Unless `work: false`, check same-repository heads named `ai/<ref>-…` targeting [that base](#config). Read the tracker links for that exact issue ref. On GitHub use all pages of issue timeline cross-references from requests in this repo. On GitLab use related merge requests. On Linear use attachments bound to this repository. On a local tracker look up requests on the issue branch. Only a sole linked request matching repository, branch prefix and base is bound. For multiple matches or a failed binding read, stop the assessment and name the ambiguity or failure. A fork or a bare issue mention never establishes binding.
 
 ### Forge reads
 

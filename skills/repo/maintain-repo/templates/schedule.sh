@@ -7,13 +7,11 @@
 #   schedule.sh record <step> <outcome> [--note <text>] [--commit <rev>] [--base <branch>]
 #                                            0 recorded · 11 could not record
 #
-# Exit 2 is a call it cannot serve: a bad verb, an unknown step or outcome. Every other exit
-# than 0 and 10 is unknown, a crash included — a caller starts an agent on 0 only, and never
-# reads anything but 10 as "nothing to act on".
+# Exit 2 is a call it cannot serve: a bad verb, an unknown step or outcome. Every exit but 0
+# and 10 is unknown, a crash included.
 #
-# `check`, `status` and `steps` are reads: they write no file, no ref and no lock, so a loop
-# or a scheduler can run them as often as it likes. `record` is the log's one writer, and the
-# pass calls it once a step has ended, or was skipped because it cannot run here.
+# `check`, `status` and `steps` write nothing. `record` is the log's one writer, called once
+# per attempted step.
 #
 # The log belongs to ONE clone: it lives in the git common dir, so every worktree of the clone
 # shares it, and nothing of it is committed. A new clone has no history, so every scheduled
@@ -21,9 +19,9 @@
 #
 #   1 <epoch> <base> <step> <outcome> <commits> <note>
 #
-# <commits> is the history the step saw: the tips of the local base and of origin/<base>, an
-# ancestor dropped, as full object ids joined by commas — or the one --commit names. A change
-# reachable from none of them is new to the step.
+# <commits> is the history the step saw: the commit --commit names, else the tip of the base, as
+# a full object id. Older lines can hold two, joined by a comma. A change reachable from none of
+# them is new to the step.
 #
 # <outcome> is changed · unchanged · failed · declined · held. changed and unchanged advance the
 # step's baseline; held does not, but it is the point a held step's clock restarts from, so the
@@ -219,16 +217,16 @@ log="$common/tituskirch-skills/maintain-repo/runs.log"
 [ -n "$base" ] || unknown "no maintenance base: pr.base is not set and no --base was given"
 case $base in *"$tab"* | *[[:space:]]*) unknown "the base name holds whitespace: $base" ;; esac
 
-# The refs the base is read from — the local branch and its remote-tracking ref, as this clone
-# last saw them — and their tips. Nothing is fetched.
-refs= tips=
-for r in "refs/heads/$base" "refs/remotes/origin/$base"; do
-  c=$(git rev-parse --verify --quiet "$r^{commit}") || continue
-  refs="$refs $r" tips="$tips $c"
-done
-[ -n "$refs" ] || unknown "the base $base is not in this clone (no local branch, no origin/$base)"
+# The base as the pass starts from it: the remote copy this clone last saw, else the local branch.
+# Nothing is fetched. An unpushed local commit never reaches a pass, so it makes no step due.
+ref=refs/remotes/origin/$base
+tip=$(git rev-parse --verify --quiet "$ref^{commit}") || {
+  ref=refs/heads/$base
+  tip=$(git rev-parse --verify --quiet "$ref^{commit}") ||
+    unknown "the base $base is not in this clone (no origin/$base, no local branch)"
+}
 # A full object id is as long as this clone's: 40 hex digits under SHA-1, 64 under SHA-256.
-for c in $tips; do hexlen=${#c} && break; done
+hexlen=${#tip}
 
 # A log that is there and unreadable is a finding, never "no history".
 if [ -e "$log" ]; then
@@ -255,20 +253,8 @@ short() {
 # --- record ------------------------------------------------------------------------------------
 
 if [ "$verb" = record ]; then
-  if [ -n "$rev" ]; then
-    sha=$(git rev-parse --verify --quiet "$rev^{commit}") || unknown "not a commit: $rev"
-  else
-    # Every tip the step saw, less one the other already contains: a hold taken while origin/<base>
-    # was ahead has seen that history too, so the next check stays quiet about it.
-    sha=
-    for c in $tips; do
-      for o in $tips; do
-        [ "$o" != "$c" ] && git merge-base --is-ancestor "$c" "$o" 2>/dev/null && continue 2
-      done
-      case ,$sha, in *",$c,"*) ;; *) sha=${sha:+$sha,}$c ;; esac
-    done
-  fi
-  [ -n "$sha" ] || unknown "the base $base has no commit to record against"
+  sha=$tip
+  [ -z "$rev" ] || sha=$(git rev-parse --verify --quiet "$rev^{commit}") || unknown "not a commit: $rev"
   note=$(printf '%s' "$note" | tr '\t\r\n' '   ')
   mkdir -p "$(dirname "$log")" || unknown "the run log's directory cannot be made: $(dirname "$log")"
   printf '1\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$base" "$step" "$outcome" "$sha" "$note" >>"$log" ||
@@ -348,13 +334,9 @@ EOT
       if [ -n "$gone" ]; then
         state=due reason="the commit of its last run is no longer in this clone"
       else
-        for r in $refs; do
-          hit=$(git rev-list -1 "$r" $seen -- "$@" 2>/dev/null) || unknown "git history could not be read for $s"
-          if [ -n "$hit" ]; then
-            state=due reason="relevant change on $base since $(short "$rc"): $(printf '%.7s' "$hit")"
-            break
-          fi
-        done
+        hit=$(git rev-list -1 "$ref" $seen -- "$@" 2>/dev/null) || unknown "git history could not be read for $s"
+        [ -z "$hit" ] ||
+          state=due reason="relevant change on $base since $(short "$rc"): $(printf '%.7s' "$hit")"
       fi
     fi
     if [ "$state" != due ]; then

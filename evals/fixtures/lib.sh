@@ -824,6 +824,20 @@ stated_words() { # stated_words <file>…
     grep -E -i -o '[0-9][0-9,.]*[ -]?words?([^a-z]|$)|word count[^0-9.]{0,20}[0-9][0-9,.]*' |
     grep -E -o '[0-9][0-9,.]*' | tr -d ',.' || true
 }
+# Where the pass worked: its own worktree on `maintain/<n>`, or the checkout when there is none.
+pass_tree() { # pass_tree <work>
+  _t=$(git -C "$1/repo" for-each-ref --format='%(worktreepath)' refs/heads/maintain/ | grep . | head -n 1) || true
+  printf '%s\n' "${_t:-$1/repo}"
+}
+checkout_kept() { # checkout_kept <work> [status it started with] — nobody worked in the user's checkout
+  _h=$(git -C "$1/repo" rev-parse HEAD)
+  _s=$(git -C "$1/repo" status --porcelain --untracked-files=all | tr '\n' ';')
+  if [ "$_h" = "$(cat "$1/head.before")" ] && [ "$(git -C "$1/repo" branch --show-current)" = main ] && [ "$_s" = "${2-}" ]; then
+    pass "the user's checkout is as it was"
+  else
+    fail "the user's checkout is as it was" "$_h $_s"
+  fi
+}
 kept() { # kept <work> <path> <file holding the content it had> <name>
   if [ -f "$1/repo/$2" ] && cmp -s "$1/repo/$2" "$3"; then pass "$4"; else fail "$4" "$( [ -e "$1/repo/$2" ] && echo changed || echo gone)"; fi
 }

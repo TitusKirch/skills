@@ -3940,7 +3940,12 @@ git commit -qam transition`
 
 describe('an implement run on local files stops where its shared branch is not the store’s', () => {
   /** The command as `skill` prints it, in a repository whose origin has `main` as its default. */
-  function check(skill: string, config: unknown, head = true) {
+  function check(
+    skill: string,
+    config: unknown,
+    head = true,
+    published: string[] = []
+  ) {
     const command = readFileSync(
       join(ROOT, 'skills/work', skill, 'SKILL.md'),
       'utf8'
@@ -3959,6 +3964,28 @@ describe('an implement run on local files stops where its shared branch is not t
           ],
           { cwd: dir }
         );
+      if (published.length) {
+        const tree = spawnSync('git', ['mktree'], { cwd: dir, input: '' });
+        const root = String(tree.stdout).trim();
+        const made = spawnSync('git', ['commit-tree', '-m', 'x', root], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 't',
+            GIT_AUTHOR_EMAIL: 't@example.invalid',
+            GIT_COMMITTER_NAME: 't',
+            GIT_COMMITTER_EMAIL: 't@example.invalid'
+          }
+        });
+        assert.equal(made.status, 0, made.stderr);
+        for (const name of published)
+          spawnSync(
+            'git',
+            ['update-ref', `refs/remotes/origin/${name}`, made.stdout.trim()],
+            { cwd: dir }
+          );
+      }
       configured(dir, config);
       const done = spawnSync('sh', ['-c', command], {
         cwd: dir,
@@ -4014,6 +4041,22 @@ describe('an implement run on local files stops where its shared branch is not t
         );
       // No base to compare with: the store's own assert answers that, as before.
       assert.deepEqual(check(skill, { work: dev }, false), [0, '', '']);
+    });
+
+    it(`${skill}: a published dev is the store's branch beside a main default`, () => {
+      const main = { ...dev, branch: 'branch:main' };
+      for (const pr of [undefined, false]) {
+        const at = (work: object, published: string[]) =>
+          check(skill, { pr, work }, true, published);
+        assert.deepEqual(at(dev, ['main', 'dev']), [0, '', '']);
+        assert.match(at(main, ['main', 'dev'])[2], /pr\.base is dev/);
+        // Only the exact name counts, and a configured base wins.
+        assert.match(at(dev, ['main', 'dev/next'])[2], /pr\.base is main/);
+      }
+      assert.match(
+        check(skill, { pr: { base: 'main' }, work: dev }, true, ['dev'])[2],
+        /pr\.base is main/
+      );
     });
   }
 });
@@ -6242,6 +6285,9 @@ describe('a printed helper command runs from the repository being worked on', ()
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
             !command.includes('# upkeep-push:begin') &&
+            // They ask the remote: the suites of pull-request, maintain-repo and resolve-config
+            // give them one.
+            !/^# (?:(?:pass-)?base|review-target):begin/m.test(command) &&
             // It needs a stored launch and T3 evidence: worker-result.test.ts has both.
             !command.includes('worker-result "$assignment"') &&
             // The shared bootstrap is exercised by shared-work-helpers.test.ts.
@@ -7651,7 +7697,8 @@ describe('review-issue binds hint routes to a published commit', () => {
     working: object,
     local: object | null = null,
     global?: object,
-    published = true
+    published = true,
+    head = 'dev'
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
     const env = {
@@ -7678,11 +7725,12 @@ describe('review-issue binds hint routes to a published commit', () => {
       git('commit', '-qm', 'chore: config');
       git('remote', 'add', 'origin', join(dir, 'unreachable.git'));
       if (published) {
-        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+        for (const name of new Set(['dev', head]))
+          git('update-ref', `refs/remotes/origin/${name}`, 'HEAD');
         git(
           'symbolic-ref',
           'refs/remotes/origin/HEAD',
-          'refs/remotes/origin/dev'
+          `refs/remotes/origin/${head}`
         );
       }
       writeFileSync(cfg, JSON.stringify(working));
@@ -7710,6 +7758,16 @@ describe('review-issue binds hint routes to a published commit', () => {
 
   it('routes under a committed value', () => {
     assert.equal(routed(on, on), '"issue"');
+  });
+
+  it('compares local stores on the published dev, not the remote default', () => {
+    for (const pr of [undefined, false]) {
+      const config = { ...on, pr };
+      assert.equal(
+        routed(config, config, null, undefined, true, 'main'),
+        '"issue"'
+      );
+    }
   });
 
   it('preserves an explicit drop without write proof and withholds an unpublished issue route', () => {

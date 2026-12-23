@@ -174,7 +174,7 @@ const current = (value: Json, more: Partial<Setting> = {}) =>
   setting([], [[value, value], [false, false]], undefined, { values: value ? [value, false] : [false], ...more }); // prettier-ignore
 for (const [key, value] of Object.entries(PLAIN))
   SETTINGS[key] = current(value, { moves: 'plain' });
-for (const [key, value] of Object.entries({
+for (const [key, value] of Object.entries<Json>({
   'work.refine.append': true,
   'release.promote': 'auto',
   'release.stages': ['dev', 'main'],

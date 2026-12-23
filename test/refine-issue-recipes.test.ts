@@ -183,6 +183,7 @@ exec git "$@"
 
 const local = {
   issue: { tracker: 'local' },
+  pr: { base: 'main' },
   work: { refine: { append: true } }
 };
 
@@ -797,7 +798,7 @@ describe('the grant is read from the config that governs the destination', () =>
     const r = repo(local);
     git(r.main, 'rm', '.tituskirch-skills.json');
     const yaml =
-      'issue:\n  tracker: local\nwork:\n  refine:\n    append: true\n';
+      'issue:\n  tracker: local\npr:\n  base: main\nwork:\n  refine:\n    append: true\n';
     writeFileSync(join(r.main, '.tituskirch-skills.yaml'), yaml);
     r.commit(r.main, 'chore: switch the config to YAML');
     git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/yaml');
@@ -876,18 +877,7 @@ describe('the grant is read from the config that governs the destination', () =>
     git(other, 'push', '-q');
   };
 
-  const based = { ...local, pr: { base: 'main' } };
-
   it('local: a base branch with no upstream still reads the fetched origin tip of pr.base', () => {
-    const r = repo(based);
-    git(r.main, 'branch', '--unset-upstream');
-    assert.equal(r.granted(r.main), 'granted=true');
-    revokeElsewhere(r, based);
-    git(r.main, 'fetch', '-q');
-    assert.equal(r.granted(r.main), 'granted=false');
-  });
-
-  it('local: a base branch with no upstream reads it through the remote default when pr.base is unset', () => {
     const r = repo(local);
     git(r.main, 'branch', '--unset-upstream');
     assert.equal(r.granted(r.main), 'granted=true');
@@ -902,10 +892,22 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=false');
   });
 
-  it('local: no pr.base and no remote default leaves the append pending', () => {
-    const r = repo(local);
-    git(r.main, 'remote', 'set-head', 'origin', '--delete');
+  it('local: a base nobody committed grants nothing, however it was detected', () => {
+    const r = repo({ ...local, pr: {} });
     assert.equal(r.granted(r.main), 'granted=false');
+    assert.match(r.why(), /pr\.base/);
+    // A clone standing on a published dev, with no upstream and no remote default.
+    git(r.main, 'switch', '-q', '-c', 'dev');
+    git(r.main, 'push', '-q', 'origin', 'dev');
+    git(r.main, 'remote', 'set-head', 'origin', '--delete');
+    const proof = run(r.main, ['grant', '--proof']);
+    assert.equal(proof.stdout.trim(), 'false', proof.stderr);
+    // The same clone with the base committed and pushed.
+    r.write(r.main, { ...local, pr: { base: 'dev' } });
+    r.commit(r.main, 'chore: name the base');
+    assert.equal(r.granted(r.main), 'granted=false');
+    git(r.main, 'push', '-q', 'origin', 'dev');
+    assert.equal(r.granted(r.main), 'granted=true');
   });
 
   /** A store commit on the main tree, not pushed: a pass's claim or a worker's hand-off. */
@@ -1159,10 +1161,7 @@ describe('the grant is read from the config that governs the destination', () =>
       /not true at [0-9a-f]/
     );
     assert.match(why(none, { ...local, pr: { base: 'dev' } }), /origin\/dev/);
-    assert.match(
-      why((r) => git(r.main, 'remote', 'set-head', 'origin', '--delete')),
-      /pr\.base/
-    );
+    assert.match(why(none, { ...local, pr: {} }), /pr\.base/);
     assert.match(
       why((r) =>
         publishSeparateHead(r, {

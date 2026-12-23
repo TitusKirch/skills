@@ -6,18 +6,16 @@ Supporting detail for the [`write-contributing`](SKILL.md) skill: what each sect
 
 The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each section is **for**, and the failure it invites when it is written the other way:
 
-| Section               | Holds                                                                                                | Never                                                                             |
-| :-------------------- | :--------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| Title + intro         | One line: thanks, and what this document covers                                                      | A project pitch — that is the README's job                                        |
-| Code of Conduct       | Two sentences and the link                                                                           | A summary of the code, which then disagrees with it                               |
-| Reporting issues      | One line per intake route: bug, feature, question, security                                          | A description of what makes a good bug report — the issue template asks that      |
-| Development setup     | Runtime floor, package manager, `git clone` + install, and any one-time step the install does not do | Every environment variable; point at `.env.example`                               |
-| Adding a new `<unit>` | The numbered path from empty folder to commit, ending at the commit message                          | A duplicate of the unit's own README or spec, or a list another file owns (below) |
-| Running the suite     | The gate, then the few commands a contributor types by hand, one row each                            | A transcription of the manifest's scripts                                         |
-| Branching & PRs       | The base branch, the commit convention with two or three real examples, one concern per PR           | A git tutorial                                                                    |
-| Style & quality gates | What runs on commit, and what to do when it fails                                                    | The lint rules themselves — the config owns those                                 |
-| Releases              | Two sentences: what cuts a release, from which branch, and what a contributor need not do            | A release runbook; that is the maintainer's, and belongs in `docs/`               |
-| License               | Inbound = outbound, and the link                                                                     | A restatement of the license terms                                                |
+- Title + intro: One line: thanks, and what this document covers
+- Code of Conduct: Two sentences and the link
+- Reporting issues: One line per intake route: bug, feature, question, security
+- Development setup: Runtime floor, package manager, `git clone` + install, and any one-time step the install does not do
+- Adding a new `<unit>`: The numbered path from empty folder to commit, ending at the commit message
+- Running the suite: The gate, then the few commands a contributor types by hand, one row each
+- Branching & PRs: The base branch, the commit convention with two or three real examples, one concern per PR
+- Style & quality gates: What runs on commit, and what to do when it fails
+- Releases: Two sentences: what cuts a release, from which branch, and what a contributor need not do
+- License: Inbound = outbound, and the link
 
 **"Adding a new `<unit>`" is the one section with no generic form.** It exists only where the repo has a repeatable contribution shape — a skill, a package, a rule, a provider — and it is worth more than the rest of the guide combined when it does, because it is the section that turns a willing contributor into a merged PR. Derive its steps from the repo's own scaffolding: the generator command, the directory it writes into, the sync or codegen command that must follow, the check that will fail if it does not.
 
@@ -27,36 +25,34 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 Apply the [GitHub account and CLI rule](SKILL.md) before any GitHub lookup, even with a configured base branch.
 
-One row per fact the guide states. **Owner** is read first; the fallback chain runs left to right; **never** names what must not stand in for it.
+One entry per fact the guide states. The owner comes first and the fallback chain runs left to right. **Never** names what must not stand in for it.
 
-| Fact                  | Owner → fallback                                                                                            | Never                                                                                |
-| :-------------------- | :---------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| **Base branch**       | `pr.base` in the config → the remote's default branch → ask                                                 | `main` by assumption, or the branch the session happens to be on                     |
-| **Gate command**      | the root `verify` key → a `verify` / `check` / `test` script in the manifest → the command CI runs → ask    | the script's **body** in place of its name; a command in no manifest and no workflow |
-| **Package manager**   | the committed lockfile → a `packageManager` / `engines.packageManager` pin                                  | `npm` because the manifest is a `package.json`                                       |
-| **Runtime floor**     | `engines` → `.nvmrc` / `.tool-versions` / `mise.toml` → the CI matrix → ask                                 | the version installed on this machine                                                |
-| **Commit convention** | a commitlint config → the husky hook that runs it → the last ~50 commit subjects                            | "Conventional Commits" because the repo happens to use them elsewhere                |
-| **Commit scopes**     | a `scopeVocab` / `scope-enum` in the commitlint config → the scopes the recent history actually uses        | an invented scope list                                                               |
-| **Commit hooks**      | `.husky/` + the lint-staged config → any other hook manager's config                                        | claiming a hook the repo does not install                                            |
-| **Intake routes**     | `.github/ISSUE_TEMPLATE/*.yml` (one row each) + `config.yml`'s `contact_links` → the plain new-issue URL    | a route the forge does not offer, e.g. Discussions when they are off                 |
-| **Security route**    | `SECURITY.md` → the forge's private-reporting setting                                                       | "open an issue" — the one instruction that must never appear here                    |
-| **Code of Conduct**   | `CODE_OF_CONDUCT.md`                                                                                        | linking a code of conduct the repo does not carry                                    |
-| **PR expectations**   | `.github/pull_request_template.md` → the PR checks that are required                                        | a checklist the template does not ask for                                            |
-| **Release flow**      | the release tool's config and its workflow (release-please, changesets, semantic-release) → the tag history | describing a manual flow where automation exists, or the reverse                     |
-| **Release branch**    | the release workflow's trigger branch                                                                       | assuming it is the same branch contributors target                                   |
-| **License**           | `LICENSE` → the manifest's `license` field                                                                  | naming a license from the badge alone                                                |
-| **Repo slug / URLs**  | the `origin` remote                                                                                         | the owner name from another repo's guide                                             |
+- **Base branch**: `pr.base` in the config → `dev` on the remote → the remote's default branch → ask. Never `main` by assumption, or the branch the session happens to be on
+- **Gate command**: the root `verify` key → a `verify` / `check` / `test` script in the manifest → the command CI runs → ask. Never the script's **body** in place of its name; a command in no manifest and no workflow
+- **Package manager**: the committed lockfile → a `packageManager` / `engines.packageManager` pin. Never `npm` because the manifest is a `package.json`
+- **Runtime floor**: `engines` → `.nvmrc` / `.tool-versions` / `mise.toml` → the CI matrix → ask. Never the version installed on this machine
+- **Commit convention**: a commitlint config → the husky hook that runs it → the last ~50 commit subjects. Never "Conventional Commits" because the repo happens to use them elsewhere
+- **Commit scopes**: a `scopeVocab` / `scope-enum` in the commitlint config → the scopes the recent history actually uses. Never an invented scope list
+- **Commit hooks**: `.husky/` + the lint-staged config → any other hook manager's config. Never claiming a hook the repo does not install
+- **Intake routes**: `.github/ISSUE_TEMPLATE/*.yml` (one row each) + `config.yml`'s `contact_links` → the plain new-issue URL. Never a route the forge does not offer, e.g. Discussions when they are off
+- **Security route**: `SECURITY.md` → the forge's private-reporting setting. Never "open an issue" — the one instruction that must never appear here
+- **Code of Conduct**: `CODE_OF_CONDUCT.md`. Never linking a code of conduct the repo does not carry
+- **PR expectations**: `.github/pull_request_template.md` → the PR checks that are required. Never a checklist the template does not ask for
+- **Release flow**: the release tool's config and its workflow (release-please, changesets, semantic-release) → the tag history. Never describing a manual flow where automation exists, or the reverse
+- **Release branch**: the release workflow's trigger branch. Never assuming it is the same branch contributors target
+- **License**: `LICENSE` → the manifest's `license` field. Never naming a license from the badge alone
+- **Repo slug / URLs**: the `origin` remote. Never the owner name from another repo's guide
 
 Explicit committed settings take precedence. Check detected suggestions against project evidence. Report conflicting sources and resolve material ambiguity before documenting a command. Detection never authorizes execution.
 
 ### Recipes
 
-Enough to read each owner without guessing. All are reads; nothing here writes.
+Enough to read each owner without guessing. All are reads; nothing here writes. A base the config does not commit comes from the last fetch. Before the guide states it, ask `git ls-remote --symref origin HEAD refs/heads/dev` and take `dev` if listed, else that `HEAD`. If the read fails, show the base as unconfirmed.
 
 ```sh
-# Base branch — config first, then the remote's default.
+# Base branch — config first, then a published dev, then the remote's default.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-[ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+[ -n "$base" ] || base=$({ git rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||')
 # …and where the forge CLI is available and origin/HEAD is unset:
 if [ -z "$base" ] && destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github ${forge_target:+--target "$forge_target"}); then
   qualified=$(printf '%s\n' "$destination" | jq -er .qualified) &&
@@ -111,11 +107,9 @@ A template's new-issue URL is `https://github.com/<owner>/<repo>/issues/new?temp
 
 [Resolve the project config](#reading-the-config). Show sources for inferred values. Use `--committed-only` to distinguish explicit settings.
 
-| Key        | Effect                                                                                              |
-| :--------- | :-------------------------------------------------------------------------------------------------- |
-| `pr.base`  | the branch contributors start from and target — the guide's single most consequential derived value |
-| `verify`   | the repo's gate command, named first in the "Running the suite" table                               |
-| `language` | default English for new files. Preserve the existing language when reconciling.                     |
+- `pr.base`: the branch contributors start from and target — the guide's single most consequential derived value
+- `verify`: the repo's gate command, named first in the "Running the suite" table
+- `language`: default English for new files. Preserve the existing language when reconciling.
 
 ```sh
 # $resolved comes from the resolver — see "Reading the config" below.

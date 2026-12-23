@@ -242,6 +242,11 @@ suite('config holds', { concurrency: 4 }, () => {
     assert.deepEqual(await idle({ release: { promote: 'create' } }), [
       'release.promote'
     ]);
+    // Without pr.base a remote dev is the base, so the chain has an edge.
+    box.git('commit', '--allow-empty', '-qm', 'base');
+    box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    assert.deepEqual(await idle({ release: { promote: 'create' } }), []);
+    box.git('update-ref', '-d', 'refs/remotes/origin/dev');
     assert.deepEqual(
       await idle({ work: false, superviseRepo: { closeAccepted: true } }),
       ['superviseRepo.closeAccepted']

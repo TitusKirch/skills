@@ -54,10 +54,10 @@ Write transitions only on `pr.base`, under the [store lock](#writing-a-transitio
 
 ```sh
 # Assert before every store write. $main is the tracker's tree, resolved above;
-# $resolved is the config from the resolver. pr.base falls back to the repo's
-# default branch, exactly as the branch base does everywhere else.
+# $resolved is the config from the resolver. pr.base falls back to a published dev,
+# then the default branch, as the branch base does everywhere else.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-[ -n "$base" ] || base=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+[ -n "$base" ] || base=$({ git -C "$main" rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git -C "$main" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||')
 [ -n "$base" ] || { echo "cannot resolve pr.base — refusing to write the store" >&2; exit 1; }
 
 head=$(git -C "$main" rev-parse --abbrev-ref HEAD)

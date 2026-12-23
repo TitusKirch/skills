@@ -676,7 +676,8 @@ def idle(doc, default):
         yield "superviseRepo.closeAccepted (needs enabled work and review, and a tracker that can close)"
     stages = dig(doc, "release.stages")
     if on("release.promote") and (len(stages) < 2 if isinstance(stages, list)
-                                  else not on("pr.base") or dig(doc, "pr.base") == default):
+                                  else (dig(doc, "pr.base") if on("pr.base")
+                                        else "dev" if tip("refs/remotes/origin/dev") else default) == default):
         yield "release.promote (the release chain has no promotion edge)"
 
 
