@@ -36,6 +36,7 @@ function converter(box: Sandbox) {
   const script = join(box.skill, 'templates/convert-config.sh');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    TITUSKIRCH_SKILLS_UNATTENDED: '0',
     XDG_CONFIG_HOME: box.xdg,
     CI: 'false',
     TITUSKIRCH_SKILLS_PROFILE: undefined
@@ -1380,7 +1381,7 @@ test('mixed setup and resolver versions stop after preview, before conversion or
   const migrationToken = token(box.submit('preview').stdout);
   box.env.TITUSKIRCH_SKILLS_UNATTENDED = '1';
   assert.match(box.run('apply', 'repo', 'yaml', consent).stderr, /operator/);
-  delete box.env.TITUSKIRCH_SKILLS_UNATTENDED;
+  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '0';
   const resolver = readFileSync(box.resolver, 'utf8');
   writeFileSync(
     box.resolver,

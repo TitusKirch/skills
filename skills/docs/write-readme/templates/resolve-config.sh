@@ -476,8 +476,8 @@ if [ -n "$config" ]; then
       # The closing event detects repeated containers.
       if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
          ! lines "$data" | jq --stream -se '
-           map(if length==1 then .[0][:-1] else .[0] end)
-           | length == (unique | length)' >/dev/null 2>&1; then
+     map(if length==1 then .[0][:-1] else .[0] end)
+     | length == (unique | length)' >/dev/null 2>&1; then
         echo "resolve-config: $config is not one JSON object with unique keys" >&2
         unreadable
       fi ;;
@@ -522,48 +522,48 @@ detect() (
       esac
     done
   } | jq -esc --arg base "$base" '
-    add as $f
-    | def manifest($name): $f[$name] | fromjson? | objects;
-    def targets: "verify","check","test";
-    def script($name):
-      [manifest($name) | .scripts | objects | targets as $key
-        | .[$key] | select(if type=="string" then test("\\S")
-          else $name=="composer.json" and type=="array" and length>0 end) | $key][0];
-    def hint($value;$source): if $value == null then {} else {$value,$source} end;
-    def unique_hint: if (map(.value) | unique | length) == 1 then .[0] else {} end;
-    [ ({"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
-        | to_entries[] | select($f[.key]) | hint(.value;.key)),
-      (manifest("package.json") | .packageManager | strings
-        | hint(split("@")[0];"package.json#packageManager")) ] as $managers
-    | (if $managers == [] and $f["package.json"] then hint("npm";"package.json")
-       else $managers | unique_hint | select(.value | IN("npm","pnpm","yarn","bun")) end // {}) as $node
-    | [ ($node | select(.value)),
-        (select($f["composer.json"]) | hint("composer";"composer.json")),
-        (select($f["Cargo.toml"]) | hint("cargo";"Cargo.toml")) ] as $tools
-    | (if $f["package.json"] and $node == {} then {}
-       elif $tools == [] and $f.Makefile then hint("make";"Makefile")
-       else $tools | unique_hint end) as $tool
-    | script("package.json") as $js | script("composer.json") as $php
-    | ([targets | . as $name | select(($f.Makefile // "") | test("^"+$name+":([ \t]|$)";"m"))][0]) as $make
-    | (if $js then
-         if $tool.value == $node.value and $node.value then hint($node.value+" run "+$js;"package.json#scripts."+$js) else {} end
-       elif $php and $tool.value == "composer" then hint("composer run "+$php;"composer.json#scripts."+$php)
-       elif $make then hint("make "+$make;"Makefile")
-       elif $tool.value == "cargo" then hint(if $f["Cargo.lock"] then "cargo test --locked" else "cargo test" end;"Cargo.toml")
-       else {} end) as $check
-    | ([ ("mkdocs.yml","mkdocs.yaml") as $path | $f[$path] | strings
-          | scan("^site_url:[ \t]*\"?([^\" \t\r\n]+)\"?[ \t]*\r?$";"m") | hint(.[0];$path) ] +
-       [ ("Cargo.toml","pyproject.toml") as $path | $f[$path] | strings
-          | foreach split("\n")[] as $line (false;
-              if $line | test("^\\s*\\[") then $line | test("^\\s*\\[(package|project\\.urls)\\]\\s*$") else . end;
-              select(.) | $line | scan("^\\s*(?i:documentation)\\s*=\\s*\"([^\"]+)\"\\s*$") | hint(.[0];$path)) ]
-       | unique_hint | if (.value // "" | test("^https?://[A-Za-z0-9.-]+\\.[A-Za-z]+(:[0-9]+)?(/[A-Za-z0-9_./~-]*)?\\z"))
-          then . else {} end) as $docs
-    | ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
-         | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
-    | {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
-       "pr.base":hint(($base|if .=="" then null else . end);"remote HEAD"),
-       language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
+  add as $f
+  | def manifest($name): $f[$name] | fromjson? | objects;
+  def targets: "verify","check","test";
+  def script($name):
+    [manifest($name) | .scripts | objects | targets as $key
+      | .[$key] | select(if type=="string" then test("\\S")
+        else $name=="composer.json" and type=="array" and length>0 end) | $key][0];
+  def hint($value;$source): if $value == null then {} else {$value,$source} end;
+  def unique_hint: if (map(.value) | unique | length) == 1 then .[0] else {} end;
+  [ ({"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
+      | to_entries[] | select($f[.key]) | hint(.value;.key)),
+    (manifest("package.json") | .packageManager | strings
+      | hint(split("@")[0];"package.json#packageManager")) ] as $managers
+  | (if $managers == [] and $f["package.json"] then hint("npm";"package.json")
+     else $managers | unique_hint | select(.value | IN("npm","pnpm","yarn","bun")) end // {}) as $node
+  | [ ($node | select(.value)),
+      (select($f["composer.json"]) | hint("composer";"composer.json")),
+      (select($f["Cargo.toml"]) | hint("cargo";"Cargo.toml")) ] as $tools
+  | (if $f["package.json"] and $node == {} then {}
+     elif $tools == [] and $f.Makefile then hint("make";"Makefile")
+     else $tools | unique_hint end) as $tool
+  | script("package.json") as $js | script("composer.json") as $php
+  | ([targets | . as $name | select(($f.Makefile // "") | test("^"+$name+":([ \t]|$)";"m"))][0]) as $make
+  | (if $js then
+       if $tool.value == $node.value and $node.value then hint($node.value+" run "+$js;"package.json#scripts."+$js) else {} end
+     elif $php and $tool.value == "composer" then hint("composer run "+$php;"composer.json#scripts."+$php)
+     elif $make then hint("make "+$make;"Makefile")
+     elif $tool.value == "cargo" then hint(if $f["Cargo.lock"] then "cargo test --locked" else "cargo test" end;"Cargo.toml")
+     else {} end) as $check
+  | ([ ("mkdocs.yml","mkdocs.yaml") as $path | $f[$path] | strings
+        | scan("^site_url:[ \t]*\"?([^\" \t\r\n]+)\"?[ \t]*\r?$";"m") | hint(.[0];$path) ] +
+     [ ("Cargo.toml","pyproject.toml") as $path | $f[$path] | strings
+        | foreach split("\n")[] as $line (false;
+            if $line | test("^\\s*\\[") then $line | test("^\\s*\\[(package|project\\.urls)\\]\\s*$") else . end;
+            select(.) | $line | scan("^\\s*(?i:documentation)\\s*=\\s*\"([^\"]+)\"\\s*$") | hint(.[0];$path)) ]
+     | unique_hint | if (.value // "" | test("^https?://[A-Za-z0-9.-]+\\.[A-Za-z]+(:[0-9]+)?(/[A-Za-z0-9_./~-]*)?\\z"))
+        then . else {} end) as $docs
+  | ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
+       | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
+  | {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
+     "pr.base":hint(($base|if .=="" then null else . end);"remote HEAD"),
+     language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
 )
 
 case $mode in
@@ -589,30 +589,30 @@ resolve() {
   def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
   (input // {}) as $raw | input as $facts
   | def retired:
-      def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
-        | select($raw | present($path)) | {$action,$path};
-      rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
-      rule("launch";"agents launcher"),
-      ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
-        | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
-      rule("write";"attended"),
-      rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
-      rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
-      rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
-      rule("refine";"work.refine.scope grillWith"),
-      rule("release";"release.head release.base"),
-      rule("labels";"work.priorityLabels"),
-      (.work.labels? | objects | to_entries[]
-       | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
-           else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
-             "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
-       | {action:"labels",path:["work","labels",.key]}),
-      (.maintainRepo.schedule? | objects | to_entries[]
-       | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
-         "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
-         "compact-readme","write-docs")|not))
-       | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
-      (rule("all";"profiles") | select($raw.profiles!={}));
+    def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
+      | select($raw | present($path)) | {$action,$path};
+    rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
+    rule("launch";"agents launcher"),
+    ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
+      | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
+    rule("write";"attended"),
+    rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
+    rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
+    rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
+    rule("refine";"work.refine.scope grillWith"),
+    rule("release";"release.head release.base"),
+    rule("labels";"work.priorityLabels"),
+    (.work.labels? | objects | to_entries[]
+     | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
+         else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
+           "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
+     | {action:"labels",path:["work","labels",.key]}),
+    (.maintainRepo.schedule? | objects | to_entries[]
+     | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
+       "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
+       "compact-readme","write-docs")|not))
+     | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
+    (rule("all";"profiles") | select($raw.profiles!={}));
     def bad_command: type!="string" or (test("[^[:space:]]") | not);
     (if $raw | any((.verify | select(.!=null)), (.verifyTiers | arrays | .[] | .verify),
                    (.mergeDeps.verify? | select(.!=null)); bad_command)
@@ -707,18 +707,18 @@ urls="$default_ports"'
 
 note_legacy() {
   notes=$(lines "$legacy" "$1" | jq -src "$default_ports"'
-    def legacy_authority($web):
-      if type == "string" then
-        default_port(($web // "" | split("://") | .[0] // "")) as $port
-        | ascii_downcase
-        | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
-      else null end;
-    .[1] as $t | .[0] | map(. + {status: (
-      if .key == "forgeHost" and .value == null then "previously unset"
-      elif $t==null then "has no verified destination"
-      elif (.key == "forge" and .value == $t.provider)
-        or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
-      then "matches; removable" else "conflicts with verified destination" end)} | del(.value))')
+  def legacy_authority($web):
+    if type == "string" then
+      default_port(($web // "" | split("://") | .[0] // "")) as $port
+      | ascii_downcase
+      | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
+    else null end;
+  .[1] as $t | .[0] | map(. + {status: (
+    if .key == "forgeHost" and .value == null then "previously unset"
+    elif $t==null then "has no verified destination"
+    elif (.key == "forge" and .value == $t.provider)
+      or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
+    then "matches; removable" else "conflicts with verified destination" end)} | del(.value))')
   lines "$notes" | jq -r '.[] | "\(.file): \(.path | join(".")) \(.status)"' >&2
 }
 if [ "$no_remote" = false ]; then
@@ -751,9 +751,9 @@ snapshot_remotes() {
       # URLs on stdin may contain credentials.
       lines "$fetch" "" "$push" |
         jq -Rsc --arg name "$name" '
-          split("\n\n") | if length != 2 then null else
-          {remote: $name, fetch: (.[0] | split("\n")),
-           push: (.[1] | sub("\n$"; "") | split("\n"))} end'
+    split("\n\n") | if length != 2 then null else
+    {remote: $name, fetch: (.[0] | split("\n")),
+     push: (.[1] | sub("\n$"; "") | split("\n"))} end'
     done
   fi | jq -esc 'select(all(.[]; . != null))'
 }
@@ -807,19 +807,19 @@ probes=$(
       lines "$normalized" "$data" |
         jq -cs --arg provider "$kind" --arg host "$host" --arg repository "$path" \
           --argjson free "$no_remote" --argjson single "$single_url" "$urls"'
-        select(length==2) | .[0] as $rs | .[1]
-        | if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
-          else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
-            url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
-        | select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
-        | (.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
-        | [.clones[]|strings|endpoint|select(.path==$repository)] as $urls
-        | (if $free then null else $rs[]
-            | select(.count>0 and (.count==1 or ($single|not)) and .count==(.endpoints|length)
-              and all(.endpoints[]; . as $e | $urls|index($e))) | .remote end) as $remote
-        | ($host+"/"+$repository) as $qualified
-        | {id,fork,$provider,$host,$repository,$qualified,$remote,
-           webUrl:($web.scheme+"://"+$qualified),project:($repository|@uri)}' 2>/dev/null
+  select(length==2) | .[0] as $rs | .[1]
+  | if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
+    else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
+      url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
+  | select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
+  | (.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
+  | [.clones[]|strings|endpoint|select(.path==$repository)] as $urls
+  | (if $free then null else $rs[]
+      | select(.count>0 and (.count==1 or ($single|not)) and .count==(.endpoints|length)
+        and all(.endpoints[]; . as $e | $urls|index($e))) | .remote end) as $remote
+  | ($host+"/"+$repository) as $qualified
+  | {id,fork,$provider,$host,$repository,$qualified,$remote,
+     webUrl:($web.scheme+"://"+$qualified),project:($repository|@uri)}' 2>/dev/null
     done
   done | jq -sc unique
 )

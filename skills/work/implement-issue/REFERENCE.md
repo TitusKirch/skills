@@ -1534,16 +1534,14 @@ Report a handoff or verdict by its config key only after writing and reading bac
 
 A lease or its return is never an outcome. On restoring the opening state report `skipped`, `gateUnavailable` or `error`, except for the changed brief return above.
 
-| `outcome`         | Station             | Meaning                                                                                  |
-| :---------------- | :------------------ | :--------------------------------------------------------------------------------------- |
-| `preview`         | Any                 | Plan only or nothing requested. No writes.                                               |
-| `skipped`         | Any                 | Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease. |
-| `gateUnavailable` | Implement or review | Required checks could not run. No push or judgment. Returned any lease.                  |
-| `error`           | Any                 | Failed before handoff or verdict. Read tracker afresh.                                   |
-| `recommendReady`  | Refine              | All decisions closed. Recommend approval of a named revision only.                       |
-| `awaitingAnswers` | Refine              | Open `questions` hold the issue.                                                         |
-| `awaitingWrite`   | Refine              | No questions. Proposed text unwritten, no revision to approve.                           |
-| `notWorthWorking` | Refine              | Solved or duplicate. Name what covers it.                                                |
+- `preview` (any) — Plan only or nothing requested. No writes.
+- `skipped` (any) — Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease.
+- `gateUnavailable` (implement or review) — Required checks could not run. No push or judgment. Returned any lease.
+- `error` (any) — Failed before handoff or verdict. Read tracker afresh.
+- `recommendReady` (refine) — All decisions closed. Recommend approval of a named revision only.
+- `awaitingAnswers` (refine) — Open `questions` hold the issue.
+- `awaitingWrite` (refine) — No questions. Proposed text unwritten, no revision to approve.
+- `notWorthWorking` (refine) — Solved or duplicate. Name what covers it.
 
 Use `error` for config failure (including migration hold), failed required reads, writes or readbacks, including hint-routing intake and writes before `accepted`. Tracker state remains unknown until read.
 

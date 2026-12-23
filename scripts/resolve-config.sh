@@ -476,8 +476,8 @@ if [ -n "$config" ]; then
       # The closing event detects repeated containers.
       if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
          ! lines "$data" | jq --stream -se '
-           map(if length==1 then .[0][:-1] else .[0] end)
-           | length == (unique | length)' >/dev/null 2>&1; then
+     map(if length==1 then .[0][:-1] else .[0] end)
+     | length == (unique | length)' >/dev/null 2>&1; then
         echo "resolve-config: $config is not one JSON object with unique keys" >&2
         unreadable
       fi ;;
@@ -589,30 +589,30 @@ resolve() {
   def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
   (input // {}) as $raw | input as $facts
   | def retired:
-      def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
-        | select($raw | present($path)) | {$action,$path};
-      rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
-      rule("launch";"agents launcher"),
-      ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
-        | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
-      rule("write";"attended"),
-      rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
-      rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
-      rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
-      rule("refine";"work.refine.scope grillWith"),
-      rule("release";"release.head release.base"),
-      rule("labels";"work.priorityLabels"),
-      (.work.labels? | objects | to_entries[]
-       | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
-           else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
-             "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
-       | {action:"labels",path:["work","labels",.key]}),
-      (.maintainRepo.schedule? | objects | to_entries[]
-       | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
-         "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
-         "compact-readme","write-docs")|not))
-       | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
-      (rule("all";"profiles") | select($raw.profiles!={}));
+    def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
+      | select($raw | present($path)) | {$action,$path};
+    rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
+    rule("launch";"agents launcher"),
+    ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
+      | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
+    rule("write";"attended"),
+    rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
+    rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
+    rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
+    rule("refine";"work.refine.scope grillWith"),
+    rule("release";"release.head release.base"),
+    rule("labels";"work.priorityLabels"),
+    (.work.labels? | objects | to_entries[]
+     | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
+         else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
+           "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
+     | {action:"labels",path:["work","labels",.key]}),
+    (.maintainRepo.schedule? | objects | to_entries[]
+     | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
+       "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
+       "compact-readme","write-docs")|not))
+     | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
+    (rule("all";"profiles") | select($raw.profiles!={}));
     def bad_command: type!="string" or (test("[^[:space:]]") | not);
     (if $raw | any((.verify | select(.!=null)), (.verifyTiers | arrays | .[] | .verify),
                    (.mergeDeps.verify? | select(.!=null)); bad_command)
@@ -751,9 +751,9 @@ snapshot_remotes() {
       # URLs on stdin may contain credentials.
       lines "$fetch" "" "$push" |
         jq -Rsc --arg name "$name" '
-          split("\n\n") | if length != 2 then null else
-          {remote: $name, fetch: (.[0] | split("\n")),
-           push: (.[1] | sub("\n$"; "") | split("\n"))} end'
+    split("\n\n") | if length != 2 then null else
+    {remote: $name, fetch: (.[0] | split("\n")),
+     push: (.[1] | sub("\n$"; "") | split("\n"))} end'
     done
   fi | jq -esc 'select(all(.[]; . != null))'
 }
