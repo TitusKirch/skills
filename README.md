@@ -122,7 +122,7 @@ For a repo's `.gitignore`, use the `gitignore-sync` skill once installed. It shi
 
 ## 🧪 What is verified, per client
 
-The [installer test](test/install.test.ts) copies the catalog into a temporary Codex project with the skills CLI. The following checks cover separate parts of each integration.
+The [installer test](test/install.test.ts) installs the catalog and the shared core for Codex and Claude Code into a temporary home, with the pinned skills CLI. The following checks cover separate parts of each integration.
 
 | Client      | Evidence                                                                                                          |
 | :---------- | :---------------------------------------------------------------------------------------------------------------- |

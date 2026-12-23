@@ -59,7 +59,7 @@ def is_skill(path):
 
 
 def is_provider(path):
-    return present(path / "capabilities.tsv") and not is_skill(path)
+    return present(path / "capabilities.tsv")
 
 
 def rows(path):
@@ -311,14 +311,16 @@ def local_git(root, *args, missing=False, raw=False, data=None):
     return None
 
 
+def checkout_root(folder):
+    """The folder holding skills/ or cores/."""
+    return [folder, *folder.parents][:3 if folder.parent.name == "cores" else 4][-1]
+
+
 def checkout_for(loaded):
-    if len(loaded.parents) >= 4 and loaded.parents[2].name == "skills":
-        root = loaded.parents[3]
-        if local_git(root, "rev-parse", "--show-prefix") != "":
-            return None
-        kind = local_git(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}")
-        if kind == "blob":
-            return root
+    root = checkout_root(loaded.parent)
+    if ({root / "cores", root / "skills"} & {*loaded.parents} and local_git(root, "rev-parse", "--show-prefix") == ""
+            and local_git(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}") == "blob"):
+        return root
     return None
 
 
@@ -674,7 +676,7 @@ def linked_source(entry):
 def forward(args):
     """Fast-forward one linked checkout to its fetched upstream, or leave it alone."""
     sources = {entry.parent: linked_source(entry) for entry in args.loaded}
-    root, *others = {source.parents[min(2, len(source.parents) - 1)] for source in sources.values()}
+    root, *others = {checkout_root(source) for source in sources.values()}
     found = assess(args.loaded[0], root, root)
     lock = local_git(root, "rev-parse", "--absolute-git-dir")
     reason = ("the entries belong to several checkouts" if others
@@ -731,8 +733,8 @@ def generation_issues(scope, selected):
                 continue
             expected = entries[name]
             if complete and link_destination(target) != generation / name:
-                available = (all((target / file).is_file() for file in ("SKILL.md", "dependencies.tsv"))
-                             if "SKILL.md" in expected else is_provider(target))
+                available = (is_provider(target) if "capabilities.tsv" in expected
+                             else all((target / file).is_file() for file in ("SKILL.md", "dependencies.tsv")))
                 if not available:
                     yield f"{name}: expected entry is incomplete in {scope}; restore a complete release."
                 continue

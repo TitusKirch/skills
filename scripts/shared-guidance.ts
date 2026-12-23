@@ -23,7 +23,7 @@ import {
   exportSharedConfig
 } from './shared-config-pilot.ts';
 import { documentNames } from './skill-dependencies.ts';
-import { selectRuntime } from './shared-work-helpers.ts';
+import { checkerRuntime, selectRuntime } from './shared-work-helpers.ts';
 
 const occasions: Readonly<Record<string, string>> = {
   config: 'Before resolving config or applying attendance rules',
@@ -216,7 +216,7 @@ function sharedChecker(checker: string) {
     String.raw`  if [ -z "$core_only" ] && {
     command -p grep -Fq '](${recipe})' "$skill_file" ||
     printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
-    command -p grep -Fxq '${referenceMarker}' "$dir/REFERENCE.md" 2>/dev/null
+    command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
   }; then
     core=$(provider '${configCore}' "$chain -> read-guidance") || exit
     contract=$(provider_file "$core" '${reader}' capabilities.tsv) &&
@@ -367,9 +367,16 @@ export function exportSharedGuidance(
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         runtime = selectRuntime(
           text(join(paths.root, 'scripts/check-dependencies.sh')),
-          { dispatch: false }
+          { dispatch: false, 'shared-core': true }
         );
       }
+      // A skill that needed no core until now carries a checker without that part.
+      if (!runtime.includes('\nprovider() ('))
+        runtime = checkerRuntime(
+          text(join(paths.root, 'scripts/check-dependencies.sh')),
+          `${text(join(target, 'dependencies.tsv'))}core\tread-guidance\t1\tshared\t${configCore}\n`,
+          false
+        );
       const replacement = `${checker}.new`;
       const checkerBody = sharedChecker(runtime);
       writeFileSync(replacement, checkerBody, { flag: 'wx' });
