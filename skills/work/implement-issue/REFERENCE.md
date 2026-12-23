@@ -1328,7 +1328,7 @@ a frozen lock. Never reclaim automatically.
 `work.branch` chooses the destination. Use isolated worktrees for parallel work.
 With `branch:<name>` integrate serially. Admission and locks apply to either strategy.
 
-- **`worktree`** cuts `ai/<ref>-<slug>` with `--no-track` from fetched `origin/<pr.base>` or the verified [native stack predecessor SHA](#native-stack-layers). Use local `pr.base` for `tracker: local` or without that remote.
+- **`worktree`** cuts `ai/<ref>-<slug>` with `--no-track` from fetched `origin/<pr.base>` or the verified [native stack predecessor SHA](#native-stack-layers). Use local `pr.base` for `tracker: local` or without that remote. Without a set `pr.base` the base is `dev`, then the remote's default branch. After the fetch confirm a detected base with `git ls-remote --heads origin dev`. If `dev` is gone use the default branch, if it was never fetched fetch it. Stop if a named or configured base is missing on the remote.
 - **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
 - **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](#the-shared-branch-gate-lock).
 - **Each new tree installs from the lockfile before verification** ([recipe](#running-the-repos-checks)). Include the install in the resource estimate. Sharing dependencies is the repo's decision.
