@@ -1,6 +1,6 @@
 # Workspace reference
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 
 ## Discovery
 
@@ -25,20 +25,20 @@ Show exclusions and failed checks. Choose one main clone per repo under this roo
 
 ## Confirmation
 
-For each checkout and client follow the supervisor's **Reading the config**, **Private coordination** and **Workspace visits**. Use fresh authorized reads (bound `gh` host and account on GitHub). No fetch, project commands, model, claim or tracker write. Count eligible work, handoffs and upkeep. Show denied reads. Check recipe, client, capability, model, effort, trust, billing and restrictions. Record restrictions via each confirmed clone's guard before dispatch. Only the operator can lift them.
+For each checkout and client follow the supervisor's **Reading the config**, **Private coordination** and **Workspace visits**. Use fresh authorized reads (bound `gh` host and account on GitHub). No fetch, project commands, model, claim or tracker write. Count eligible work, handoffs and upkeep. Show denied reads. Check recipe, client, capability, model, effort, sign-in and restrictions. Record restrictions via each confirmed clone's guard before dispatch. Only the operator can lift them.
 
 Give `workspace preview` the `source`, `t3` with this thread's `environment` and `project` IDs, editable epoch `until` (suggest 72 hours) and ordered `choices` (each candidate `path` once with `selection` include, skip or decline). Show and bind these details for included clones.
 
 - Full `pre` reply. Suggest `limits` of 10 starts across stations and 14,400 seconds per repo. Show tighter limits, approvals, disabled sources, locks and local changes.
 - Allowed `actions` from `review,implement,refine,reconcile,upkeep,probe,publish,tracker-write,close-accepted,upkeep-push,merge-dev`. Bind narrower scope as private `constraints` references. Check applicable pushed policy.
 - Empty `merges` unless explicitly granted `merge-dev`. Then list issue ID strings in order. Bind `delivery` with `provider` github, verified `target`, `default`, non-default `branch` dev and `pre.destination`. Require independent acceptance, fresh checks and **Protected delivery**. Never skip or add items.
-- `clients` with `provider,model,effort,billing`. Recheck local or subscription coverage on every start. Park API, overage and uncertain billing without explicit route, use and cost approval (`paid:true`).
+- `clients` with `provider,model,effort,billing` and, for paid or unknown routes, the operator's approval as `paid`, both as in **Launching a worker**. Disclose unseen paid credits once. Park a paid route without approval.
 - Name clones that rely on their own client settings such as hooks. The client starts in this coordinator's project and never loads them. A target needs no T3 project of its own.
 - For Linear without a model-free reader include `probe` as action and object with low-cost `client` and `access` (`verified`, `denied` or `unknown`).
 
-Only when authorized, bind `rehearsal` to a separate trusted coordinator checkout (absolute `path`), covered `client` and positive `seconds`. Verify now. Never move a visit there.
+Only when authorized, bind `rehearsal` to a separate coordinator checkout (absolute `path`), covered `client` and positive `seconds`. Verify now. Never move a visit there.
 
-Show order, prior choices, declines, changes and new, missing or moved paths. Group `gaps` with affected paths, clients, owner and proof needed (operator trust confirmation per client and checkout). Offer repair, exclusion or skip. Trust covers this coordinator's T3 project folder too.
+Show order, prior choices, declines, changes and new, missing or moved paths. Group `gaps` with affected paths, clients, owner and proof needed. Offer repair, exclusion or skip. The confirmation covers exactly the listed clones for this run. They need no T3 project or saved client trust.
 
 On explicit confirmation send `workspace confirm` the identical plan with `token`, `operator:true` and private approval reference `authority`. Include `run,t3,authority` thereafter. Recheck the grant on wake. Export `TITUSKIRCH_SKILLS_UNATTENDED=1` throughout.
 
@@ -48,8 +48,8 @@ Read `workspace status`. Reconcile intent, T3 threads, workers, receipts, locks,
 
 - `reconcile` requires [recovery](#recovery).
 - `visit` takes the queue head. Give `workspace begin` fresh `source,repo,pre`, selected `client`, `launcher` (own `T3CODE_THREAD_ID`) and `reconciled:true`. Preserve `used`, strictest `limits`, deadline and station counts. Omit `pre` for vanished or excluded clones. Substitute `preError` with cause and remedy for local failures. Park gaps and continue. On `recheck: upkeep` (even after `absent`) check upkeep once on the same task and deadline with a covered client. Block dependent sources. Never retry withdrawn work.
-- `rehearsal` runs once before waiting. Give `workspace rehearse` settlement checks, `launcher` and fresh `trust:true` or a `hold` reason. Synthetic descriptions only. No children, project work or live credit.
-- Otherwise report blockers immediately. Revisit `parked` tasks only on relevant new evidence. Give `workspace recheck` a unique private `change` reference, settlement checks and fresh begin inputs. Record changed blockers even on partial recovery. Require trust proof to launch. Never poll.
+- `rehearsal` runs once before waiting. Give `workspace rehearse` settlement checks and `launcher` or a `hold` reason. Synthetic descriptions only. No children, project work or live credit.
+- Otherwise report blockers immediately. Revisit `parked` tasks only on relevant new evidence. Give `workspace recheck` a unique private `change` reference, settlement checks and fresh begin inputs. Record changed blockers even on partial recovery. Never poll.
 
 Dispatch only fresh tickets. A `probe` reads queues once. After settlement preflight with its Linear result. Denied access permits only due upkeep. Never replace denied readers. Incomplete reads with verified access permit bounded reconciliation, never quiet. Refresh next turn. Empty queues allow upkeep.
 
@@ -57,7 +57,7 @@ Use the supervisor's checked `implement-issue` **Launching a worker** at both en
 
 Before charging or launching fetch `workspace entry` by `supervisor`. Check scope, checkout, task and deadline. Enforce the grant and later restrictions on supervisors and children at each admission. For descriptions add `describe-only` to affected repos' `constraints`. Require read-only access and forbid real operations.
 
-Use that entry as `ticket`. Build `selection` with the ticket's path as `checkout`, `launch` as this coordinator's T3 project folder and `nested: true` for supervisors only. Its `prompt` names opaque IDs and tells the worker to read the target clone's agent instructions first and pass that on, because its client loaded only the coordinator's. Bind `workspace_ref,supervisor_ref,worker_ref` to checked references and `guard` to `implement-issue`'s. Run once with `--dry-run` before charging, then without.
+Use that entry as `ticket`. Build `selection` with the ticket's path as `checkout`, `launch` as this coordinator's T3 project folder, `nested: true` for supervisors only, and as `paid` the client's approval or the one its workers need, else null. Its `prompt` names opaque IDs and tells the worker to read the target clone's agent instructions first and pass that on, because its client loaded only the coordinator's. Bind `workspace_ref,supervisor_ref,worker_ref` to checked references and `guard` to `implement-issue`'s. Run once with `--dry-run` before charging, then without.
 
 ```sh
 # workspace-launch:begin
@@ -72,6 +72,7 @@ printf '%s\n' "$selection" "$ticket" | jq -se --arg me "$T3CODE_THREAD_ID" \
     and ((.nested==true)==($t.kind=="supervisor"))
     and ({provider,model,effort,billing})==($t.client | {provider,model,effort,billing})
     and ($t.clients | index($t.client)!=null)
+    and (.paid as $p | $p==null or any($t.clients[]; .paid==$p))
     and ($t.actions | index($t.turn)!=null)
     and ((($t.constraints // []) | index("describe-only"))==null or .readOnly==true)
     and ($t.turn=="upkeep" or $t.used.starts<$t.limits.starts)
@@ -101,4 +102,4 @@ Recover via `workspace report`. End the grant with `workspace finish` and settle
 
 Keep owner-only `tituskirch-skills/workspaces` under XDG state outside checkouts. Report damage or orphan owner, age and exact removal command. Only on operator direction use `workspace unlock` from the original root and run with `operator:true`, settlement checks and no unresolved launch. Never reclaim automatically. Confirm each new run separately.
 
-A run begun with the Herdr version is refused. Finish it with that skill set. To roll back, stop starts, drain work and restore compatible copies together. Single-repo supervision remains available.
+A run begun with an earlier version is refused. Finish it with that skill set. To roll back, stop starts, drain work and restore compatible copies together. Single-repo supervision remains available.

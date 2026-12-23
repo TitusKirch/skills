@@ -205,7 +205,7 @@ def preflight(d):
     if not stages and not upkeep and "maintenance" not in holds:
         return finish("skipped", "no participating source")
     report["participates"] = True
-    for key in ("client", "trust", "billing", "permissions", "dependencies", "restrictions"):
+    for key in ("client", "billing", "permissions", "dependencies", "restrictions"):
         if d.get("proof", {}).get(key) is True:
             evidence.append(key)
         else:

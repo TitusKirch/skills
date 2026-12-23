@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { world, observed, completion } from './fixtures/workspace.ts';
 
-test('a peer proceeds immediately and a changed trust check resumes only the parked task', () => {
+test('a peer proceeds immediately and a changed prerequisite resumes only the parked task', () => {
   using w = world(['parked', 'ready']);
   const { call, preview } = w,
     auth = w.confirm({ ...preview, rehearsal: w.rehearsal() });
@@ -11,21 +11,21 @@ test('a peer proceeds immediately and a changed trust check resumes only the par
   const refused = {
     ...d.pre,
     outcome: 'blocked',
-    reason: 'verify trust',
-    blockers: ['verify trust'],
+    reason: 'verify dependencies',
+    blockers: ['verify dependencies'],
     next: null,
     deadline
   };
   const parked = call('begin', { ...d, pre: refused });
   const clean = { workers: [], locks: [], charges: [], reconciled: true };
   assert.equal(call('status', auth).next, 'visit');
-  call('rehearse', { ...auth, ...clean, launcher: 't1', trust: true }, false);
+  call('rehearse', { ...auth, ...clean, launcher: 't1' }, false);
   const peer = call('begin', w.dispatch(auth, 1));
   const clear = {
     ...d,
     ...clean,
-    change: 'confirmed checkout trust',
-    pre: { ...d.pre, evidence: ['trust'] }
+    change: 'dependencies confirmed',
+    pre: { ...d.pre, evidence: ['dependencies'] }
   };
   call('recheck', clear, false);
   call('receipt', { ...auth, ...observed(peer) });
@@ -33,7 +33,6 @@ test('a peer proceeds immediately and a changed trust check resumes only the par
   call('begin', d, false);
   call('recheck', { ...clear, change: '' }, false);
   call('recheck', { ...clear, pre: refused }, false);
-  call('recheck', { ...clear, pre: d.pre }, false);
   call('recheck', { ...clear, workers: ['t4'] }, false);
   const limit = { ...auth, operator: true, repo: d.repo };
   call('narrow', {
@@ -63,8 +62,8 @@ test('partial recovery consumes its evidence and reports the remaining prerequis
   const refused = {
     ...d.pre,
     outcome: 'blocked',
-    reason: 'verify trust',
-    blockers: ['verify trust'],
+    reason: 'verify dependencies',
+    blockers: ['verify dependencies'],
     next: null,
     deadline
   };
@@ -74,10 +73,10 @@ test('partial recovery consumes its evidence and reports the remaining prerequis
     workers: [],
     locks: [],
     charges: [],
-    change: 'trust confirmed',
+    change: 'dependencies confirmed',
     pre: {
       ...refused,
-      evidence: ['trust'],
+      evidence: ['dependencies'],
       reason: 'verify billing',
       blockers: ['verify billing'],
       limits: { starts: 1, seconds: 600 }
@@ -94,7 +93,7 @@ test('partial recovery consumes its evidence and reports the remaining prerequis
   ]);
   const clear = {
     ...update,
-    pre: { ...d.pre, evidence: ['trust', 'billing'] }
+    pre: { ...d.pre, evidence: ['dependencies', 'billing'] }
   };
   call('recheck', clear, false);
   const unavailable = {
@@ -130,10 +129,10 @@ test('only a material change to parked prerequisites consumes a fresh reference'
     next: null,
     deadline
   });
-  const trust = 'verify trust',
+  const dependencies = 'verify dependencies',
     billing = 'verify billing',
     permissions = 'verify permissions';
-  const first = blocked([trust, billing], ['client', 'permissions']);
+  const first = blocked([dependencies, billing], ['client', 'permissions']);
   const parked = call('begin', { ...d, pre: first });
   const check = (change: string, pre: object, ok = true) =>
     call(
@@ -144,18 +143,21 @@ test('only a material change to parked prerequisites consumes a fresh reference'
 
   check(
     'reordered',
-    blocked([billing, trust], ['permissions', 'client']),
+    blocked([billing, dependencies], ['permissions', 'client']),
     false
   );
-  const added = blocked([trust, billing, permissions], ['client']);
+  const added = blocked([dependencies, billing, permissions], ['client']);
   added.limits = { starts: 1, seconds: 600 };
   assert.equal(check('permission lost', added).task, parked.task);
-  const partial = blocked([trust, permissions], ['client', 'billing']);
+  const partial = blocked([dependencies, permissions], ['client', 'billing']);
   check('permission lost', partial, false);
   assert.equal(check('billing confirmed', partial).task, parked.task);
   check('same proofs', partial, false);
-  const remaining = blocked([permissions], ['client', 'billing', 'trust']);
-  check('trust confirmed', remaining);
+  const remaining = blocked(
+    [permissions],
+    ['client', 'billing', 'dependencies']
+  );
+  check('dependencies confirmed', remaining);
   assert.deepEqual(call('report', auth).repositories[0].pre.blockers, [
     permissions
   ]);
@@ -164,7 +166,7 @@ test('only a material change to parked prerequisites consumes a fresh reference'
   for (const prior of [
     'permission lost',
     'billing confirmed',
-    'trust confirmed'
+    'dependencies confirmed'
   ])
     check(prior, clear, false);
   const ticket = check('permission restored', clear);
@@ -186,8 +188,9 @@ test('changes to one destination, frozen state or binding hold only the affected
   w.source.tags[w.rows[2]!.localPath]!.frozen = true;
   assert.equal(at(2, {}).outcome, 'blocked');
   assert.equal(
-    at(3, { outcome: 'blocked', next: null, reason: 'verify trust' }).reason,
-    'verify trust'
+    at(3, { outcome: 'blocked', next: null, reason: 'verify dependencies' })
+      .reason,
+    'verify dependencies'
   );
   assert.equal(
     at(4, {

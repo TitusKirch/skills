@@ -48,11 +48,8 @@ describe('checks before a worker starts', () => {
       'model T3 does not offer': { model: 'gpt-7' },
       'no effort support': { effortSupported: false },
       'client not checked': { capability: false },
-      'unproven billing': { billingVerified: false },
-      'unapproved API use': { billing: 'api' },
-      'relative checkout': { checkout: '.', trust: ['.', h.launch] },
-      'untrusted launch directory': { trust: [h.clone] },
-      'untrusted checkout': { trust: [h.launch] },
+      'no sign-in evidence': { signIn: undefined },
+      'relative checkout': { checkout: '.' },
       'review by an involved worker': { ...review, independent: false },
       'review without a decided SHA': { ...review, reviewed: undefined },
       'no prompt': { prompt: undefined }
@@ -74,9 +71,10 @@ describe('checks before a worker starts', () => {
         TITUSKIRCH_SKILLS_PROFILE: 'legacy'
       })
     );
-    assert.deepEqual(
-      h.ok(h.call('main', ['preflight', '--dry-run'], h.selection())),
-      { restricted: false }
+    assert.equal(
+      h.ok(h.call('main', ['preflight', '--dry-run'], h.selection()))
+        .restricted,
+      false
     );
     assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
   });
@@ -120,29 +118,6 @@ describe('checks before a worker starts', () => {
     }
   });
 
-  it('binds paid consent to one provider instance', () => {
-    using h = harness();
-    const paidConsent = {
-      provider: 'codex',
-      instance: 'codex',
-      use: 'implement',
-      billing: 'api'
-    };
-    const paid = { billing: 'api', billingVerified: false, paidConsent };
-    h.held(
-      h.call('main', ['preflight'], h.selection({ ...paid, instance: 'work' })),
-      /billing/
-    );
-    h.held(
-      h.call(
-        'main',
-        ['preflight'],
-        h.selection({ ...paid, billing: 'unknown' })
-      )
-    );
-    h.preflight(paid);
-  });
-
   it('applies restrictions by provider across instances and holds on a model name T3 does not use', () => {
     using h = harness();
     const rule = (...args: string[]) =>
@@ -182,7 +157,14 @@ describe('checks before a worker starts', () => {
     const target = join(h.base, 'target');
     mkdirSync(target);
     h.seed(target);
-    const visit = { checkout: target, trust: [target, h.launch] };
+    const visit = {
+      checkout: target,
+      setup: {
+        run: authorization.run,
+        clone: join(target, '.git'),
+        message: 'message-9'
+      }
+    };
     h.held(h.call('main', ['preflight'], h.selection(visit)), /another clone/);
     const restrict = ['restrict', 'codex', '-', '-', '-', '-', '--operator'];
     h.ok(h.call('main', restrict));
@@ -222,7 +204,7 @@ describe('checks before a worker starts', () => {
       using h = harness(add('implement-issue'));
       const callers = [queue, h.reference];
       const current = readFileSync(queue, 'utf8');
-      writeFileSync(queue, current.replace('task-v3', 'task-v2'));
+      writeFileSync(queue, current.replace('task-v4', 'task-v3'));
       h.held(
         h.call('main', ['preflight'], h.selection({ callers })),
         /incompatible worker recipe/

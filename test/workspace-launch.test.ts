@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { server, worker } from './fixtures/t3.ts';
+import { approval, server, signIn, worker } from './fixtures/t3.ts';
 import { world } from './fixtures/workspace.ts';
 import { ROOT, copyStandalone } from './helpers.ts';
 
@@ -35,19 +35,39 @@ test('workspace preview can inspect active guard coverage without even initializ
   assert.equal(JSON.parse(status('status').stdout).rules[0].run, 'workspace');
 });
 
-for (const describe of [false, true])
+for (const variant of ['visit', 'paid', 'rehearsal'])
   test(
-    describe
-      ? 'a rehearsal gets one read-only start in the coordinator and may start no workers'
-      : 'a visit starts one supervisor in the target clone under the original grant and restrictions',
+    {
+      visit:
+        'a visit starts one supervisor in the target clone under the original grant and restrictions',
+      paid: 'an approved paid route reaches the guard exactly as the operator confirmed it',
+      rehearsal:
+        'a rehearsal gets one read-only start in the coordinator and may start no workers'
+    }[variant]!,
     () => {
+      const describe = variant === 'rehearsal';
+      const paid =
+        variant === 'paid' ? { ...approval, uses: ['supervisor'] } : null;
       using w = world();
+      if (paid) {
+        const bill = (change: object) =>
+          Object.assign(w.client, { billing: 'api' }, change);
+        for (const wrong of [
+          true,
+          { ...paid, provider: 'claude' },
+          { ...paid, billing: 'overage' }
+        ]) {
+          bill({ paid: wrong });
+          w.call('preview', w.preview, false);
+        }
+        bill({ paid });
+      }
       Object.assign(w.choices[0]!, { constraints: ['sensitive-private-note'] });
       if (describe)
         Object.assign(w.pre[0]!, {
           outcome: 'blocked',
           next: null,
-          reason: 'verify trust'
+          reason: 'verify client'
         });
       const auth = w.confirm(
         describe ? { ...w.preview, rehearsal: w.rehearsal() } : w.preview
@@ -56,7 +76,6 @@ for (const describe of [false, true])
       const e = describe
         ? w.call('rehearse', {
             ...auth,
-            trust: true,
             launcher: 'main',
             reconciled: true,
             workers: [],
@@ -97,7 +116,8 @@ for (const describe of [false, true])
         effort: w.client.effort,
         billing: w.client.billing,
         catalog: [w.client.model],
-        billingVerified: true,
+        signIn: paid ? { ...signIn, login: 'api_key' } : signIn,
+        paid,
         capability: true,
         effortSupported: true,
         task: auth.run,
@@ -110,7 +130,6 @@ for (const describe of [false, true])
         callers,
         checkout: e.path,
         launch: w.home,
-        trust: [e.path, w.home],
         skill: 'supervise-repo',
         prompt: 'Read the target instructions first. Then follow the entry.',
         authorization: {
@@ -142,18 +161,24 @@ for (const describe of [false, true])
         assert.notEqual(r.status, 0, JSON.stringify({ update, change }));
         assert.equal(r.stdout, '');
       };
-      // The target clone is trusted, the folder T3 starts the client in is not.
-      refused({ trust: [e.path] });
-      refused({ billingVerified: false });
-      refused({ callers: callers.slice(1) });
-      refused({ nested: describe });
-      refused({ checkout: w.home });
-      refused({ authorization: { ...selection.authorization, until: null } });
-      refused({}, { launcher: 'other' });
-      refused({}, { actions: ['review'] });
-      if (describe) refused({ readOnly: false });
-      else refused({}, { constraints: ['describe-only'] });
-      refused({}, { limits: { ...e.limits, starts: e.used.starts } });
+      if (paid) {
+        refused({ paid: null });
+        refused({ paid: { ...paid, limit: { starts: 99 } } });
+      } else {
+        refused({ signIn: { ...signIn, overrides: ['OPENAI_API_KEY'] } });
+        refused({ paid: approval });
+        refused({ callers: callers.slice(1) });
+        refused({ nested: describe });
+        refused({ checkout: w.home });
+        refused({
+          authorization: { ...selection.authorization, until: null }
+        });
+        refused({}, { launcher: 'other' });
+        refused({}, { actions: ['review'] });
+        if (describe) refused({ readOnly: false });
+        else refused({}, { constraints: ['describe-only'] });
+        refused({}, { limits: { ...e.limits, starts: e.used.starts } });
+      }
       const operator = (...args: string[]) =>
         spawnSync('python3', ['-I', guard, ...args], {
           cwd: e.path,
@@ -202,10 +227,14 @@ for (const describe of [false, true])
         }),
         receipt
       );
+      w.call('cancel', { ...auth, reason: 'revoked' });
+      const late = launch();
+      assert.match(late.stderr, /Ask once/);
+      assert.equal(late.stdout, '');
     }
   );
 
-test('a run begun with the Herdr version is refused with its remedy and left alone', () => {
+test('a run begun with the previous version is refused with its remedy and left alone', () => {
   using w = world();
   const auth = w.confirm();
   // Rewrite the stored run the way the previous version saved it.
@@ -214,8 +243,7 @@ import hashlib, json, sys
 path = sys.argv[1]
 data = json.load(open(path))
 data.pop("checksum")
-data.pop("t3")
-data.update(v=1, core="core1")
+data.update(v=2)
 text = json.dumps(data, sort_keys=True, separators=(",", ":"))
 data["checksum"] = hashlib.sha256(text.encode()).hexdigest()
 open(path, "w").write(json.dumps(data, sort_keys=True, separators=(",", ":")))

@@ -1,6 +1,6 @@
 # review-issue / review-issue-queue — Reference
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 
 Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same config, tracker recipes and [verified destination](#the-forge-and-its-host) as implementation. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
