@@ -1,5 +1,12 @@
 # Changelog
 
+# 0.46.1 (2026-12-23)
+
+## Bug Fixes
+
+- **write-docs:** never quote a secret in a report (#875, [77b57d6](https://github.com/tituskirch/skills/commit/77b57d6561d438b75f3612561ad1cb584020b4ac))
+- **deps:** update hono for the docs site (#874, [4780a9a](https://github.com/tituskirch/skills/commit/4780a9a417a0fc1e5917d104e65e869635d60dcb))
+
 # 0.46.0 (2026-12-23)
 
 ## ⚠ BREAKING CHANGES
