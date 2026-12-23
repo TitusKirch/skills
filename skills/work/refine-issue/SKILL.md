@@ -149,7 +149,9 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 
-**End every exit with the [unit result](REFERENCE.md#unit-result).** Print one versioned JSON object under `Unit result` after the report and any `Decision records`. Keep it off the tracker. Use `station: refine`. Outcomes report recommendations or stops: `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWorthWorking`, `skipped`, `preview` or `error`. Set `recorded` to `awaitingApproval` after confirming that state and `pendingWrite` to the verified proposal path and hash after saving it. Otherwise these fields are `null`. Use `null` for `branch`, `pr`, `head` and `round`, and put the reported decision records in `questions`.
+**Every report names** the outcome, the state recorded and read back, any pending write with its verified path and hash, any covering PR and the open questions.
+
+**Only if delegated, explicitly asked or unsure**, end with the [unit result](REFERENCE.md#unit-result), only in the output. Use `station: refine` and the outcome `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWorthWorking`, `skipped`, `preview` or `error`.
 
 <skills-plan>
 
