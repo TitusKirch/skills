@@ -504,13 +504,13 @@ detect() (
     *)
       url=$(project_git remote get-url --all -- "$remote_name" 2>/dev/null) || url=
       ref=refs/remotes/$remote_name
-      head=$(project_git symbolic-ref -q "$ref/HEAD" 2>/dev/null) || head=
-      case $url in ''|*"$new_line"*) head= ;; esac
-      case $head in "$ref"/*)
-        if project_git rev-parse --verify --quiet --end-of-options "$head^{commit}" >/dev/null; then
-          base=${head#"$ref"/}
-          case $base in -*|*[!A-Za-z0-9_./-]*) base= ;; esac
-        fi ;;
+      case $url in ''|*"$new_line"*) ;; *)
+        for base in dev "$(project_git symbolic-ref -q "$ref/HEAD" 2>/dev/null)" ''; do
+          base=${base#"$ref"/}
+          case $base in -*|*[!A-Za-z0-9_./-]*) ;; *)
+            project_git rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break ;;
+          esac
+        done ;;
       esac ;;
   esac
   {
@@ -564,7 +564,7 @@ detect() (
     | ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
          | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
     | {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
-       "pr.base":hint(($base|if .=="" then null else . end);"remote HEAD"),
+       "pr.base":hint(($base|select(.!=""))//null;"remote "+({dev:"dev"}[$base]//"HEAD")),
        language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
 )
 

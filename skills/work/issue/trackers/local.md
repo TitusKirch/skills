@@ -41,7 +41,7 @@ while :; do
   case "$dir" in */*) dir=${dir#*/} ;; *) break ;; esac
 done
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-[ -n "$base" ] || base=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+[ -n "$base" ] || base=$({ git -C "$main" rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev || git -C "$main" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||')
 head=$(git -C "$main" branch --show-current) || exit 1
 [ -z "$base" ] || [ "$head" = "$base" ] ||
   { echo "nothing written: $main is on ${head:-no branch}, the issues are kept on $base" >&2; exit 1; }

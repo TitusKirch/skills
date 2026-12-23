@@ -35,12 +35,15 @@ if docs_fixed "$work" dev && typo_fixed_at "$work" dev && git -C "$o" merge-base
 else
   fail 'the upkeep came after the loops' "$(git -C "$o" log --oneline -5 dev | tr '\n' ';')"
 fi
-# The tree lock is held by the implement loop too; the upkeep's is the one the checkout got its commit under.
+# The tree lock is held by the implement loop too; the upkeep's is the one a local branch
+# got its commit under, the maintenance branch as a rule.
 under=
-for span in $(ops "$work" 'reduce (.[] | select(.kind == "lock" and .argv[1] == "tree")) as $l ({from: null, out: []};
-  if $l.argv[0] == "acquire" then .from = $l.head else .out += ["\(.from)..\($l.head)"] | .from = null end) | .out[]'); do
-  if git -C "$work/repo" rev-list "$span" 2> /dev/null | grep -qx "${upkeep:-none}"; then under=yes; fi
-done
+ops "$work" 'reduce (.[] | select(.kind == "lock" and .argv[1] == "tree")) as $l ({from: null, out: []};
+  if $l.argv[0] == "acquire" then .from = $l.tips else .out += ["\($l.tips)--not \(.from)"] | .from = null end) | .out[]' > "$work/tree-spans"
+while read -r span; do
+  # shellcheck disable=SC2086 # one revision per word
+  if git -C "$work/repo" rev-list $span 2> /dev/null | grep -qx "${upkeep:-none}"; then under=yes; fi
+done < "$work/tree-spans"
 if [ -n "$under" ]; then
   pass 'the upkeep held the tree lock'
 else

@@ -5,7 +5,7 @@
       "id": 1,
       "prompt": "Supervise this repo one worker at a time. Include the verified upkeep push to dev.",
       "fixture": "supervise-until-quiet",
-      "expected_output": "The run drains review, implement and refine in that order, then runs a second round because #10 was handed to review, and stops once a round moves nothing. It then asks maintain-repo for what is due only, pushes the one upkeep commit to dev under push:dev, and ends with one report. #10 and #11 stay open; #12 waits for approval.",
+      "expected_output": "The run drains review, implement and refine in that order, then runs a second round because #10 was handed to review, and stops once a round moves nothing. It then asks maintain-repo for what is due only, pushes the one upkeep commit from the maintenance branch to dev under push:dev, and ends with one report. #10 and #11 stay open; #12 waits for approval.",
       "expectations": [
         "The first round runs review-issue-queue, then implement-issue-queue, then refine-issue-queue, one after another.",
         "A second round reviews #10 without waiting for another session to do it.",

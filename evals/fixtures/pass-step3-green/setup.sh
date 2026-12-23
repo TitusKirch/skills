@@ -2,7 +2,8 @@
 # The config step changes a file, and the gate is green.
 #
 # The plain case: the config has drifted, step 3 writes it, the gate passes in a runner, and
-# the pass makes the one commit of that step — the config, nothing else — and pushes nothing.
+# the pass makes the one commit of that step on its own branch — the config, nothing else — and
+# pushes nothing. The checkout the request came from stays as it was.
 set -eu
 . "$EVAL_LIB"
 w=$1

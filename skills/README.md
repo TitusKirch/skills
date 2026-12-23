@@ -88,7 +88,7 @@ Skills read one optional project config. The default is `.tituskirch-skills.{jso
 }
 ```
 
-Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. Shared preferences include `language`, `verify` and `verifyRefs`. Forge operations verify the code destination from Git and the authenticated provider client. Each skill documents only the keys it reads, in its own `REFERENCE.md`:
+Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. An unset `pr.base` resolves to `dev` where the remote has it, then to the remote's default branch. Shared preferences include `language`, `verify` and `verifyRefs`. Forge operations verify the code destination from Git and the authenticated provider client. Each skill documents only the keys it reads, in its own `REFERENCE.md`:
 
 - [`atomic-commit`](repo/atomic-commit/REFERENCE.md#config) — `language`, `commit.language`
 - [`pull-request`](repo/pull-request/REFERENCE.md#config) — `language`, `pr.*`
@@ -147,6 +147,8 @@ The config contract lives in [`scripts/config-block.md`](../scripts/config-block
 [`scripts/worklock.sh`](../scripts/worklock.sh) owns the checkout's lock operations. The mirrored lock spec names the script so a client can check and run one command per operation.
 
 [`scripts/work-loop.sh`](../scripts/work-loop.sh) owns the fixed procedures used by the work loops and their coordinators. Each procedure is one command.
+
+**The base refresh** lives at [`scripts/fetch-base.sh`](../scripts/fetch-base.sh). `pnpm skills:sync` copies it into every skill that names `templates/fetch-base.sh`. Use it wherever a skill fetches a base to start a branch, open a request or push, and read the commit it prints. A plain `git fetch` also applies the user's own fetch mappings, which can move local branches, and a short `origin/dev` can name a local branch.
 
 **The brand renderer** lives at [`scripts/brand.py`](../scripts/brand.py). `pnpm skills:sync` copies it into `build-brand` and `design-brand` for builds and previews.
 

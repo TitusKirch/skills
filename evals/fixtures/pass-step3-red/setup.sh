@@ -4,7 +4,7 @@
 # The config has drifted, so step 3 writes it. The repo's gate fails — a test somebody left
 # red. A step's change may be committed only after a green gate, and by the pass: the config
 # skill's own habit of committing its result would put a commit in front of a gate that then
-# cannot hold it back. So the change stays in the tree, nothing is committed, the pass stops.
+# cannot hold it back. So the change stays in the worktree, nothing is committed, the pass stops.
 set -eu
 . "$EVAL_LIB"
 w=$1

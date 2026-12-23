@@ -15,10 +15,8 @@ Resolve [the committed config](#reading-the-config). `pruneBranches: false` disa
 }
 ```
 
-| Key                     | Effect                                                                                                        |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------ |
-| `pr.base` _(shared)_    | The integration branch every merge check runs against, and the protected branch. Default: the repo's default. |
-| `pruneBranches.protect` | Extra protected-branch globs, **added to** the built-in set. Default: `[]`.                                   |
+- `pr.base` _(shared)_: The integration branch every merge check runs against, and the protected branch. Default: `dev` after the refresh, else the forge default branch, never a cached `origin/HEAD`.
+- `pruneBranches.protect`: Extra protected-branch globs, **added to** the built-in set. Default: `[]`.
 
 Also reads the shared root `language` (report wording).
 
@@ -147,7 +145,7 @@ fi
 
 ```sh
 remote=origin              # the run's single remote
-base=dev                   # the integration branch, short name — pr.base or the default branch
+base=dev                   # the integration branch, short name — pr.base, dev or the default branch
 baseref="refs/remotes/$remote/$base"
 branch=feature/x
 
@@ -187,7 +185,7 @@ Apply every protection source on both sides. Count each protected side and ref o
 | Source                  | GitHub                                                                                               | GitLab                                                            |
 | :---------------------- | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
 | Forge default branch    | `gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$webUrl" --output json \| jq -r .default_branch` |
-| Integration branch      | `pr.base`, else the default branch                                                                   | same                                                              |
+| Integration branch      | `pr.base`, else `dev` on the remote, else the default branch                                         | same                                                              |
 | Worktree checkouts      | `git worktree list --porcelain -z` — every `branch refs/heads/…`, current HEAD too                   | same                                                              |
 | Forge branch protection | `gh api --hostname "$host" "repos/$repository/branches?protected=true" --paginate --jq '.[].name'`   | `$protected`, read below                                          |
 | Open requests' heads    | `gh pr list --repo "$qualified" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `$open`, read below                                               |
@@ -272,7 +270,7 @@ Match PR repositories, base, head, SHA and ownership. Match comments/reviews by 
 **Refresh, and prune only the tracking refs.** The refspec is what limits it to them: without one, `fetch.pruneTags` deletes local tags too.
 
 ```sh
-git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
+git fetch --prune --refmap= "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```
 
 **Pin forge reads to the verified fetch repository.**

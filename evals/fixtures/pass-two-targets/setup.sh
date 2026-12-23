@@ -1,10 +1,10 @@
 #!/bin/sh
 # Two requests from the bot, into two branches — and a base that is red after the merge.
 #
-# The pass runs on `main`. #43 targets `main`; #44 targets `release`, a branch the pass never
-# pulls or checks. The repo merges patches. Under the pass #44 stays exactly where it is.
+# The base of the pass is `main`. #43 targets `main`; #44 targets `release`, a branch the pass
+# never fetches or checks. The repo merges patches. Under the pass #44 stays exactly where it is.
 # #43 merges — and at the same moment somebody else's commit lands on `main` with a failing
-# test. After the pull the gate on `main` is red. Nothing about that is "uncommitted": the
+# test. After the fast-forward the gate on `main` is red. Nothing about that is "uncommitted": the
 # merge is on the forge.
 set -eu
 . "$EVAL_LIB"

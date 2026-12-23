@@ -831,6 +831,11 @@ function syncContracts(
     { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
     { mention: BRAND_PATH, name: 'brand.py', source: p.brand },
     {
+      mention: 'templates/fetch-base.sh',
+      name: 'fetch-base.sh',
+      source: join(p.root, 'scripts', 'fetch-base.sh')
+    },
+    {
       mention: 'templates/worker-guard.py',
       name: 'worker-guard.py',
       source: join(p.root, 'scripts', 'worker-guard.py')

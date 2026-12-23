@@ -4,6 +4,7 @@ core	work-loop	4	shared	tituskirch-core
 core	worklock	4	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+file	templates/fetch-base.sh
 file	templates/resolve-config.sh
 file	templates/visit.py
 file	templates/work-loop.sh

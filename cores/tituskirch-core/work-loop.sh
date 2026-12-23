@@ -363,6 +363,12 @@ verify_origin() {
   forge_resolve "$@" --expect "$target_proof" --implicit-write >/dev/null
 }
 
+# The base without pr.base: a published branch named exactly dev, else the remote's default.
+detected_base() {
+  { git -C "$1" rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev ||
+    git -C "$1" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||'
+}
+
 origin_heads() {
   verify_origin &&
     GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null &&
@@ -3741,14 +3747,9 @@ route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[
 effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
 pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
 same_target() {
-  # Only the effective view includes the verified remote HEAD default.
-  base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) || base=
-  case $base in
-    refs/remotes/origin/*)
-      git rev-parse --verify --quiet --end-of-options "$base^{commit}" >/dev/null || return 1
-      base=${base#refs/remotes/origin/} ;;
-    *) base= ;;
-  esac
+  # Only the effective view includes the detected base.
+  base=$(detected_base .)
+  [ -z "$base" ] || git rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null || return 1
   printf '%s\n%s\n' "$held" "$resolved" | jq -es --arg base "$base" '
     def destination: (.work.tracker? // .issue.tracker?) as $tracker
       | [$tracker] + (if $tracker == "linear" then [
@@ -4070,9 +4071,8 @@ grant)
   pushed "$head" || refuse "$head is on no branch of origin"
   revs=$head
   if [ "$tracker" = local ]; then
-    base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || base=
-    [ -n "$base" ] || base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
-    [ -n "$base" ] || refuse "pr.base does not resolve"
+    # A detected base selects a store and grants nothing.
+    base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || refuse "pr.base is not set"
     tip=$(git -C "$gov" rev-parse -q --verify "refs/remotes/origin/$base^{commit}") ||
       refuse "origin/$base is not there to read"
     revs="$revs $tip"
@@ -4123,9 +4123,8 @@ grant)
     printf '%s' "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
       refuse "the config at $rev names another destination"
     if [ "$tracker" = local ]; then
-      rev_base=$(printf '%s' "$evidence" | jq -r '.config.pr.base? // empty') || unread "pr.base at $rev"
-      [ -n "$rev_base" ] || rev_base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-      [ "$base" = "$rev_base" ] || refuse "pr.base at $rev names another store branch"
+      printf '%s' "$evidence" | jq -e --arg base "$base" '.committed.pr.base? == $base' >/dev/null ||
+        refuse "pr.base at $rev is not $base"
     fi
   done
   [ -z "$native" ] || verify_origin ||
@@ -4199,7 +4198,7 @@ store-branch)
     select((.work.tracker? // .issue.tracker?) == "local") | .work.branch? // empty') || exit 1
   case $shared in branch:*) shared=${shared#branch:} ;; *) exit 0 ;; esac
   base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
-  [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
+  [ -n "$base" ] || base=$(detected_base .)
   [ -n "$base" ] && [ "$base" != "$shared" ] || exit 0
   echo "work-loop: the tracker is local and its issue files are kept on pr.base, but work.branch is branch:$shared and pr.base is $base: set work.branch to branch:$base or worktree, or pr.base to $shared" >&2
   exit 1

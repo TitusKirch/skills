@@ -188,9 +188,9 @@ printf '%s\n' "$said"
 
 ### The upkeep holds the tree lock
 
-Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in its checkout.
+Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in your own checkout.
 
-- **`0`** → pass the lock's run id. `heartbeat tree "$run" upkeep` before every step. Stop on `12`.
+- **`0`** → `heartbeat tree "$run" upkeep` before every step. Stop on `12`. Keep the run id: the pass works in its own worktree, where a step takes its own `tree` lock.
 - **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
 - **Release after the pass**, before any push.
 
@@ -222,14 +222,14 @@ fi
 
 ## Pushing the upkeep commits
 
-Require explicit push approval and pushed `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended.
+Require explicit push approval and pushed `pr.base`, `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, even attended. A detected base grants no push.
 
-Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
+Take the maintenance branch and its worktree path from the pass's report. The push sends that branch to the base and leaves the local base alone. Push through this pass’s latest exact-tree green commit even if a later step failed. Report and retain partial or foreign commits.
 
 ```sh
 # upkeep-push:begin
-# deadline in epoch seconds, run from tree lock, branch=work.branch,
-# base=pr.base, made=verified upkeep commits, one per line.
+# deadline in epoch seconds, run from tree lock, branch=work.branch, base=pr.base,
+# upkeep=maintain/<n> as reported, made=its verified commits, one per line.
 lock() { sh "$skill/templates/worklock.sh" "$@"; }
 stay() {
   lock release "push:$base" "$run" >/dev/null 2>&1    # a place an earlier call kept
@@ -237,15 +237,23 @@ stay() {
   exit 1
 }
 [ "$branch" = "branch:$base" ] || stay "work.branch is '$branch', not branch:$base"
-git fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" || stay "origin/$base could not be fetched"
+tip=$(sh "$skill/templates/fetch-base.sh" origin "$base") || stay "origin/$base could not be fetched"
+tip=${tip%% *}
+sh "$skill/templates/resolve-config.sh" --revision "$tip" --committed-only |
+  jq -e --arg base "$base" '.pr.base? == $base and .work.branch? == "branch:" + $base' >/dev/null ||
+  stay "origin/$base does not commit pr.base and work.branch for this push"
 own=$(for c in $made; do git rev-parse -q --verify "$c^{commit}"; done)
-ahead=$(git rev-list --topo-order "refs/remotes/origin/$base..refs/heads/$base") || stay "$base could not be read"
+ahead=$(git rev-list --topo-order "$tip..refs/heads/$upkeep") || stay "$upkeep could not be read"
 # The newest commit of the pass is the tree its gate passed; what came after it stays local.
 head=$(printf '%s\n' "$ahead" | grep -xF "$own" | head -n 1)
 [ -n "$head" ] || { lock release "push:$base" "$run" >/dev/null 2>&1; echo "nothing to push"; exit 0; }
-ahead=$(git rev-list "refs/remotes/origin/$base..$head") || stay "$head could not be read"
+ahead=$(git rev-list "$tip..$head") || stay "$head could not be read"
 foreign=$(printf '%s\n' "$ahead" | grep -vxF "$own")
 [ -z "$foreign" ] || stay "not commits of this pass:" $foreign
+# A push also writes the ref its fetch mapping names. Git tells which.
+also=$(git -c "branch.$upkeep.remote=origin" -c "branch.$upkeep.merge=refs/heads/$base" \
+  for-each-ref --format='%(upstream)' "refs/heads/$upkeep") || stay "the fetch mappings could not be read"
+case $also in ''|refs/remotes/*) ;; *) stay "the push would also write $also here, see remote.origin.fetch" ;; esac
 [ "$(date +%s)" -lt "$deadline" ] || stay "push deadline reached"
 got=0
 said=$(lock acquire "push:$base" "$run" upkeep) || got=$?
@@ -261,7 +269,7 @@ echo "pushed $head"
 ```
 
 - **Exit 10** → keep the place behind reviews. Recheck authority and retry on gate release or the next bounded wake. Report any gates overtaken at the four-hour stale window. At deadline release and report local commits.
-- **Exit 1** → keep commits local for the user and report them with reasons. Never rebase, merge or force. Any foreign commit in range blocks the push, including earlier upkeep or local tracker commits.
+- **Exit 1** → keep commits local for the user and report them with reasons. Never rebase, merge or force. Any foreign commit in range blocks the push.
 - On stop release the place with `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
 ## Protected delivery
@@ -366,11 +374,11 @@ printf '%s\n' "$proof" | jq -c '
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
+**1. Read approval** at the `pr.base` tip (`$governing`) that `sh "$skill/templates/fetch-base.sh" origin "$base"` prints. On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
 
 For Linear bind the fresh authorized verdict's full `head` and the verified repository's
 current default branch (`defaultBranch`) and full tip (`defaultTip`). Fetch that ref
-from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
+the same way from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
 merge commit of the same merged PR with that exact head and base, for a squash. Leave
 the issue accepted if the evidence is missing, stale or conflicting. Re-read before writing.
 
@@ -423,9 +431,9 @@ if close_approval; then echo true; else echo false; fi
 # close-approval:end
 ```
 
-**2. Verify landing.** Fetch and check the accepted full SHA `$head`.
+**2. Verify landing.** Fetch the base again and check the accepted full SHA `$head`.
 
-- `git merge-base --is-ancestor "$head" "origin/$base"` exits 0, or
+- `git merge-base --is-ancestor "$head" <the printed commit>` exits 0, or
 - the issue's bound pull request is **merged**, into `pr.base`, with `$head` as its head — a squash leaves no ancestor.
 
 Keep open for an open PR or missing or unreadable base.
