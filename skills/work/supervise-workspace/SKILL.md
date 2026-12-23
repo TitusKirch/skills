@@ -83,5 +83,5 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - No issue approval, default-branch merge or release. Stop at independent acceptance unless explicitly ordered for protected delivery to non-default `dev`. Keep all checks.
-- Never grant access, change trust, accept dialogs or confirm bindings. Strictest limits win. Expansion needs another run.
+- Never grant access, write client trust, accept dialogs or confirm bindings. Strictest limits win. Expansion needs another run.
 - Preserve ownership of claims, reservations, work and publications. Never auto-unlock or undo others' work.

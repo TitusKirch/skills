@@ -1291,8 +1291,7 @@ describe('a pass runs in a worktree of its own', () => {
         use: 'maintenance',
         skill: 'update-deps',
         issue: 'maintenance:update-deps',
-        phase: 'update-deps',
-        trust: [h.clone, h.launch, path]
+        phase: 'update-deps'
       })
     );
     const check = (vars: Record<string, string>) =>
@@ -1315,7 +1314,7 @@ describe('a pass runs in a worktree of its own', () => {
     h.git(h.clone, 'worktree', 'add', '-q', '-b', 'maintain/1', path);
     const ready = check({ path });
     assert.equal(ready.status, 0, ready.stderr);
-    assert.deepEqual(JSON.parse(ready.stdout), { restricted: false });
+    assert.equal(JSON.parse(ready.stdout).restricted, false);
   });
 
   it('goes on from the last fetched base when the remote cannot be reached', () => {

@@ -1,6 +1,6 @@
 # maintain-repo — reference
 
-<!-- worker-preflight: task-v3 -->
+<!-- worker-preflight: task-v4 -->
 
 Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step needs in order to run, the preflight recipes, the outcome vocabulary, the report's shape, and the contracts for the config and the gate.
 
@@ -252,7 +252,7 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before a worker starts
 
-For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
+For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and sign-in. Explain client, model and effort. Ask only as that recipe says. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
 
 Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After the confirmation and [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
 

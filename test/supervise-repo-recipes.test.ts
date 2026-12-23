@@ -1213,7 +1213,6 @@ describe('repository visits', () => {
   };
   const proof = {
     client: true,
-    trust: true,
     billing: true,
     permissions: true,
     dependencies: true,
@@ -1360,7 +1359,7 @@ describe('repository visits', () => {
       'refine'
     );
     assert.equal(
-      c.probe({ proof: { ...proof, trust: false } }).outcome,
+      c.probe({ proof: { ...proof, client: false } }).outcome,
       'blocked'
     );
     assert.equal(

@@ -47,7 +47,6 @@ it('resumes one confirmed pass across five repositories without replaying a char
       client: true,
       billing: true,
       permissions: true,
-      trust: true,
       dependencies: true,
       restrictions: true
     },
