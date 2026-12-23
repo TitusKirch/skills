@@ -22,6 +22,7 @@ export interface Thread {
   relationshipToParent: string | null;
   projectId: string;
   activeRunId: string | null;
+  latestRunId?: string | null;
   providerInstanceId: string;
   model: string;
   runtimeMode: string;
@@ -62,6 +63,7 @@ exit 9
   const threads = new Map<string, Thread>();
   let next = 0;
   function put(thread: Thread, options?: object[]) {
+    if (thread.activeRunId) thread.latestRunId = thread.activeRunId;
     threads.set(thread.threadId, thread);
     writeFileSync(
       file(thread.threadId),

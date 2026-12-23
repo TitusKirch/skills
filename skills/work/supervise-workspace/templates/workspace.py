@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -430,6 +431,21 @@ def begin(r, q):
     return ticket
 
 
+def assigned(e, receipt):
+    """The guard's own record decides which start this receipt belongs to."""
+    need(re.fullmatch("[0-9a-f]{24}", receipt["assignment"]))
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    path = base / "tituskirch-worker-guard" / (receipt["assignment"] + ".json")
+    s = path.lstat()
+    need(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid() and s.st_mode & 0o777 == 0o600)
+    a = json.loads(path.read_text())
+    need(a["id"] == receipt["assignment"] and a["receipt"] == {k: receipt[k] for k in ("task", "run", "thread")} and
+         [a[k] for k in ("task", "run", "issue", "attempt", "use", "cwd", "parent")] ==
+         [e[k] for k in ("workspace", "task", "task", "supervisor", "kind", "path", "launcher")],
+         "the receipt belongs to another start")
+    return a
+
+
 def worker(r, q, first):
     """Match the T3 thread and task with the guard's receipt."""
     t, e, got = q["thread"], r["intent"], q["receipt"] if first else r["receipt"]
@@ -439,12 +455,18 @@ def worker(r, q, first):
          t["projectId"] == r["t3"]["project"])
     if first:
         need(r.get("receipt", receipt) == receipt)
+        assigned(e, receipt)
         r["receipt"] = receipt
         return receipt
     s = q["status"]
     need(q["supervisor"] == e["supervisor"] and t["activeRunId"] is None and
          s["taskId"] == receipt["task"] and s["childThreadId"] == receipt["thread"] and
          s["workState"] == "result_available" and s["hasPendingChildRuns"] is False)
+    a, p = assigned(e, receipt), q["result"]
+    # A missing result may settle any end. A reported one needs a completed, accepted run.
+    need(p is None or (a["accepted"] and not a["revoked"] and p.pop("assignment") == receipt["assignment"] and
+                       s["status"] == s["latestTerminalStatus"] == "completed"),
+         "the result contradicts its run or assignment. Settle it with result null")
 
 
 def settled(q):

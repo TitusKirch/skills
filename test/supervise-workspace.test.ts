@@ -48,6 +48,35 @@ test('a survivor and unresolved child retain their turn until a checked settleme
   assert.equal(call('begin', w.dispatch(auth, 1)).repo, 'github:team/two');
 });
 
+test('a visit settles only on its own assignment and a run that really completed', () => {
+  using w = world(['one', 'two']);
+  const auth = w.confirm(),
+    call = w.call;
+  const mine: Visit = call('begin', w.dispatch(auth));
+  const { receipt, thread } = observed(mine);
+  const first = {
+    ...auth,
+    receipt,
+    thread: { ...thread, activeRunId: receipt.run }
+  };
+  // Another visit's launch from the same coordinator, and a run nobody recorded.
+  const other = observed({ ...mine, supervisor: 'someone-else' });
+  call('receipt', { ...auth, ...other }, false);
+  call('receipt', { ...first, receipt: { ...receipt, run: 'run:x' } }, false);
+  call('receipt', first);
+  const end = { ...auth, ...completion(mine) };
+  const { assignment, ...anonymous } = end.result;
+  const foreign = { ...end.result, assignment: other.receipt.assignment };
+  call('settle', { ...end, result: foreign }, false);
+  call('settle', { ...end, result: anonymous }, false);
+  // A stopped task keeps its state even when a later run on the thread completes.
+  const stopped = { ...end, status: { ...end.status, status: 'interrupted' } };
+  call('settle', stopped, false);
+  assert.equal(call('status', auth).receipt.assignment, assignment);
+  assert.equal(call('settle', { ...stopped, result: null }).outcome, 'unknown');
+  call('settle', end, false);
+});
+
 test('one pass for each repository precedes a second admission from a long queue', () => {
   using w = world(['long', 'short', 'last']);
   const auth = w.confirm(),

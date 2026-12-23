@@ -202,6 +202,7 @@ it('resumes one confirmed pass across five repositories without replaying a char
     const result = local.visit('result', {
       entry,
       result: completion(entry, {
+        assignment: receipt.assignment,
         outcome,
         reason: blocked ? 'scope unclear' : outcome,
         decisions: blocked ? ['Clarify the scope of #51'] : [],

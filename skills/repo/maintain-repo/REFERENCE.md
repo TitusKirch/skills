@@ -213,6 +213,7 @@ Attended, the human answers the step plan in the worker's thread. Unattended, a 
 
 ```json
 {
+  "assignment": "<assignment ID>",
   "step": "update-deps",
   "outcome": "done",
   "failed": null,
@@ -232,6 +233,7 @@ Use `failed: null` or supply the command, exit status and last safe output lines
 
 ```json
 {
+  "assignment": "<assignment ID>",
   "step": "merge-deps",
   "outcome": "failed",
   "failed": {
@@ -245,7 +247,7 @@ Use `failed: null` or supply the command, exit status and last safe output lines
 }
 ```
 
-**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's terminal for the operator.
+**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's thread for the operator.
 
 ### Escalation
 

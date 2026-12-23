@@ -96,7 +96,10 @@ test('five missing trust proofs leave one synthetic turn before the next operato
     ...clean,
     ...ended,
     supervisor,
-    result: { evidence: 'private synthetic trace' }
+    result: {
+      assignment: receipt.assignment,
+      evidence: 'private synthetic trace'
+    }
   });
   assert.equal(call('status', auth).next, null);
   // Trust stays first in both real replies. Only the billing gap clears.

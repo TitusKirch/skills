@@ -1116,39 +1116,7 @@ exec /bin/rm "$@"
     });
   });
 
-  it('on a shared branch the dead worker’s own record goes, and its peers’ stay', () => {
-    repo((dir) => {
-      lock(dir, ['acquire', 'push:dev', 'worker-1', '42']);
-      assert.equal(
-        lock(dir, ['acquire', 'gate:dev', 'review-a', '7']).status,
-        10
-      );
-
-      const reaped = lock(dir, ['reap', 'push:dev', 'worker-1']);
-      assert.deepEqual([reaped.status, reaped.verdict], [0, 'reaped']);
-      assert.match(reaped.out, /\nrun=worker-1\nissue=42\n/);
-      assert.equal(
-        lock(dir, ['acquire', 'gate:dev', 'review-a', '7']).verdict,
-        'acquired'
-      );
-    });
-    repo((dir) => {
-      lock(dir, ['acquire', 'gate:dev', 'worker-1', '7']);
-      lock(dir, ['acquire', 'gate:dev', 'review-b', '8']);
-      assert.equal(
-        lock(dir, ['reap', 'gate:dev', 'worker-1']).verdict,
-        'reaped'
-      );
-      assert.equal(lock(dir, ['reap', 'gate:dev', 'worker-1']).verdict, 'free');
-
-      const push = lock(dir, ['acquire', 'push:dev', 'impl', '42']);
-      assert.deepEqual([push.status, push.verdict], [10, 'held']);
-      assert.match(push.out, /\nrun=review-b\n/);
-      assert.doesNotMatch(push.out, /\nrun=worker-1\n/);
-    });
-  });
-
-  it('a drain, tree or store lock is never reaped: those keep the window', () => {
+  it('a drain, tree, store, gate or push record is never reaped: those keep the window', () => {
     repo((dir) => {
       for (const name of [
         'implement',
@@ -1156,7 +1124,9 @@ exec /bin/rm "$@"
         'refine',
         'tree',
         'store',
-        'supervisor'
+        'supervisor',
+        'gate:dev',
+        'push:next'
       ]) {
         lock(dir, ['acquire', name, 'worker-1']);
         const tried = lock(dir, ['reap', name, 'worker-1']);

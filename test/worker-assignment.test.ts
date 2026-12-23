@@ -10,6 +10,7 @@ import {
   mkdtempDisposableSync,
   readFileSync,
   realpathSync,
+  renameSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -306,6 +307,33 @@ describe('the receipt and acceptance', () => {
     assert.equal(h.ok(retry()).tool, 'delegate_task');
   });
 
+  it('keeps the item held when the receipt arrives after the worker gave up or was revoked', () => {
+    using h = harness();
+    for (const late of ['revoked', 'gave up']) {
+      const item = {
+        issue: `github:org/project#${late === 'revoked' ? 7 : 8}`,
+        attempt: late.replace(' ', '-')
+      };
+      const plan = h.preflight(item);
+      const reply = h.t3.start(plan, 'main');
+      if (late === 'revoked')
+        h.ok(h.call('main', ['revoke-assignment', plan.assignment]));
+      else h.held(h.accept(plan.assignment, reply.childThreadId), /no launch/);
+      const retry = h.selection({ ...item, attempt: item.attempt + '-2' });
+      const held = () => {
+        // The coordinator charges between these two calls.
+        for (const args of [['preflight', '--dry-run'], ['preflight']])
+          h.held(h.call('main', args, retry), /unresolved/);
+      };
+      held();
+      h.ok(h.call('main', ['receipt', plan.assignment], reply));
+      held();
+      h.ok(h.call('main', ['settle', plan.assignment]));
+      h.ok(h.call('main', ['preflight', '--dry-run'], retry));
+      h.ok(h.call('main', ['preflight'], retry));
+    }
+  });
+
   it('waits for a late receipt and only takes one from the coordinator', async () => {
     using h = harness();
     const plan = h.preflight();
@@ -423,14 +451,75 @@ describe('the receipt and acceptance', () => {
         threadId: 'thread:other'
       })
     );
+    // The first phase's reply proves nothing about this one.
+    h.held(
+      h.call('main', ['receipt', plan.assignment], {
+        ...first.reply,
+        threadId: first.child
+      }),
+      /another assignment/
+    );
     h.ok(h.call('main', ['receipt', plan.assignment], reply));
+    h.held(h.call('main', ['preflight'], h.selection(next)), /successor/);
     h.ok(h.accept(plan.assignment, first.child));
     h.t3.send(plan);
     h.held(h.accept(plan.assignment, first.child));
+    h.ok(h.call('main', ['settle', plan.assignment]));
+    h.held(h.call('main', ['preflight'], h.selection(next)), /successor/);
+    h.preflight({ ...next, follows: plan.assignment, phase: 'check' });
+  });
+
+  it('allows a new follow-up once the lost one is proven never to have started', () => {
+    using h = harness();
+    const first = h.begin({ phase: 'refine', use: 'refine' });
+    h.ok(h.accept(first.id, first.child));
+    h.ok(h.call('main', ['settle', first.id]));
+    const next = { phase: 'cross', use: 'refine', follows: first.id };
+    const lost = h.preflight(next);
+    h.held(h.call('main', ['preflight'], h.selection(next)));
+    h.ok(h.call('main', ['revoke-assignment', lost.assignment]));
+    h.ok(h.call('main', ['settle', lost.assignment]));
+    h.preflight(next);
   });
 });
 
 describe('directories and private work', () => {
+  it('stops a worker whose checkout was replaced at the same path', () => {
+    using h = harness();
+    const w = h.begin();
+    h.ok(h.accept(w.id, w.child));
+    const enter = () => h.call(w.child, ['enter', w.id]);
+    h.git(h.clone, 'commit', '-q', '--allow-empty', '-m', 'work');
+    assert.equal(enter().status, 0);
+    renameSync(h.clone, h.clone + '-moved');
+    mkdirSync(h.clone);
+    h.seed(h.clone);
+    h.held(enter(), /checkout moved/);
+    // The original directory is still the assigned one once it is back.
+    renameSync(h.clone, h.clone + '-foreign');
+    renameSync(h.clone + '-moved', h.clone);
+    assert.equal(enter().status, 0);
+  });
+
+  it('names no private path when a checkout is not trusted', () => {
+    using h = harness();
+    for (const storedOutput of [false, true]) {
+      const r = h.call(
+        'main',
+        ['preflight'],
+        h.selection({
+          issue: 'local:7',
+          private: true,
+          storedOutput,
+          prompt: undefined,
+          trust: [h.launch]
+        })
+      );
+      h.held(r, storedOutput ? /does not trust/ : /store private/);
+      assert.ok(!(r.stdout + r.stderr).includes(h.clone));
+    }
+  });
+
   it('accepts a design folder without Git only inside the owned scratch root', () => {
     using h = harness();
     const scratch = join(h.base, 'scratch');
@@ -469,6 +558,27 @@ describe('directories and private work', () => {
     h.git(h.clone, 'commit', '-q', '--allow-empty', '-m', 'verdict');
     h.held(tree(), /HEAD/);
     h.ok(tree(h.git(h.clone, 'rev-parse', 'HEAD')));
+    // A tracker commit covers its own paths and nothing beside them.
+    writeFileSync(join(h.clone, 'other.txt'), 'draft\n');
+    const second = h.begin({
+      ...review,
+      issue: 'github:org/project#827',
+      attempt: 'second'
+    });
+    const later = (...args: string[]) =>
+      h.call('main', ['tree', second.id, ...args]);
+    writeFileSync(join(h.clone, 'issue.md'), 'verdict\n');
+    h.git(h.clone, 'add', 'issue.md');
+    h.git(h.clone, 'commit', '-q', '-m', 'tracker');
+    const landed = h.git(h.clone, 'rev-parse', 'HEAD');
+    h.ok(later(landed));
+    writeFileSync(join(h.clone, 'other.txt'), 'edited by the reviewer\n');
+    h.held(later(landed), /other\.txt/);
+    writeFileSync(join(h.clone, 'other.txt'), 'draft\n');
+    writeFileSync(join(h.clone, 'issue.md'), 'edited after the commit\n');
+    h.held(later(landed), /issue\.md/);
+    writeFileSync(join(h.clone, 'issue.md'), 'verdict\n');
+    h.ok(later(landed));
     const shared = h.begin({
       ...review,
       issue: 'github:org/project#826',

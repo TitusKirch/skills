@@ -122,7 +122,7 @@ def apply(common, folder, cmd, args):
             require(catalog is None or r["model"] in catalog,
                     "a restriction names a model this provider does not list. The operator must record "
                     "it again with its provider and T3 model ID, then revoke " + r["id"])
-        return {"restricted": False} if plan is None or dry else assign(plan)
+        return {"restricted": False} if plan is None else assign(plan, dry)
     require(args and args.pop() == "--operator")
     if cmd == "restrict":
         expiry = args.pop()
@@ -220,11 +220,34 @@ def project_check(cwd, project, mode):
 
 
 def tree(cwd):
-    digest = hashlib.sha256()
-    for args in (["ls-files", "--stage", "-z"], ["diff", "--binary", "--no-ext-diff"]):
-        digest.update(subprocess.check_output(["git", "-C", cwd, *args]))
-    return {"head": git(cwd, "rev-parse", "HEAD"), "digest": digest.hexdigest(),
-            "status": git(cwd, "status", "--porcelain", "-z", "--untracked-files=all").split("\0")}
+    """HEAD plus state and content of every path that differs from it."""
+    dirty = {}
+    for row in git(cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0"):
+        if row:
+            path = os.path.join(cwd, row[3:])
+            digest = hashlib.sha256(subprocess.check_output(
+                ["git", "-C", cwd, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", row[3:]]))
+            if os.path.islink(path):
+                digest.update(os.fsencode(os.readlink(path)))
+            elif os.path.isfile(path):
+                digest.update(b"%o" % os.lstat(path).st_mode)
+                with open(path, "rb") as src:
+                    for block in iter(lambda: src.read(1 << 20), b""):
+                        digest.update(block)
+            dirty[row[3:]] = row[:2] + digest.hexdigest()
+    return {"head": git(cwd, "rev-parse", "HEAD"), "dirty": dirty}
+
+
+def place(cwd, common):
+    """Physical identity. A path alone also fits a replacement."""
+    return [[s.st_dev, s.st_ino] for s in map(os.stat, filter(None, (cwd, common)))]
+
+
+def settled_place(a):
+    cwd, common = a["cwd"], None if a["scratch"] else a["common"]
+    require(os.path.realpath(cwd) == cwd and os.path.isdir(cwd) and
+            place(cwd, common) == a["place"] and (not common or common_dir(cwd) == common), "the checkout moved")
+    contained(cwd, a["scratch"])
 
 
 def preflight(common):
@@ -255,10 +278,13 @@ def preflight(common):
     if use == "review":
         require(p["fresh"] is True and p["readOnly"] is True and p["independent"] is True)
         require(p["reviewed"] is None or re.fullmatch("[0-9a-f]{40,64}", p["reviewed"]))
+    private = p.get("private", False)
+    require(type(private) is bool and (not private or (p["storedOutput"] is True and "prompt" not in p)),
+            "T3 Code would store private task text or output")
     cwd, launch = p["checkout"], p["launch"]
     for path in (cwd, launch):
         require(os.path.isabs(path) and os.path.realpath(path) == path and os.path.isdir(path))
-        require(covers(p["trust"], path), "the client does not trust " + path)
+        require(covers(p["trust"], path), "the client does not trust the checkout or launch directory")
     scratch = p.get("scratch")
     if scratch is None:
         require(common_dir(cwd) == common, "the checkout belongs to another clone")
@@ -271,18 +297,16 @@ def preflight(common):
         require("TITUSKIRCH_SKILLS_UNATTENDED" in os.environ, "attendance is unset")
         own = live(os.getenv("TITUSKIRCH_ASSIGNMENT", ""))
         require(own["nested"], "this worker may not start others")
-    private, project = p.get("private", False), p.get("project")
-    require(type(private) is bool and (not project or private or p.get("projectMode") == "ordinary"))
+    project = p.get("project")
+    require(not project or private or p.get("projectMode") == "ordinary")
     project_check(cwd, project, p.get("projectMode", "external"))
-    require(not private or (p["storedOutput"] is True and "prompt" not in p),
-            "T3 Code would store private task text or output")
     require(re.fullmatch("[a-z][a-z0-9-]*", p["skill"]) and (private or token(p["prompt"].replace("\n", " "))))
     return dict(
         {k: p.get(k) for k in ("skill", "prompt", "input", "reviewed", "phase", "ref", "follows")},
         provider=provider, driver=p["driver"], instance=instance, model=model, effort=effort,
         issue=issue, run=run, task=task, attempt=attempt, use=use, until=a["until"],
         catalog=p["catalog"], parent=me["threadId"], mode=me["runtimeMode"], launch=launch,
-        common=common, cwd=cwd, scratch=scratch, private=private, project=project,
+        common=common, cwd=cwd, scratch=scratch, place=place(cwd, None if scratch else common), private=private, project=project,
         projectMode=p.get("projectMode", "external"), unattended=signal, nested=p.get("nested") is True,
         # Someone else may hold a shared tree and change it during the review.
         tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
@@ -314,25 +338,33 @@ def recall(folder, key):
         sys.exit("Hold: unknown assignment.")
 
 
+def records(folder):
+    return [load(folder, n) for n in os.listdir(folder) if re.fullmatch("[0-9a-f]{24}[.]json", n)]
+
+
 def outstanding(common):
-    folder = vault()
-    found = [load(folder, n) for n in os.listdir(folder) if re.fullmatch("[0-9a-f]{24}[.]json", n)]
+    found = records(vault())
     return [{k: a[k] for k in ("id", "issue", "use", "run", "attempt", "created", "receipt", "accepted",
                                "revoked", "gaveUp")}
             for a in found if a["common"] == common and not a["settled"]]
 
 
-def assign(plan):
+def assign(plan, dry):
     folder = vault()
     fcntl.flock(folder, fcntl.LOCK_EX)
-    require(not any(a["issue"] == plan["issue"] and a["receipt"] is None for a in outstanding(plan["common"])),
-            "an earlier launch for this item is unresolved")
+    # A receipt that came after the worker gave up or was revoked settles nothing.
+    require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
+                    for a in outstanding(plan["common"])), "an earlier launch for this item is unresolved")
     key, before = secrets.token_hex(12), None
     if plan["follows"]:
         before = recall(folder, plan["follows"])
+        require(not any(a["follows"] == plan["follows"] and (a["accepted"] or not a["settled"])
+                        for a in records(folder)), "the earlier phase already has a successor")
         same = ("common", "issue", "instance", "model", "effort", "mode", "parent", "cwd")
         require(before["accepted"] and before["settled"] and not before["revoked"] and
                 all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
+    if dry:
+        return {"restricted": False}
     a = dict(plan, id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
              settled=None, gaveUp=None, result=None, thread=before and before["receipt"]["thread"])
     save(folder, a, key + ".json")
@@ -347,8 +379,9 @@ def assign(plan):
         "Use absolute paths for file edits." % (call, key),
         "Read the agent instructions of the checkout it enters. They win for work there.",
         "End your turn only with the final result or while your own T3 children still run. "
-        "Put `\"assignment\": \"%s\"` into the result object." % key,
+        "Put `\"assignment\": \"%s\"` into the result object and write nothing after it." % key,
         "You may start your own workers with delegate_task." if a["nested"] else "Start no workers.",
+        "Take your issue lock with this worker run id.",
         "Worker run id: " + a["attempt"],
         "Use the `%s` skill." % a["skill"] + (
             " Read your input with `%s input %s`. Store the full result with `%s result %s` on stdin and "
@@ -369,6 +402,7 @@ def assign(plan):
 
 def live(key):
     a = recall(vault(), key)
+    settled_place(a)
     require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
     require(a["accepted"] and a["receipt"]["thread"] == os.getenv("T3CODE_THREAD_ID"),
             "this thread did not accept the assignment")
@@ -387,10 +421,8 @@ def verify_child(a):
             t["model"] == chosen["model"] == a["model"] and
             options.get(DRIVERS[a["driver"]][1]) == a["effort"] and t["runtimeMode"] == a["mode"],
             "provider, model, effort or permission mode differs")
-    require(os.path.realpath(a["cwd"]) == a["cwd"] and os.path.isdir(a["cwd"]), "the checkout moved")
-    contained(a["cwd"], a["scratch"])
-    require(a["scratch"] or (common_dir(a["cwd"]) == a["common"] and
-                             git(a["cwd"], "rev-parse", "HEAD") == a["head"]), "the checkout changed")
+    settled_place(a)
+    require(a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
     project_check(a["cwd"], a["project"], a["projectMode"])
 
 
@@ -423,17 +455,19 @@ def update(key, change):
     folder = vault()
     fcntl.flock(folder, fcntl.LOCK_EX)
     a = recall(folder, key)
-    change(a)
+    change(a, folder)
     save(folder, a, key + ".json")
 
 
-def receipt(a):
+def receipt(a, folder):
     r = json.load(sys.stdin, object_pairs_hook=distinct)
     got = {"task": r["taskId"], "run": r["childRunId"] if "childRunId" in r else r["runId"],
            "thread": r["childThreadId"] if "childThreadId" in r else r["threadId"]}
     require(all(map(token, got.values())) and a["receipt"] in (None, got))
     require(a["thread"] in (None, got["thread"]) and got["thread"] != a["parent"])
     require(a["parent"] == os.getenv("T3CODE_THREAD_ID"), "only the coordinator records a receipt")
+    require(not any(got[k] == b["receipt"][k] for b in records(folder) if b["id"] != a["id"] and b["receipt"]
+                    for k in ("task", "run")), "this receipt belongs to another assignment")
     a["receipt"] = got
 
 
@@ -451,13 +485,14 @@ def unchanged(a, head=None):
     if a["tree"] is None:
         return {"tree": "not recorded"}
     now, then = tree(a["cwd"]), a["tree"]
-    if now == dict(then, head=head or then["head"], **({"digest": now["digest"]} if head else {})):
+    landed = set() if now["head"] == then["head"] else set(filter(None, git(
+        a["cwd"], "diff", "--name-only", "--no-renames", "-z", then["head"], now["head"]).split("\0")))
+    paths = {k for k in set(now["dirty"]) | set(then["dirty"]) if now["dirty"].get(k) != then["dirty"].get(k)}
+    # The expected commit may carry paths away from this list, but leaves none of them dirty.
+    if now["head"] == (head or then["head"]) and not {k for k in paths if k in now["dirty"] or k not in landed}:
         return {"tree": "unchanged"}
-    paths = sorted({s for s in set(now["status"]) ^ set(then["status"]) if s})
-    if now["head"] != then["head"]:
-        paths += git(a["cwd"], "diff", "--name-only", then["head"], now["head"]).splitlines()
     sys.exit("Hold: the reviewed tree changed. HEAD %s to %s. %s" % (
-        then["head"], now["head"], json.dumps(paths or git(a["cwd"], "diff", "--name-only").splitlines())))
+        then["head"], now["head"], json.dumps(sorted(paths | landed))))
 
 
 def assignment(cmd, args):
@@ -474,12 +509,12 @@ def assignment(cmd, args):
     if cmd == "result":
         live(key)
         value = json.load(sys.stdin, object_pairs_hook=distinct)
-        update(key, lambda a: a.update(result=value))
+        update(key, lambda a, _: a.update(result=value))
     elif cmd == "receipt":
         update(key, receipt)
     else:
         field = {"revoke-assignment": "revoked", "settle": "settled"}[cmd]
-        update(key, lambda a: a.update({field: a[field] or int(time.time())}))
+        update(key, lambda a, _: a.update({field: a[field] or int(time.time())}))
     return {cmd: key}
 
 

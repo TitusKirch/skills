@@ -80,6 +80,7 @@ test('the named small client can only check after confirmation, and an uncertain
   call('receipt', { ...auth, ...observed(e) });
   const { repo, workspace, supervisor, task } = e;
   const seen = {
+    assignment: observed(e).receipt.assignment,
     repo,
     workspace,
     supervisor,
@@ -128,6 +129,7 @@ test('missing permission parks a Linear read without trying another client', () 
   m.call('receipt', { ...auth, ...observed(e) });
   const { repo, workspace, supervisor, task } = e;
   const seen = {
+    assignment: observed(e).receipt.assignment,
     repo,
     workspace,
     supervisor,
@@ -152,6 +154,7 @@ test('denied access cannot authorize issue work but permits independently due ma
     ...auth,
     ...completion(e),
     result: {
+      assignment: observed(e).receipt.assignment,
       repo,
       workspace,
       supervisor,

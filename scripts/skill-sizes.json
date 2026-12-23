@@ -36,7 +36,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 13632,
-      "markdown": 41116
+      "markdown": 41184
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -120,7 +120,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17730,
-      "markdown": 204838
+      "markdown": 204976
     },
     "work/implement-issue-queue": {
       "skillMd": 15872,
@@ -160,7 +160,7 @@
     },
     "work/supervise-workspace": {
       "skillMd": 1982,
-      "markdown": 13742
+      "markdown": 13838
     },
     "work/tldr": {
       "skillMd": 6603,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempDisposableSync,
@@ -108,6 +109,12 @@ export function world(names = ['work']) {
   }));
   const preview = { source, choices, until, t3 };
   function call(cmd: string, input: unknown, expected = true, dir = cwd) {
+    const vault = join(home, 'state/tituskirch-worker-guard');
+    mkdirSync(vault, { recursive: true, mode: 0o700 });
+    for (const [id, record] of assignments)
+      writeFileSync(join(vault, id + '.json'), JSON.stringify(record), {
+        mode: 0o600
+      });
     const r = spawnSync('python3', ['-I', program, cmd], {
       env,
       cwd: dir,
@@ -183,14 +190,30 @@ export type Visit = {
   kind: string;
   used: typeof used;
 };
+// Every start the guard would have stored. `call` puts them where the coordinator looks.
+export const assignments = new Map<string, Record<string, unknown>>();
 // What the guard's receipt, t3 thread show and task_status say about a finished visit.
 export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
   const receipt = {
-    assignment: 'c'.repeat(24),
+    assignment: createHash('sha256').update(thread).digest('hex').slice(0, 24),
     task: 'node:' + thread,
     run: `run:${thread}:ordinal:1`,
     thread
   };
+  const { assignment: id, ...started } = receipt;
+  assignments.set(id, {
+    id,
+    receipt: started,
+    task: e.workspace,
+    run: e.task,
+    issue: e.task,
+    attempt: e.supervisor,
+    use: e.kind,
+    cwd: e.path,
+    parent: e.launcher,
+    accepted: 1,
+    revoked: null
+  });
   return {
     receipt,
     thread: {
@@ -203,15 +226,18 @@ export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
     status: {
       taskId: receipt.task,
       childThreadId: thread,
+      status: 'completed',
       workState: 'result_available',
+      latestTerminalStatus: 'completed',
       hasPendingChildRuns: false
     }
   };
 }
 export function completion(e: Visit, over: object = {}) {
-  const { thread, status } = observed(e);
+  const { thread, status, receipt } = observed(e);
   const { repo, workspace, supervisor, task } = e;
   const result = {
+    assignment: receipt.assignment,
     repo,
     workspace,
     supervisor,

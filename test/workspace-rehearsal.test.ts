@@ -76,7 +76,8 @@ test('one preview binds the independent description and groups all five trust ga
     thread: received.thread,
     status: received.status
   };
-  const result = { evidence: 'private description' };
+  const { assignment } = received.receipt;
+  const result = { assignment, evidence: 'private description' };
   call('settle', { ...done, result: { ...result, merged: ['1'] } }, false);
   call('settle', { ...done, result, charges: ['outstanding'] }, false);
   call('settle', { ...done, result });
@@ -126,7 +127,10 @@ test('a late launch hold parks the ticket only after a proven non-start', () => 
     supervisor: rehearsal.supervisor,
     thread: received.thread,
     status: received.status,
-    result: { evidence: 'simulation' }
+    result: {
+      assignment: received.receipt.assignment,
+      evidence: 'simulation'
+    }
   });
   call('rehearse', start, false);
   const report = call('report', auth);

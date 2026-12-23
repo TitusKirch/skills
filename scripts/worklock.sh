@@ -91,7 +91,7 @@ run=${3-}
 case $verb in
 acquire | heartbeat | release) [ -n "$name" ] && [ -n "$run" ] || usage ;;
 reap)
-  case $name in implement:* | review:* | refine:* | gate:* | push:*) ;; *) usage ;; esac
+  case $name in implement:* | review:* | refine:*) ;; *) usage ;; esac
   [ -n "$run" ] || usage
   ;;
 judge) [ -n "$name" ] || usage ;;

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync
@@ -15,6 +17,7 @@ import { ROOT } from './helpers.ts';
 const script = join(ROOT, 'scripts/work-loop.sh');
 const issue = 'github:test/repo#1';
 const run = '1797662521-1234-aabbccdd';
+const other = '1797662521-1234-aabbccee';
 
 function inClone(body: (dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'work-loop-usage-'));
@@ -115,13 +118,29 @@ test('one worker start keeps the cumulative Codex counters once, even on failure
     for (const path of [sessions, archive])
       mkdirSync(path, { recursive: true });
     renameSync(log, join(archive, 'rollout.jsonl'));
-    for (const other of ['approval.jsonl', 'unrelated.jsonl'])
-      renameSync(join(dir, other), join(sessions, other));
+    for (const name of ['approval.jsonl', 'unrelated.jsonl'])
+      renameSync(join(dir, name), join(sessions, name));
+    // Two sessions claiming the same worker are ambiguous even with equal totals.
+    const copy = join(sessions, 'second.jsonl');
+    copyFileSync(join(archive, 'rollout.jsonl'), copy);
+    command(dir, ['usage-start', other, 'implement', issue]);
+    writeFileSync(
+      copy,
+      readFileSync(copy, 'utf8')
+        .replaceAll(run, other)
+        .replace('private-session-id', 'second-session-id')
+    );
+    copyFileSync(copy, join(archive, 'third.jsonl'));
+    command(dir, ['usage-end', other, 'complete', '-', 'codex', sessions]);
     command(dir, ['usage-end', run, 'complete', '-', 'codex', sessions]);
     const text = command(dir, ['usage-records']);
     const result = JSON.parse(text);
-    assert.equal(result.records.length, 1);
-    assert.deepEqual(result.records[0].usage, [
+    const records = new Map(
+      result.records.map((r: { id: string; usage: object }) => [r.id, r.usage])
+    );
+    assert.deepEqual([...records.keys()].length, 2);
+    assert.ok(!records.get(other)?.toString());
+    assert.deepEqual(records.get(run), [
       {
         model: 'gpt-test',
         uncached: 50,

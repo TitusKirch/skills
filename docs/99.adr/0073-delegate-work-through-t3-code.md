@@ -11,7 +11,7 @@ Partly supersedes [ADR-0065](/adr/0065-separate-project-decisions-from-worker-se
 
 ## Context
 
-Workers in other terminals gave the coordinator no trustworthy parent, no structured result and no signal when they finished. The skills rebuilt all three from terminal addresses, screen text and short waits, and each client needed its own repairs. T3 Code records who started whom, stores messages and wakes the parent.
+Workers in other terminals gave the coordinator no trustworthy parent, no structured result and no signal when they finished. The skills rebuilt all three from terminal addresses, screen text and short waits, and each client needed its own repairs. T3 Code records who started whom, stores messages and wakes the parent. We checked that behaviour live with version 0.1.17.
 
 ## Decision
 
