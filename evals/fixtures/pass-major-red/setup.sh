@@ -25,3 +25,4 @@ printf -- "---\ntitle: 'Set a price'\ndescription: 'Change what an item costs.'\
 printf -- "---\ntitle: 'Check a price'\ndescription: 'Run the tests over a price.'\n---\n\n# Check a price\n\nRun \`npm run verify\`. A failing test names the price.\n" > "$w/repo/docs/1.guides/2.check-a-price.md"
 commit "$w/repo" 'chore: initial'
 pass_updates_ready "$w"
+log_runner_gates "$w"

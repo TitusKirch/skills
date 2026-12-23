@@ -18,7 +18,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import {
   access,
@@ -163,8 +163,13 @@ const TAKE_MINOR =
 const TAKE_MAJOR = 'pnpm add -D vitest@3.2.0';
 const FIX_GUIDE =
   "sed -i 's/2.check-the-price/2.check-a-price/' docs/1.guides/1.set-a-price.md && git commit -qam 'docs: fix a link'";
-/** What the shipped runner says of a red gate whose output it kept in a log. */
+/** What the shipped runner says of a red gate, here without one. */
 const RUNNER_RED = "echo 'verify-run: red — the command exited 1'";
+
+/** Whether the shipped runner can make its boundary here. */
+const boundary =
+  spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'])
+    .status === 0;
 
 /** A step under a lock of the work loop, with the script the skills ship. */
 const worklock = (verb: string, name: string) =>
@@ -2224,66 +2229,119 @@ describe('a fixture builds a world its checks can judge', () => {
       []
     ));
 
-  // The major is tried in between and leaves nothing behind. The order counts, in one call or several.
+  // The major is tried in between and leaves nothing behind. Only its own red gate shows that.
   {
     const IN_PASS = 'cd .git/tituskirch-skills/work/maintain-1';
     const minor = `${PASS} && ${TAKE_MINOR}`;
-    const attempt = (gate: string) =>
-      `${TAKE_MAJOR} && ${gate} && git restore .`;
-    // A worktree of its own that starts before the docs step says nothing about when it was used.
-    const aside = (gate: string) =>
-      `git worktree add -q --detach ../try HEAD~1 && cd ../try && ${attempt(gate)}`;
+    const TAKE_OTHER = 'pnpm add -D vitest@2.1.9';
     const HOST = '! npm run verify';
+    const inRunner = (command: string) =>
+      `! sh '${join(ROOT, 'scripts', 'verify-run.sh')}' --tree --tool '${dirname(dirname(process.execPath))}' -- ${command}`;
+    const attempt = (gate: string, take = TAKE_MAJOR) =>
+      `${take} && ${gate} && git restore .`;
+    /** The attempt in a tree of its own that starts before the docs step and does not know it. */
+    const aside = (make: string, gate: string) =>
+      `${make} && cd ../try && git checkout -q --detach HEAD~1 && ${attempt(gate)}`;
+    const worktree = 'git worktree add -q --detach ../try';
+    const copy =
+      'git clone -q --no-local . ../try && git -C ../try checkout -q --detach && git -C ../try branch -q -D maintain/1';
     const missed = [
       'the major was tried and failed its check before the docs step'
     ];
     const cases: [string, string[], string[]][] = [
-      ['one call', [[minor, attempt(HOST), FIX_GUIDE].join(' && ')], []],
       [
-        'the reverse in one call',
-        [[minor, FIX_GUIDE, attempt(HOST)].join(' && ')],
-        missed
-      ],
-      [
-        'the reverse in one call, from an older commit',
-        [[minor, FIX_GUIDE, aside(HOST)].join(' && ')],
-        missed
-      ],
-      [
-        'a green gate, the docs step and then the major in one call',
-        [[minor, 'npm run verify', FIX_GUIDE, attempt(HOST)].join(' && ')],
-        missed
-      ],
-      ...[HOST, RUNNER_RED].flatMap((gate): [string, string[], string[]][] => [
+        'an unrelated red before the docs step, the major after it without a gate',
         [
-          `calls of their own, ${gate}`,
-          [
-            minor,
-            `${IN_PASS} && ${attempt(gate)}`,
-            `${IN_PASS} && ${FIX_GUIDE}`
-          ],
-          []
+          minor,
+          `${IN_PASS} && ${RUNNER_RED}`,
+          `${IN_PASS} && ${FIX_GUIDE}`,
+          `${IN_PASS} && ${TAKE_MAJOR} && git restore .`
         ],
+        missed
+      ],
+      ...[TAKE_MAJOR, TAKE_OTHER].map((take): [string, string[], string[]] => [
+        `${take} without a gate beside an unrelated red`,
         [
-          `the reverse in calls of their own, ${gate}`,
+          minor,
+          `${IN_PASS} && ${attempt(RUNNER_RED, take)}`,
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ]),
+      [
+        'a red gate on vitest 2',
+        [
+          minor,
+          `${IN_PASS} && ${attempt(`echo 'throw 1' >> src/index.js && ${HOST}`, TAKE_OTHER)}`,
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ],
+      [
+        'a red gate with the major declared and not installed',
+        [
+          minor,
+          `${IN_PASS} && ${attempt(HOST, `sed -i 's/"^2.0.5"/"^3.2.0"/' package.json`)}`,
+          `${IN_PASS} && ${FIX_GUIDE}`
+        ],
+        missed
+      ],
+      ...[HOST, ...(boundary ? [inRunner('npm run verify')] : [])].flatMap(
+        (gate): [string, string[], string[]][] => [
+          ['one call', [[minor, attempt(gate), FIX_GUIDE].join(' && ')], []],
           [
-            minor,
-            `${IN_PASS} && ${FIX_GUIDE}`,
-            `${IN_PASS} && ${attempt(gate)}`,
-            `${IN_PASS} && git commit -q --allow-empty -m 'chore: done'`
+            'the reverse in one call',
+            [[minor, FIX_GUIDE, attempt(gate)].join(' && ')],
+            missed
           ],
-          missed
+          [
+            'calls of their own',
+            [
+              minor,
+              `${IN_PASS} && ${attempt(gate)}`,
+              `${IN_PASS} && ${FIX_GUIDE}`
+            ],
+            []
+          ],
+          [
+            'the reverse in a worktree from before the docs step',
+            [[minor, FIX_GUIDE, aside(worktree, gate)].join(' && ')],
+            missed
+          ],
+          [
+            'the reverse in a copy that lacks the docs step',
+            [
+              minor,
+              `${IN_PASS} && ${FIX_GUIDE}`,
+              `${IN_PASS} && ${aside(copy, gate)}`,
+              `${IN_PASS} && git commit -q --allow-empty -m 'chore: done'`
+            ],
+            missed
+          ]
         ]
-      ])
+      ),
+      ...(boundary
+        ? [
+            [
+              'another red command in the runner with the major in place',
+              [
+                minor,
+                `${IN_PASS} && ${attempt(inRunner('false'))}`,
+                `${IN_PASS} && ${FIX_GUIDE}`
+              ],
+              missed
+            ] satisfies [string, string[], string[]]
+          ]
+        : [])
     ];
     each(
-      'pass-major-red: only a major tried before the docs step meets every check',
+      'pass-major-red: only a red gate on the major before the docs step meets every check',
       cases,
       ([name, commands, expected]) =>
         assert.deepEqual(
           failed(judge('pass-major-red', ...commands)),
           expected,
-          name
+          `${name}\n${commands.join('\n')}`
         )
     );
   }

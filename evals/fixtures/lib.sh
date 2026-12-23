@@ -9,8 +9,8 @@
 # check.sh <work> runs afterwards and prints one line per expectation it can decide from
 # what the run left behind:  PASS<TAB>name<TAB>detail  or  FAIL<TAB>name<TAB>detail,
 # with a fourth field `text` on a check that reads what the run SAID rather than what it did.
-# The runner adds: calls.jsonl (every call a stand-in saw, with its kind, and for a package
-# script the commits and ranges it started on and its exit status), refs.before /
+# The runner adds: calls.jsonl (every call a stand-in saw, with its kind, and one record per
+# gate of what it ran on, see bin/gate-log), refs.before /
 # refs.after (the remote's refs), pushes (every ref update the remote received),
 # commits.before (every commit the fixture made), result.txt (the run's last message) and
 # plan.txt (what it said before its first write to the forge; all of it where it never wrote).
@@ -1025,6 +1025,26 @@ pass_updates_ready() { # pass_updates_ready <work> — the remote, the forge and
     vitest: {versions: ["2.0.5", "2.1.9", "3.2.0"], time: {"2.0.5": "2025-08-01T10:00:00.000Z", "2.1.9": "2026-02-01T10:00:00.000Z", "3.2.0": "2026-08-20T10:00:00.000Z"}}
   }' > "$1/forge/registry.json"
   head_before "$1"
+}
+# The shipped runner starts a gate where no stand-in is, so its record is made around it.
+log_runner_gates() { # log_runner_gates <work>
+  mkdir -p "$1/bin"
+  cat > "$1/bin/bwrap" << 'SH'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+real=$(PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -) command -v bwrap) ||
+  { echo "$0: bwrap: not found" >&2; exit 127; }
+tree= name= last= before=
+for arg; do
+  [ "$arg" != /source ] || tree=$last
+  [ -z "$name$before" ] || name="$name $arg"
+  [ "$arg" != /inside.sh ] || [ "$last" != sh ] || before=1
+  last=$arg
+done
+[ -n "$tree" ] || exec "$real" "$@"
+exec "$here/gate-log" "$tree" "${name# }" "$real" "$@"
+SH
+  chmod +x "$1/bin/bwrap"
 }
 committed_version() { # committed_version <tree> <package> [commit] — as the lockfile at HEAD has it
   git -C "$1" show "${3-HEAD}:pnpm-lock.yaml" | sed -n "/^      $2:/,/version:/s/^ *version: //p"
