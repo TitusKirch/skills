@@ -35,8 +35,8 @@
       "markdown": 3507
     },
     "repo/maintain-repo": {
-      "skillMd": 14371,
-      "markdown": 40738
+      "skillMd": 14606,
+      "markdown": 42180
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -64,7 +64,7 @@
     },
     "repo/prune-branches": {
       "skillMd": 7998,
-      "markdown": 52965
+      "markdown": 53019
     },
     "repo/prune-comments": {
       "skillMd": 12380,
@@ -76,7 +76,7 @@
     },
     "repo/release": {
       "skillMd": 9428,
-      "markdown": 76296
+      "markdown": 76325
     },
     "repo/review-external-pr": {
       "skillMd": 5115,
@@ -132,7 +132,7 @@
     },
     "work/refine-issue": {
       "skillMd": 17661,
-      "markdown": 99962
+      "markdown": 100015
     },
     "work/refine-issue-queue": {
       "skillMd": 18933,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 7541,
-      "markdown": 41524
+      "markdown": 41842
     },
     "work/supervise-workspace": {
       "skillMd": 1982,
@@ -200,7 +200,7 @@
     },
     "docs/write-contributing": {
       "skillMd": 14002,
-      "markdown": 31949
+      "markdown": 28642
     },
     "docs/write-docs": {
       "skillMd": 7348,
