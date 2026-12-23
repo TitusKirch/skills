@@ -664,6 +664,11 @@ test('an answer needs tracker evidence for exactly the names it changes', () => 
     [
       { work: { labels: { ready: 'go' } }, ...ci(labels({ approved: 'go' })) },
       { 'root take': standard, 'profile take': {} }
+    ],
+    // Both layers change to the same name, which is one change and no conflict.
+    [
+      { ...labels({ approved: 'go' }), ...ci(labels({ approved: 'go' })) },
+      { 'root take': standard }
     ]
   ];
   for (const [index, verdict] of judge(
