@@ -919,7 +919,7 @@ For [private delivery](trackers/local.md#publication-proof) use linkage exclusiv
 
 - Its head and base are in this repository.
 - Its head starts with `ai/<ref>-`, including the delimiter.
-- Its base is `pr.base` or its immediate predecessor, verified under [Native stack layers](#native-stack-layers).
+- Its base is `pr.base`, [confirmed on the remote](#branch-strategy) if only detected, or its immediate predecessor, verified under [Native stack layers](#native-stack-layers).
 - Exactly one candidate qualifies. Zero means no artifact. Multiple candidates stop the issue and go in the report.
 
 ```bash
