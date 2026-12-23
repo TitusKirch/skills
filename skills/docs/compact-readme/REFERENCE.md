@@ -106,7 +106,7 @@ After any confirmation or wait and before each README edit that relies on infere
 
 ## Config
 
-- Use ordinary compaction if publication is disabled or the URL is unknown. Offer moves to `docs/` only if resolved `docs` is enabled (including when absent).
+- Use ordinary compaction if publication is disabled or the URL is unknown. Move detail to `docs/` only on request and never with `docs: false`.
 
 <skills-config>
 
@@ -153,4 +153,4 @@ Verify outward grants per action, target and scope. Private preferences grant no
 - ❌ Editing a default/flag value while "cleaning up" a table.
 - ❌ Reformatting the README with oxfmt when the repo excludes it — it reflows the centered hero and `<details>` into broken markup.
 - ❌ Moving detail into `docs/` without being asked.
-- ❌ Over-compacting an already-lean README just to hit the line target.
+- ❌ Rewriting parts that already match the target structure just to cut more lines.

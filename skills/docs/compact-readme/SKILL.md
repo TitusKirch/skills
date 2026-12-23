@@ -22,7 +22,7 @@ With a [published docs URL](REFERENCE.md#published-documentation-url), keep the 
 
 Omit separate Quick start and Features sections, option tables, configuration reference, guides and FAQ, including collapsed copies. Replace covered detail with published links. Keep facts without published coverage in their shortest usable form, including facts found only in an unpublished draft. Name those facts in the planned cuts and final report. Write only the README. See [hosted link rules](REFERENCE.md#hosted-docs-links) for publication evidence.
 
-Diagnose and confirm in both modes. Use ordinary transforms and the destination question only without hosted docs.
+Diagnose and confirm in both modes. Use ordinary transforms only without hosted docs.
 
 ## Step 1 — Diagnose (measure before you cut)
 
@@ -35,21 +35,23 @@ Diagnose and confirm in both modes. Use ordinary transforms and the destination 
    - **a block that mirrors a file the repo ships** — every config option out of a schema, every script out of `package.json`, every env var out of `.env.example`. This one is not merely long: it is duplicated state, so it is already wrong somewhere or will be at the next commit.
 4. **Check the house style** is intact (centered hero, section emojis, Versioning/License closers) — preserve whatever is already correct.
 
-Present the diagnosis (line count, biggest sections, redundancies found) and the planned cuts **before** editing — see [Interaction](#interaction).
+Present the plan **before** editing — see [Interaction](#interaction).
 
 ## Step 2 — Transform without hosted docs
 
-Aim to halve visible lines while preserving every fact:
+Every README gets the same [target structure](#step-3--target-structure-without-hosted-docs). Apply each transform only where its cause exists and leave parts that already match unchanged. Move detail to `docs/` only on request and where the [resolved config](REFERENCE.md#config) allows it.
 
-1. **Feature list → ~8–10 real highlights + a `<details>` superset.** Trim the visible list to genuine highlights. Move implementation detail (regexes, internal parser rules, full theme/color-key lists, every single keybinding) out of the highlights. Put the **complete, categorized** list into `<details><summary>Full feature list</summary>…</details>` as a superset — nothing is lost.
-2. **Configuration/options → teaser + minimal example + `<details>`.** Keep a short teaser sentence and one minimal config example visible; collapse all option tables and theme/color keys into `<details><summary>All configuration options</summary>…</details>`. Keep everything in **one file** — do not spin out to `docs/` unless the user explicitly asks.
-3. **Merge Install + Quick start** into one "Install & run" section. State the runtime requirement **exactly once**, as a `> [!IMPORTANT]` callout in that block, including the concrete gotcha (e.g. "`npx` won't work").
+1. **Feature list longer than ~10 items or full of implementation detail → ~8–10 real highlights + a `<details>` superset.** Trim the visible list to genuine highlights. Move implementation detail (regexes, internal parser rules, full theme/color-key lists, every single keybinding) out of the highlights. Put the **complete, categorized** list into `<details><summary>Full feature list</summary>…</details>` as a superset — nothing is lost.
+2. **Long configuration/options → teaser + minimal example + `<details>`.** Keep a short teaser sentence and one minimal config example visible; collapse all option tables and theme/color keys into `<details><summary>All configuration options</summary>…</details>`.
+3. **Merge Install + Quick start** into one "Install & run" section. State any runtime requirement **exactly once**, as a `> [!IMPORTANT]` callout in that block, including the concrete gotcha (e.g. "`npx` won't work").
 4. **Dedupe repeated claims** — pick the single best spot for each restated tagline / requirement / core claim and remove the echoes.
 5. **A block mirroring a file → the values that matter + a link.** Where a table was transcribed from a schema, `package.json` or `.env.example`, `<details>` is the wrong tool: collapsing a copy keeps its drift and merely hides it. Keep the two or three values a newcomer actually sets, then point at the file that owns the rest. **Nothing is lost** — the content was never the README's to hold; it is going back to the one place that cannot go stale. Name the file in the plan so the move is visible.
 6. **Reduce bold density.** If every bullet is fully `**bold**`, nothing stands out. Bold only ~the first phrase of each bullet.
-7. **Tighten prose** — e.g. a Why/Problem section from 3 paragraphs to 2 — but keep the author's voice; do not flatten it into generic AI slop.
+7. **Tighten wordy prose** — e.g. a Why/Problem section from 3 paragraphs to 2 — but keep the author's voice; do not flatten it into generic AI slop.
 
 ## Step 3 — Target structure without hosted docs
+
+Omit sections and `<details>` blocks the README has no content for.
 
 ```text
 Hero (logo, tagline, badges, optional demo GIF)
@@ -93,18 +95,11 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Formatter check** — read whether the repo's formatter covers `README.md`, never assume it does not: oxfmt and Prettier both format Markdown unless a path is excluded (the formatter's own ignore file or config, or the staged-files task). **Covered** → run the formatter on `README.md` after editing and keep what it produces, so the commit hook and CI see no diff; a centered hero or a `<details>` block the formatter would break is a reason to restructure that markup, or to ask for an exclusion — not to skip the formatter. **Excluded** → leave it unformatted, as the repo decided.
 - **Report visible-line delta** after the rebuild: before vs after (outside `<details>`), plus a short "what moved where" list.
 
-## When not to / when to ease off
-
-- **If the README is already lean**, don't force structural surgery. Just smooth redundancy and bold density, and say so in the report.
-
 ## Interaction
 
-Before writing, show the **diagnosis + planned cuts**, then ask:
+Before writing, show the **diagnosis** (line count, biggest sections, redundancies) and **planned cuts**, then ask for one confirmation of that plan. Do not ask how strongly to shorten or where the feature list goes. Limit the plan to any sections the request names. If nothing needs changing, say so and stop without a question.
 
-1. **Aggressiveness** — light / medium / aggressive.
-2. **Full feature list without hosted docs** — collapse into `<details>` _(recommended default)_ or move to `docs/` where the [resolved config](REFERENCE.md#config) allows it.
-
-[Recheck URL inference](REFERENCE.md#published-documentation-url) before editing. Report the visible-line delta and what moved.
+[Recheck URL inference](REFERENCE.md#published-documentation-url) before editing.
 
 ## Reference
 
