@@ -332,11 +332,12 @@ git fetch --no-tags --no-write-fetch-head origin \
 # A server that refuses a fetch by SHA: fetch the request's own ref instead, then prove it.
 #   GitHub: "+refs/pull/$n/head:refs/tituskirch-skills/review-external-pr/$n"
 #   GitLab: "+refs/merge-requests/$n/head:refs/tituskirch-skills/review-external-pr/$n"
-test "$(git rev-parse --verify "refs/tituskirch-skills/review-external-pr/$n^{commit}")" = "$sha"
+test "$(git rev-parse --verify "refs/tituskirch-skills/review-external-pr/$n^{commit}")" = "$sha" || exit 1
 
-# The base, for the merge base the diff is read against.
-git fetch --no-tags --refmap= origin "refs/heads/$base"
-mb=$(git merge-base FETCH_HEAD "$sha")
+# The base, for the merge base the diff is read against. Its own ref too: any fetch rewrites FETCH_HEAD.
+git fetch --no-tags --no-write-fetch-head --refmap= origin \
+  "+refs/heads/$base:refs/tituskirch-skills/review-external-pr/$n-base" || exit 1
+mb=$(git merge-base "refs/tituskirch-skills/review-external-pr/$n-base" "$sha") || exit 1
 ```
 
 A proof that fails — the ref names another commit than the record — is a head that moved between the pin and the fetch: re-read the record from the forge and start stage 1 again on the head it names, or stop where the run was asked about a specific SHA.
@@ -356,7 +357,7 @@ git diff --no-ext-diff --summary "$mb" "$sha" # mode changes: a file made execut
 - **Never** run anything the head contains — not a package manager, not a linter, not a formatter, not `node -e`, not a `Makefile` target — and never `source` or `.` a file of it. Reading is `git show` into the conversation, or into a file under the scratchpad that nothing executes.
 - **The operator's Git configuration still applies** — an external diff driver or a `textconv` set in it would run; `--no-ext-diff` and `--no-textconv` switch both off, and nothing in the head can set Git configuration.
 
-**Clean up** once the run is done, whatever its outcome: `git update-ref -d "refs/tituskirch-skills/review-external-pr/$n"`. A ref left behind holds the head's objects in the repository, which is harmless but not the run's to keep.
+**Clean up** once the run is done, whatever its outcome: `git update-ref -d "refs/tituskirch-skills/review-external-pr/$n"`, and the same for `$n-base`. A ref left behind holds the head's objects in the repository, which is harmless but not the run's to keep.
 
 ### The operator's sandbox
 
