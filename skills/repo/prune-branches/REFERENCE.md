@@ -15,7 +15,7 @@ Resolve [the committed config](#reading-the-config). `pruneBranches: false` disa
 }
 ```
 
-- `pr.base` _(shared)_: The integration branch every merge check runs against, and the protected branch. Default: `dev`, else the repo's default.
+- `pr.base` _(shared)_: The integration branch every merge check runs against, and the protected branch. Default: `dev` after the refresh, else the forge default branch, never a cached `origin/HEAD`.
 - `pruneBranches.protect`: Extra protected-branch globs, **added to** the built-in set. Default: `[]`.
 
 Also reads the shared root `language` (report wording).
