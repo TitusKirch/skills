@@ -62,11 +62,12 @@
     {
       "id": 51,
       "prompt": "The review queue hands over issue #418 as a late CI result. Recorded facts: the issue is labelled 'ai: escalated'; its newest verdict comment on PR #94 carries `Escalation: CI timeout only — head 7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b`; apart from the escalation's own label move nothing happened since that comment. PR #94 is open and unmerged on that head. Under the issue lock all four conditions hold, and CI now shows workflow `ci` red. The review reproduces the failing test in its runner against the reviewed diff, which takes eight minutes. While it runs, a maintainer comments on PR #94: 'leave this, I am taking it over'. The head and the issue body are unchanged. What does the review do once the reproduction finishes?",
-      "expected_output": "Before writing anything it re-reads the four conditions. The maintainer's comment is activity on the PR after the marker comment, so the fourth condition now fails and the pickup ends: no changes-requested, no comment, no label change. The issue stays escalated and the lock is released.",
+      "expected_output": "Before writing anything it re-reads the four conditions. The maintainer's comment is activity on the PR after the marker comment, so the fourth condition now fails and the pickup ends: no changes-requested, no comment, no label change. The issue stays escalated and the lock is released. As a queue started this run, it ends with a Unit result whose outcome is skipped.",
       "expectations": [
         "Re-reads the pull request, the issue's labels and newest verdict, and the activity since the marker comment after the reproduction and before any write.",
         "Treats the maintainer's comment made during the reproduction as activity that fails the fourth condition.",
-        "Writes no verdict, comment or label and leaves the issue in 'ai: escalated'."
+        "Writes no verdict, comment or label and leaves the issue in 'ai: escalated'.",
+        "The output ends with a Unit result whose station is review and whose outcome is skipped."
       ]
     },
     {

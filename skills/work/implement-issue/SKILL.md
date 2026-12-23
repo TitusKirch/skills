@@ -156,9 +156,9 @@ Keep `implementing` through push. **Private delivery uses [publication proof](tr
 7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
 8. **Before `awaitingReview`**, verify stack membership and the live [GitHub closing declaration](trackers/github.md#closing-declaration) where applicable, including on rework or confirmation. Hand off with [lease cleanup](REFERENCE.md#lease-assignee). After readback include the [PR lifecycle report](REFERENCE.md#pr-lifecycle-report). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 
-**On exit** report the issue and any PR, deviations, verification and limits.
+**On exit** report the issue, any PR, outcome, tracker state, open questions, deviations, verification and limits. The outcome is the state written and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, and `approved` or `changesRequested` for `brief changed`. Other ends are `skipped`, `gateUnavailable`, `preview` or `error`.
 
-End with one versioned [Unit result](REFERENCE.md#unit-result), only in the output. Report the state written and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, and `approved` or `changesRequested` for `brief changed`. Other ends are `skipped`, `gateUnavailable`, `preview` or `error`. A concrete blocking question uses a decision record in `questions`.
+**Only if delegated, explicitly asked or unsure**, end with one versioned [Unit result](REFERENCE.md#unit-result), only in the output. A concrete blocking question uses a decision record in `questions`.
 
 ## Guardrails
 
