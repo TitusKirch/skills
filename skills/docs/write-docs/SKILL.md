@@ -57,7 +57,7 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 ## Reconcile
 
 1. Inventory the live tree and routes before a [migration preview](REFERENCE.md#migration-preview). Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
-2. Read default-locale prose in context and run [prose lint](REFERENCE.md#prose-lint). Report findings with paths and evidence, including interchangeable wording, unsupported claims, split features, missing first runs, how-to checklists even mid-page, stock counts, duplication, secrets, media and [agent setup gaps](REFERENCE.md#agent-installation). Never quote a secret's value. Leave fixes for separate work.
+2. Read default-locale prose in context and run [prose lint](REFERENCE.md#prose-lint). Report findings with paths and evidence, including interchangeable wording, unsupported claims, split features, missing first runs, how-to checklists even mid-page, stock counts, duplication, secrets, media and [agent setup gaps](REFERENCE.md#agent-installation). Never quote a secret's value. Leave them for separate work.
 3. Preview the diff. Confirm and [revalidate](REFERENCE.md#apply-the-approved-preview) additions and scoped fixes, with separate approval for every file or URL move. Regenerate affected locale pages with ADR IDs and status intact and report missing localized media. An unchanged run leaves no diff.
 
 <skills-plan>
