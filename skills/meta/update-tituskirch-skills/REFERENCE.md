@@ -22,7 +22,7 @@ python3 "$tool" freshness "$@"
 **`tituskirch-skills-core` is updated with the skills that run its scripts.** If doctor reports it missing:
 
 - `skills-global`, `skills-project` → add it unasked in the same scope at the recorded `ref`: `skills add TitusKirch/skills[#<ref>] --skill tituskirch-skills-core -y -a <clients>`, with `-g` if global. Name every client that has the skills, else only the running one gets it. If it fails, report the command. Some clients may have the core already, a rerun completes it.
-- Others → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
+- Others → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"`, then `mise skills upgrade` and `mise skills sync --global` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
 
 Leave links into `mise/skills/` to mise, even if `manual`. Ask once before replacing a damaged core or one without lock entry the same way.
 
