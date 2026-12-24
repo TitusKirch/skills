@@ -1452,6 +1452,23 @@ test('doctor reports ambiguous providers and dependency cycles while unrelated s
   assert.match(output, /core-one.*resolve-config offers 1 2/);
 });
 
+test('a damaged core holds the skills that run it, not a named skill without one', (t) => {
+  const root = fixture(t);
+  const scope = join(root, '.agents/skills');
+  skill(scope, 'app', 'core\tresolve-config\t1\tshared\tcore-one\n');
+  skill(scope, 'repair');
+  rmSync(join(core(scope, 'core-one', '1'), 'resolver.sh'));
+
+  // The skill that repairs installations has to pass its own check first.
+  const named = status(0, 'doctor', '--scope', scope, '--skill', 'repair');
+  assert.match(named, /core-one: inspection incomplete/);
+  assert.match(
+    status(1, 'doctor', '--scope', scope, '--skill', 'app'),
+    /app.*not runnable/
+  );
+  status(2, 'doctor', '--scope', scope);
+});
+
 function startInstall(args: string[], afterOutput?: (output: string) => void) {
   return new Promise<{ code: number | null; output: string }>(
     (resolve, reject) => {

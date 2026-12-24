@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  echo 'Usage: check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
+  echo 'check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
   exit 2
 }
 [ "$#" -ge 1 ] || usage

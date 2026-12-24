@@ -185,7 +185,10 @@ def doctor(args):
         try:
             inspected[path] = probe(path)
         except INSPECTION_ERRORS as error:
+            # A named skill that runs a damaged core fails on its own.
+            others = incomplete
             failed(path.name, error)
+            incomplete = others or not (args.skill and path in providers)
     # Compare complete checker plans, including checksums of the files they bind.
     for path, observation in inspected.items():
         try:
