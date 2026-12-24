@@ -26,7 +26,7 @@ python3 "$tool" freshness "$@"
 
 Leave links into `mise/skills/` to mise, even if `manual`. Ask once before replacing a damaged core or one without lock entry the same way.
 
-Before v0.47.0 the core was named `tituskirch-core`. Nothing bridges the names. Set up a `managed` scope afresh, update all others together. Ask before removing an old folder.
+Before v0.47.0 the core was named `tituskirch-core`. Nothing bridges the names. Set up a `managed` scope afresh, update all others together, project skills too. Ask before removing an old folder.
 
 Always pass the names. Without them the command updates all sources. You get what the recorded source and ref deliver now. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask. Verify each copy afterwards.
 

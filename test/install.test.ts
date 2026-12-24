@@ -302,18 +302,17 @@ describe('one inventory for every installation', () => {
     assert.deepEqual(problems(join(home, '.agents/skills')), [
       'tituskirch-skills-core: not installed'
     ]);
-    const add =
-      /Run npx skills add TitusKirch\/skills --skill tituskirch-skills-core( -g)?, or/;
-    const installed = join(home, '.agents/skills/implement-issue');
-    const user = await checked(home, installed);
-    assert.equal(user.status, 1);
-    assert.equal(add.exec(user.stderr)?.[1], ' -g');
-
-    const project = join(home, 'shop/.agents/skills/implement-issue');
-    cpSync(installed, project, { recursive: true });
-    const scoped = add.exec((await checked(home, project)).stderr);
-    assert.ok(scoped);
-    assert.equal(scoped[1], undefined);
+    // The checker cannot tell a user installation from a project when a client folder was
+    // moved, so it names the condition instead of guessing the scope.
+    const missing = await checked(
+      home,
+      join(home, '.agents/skills/implement-issue')
+    );
+    assert.equal(missing.status, 1);
+    assert.match(
+      missing.stderr,
+      /Run npx skills add TitusKirch\/skills --skill tituskirch-skills-core, with -g for a user installation, or/
+    );
   });
 
   // mise links `path = "cores/*"`: every folder there that holds a SKILL.md, under its own name.
