@@ -72,8 +72,8 @@ test('a queue handoff binds the review worker before resolving settings', (t) =>
     });
   }
   cpSync(
-    join(ROOT, 'cores/tituskirch-core'),
-    join(providerScope, 'tituskirch-core'),
+    join(ROOT, 'cores/tituskirch-skills-core'),
+    join(providerScope, 'tituskirch-skills-core'),
     {
       recursive: true
     }
@@ -119,7 +119,7 @@ for (const layout of ['shared', 'standalone']) {
     const box = sandbox(null);
     t.after(box.cleanup);
     const skill = box.skill;
-    const core = join(dirname(skill), 'tituskirch-core');
+    const core = join(dirname(skill), 'tituskirch-skills-core');
     const templates = join(skill, 'templates');
     const shared = layout === 'shared';
     if (shared) {
@@ -127,7 +127,9 @@ for (const layout of ['shared', 'standalone']) {
       cpSync(join(ROOT, 'skills/work/implement-issue'), skill, {
         recursive: true
       });
-      cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+      cpSync(join(ROOT, 'cores/tituskirch-skills-core'), core, {
+        recursive: true
+      });
     }
     const env = shared ? bindRuntime(skill) : {};
     const run = (helper: string, ...args: string[]) =>
@@ -230,11 +232,11 @@ test('a waiting shared lock refuses a replacement before the next acquisition', 
   t.after(box.cleanup);
   const registry = join(dirname(box.xdg), 'registry');
   const skill = join(registry, 'sync-manifest-links');
-  const core = join(registry, 'tituskirch-core');
+  const core = join(registry, 'tituskirch-skills-core');
   cpSync(join(ROOT, 'skills/repo/sync-manifest-links'), skill, {
     recursive: true
   });
-  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+  cpSync(join(ROOT, 'cores/tituskirch-skills-core'), core, { recursive: true });
   const bindings = bindRuntime(skill);
   const bin = join(registry, 'bin');
   mkdirSync(bin);
@@ -268,9 +270,9 @@ test('a verification dispatch with lost runtime inputs returns unavailable witho
   t.after(box.cleanup);
   const registry = join(dirname(box.xdg), 'registry');
   const skill = join(registry, 'verify-behavior');
-  const core = join(registry, 'tituskirch-core');
+  const core = join(registry, 'tituskirch-skills-core');
   cpSync(join(ROOT, 'skills/repo/verify-behavior'), skill, { recursive: true });
-  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+  cpSync(join(ROOT, 'cores/tituskirch-skills-core'), core, { recursive: true });
   const bindings = bindRuntime(skill);
   const record = join(registry, 'attempt.json');
   const log = join(registry, 'attempt.log');
@@ -313,11 +315,13 @@ for (const scenario of [
     t.after(box.cleanup);
     const registry = join(dirname(box.xdg), 'registry');
     const skill = join(registry, 'implement-issue');
-    const core = join(registry, 'tituskirch-core');
+    const core = join(registry, 'tituskirch-skills-core');
     cpSync(join(ROOT, 'skills/work/implement-issue'), skill, {
       recursive: true
     });
-    cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+    cpSync(join(ROOT, 'cores/tituskirch-skills-core'), core, {
+      recursive: true
+    });
     const good = bindRuntime(skill);
     const standalone = join(registry, 'standalone');
     copyStandalone('work/implement-issue', standalone);
@@ -396,8 +400,8 @@ test('a copied lock consumer requires the complete shared runtime before acquiri
     );
   assert.match(bind().stderr, /resolve-config.*provider is missing/);
   cpSync(
-    join(ROOT, 'cores/tituskirch-core'),
-    join(registry, 'tituskirch-core'),
+    join(ROOT, 'cores/tituskirch-skills-core'),
+    join(registry, 'tituskirch-skills-core'),
     {
       recursive: true
     }
@@ -424,16 +428,16 @@ test('linked shared and bundled locks contend on the same records, including aft
   const source = join(base, 'release');
   const registry = join(base, 'linked');
   const name = 'sync-manifest-links';
-  const core = join(source, 'tituskirch-core');
+  const core = join(source, 'tituskirch-skills-core');
   const shared = join(registry, name);
   const standalone = join(base, 'return', name);
   cpSync(join(ROOT, 'skills/repo', name), join(source, name), {
     recursive: true
   });
-  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+  cpSync(join(ROOT, 'cores/tituskirch-skills-core'), core, { recursive: true });
   mkdirSync(registry);
   symlinkSync(join(source, name), shared);
-  symlinkSync(core, join(registry, 'tituskirch-core'));
+  symlinkSync(core, join(registry, 'tituskirch-skills-core'));
   copyStandalone(`repo/${name}`, standalone);
   const bindings = bindRuntime(shared);
   const lock = (skill: string, ...args: string[]) =>

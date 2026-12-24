@@ -1,7 +1,7 @@
 skill	refine-issue
-core	resolve-config	4	shared	tituskirch-core
-core	work-loop	4	shared	tituskirch-core
-core	worklock	4	shared	tituskirch-core
+core	resolve-config	4	shared	tituskirch-skills-core
+core	work-loop	4	shared	tituskirch-skills-core
+core	worklock	4	shared	tituskirch-skills-core
 file	COORDINATION.md
 file	REFERENCE.md
 file	templates/check-dependencies.sh

@@ -1,7 +1,7 @@
 skill	sync-manifest-links
-core	resolve-config	4	shared	tituskirch-core
-core	worklock	4	shared	tituskirch-core
-core	verify-run	1	shared	tituskirch-core
+core	resolve-config	4	shared	tituskirch-skills-core
+core	worklock	4	shared	tituskirch-skills-core
+core	verify-run	1	shared	tituskirch-skills-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/resolve-config.sh

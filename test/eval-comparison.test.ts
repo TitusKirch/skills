@@ -3289,7 +3289,7 @@ function executableComparison(
     'scripts/skill-size-baseline.ts',
     'scripts/shared-config-pilot.ts',
     'scripts/shared-work-helpers.ts',
-    'cores/tituskirch-core',
+    'cores/tituskirch-skills-core',
     'scripts/shared-guidance.ts',
     '.claude-plugin/plugin.json',
     'evals/bin',

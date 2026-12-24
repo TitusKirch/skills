@@ -45,8 +45,8 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
   t.after(box.cleanup);
   const output = join(dirname(box.xdg), 'guidance');
   exportGuidance(output);
-  const core = join(output, 'tituskirch-core');
-  const baseline = join(ROOT, 'cores/tituskirch-core');
+  const core = join(output, 'tituskirch-skills-core');
+  const baseline = join(ROOT, 'cores/tituskirch-skills-core');
   for (const helper of [
     'resolve-config.sh',
     'work-loop.sh',
@@ -157,8 +157,8 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
       for (const name of readdirSync(source).filter((name) => name !== 'evals'))
         symlinkSync(join(source, name), join(installed, name));
     }
-    const core = join(output, 'tituskirch-core');
-    const activeCore = join(userScope, 'tituskirch-core');
+    const core = join(output, 'tituskirch-skills-core');
+    const activeCore = join(userScope, 'tituskirch-skills-core');
     const plan = 'read_guidance forge && printf "%s\\n" reached';
     const missing = runRecipe(box, installed, userScope, plan);
     assert.equal(missing.status, 1, missing.stderr);
@@ -284,7 +284,7 @@ test('a fresh dependency plan cannot rebind the shared resolver mid-run', (t) =>
       bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit
       read_config --get issue && touch used-resolver
     `,
-    join(scope, 'tituskirch-core/resolve-config.sh')
+    join(scope, 'tituskirch-skills-core/resolve-config.sh')
   );
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /a validated provider changed during the run/);
@@ -298,7 +298,7 @@ test('a queue validates the required worker’s exceptional sections before clai
   const scope = join(dirname(box.xdg), 'guidance');
   exportGuidance(scope);
   const queue = join(scope, 'refine-issue-queue');
-  const result = join(scope, 'tituskirch-core/guidance/result.md');
+  const result = join(scope, 'tituskirch-skills-core/guidance/result.md');
   const body = readFileSync(result, 'utf8');
   const claim = 'touch claim-marker';
 
@@ -408,7 +408,8 @@ test('shared guidance preflight rejects incomplete required consumers', async (t
         );
         assert.ok(omitted > 0);
         const payload =
-          section && join(scope, 'tituskirch-core/guidance', `${section}.md`);
+          section &&
+          join(scope, 'tituskirch-skills-core/guidance', `${section}.md`);
         try {
           writeFileSync(manifest, manifestBody.slice(0, omitted));
           if (payload) renameSync(payload, payload + '.old');

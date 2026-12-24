@@ -250,7 +250,7 @@ Check enabled optional branches with `--optional <name-or-config-key>` and pass 
 
 ### Shared work helpers
 
-The default distribution for the 26 work-helper consumers binds the resolver and the helpers each skill executes to `tituskirch-core`. The shipped entry points keep their `templates/` paths. The actual implementations come from the versioned provider under `cores/tituskirch-core/`. The remaining skills keep their existing bindings. [ADR-0062](../docs/99.adr/0062-share-work-loop-helpers-through-the-core.md)
+The default distribution for the 26 work-helper consumers binds the resolver and the helpers each skill executes to `tituskirch-skills-core`. The shipped entry points keep their `templates/` paths. The actual implementations come from the versioned provider under `cores/tituskirch-skills-core/`. The remaining skills keep their existing bindings. [ADR-0062](../docs/99.adr/0062-share-work-loop-helpers-through-the-core.md)
 
 Use the setup install operation with the release's skill category directories and `cores/` as source roots. Select one workflow or the suite. The core carries a `SKILL.md` and an entry in the plugin manifest, because installers list nothing else. It is no catalog skill, and clients are told not to offer it. A manual copy needs the required sibling folders and the core from the same release in an active registry root. `pnpm skills:link` links the core and the skills together. Use setup's `doctor` to check the selected scope.
 
@@ -260,11 +260,11 @@ To roll back, finish existing runs and run `pnpm skills:sync --standalone /path/
 
 To reproduce the config pilot in isolation, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The opt-in variants of `atomic-commit`, `issue`, `triage-security` and `write-docs` require only the resolver. The exported provider contains all four release capabilities, `resolve-config`, `work-loop`, `worklock` and `verify-run`. Use a fresh destination and an isolated registry.
 
-For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with the same revision's `pnpm skills:sync --standalone /path/to/new-directory` export. Remove the trial core once the scope no longer needs it. Both variants use the same repo config.
+For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-skills-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with the same revision's `pnpm skills:sync --standalone /path/to/new-directory` export. Remove the trial core once the scope no longer needs it. Both variants use the same repo config.
 
 ### Shared guidance preview
 
-Run `pnpm skills:sync --shared-guidance /path/to/new-preview-directory` to generate the replacement folders and one `tituskirch-core` for offline comparison. The preview core contains the release's helper capabilities and the named guidance sections. The normal catalog, standalone distribution and resolver pilot retain their own entry points. The export prepares files for comparison without changing an installation.
+Run `pnpm skills:sync --shared-guidance /path/to/new-preview-directory` to generate the replacement folders and one `tituskirch-skills-core` for offline comparison. The preview core contains the release's helper capabilities and the named guidance sections. The normal catalog, standalone distribution and resolver pilot retain their own entry points. The export prepares files for comparison without changing an installation.
 
 The canonical sources remain `scripts/*-block.md`. The core exposes config, authority, verify, worklock, plan, tldr, forge, decision and result through the named `guidance/<section>.md` capabilities and the model-free `read-guidance` operation. The authority, verify and result variants keep their distinct section names. Each carrier keeps its section headings and the point at which to read them. Follow a returned link relative to the consumer document that points to the guidance. Helper recipes stay with their existing owners.
 

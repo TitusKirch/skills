@@ -300,10 +300,10 @@ describe('one inventory for every installation', () => {
     writeFileSync(manifest, JSON.stringify(plugin));
     const home = landed(source);
     assert.deepEqual(problems(join(home, '.agents/skills')), [
-      'tituskirch-core: not installed'
+      'tituskirch-skills-core: not installed'
     ]);
     const add =
-      /Run npx skills add TitusKirch\/skills --skill tituskirch-core( -g)?, or/;
+      /Run npx skills add TitusKirch\/skills --skill tituskirch-skills-core( -g)?, or/;
     const installed = join(home, '.agents/skills/implement-issue');
     const user = await checked(home, installed);
     assert.equal(user.status, 1);
