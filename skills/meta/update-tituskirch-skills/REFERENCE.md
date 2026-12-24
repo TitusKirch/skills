@@ -22,11 +22,11 @@ python3 "$tool" freshness "$@"
 **`tituskirch-skills-core` is updated with the skills that run its scripts.** If doctor reports it missing:
 
 - `skills-global`, `skills-project` → add it unasked in the same scope at the recorded `ref`: `skills add TitusKirch/skills[#<ref>] --skill tituskirch-skills-core -y -a <clients>`, with `-g` if global. Name every client that has the skills, else only the running one gets it. If it fails, report the command. Some clients may have the core already, a rerun completes it.
-- Others → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"`, then `mise skills upgrade` and `mise skills sync --global` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
+- Others → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"`, then `MISE_MINIMUM_RELEASE_AGE=0s mise skills upgrade` and `mise skills sync --global` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
 
 Leave links into `mise/skills/` to mise, even if `manual`. Ask once before replacing a damaged core or one without lock entry the same way.
 
-Before v0.46.2 the core was named `tituskirch-core`. A `managed` install keeps that folder, else doctor reports it missing. Elsewhere ask before removing it, once no installed `dependencies.tsv` names it.
+Before v0.47.0 the core was named `tituskirch-core`. Nothing bridges the names. Set up a `managed` scope afresh, update all others together. Ask before removing an old folder.
 
 Always pass the names. Without them the command updates all sources. You get what the recorded source and ref deliver now. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask. Verify each copy afterwards.
 
