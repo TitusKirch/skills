@@ -23,7 +23,7 @@ import {
 } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
-const providerName = 'tituskirch-core';
+const providerName = 'tituskirch-skills-core';
 const generator = join(ROOT, 'scripts', 'gen-skills.ts');
 const catalog = discoverSkills(paths(ROOT));
 const consumers = [
@@ -226,7 +226,9 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
       assert.ok(
         readFileSync(declaration, 'utf8')
           .split('\n')
-          .includes(`core\tresolve-config\t${version}\tshared\ttituskirch-core`)
+          .includes(
+            `core\tresolve-config\t${version}\tshared\ttituskirch-skills-core`
+          )
       );
       assert.ok(!existsSync(join(pilot, 'templates/resolve-config.sh')));
       const probe = decisions(pilot, consumer);
@@ -508,7 +510,7 @@ test('the exported config pilot and a shared worker can use the same installed c
   assert.equal(before.status, 0, before.stderr);
   assert.match(
     before.stdout,
-    /shared\twork-loop\t.*tituskirch-core\/work-loop\.sh/
+    /shared\twork-loop\t.*tituskirch-skills-core\/work-loop\.sh/
   );
   const { TITUSKIRCH_RUNTIME_BINDINGS: bindings } = bindRuntime(worker, [
     output

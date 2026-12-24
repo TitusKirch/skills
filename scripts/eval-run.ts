@@ -1571,10 +1571,10 @@ const claude: Client = {
             ...(distribution
               ? [
                   `Bash(sh ${join(work, 'plugin')}/skills/installed/*/templates/check-dependencies.sh *)`,
-                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-core/resolve-config.sh)`,
-                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-core/resolve-config.sh *)`,
-                  `Bash(sh ${join(work, 'payload')}/tituskirch-core/resolve-config.sh)`,
-                  `Bash(sh ${join(work, 'payload')}/tituskirch-core/resolve-config.sh *)`
+                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-skills-core/resolve-config.sh)`,
+                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-skills-core/resolve-config.sh *)`,
+                  `Bash(sh ${join(work, 'payload')}/tituskirch-skills-core/resolve-config.sh)`,
+                  `Bash(sh ${join(work, 'payload')}/tituskirch-skills-core/resolve-config.sh *)`
                 ]
               : []),
             // …and the work loop's lock, which ships as a script for the same reason.

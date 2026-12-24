@@ -219,7 +219,7 @@ describe('installed suite bytes drive aggregate enforcement', () => {
       .replace('export const configConsumers', 'const configConsumers')
       .replace(
         'export const configCore = coreName;',
-        "const configCore = 'historical-core';"
+        "const configCore = 'historical-skills-core';"
       )
       .replace(
         'mkdirSync(provider);',
@@ -276,8 +276,8 @@ describe('installed suite bytes drive aggregate enforcement', () => {
       [
         'alpha/templates/resolve-config.sh',
         'gamma/templates/resolve-config.sh',
-        'historical-core/resolve-config.sh',
-        'tituskirch-core/resolve-config.sh'
+        'historical-skills-core/resolve-config.sh',
+        'tituskirch-skills-core/resolve-config.sh'
       ]
     );
     assert.equal(shared.single.after.issue - shared.single.before.issue, -15);
@@ -323,12 +323,12 @@ describe('installed suite bytes drive aggregate enforcement', () => {
 
   test('a target whose plugin catalog names an installable core still sets the budget', () => {
     const box = settled();
-    const core = 'cores/tituskirch-core';
+    const core = 'cores/tituskirch-skills-core';
     box.put(`${core}/capabilities.tsv`, 'resolve-config\tresolve-config.sh\n');
     box.put(`${core}/resolve-config.sh`, box.read('scripts/resolve-config.sh'));
     box.put(
       `${core}/SKILL.md`,
-      '---\nname: tituskirch-core\ndescription: Fixture core.\n---\n'
+      '---\nname: tituskirch-skills-core\ndescription: Fixture core.\n---\n'
     );
     assert.equal(box.sync().code, 0);
     box.land();

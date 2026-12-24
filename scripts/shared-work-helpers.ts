@@ -8,7 +8,7 @@ import {
 import { join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 
-export const coreName = 'tituskirch-core';
+export const coreName = 'tituskirch-skills-core';
 
 export const helperSources = {
   'resolve-config': 'resolver',
@@ -108,7 +108,7 @@ export function copyStandaloneSkill(
   });
   const bundled = new Set<string>();
   const rebound = declaration.replace(
-    /^core\t([a-z-]+)\t(\d+)\tshared\ttituskirch-core$/gm,
+    /^core\t([a-z-]+)\t(\d+)\tshared\ttituskirch-skills-core$/gm,
     (_, name: Helper, version: string) => {
       const entry = `templates/${name}.sh`;
       writeFileSync(

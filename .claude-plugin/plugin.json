@@ -61,6 +61,6 @@
     "./skills/meta/report-skill-friction",
     "./skills/meta/update-tituskirch-skills",
     "./skills/meta/validate-skills",
-    "./cores/tituskirch-core"
+    "./cores/tituskirch-skills-core"
   ]
 }

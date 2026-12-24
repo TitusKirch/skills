@@ -1,10 +1,10 @@
 ---
-name: tituskirch-core
+name: tituskirch-skills-core
 description: Shared scripts that other TitusKirch skills run. Not a task. Never invoke it directly.
 disable-model-invocation: true
 user-invocable: false
 ---
 
-# tituskirch-core
+# tituskirch-skills-core
 
 Other skills run these scripts. Nothing to do here.

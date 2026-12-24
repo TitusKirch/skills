@@ -1,6 +1,6 @@
 skill	update-deps
-core	resolve-config	4	shared	tituskirch-core
-core	verify-run	1	shared	tituskirch-core
+core	resolve-config	4	shared	tituskirch-skills-core
+core	verify-run	1	shared	tituskirch-skills-core
 file	REFERENCE.md
 file	ecosystems/cargo.md
 file	ecosystems/composer.md

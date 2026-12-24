@@ -100,7 +100,7 @@ entry_name() {
 
 skill_entry() {
   skill_file=$(payload SKILL.md) && [ "$(entry_name)" = "$1" ] ||
-    reject 'SKILL.md is missing, malformed or names another skill'
+    reject 'SKILL.md is missing, malformed or misnamed'
 }
 
 provider_file() (
@@ -265,7 +265,7 @@ EOF
   done << EOF
 $rows
 EOF
-  [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver declaration is missing'
+  [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
 )
 
 optional_branch() (

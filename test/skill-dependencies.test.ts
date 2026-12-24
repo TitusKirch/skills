@@ -86,9 +86,11 @@ for (const variant of ['standalone', 'shared'] as const) {
     writeFileSync(join(local, 'SKILL.md'), forgemap);
     const workspace = copy(install, 'work', 'supervise-workspace');
     const shared = variant === 'shared';
-    const core = join(install, 'tituskirch-core');
+    const core = join(install, 'tituskirch-skills-core');
     if (shared)
-      cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+      cpSync(join(ROOT, 'cores/tituskirch-skills-core'), core, {
+        recursive: true
+      });
     function slot(category: string, name: string) {
       if (!shared) return copy(install, category, name);
       const dst = join(install, name);
@@ -236,8 +238,8 @@ for (const variant of ['standalone', 'shared'] as const) {
         recursive: true
       });
       cpSync(
-        join(ROOT, 'cores/tituskirch-core'),
-        join(install, 'tituskirch-core'),
+        join(ROOT, 'cores/tituskirch-skills-core'),
+        join(install, 'tituskirch-skills-core'),
         { recursive: true }
       );
     }
@@ -278,8 +280,8 @@ for (const variant of ['standalone', 'shared'] as const) {
         recursive: true
       });
       cpSync(
-        join(ROOT, 'cores/tituskirch-core'),
-        join(user, 'tituskirch-core'),
+        join(ROOT, 'cores/tituskirch-skills-core'),
+        join(user, 'tituskirch-skills-core'),
         { recursive: true }
       );
     }
@@ -345,7 +347,7 @@ for (const variant of ['standalone', 'shared'] as const) {
         return path;
       }
       if (variant === 'shared') {
-        const core = 'tituskirch-core';
+        const core = 'tituskirch-skills-core';
         cpSync(join(ROOT, 'cores', core), join(install, core), {
           recursive: true
         });
@@ -418,8 +420,8 @@ for (const variant of ['standalone', 'shared'] as const) {
     let runtime = {};
     if (variant === 'shared') {
       cpSync(
-        join(ROOT, 'cores/tituskirch-core'),
-        join(install, 'tituskirch-core'),
+        join(ROOT, 'cores/tituskirch-skills-core'),
+        join(install, 'tituskirch-skills-core'),
         { recursive: true }
       );
       runtime = bindRuntime(queue, [install]);
@@ -855,11 +857,11 @@ test('a shared capability binding checks exact versions and incomplete upgrades'
     declaration,
     readFileSync(declaration, 'utf8').replace(
       'standalone\ttemplates/resolve-config.sh',
-      'shared\ttituskirch-core'
+      'shared\ttituskirch-skills-core'
     )
   );
   rmSync(join(consumer, 'templates/resolve-config.sh'));
-  const provider = join(install, 'tituskirch-core');
+  const provider = join(install, 'tituskirch-skills-core');
   mkdirSync(provider);
   writeFileSync(
     join(provider, 'capabilities.tsv'),

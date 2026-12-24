@@ -194,8 +194,8 @@ describe('checks before a worker starts', () => {
       };
       if (layout === 'shared')
         cpSync(
-          join(ROOT, 'cores/tituskirch-core'),
-          join(base, 'tituskirch-core'),
+          join(ROOT, 'cores/tituskirch-skills-core'),
+          join(base, 'tituskirch-skills-core'),
           {
             recursive: true
           }
