@@ -204,9 +204,7 @@ capability() (
   # region shared-core
   if [ "$binding" = shared ]; then
     wanted="$wanted from $entry"
-    g=
-    case ${consumer%/*/*/*} in "${HOME-}" | "${HOME-}/.config") g=' -g' ;; esac
-    add=". Run npx skills add TitusKirch/skills --skill $entry$g, or update-tituskirch-skills if pinned or installed otherwise"
+    add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
     dir=$(provider "$entry" "$chain ($wanted)") || exit
     # region installer
   fi
