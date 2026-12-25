@@ -14,8 +14,8 @@
     "nuxt": "^4.7.1"
   },
   "devDependencies": {
-    "@iconify-json/vscode-icons": "^1.2.109",
-    "wrangler": "^4.176.0"
+    "@iconify-json/vscode-icons": "^1.2.110",
+    "wrangler": "^4.177.0"
   },
   "engines": {
     "node": ">=24"
