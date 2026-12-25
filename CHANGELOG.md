@@ -1,5 +1,18 @@
 # Changelog
 
+# 0.47.0 (2026-12-25)
+
+## ⚠ BREAKING CHANGES
+
+- **skills:** require the shared core under its new name (#885, [20f20df](https://github.com/tituskirch/skills/commit/20f20df9210c67cf6cec67d11008d93656e5ca60))
+
+## Bug Fixes
+
+- **update-tituskirch-skills:** make the shared core installable with npx and mise (#879, [3d694f0](https://github.com/tituskirch/skills/commit/3d694f08f5341f09ceb454c96f7c75fb4f94297b))
+- **update-tituskirch-skills:** repair the core for every client and when damaged (#883, [3b7b1ae](https://github.com/tituskirch/skills/commit/3b7b1ae1285d92647604ae7df91d32ffd04c22b3))
+- **update-tituskirch-skills:** rename the shared core to tituskirch-skills-core (#884, [90d2420](https://github.com/tituskirch/skills/commit/90d24209d97831c7e4a27268e2db090b69f17d56))
+- **update-tituskirch-skills:** name the scope rule in the repair command (#886, [8b3df49](https://github.com/tituskirch/skills/commit/8b3df491acf82f8f69f2d36df35218e2f1d2a453))
+
 # 0.46.1 (2026-12-23)
 
 ## Bug Fixes
