@@ -1,6 +1,6 @@
 skill	triage-inbox
-core	resolve-config	4	shared	tituskirch-core
-core	work-loop	4	shared	tituskirch-core
+core	resolve-config	4	shared	tituskirch-skills-core
+core	work-loop	4	shared	tituskirch-skills-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/resolve-config.sh

@@ -94,6 +94,7 @@ import { blindReport, exportBlind } from './eval-blind.ts';
 import { noiseReport } from './eval-noise.ts';
 import {
   coldPrimerError,
+  core,
   distributionSchedule,
   distributionSkill,
   installDistribution,
@@ -1570,10 +1571,10 @@ const claude: Client = {
             ...(distribution
               ? [
                   `Bash(sh ${join(work, 'plugin')}/skills/installed/*/templates/check-dependencies.sh *)`,
-                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-core/resolve-config.sh)`,
-                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-core/resolve-config.sh *)`,
-                  `Bash(sh ${join(work, 'payload')}/tituskirch-core/resolve-config.sh)`,
-                  `Bash(sh ${join(work, 'payload')}/tituskirch-core/resolve-config.sh *)`
+                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-skills-core/resolve-config.sh)`,
+                  `Bash(sh ${join(work, 'plugin')}/skills/installed/tituskirch-skills-core/resolve-config.sh *)`,
+                  `Bash(sh ${join(work, 'payload')}/tituskirch-skills-core/resolve-config.sh)`,
+                  `Bash(sh ${join(work, 'payload')}/tituskirch-skills-core/resolve-config.sh *)`
                 ]
               : []),
             // …and the work loop's lock, which ships as a script for the same reason.
@@ -2358,7 +2359,9 @@ function skillFiles(
   const { skills: paths } = JSON.parse(
     readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
   ) as { skills: string[] };
-  return paths.flatMap((path) => {
+  // The manifest also names the core, which holds scripts and no instructions.
+  const skills = paths.filter((path) => basename(path) !== core);
+  return skills.flatMap((path) => {
     const name = basename(path);
     const root = join(ROOT, path);
     return readdirSync(root, { recursive: true, withFileTypes: true })
@@ -3125,12 +3128,8 @@ const codex: Client = {
     const { skills } = JSON.parse(
       readFileSync(join(whole, '.claude-plugin', 'plugin.json'), 'utf8')
     ) as { skills: string[] };
-    for (const path of skills)
+    for (const path of new Set([...skills, `./cores/${core}`]))
       renameSync(join(whole, path), join(work, 'plugin', basename(path)));
-    renameSync(
-      join(whole, 'cores/tituskirch-core'),
-      join(work, 'plugin/tituskirch-core')
-    );
     rmSync(whole, { recursive: true });
   },
   skill: (work, skill) => join(work, 'plugin', basename(skill)),

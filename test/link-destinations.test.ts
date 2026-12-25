@@ -300,7 +300,7 @@ describe('skills:link ownership', () => {
     for (const dest of destsUnder(at)) {
       assert.deepEqual(
         readdirSync(dest).sort(),
-        [...linkNames(), 'tituskirch-core'].sort()
+        [...linkNames(), 'tituskirch-skills-core'].sort()
       );
     }
   });

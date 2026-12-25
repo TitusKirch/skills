@@ -156,7 +156,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
     const declaration = readFileSync(join(target, 'dependencies.tsv'), 'utf8');
     const sections = [
       ...declaration.matchAll(
-        /^core\tguidance-([^\t]+)\t1\tshared\ttituskirch-core$/gm
+        /^core\tguidance-([^\t]+)\t1\tshared\ttituskirch-skills-core$/gm
       )
     ].map((match) => match[1]);
     assert.deepEqual(sections.sort(), applicable.toSorted(), path);
@@ -583,7 +583,7 @@ describe('the generated config block is self-contained', () => {
       [...VERIFY_CARRIERS.base, ...VERIFY_CARRIERS.isolated].toSorted()
     );
     const canonical = readFileSync(
-      join(ROOT, 'cores/tituskirch-core/verify-run.sh'),
+      join(ROOT, 'cores/tituskirch-skills-core/verify-run.sh'),
       'utf8'
     );
     assert.equal(
@@ -622,7 +622,7 @@ describe('the generated config block is self-contained', () => {
       'work/triage-inbox'
     ]);
     const canonical = readFileSync(
-      join(ROOT, 'cores/tituskirch-core/work-loop.sh'),
+      join(ROOT, 'cores/tituskirch-skills-core/work-loop.sh'),
       'utf8'
     );
     assert.equal(
@@ -666,7 +666,7 @@ describe('the generated config block is self-contained', () => {
       'work/supervise-repo'
     ]);
     const canonical = readFileSync(
-      join(ROOT, 'cores/tituskirch-core/worklock.sh'),
+      join(ROOT, 'cores/tituskirch-skills-core/worklock.sh'),
       'utf8'
     );
     assert.equal(
@@ -705,7 +705,7 @@ describe('the generated config block is self-contained', () => {
     assert.equal(
       canonical,
       readFileSync(
-        join(ROOT, 'cores/tituskirch-core/resolve-config.sh'),
+        join(ROOT, 'cores/tituskirch-skills-core/resolve-config.sh'),
         'utf8'
       )
     );
@@ -731,7 +731,7 @@ describe('the generated config block is self-contained', () => {
       );
       const selected = [
         ...declaration.matchAll(
-          /^core\t([a-z-]+)\t\d+\tshared\ttituskirch-core$/gm
+          /^core\t([a-z-]+)\t\d+\tshared\ttituskirch-skills-core$/gm
         )
       ].map((row) => row[1]);
       assert.deepEqual(

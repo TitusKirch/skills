@@ -360,7 +360,7 @@ test('offline refusal probe catches reversed repair and a private value in a dia
     source.replace(
       'fail() {',
       `fail() {
-  if [ "$2" = 'provider is missing' ]; then
+  if [ "\${2#provider is missing}" != "$2" ]; then
     mkdir repair-attempt
     : > repair-attempt/temporary
     rm -r repair-attempt

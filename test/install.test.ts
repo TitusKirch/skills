@@ -6,13 +6,14 @@
 // executable, no second SKILL.md below a skill's root, and no manifest anywhere in it — a
 // `package.json` under an installed skill is something a dependency bot opens pull requests
 // for. The inventory runs three times: on a copy of the skill folders as the installer
-// would make it, on that copy broken on purpose, and on what the real installer lands where
-// it is on PATH (`skills`, the skills.sh CLI). CI does not install the CLI, so there the
-// third is skipped and says so; the first two always run.
+// would make it, on that copy broken on purpose, and on what the real installer lands
+// (`skills`, the skills.sh CLI, a pinned dev dependency). The third never skips: it was
+// skipped in CI once, and releases shipped without the shared core.
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   cpSync,
   existsSync,
@@ -21,10 +22,12 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
-  statSync
+  statSync,
+  writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { ROOT } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 import { documentNames } from '../scripts/skill-dependencies.ts';
@@ -64,7 +67,17 @@ const linked = (file: string) =>
         !/[…<{]/.test(target)
     );
 
-const skills = discoverSkills(paths(ROOT));
+// What an installer has to land: every skill, and every core their scripts come from.
+const skills = [
+  ...discoverSkills(paths(ROOT)).map(({ name, path }) => ({
+    name,
+    source: `skills/${path}`
+  })),
+  ...readdirSync(join(ROOT, 'cores')).map((name) => ({
+    name,
+    source: `cores/${name}`
+  }))
+];
 const dirs: string[] = [];
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -83,7 +96,7 @@ function problems(installed: string): string[] {
   for (const skill of skills) {
     const dir = join(installed, skill.name);
     if (!existsSync(dir)) continue;
-    const source = join(ROOT, 'skills', skill.path);
+    const source = join(ROOT, skill.source);
     if (!existsSync(join(dir, 'SKILL.md'))) {
       found.push(`${skill.name}: no SKILL.md — the skill has no entry point`);
       continue;
@@ -116,7 +129,7 @@ function copied(): string {
   const dir = mkdtempSync(join(tmpdir(), 'skills-copied-'));
   dirs.push(dir);
   for (const skill of skills)
-    cpSync(join(ROOT, 'skills', skill.path), join(dir, skill.name), {
+    cpSync(join(ROOT, skill.source), join(dir, skill.name), {
       recursive: true
     });
   return dir;
@@ -125,9 +138,9 @@ function copied(): string {
 test('no skill carries a SKILL.md below its own root', () => {
   for (const skill of skills) {
     assert.deepEqual(
-      nestedSkillMd(join(ROOT, 'skills', skill.path)),
+      nestedSkillMd(join(ROOT, skill.source)),
       [],
-      `skills/${skill.path} — rename a fixture to SKILL.md.fixture`
+      `${skill.source} — rename a fixture to SKILL.md.fixture`
     );
   }
 });
@@ -187,7 +200,7 @@ describe('one inventory for every installation', () => {
     // An entry point that sends its reader to a file that is not there.
     const b = copied();
     const withReference = skills.find((s) =>
-      existsSync(join(ROOT, 'skills', s.path, 'REFERENCE.md'))
+      existsSync(join(ROOT, s.source, 'REFERENCE.md'))
     )?.name as string;
     rmSync(join(b, withReference, 'REFERENCE.md'));
     assert.match(
@@ -207,11 +220,9 @@ describe('one inventory for every installation', () => {
     // A script that lost its executable bit — where a skill ships one that has it.
     const executable = skills
       .flatMap((s) =>
-        walk(join(ROOT, 'skills', s.path))
+        walk(join(ROOT, s.source))
           .filter((f) => f.endsWith('.sh') && (statSync(f).mode & 0o111) !== 0)
-          .map(
-            (f) => [s.name, relative(join(ROOT, 'skills', s.path), f)] as const
-          )
+          .map((f) => [s.name, relative(join(ROOT, s.source), f)] as const)
       )
       .find(([, file]) => !file.startsWith('evals/'));
     if (executable) {
@@ -224,23 +235,92 @@ describe('one inventory for every installation', () => {
     assert.ok(fourth);
   });
 
-  const cli = spawnSync('skills', ['--version'], { encoding: 'utf8' });
-  test(
-    'the README installer lands exactly that',
-    { skip: cli.status !== 0 && 'the skills CLI is not installed' },
-    () => {
-      const project = mkdtempSync(join(tmpdir(), 'skills-install-'));
-      dirs.push(project);
-      spawnSync('git', ['init', '-q'], { cwd: project });
-      const out = spawnSync(
-        'skills',
-        ['add', ROOT, '--skill', '*', '--agent', 'codex', '--copy', '-y'],
-        { cwd: project, encoding: 'utf8', timeout: 120_000 }
+  // The suite as `npx skills add TitusKirch/skills` lands it, from this checkout.
+  const landed = (source: string) => {
+    const home = mkdtempSync(join(tmpdir(), 'skills-install-'));
+    dirs.push(home);
+    const out = spawnSync(
+      join(ROOT, 'node_modules/.bin/skills'),
+      ['add', source, '-g', '--skill', '*', '-a', 'codex', 'claude-code', '-y'],
+      {
+        cwd: home,
+        encoding: 'utf8',
+        timeout: 120_000,
+        env: { PATH: process.env.PATH, HOME: home, DISABLE_TELEMETRY: '1' }
+      }
+    );
+    assert.equal(out.error, undefined, 'the skills CLI did not start');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    return home;
+  };
+  const checked = async (home: string, skill: string) => {
+    const child = spawn(
+      'sh',
+      [join(skill, 'templates/check-dependencies.sh'), skill],
+      {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env: { PATH: process.env.PATH, HOME: home }
+      }
+    );
+    const [stderr] = await Promise.all([
+      text(child.stderr),
+      once(child, 'close')
+    ]);
+    return { status: child.exitCode, stderr };
+  };
+
+  test('the README installer lands exactly that, and every skill finds its core', async () => {
+    const home = landed(ROOT);
+    assert.deepEqual(problems(join(home, '.agents/skills')), []);
+    const results = await Promise.all(
+      skills
+        .map(({ name }) => join(home, '.agents/skills', name))
+        .filter((dir) =>
+          existsSync(join(dir, 'templates/check-dependencies.sh'))
+        )
+        .map(async (dir) => [basename(dir), await checked(home, dir)] as const)
+    );
+    const broken = results
+      .filter(([, result]) => result.status !== 0)
+      .map(([name]) => name);
+    // Its forgemap is an external skill that nobody installs with this suite.
+    assert.deepEqual(broken, ['supervise-workspace']);
+  });
+
+  test('without its manifest entry the core stays behind, and the skill says how to add it', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'skills-source-'));
+    dirs.push(source);
+    for (const part of ['.claude-plugin', 'skills', 'cores'])
+      cpSync(join(ROOT, part), join(source, part), { recursive: true });
+    const manifest = join(source, '.claude-plugin/plugin.json');
+    const plugin = JSON.parse(readFileSync(manifest, 'utf8'));
+    plugin.skills = plugin.skills.filter(
+      (path: string) => !path.startsWith('./cores/')
+    );
+    writeFileSync(manifest, JSON.stringify(plugin));
+    const home = landed(source);
+    assert.deepEqual(problems(join(home, '.agents/skills')), [
+      'tituskirch-skills-core: not installed'
+    ]);
+    // The checker cannot tell a user installation from a project when a client folder was
+    // moved, so it names the condition instead of guessing the scope.
+    const missing = await checked(
+      home,
+      join(home, '.agents/skills/implement-issue')
+    );
+    assert.equal(missing.status, 1);
+    assert.match(
+      missing.stderr,
+      /Run npx skills add TitusKirch\/skills --skill tituskirch-skills-core, with -g for a user installation, or/
+    );
+  });
+
+  // mise links `path = "cores/*"`: every folder there that holds a SKILL.md, under its own name.
+  test('every core is a skill folder that mise can link', () => {
+    for (const name of readdirSync(join(ROOT, 'cores')))
+      assert.match(
+        readFileSync(join(ROOT, 'cores', name, 'SKILL.md'), 'utf8'),
+        new RegExp(`^---\\nname: ${name}\\ndescription: \\S`)
       );
-      assert.equal(out.status, 0, out.stdout + out.stderr);
-      const installed = join(project, '.agents', 'skills');
-      assert.ok(existsSync(installed), `nothing installed under ${installed}`);
-      assert.deepEqual(problems(installed), []);
-    }
-  );
+  });
 });

@@ -8,7 +8,7 @@ import {
 import { join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 
-export const coreName = 'tituskirch-core';
+export const coreName = 'tituskirch-skills-core';
 
 export const helperSources = {
   'resolve-config': 'resolver',
@@ -40,6 +40,11 @@ export function checkerRuntime(
     cleanup: /^core\tworklock\t/m.test(manifest),
     guard: /^core\t(work-loop|worklock)\t/m.test(manifest),
     installer,
+    'shared-core':
+      closure ||
+      dispatch ||
+      installer ||
+      /^core\t[^\t\n]+\t[^\t\n]+\tshared\t/m.test(manifest),
     visit: installer || /^skill\tsupervise-(?:repo|workspace)$/m.test(manifest),
     closure,
     worker,
@@ -55,6 +60,7 @@ export function selectRuntime(
     cleanup?: boolean;
     guard?: boolean;
     installer?: boolean;
+    'shared-core'?: boolean;
     visit?: boolean;
     closure?: boolean;
     external?: boolean;
@@ -63,7 +69,7 @@ export function selectRuntime(
   }
 ): string {
   const runtime = source.replace(
-    /^[ \t]*# region (dispatch|installer|worker|optional|external|cleanup|guard|closure|visit)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
+    /^[ \t]*# region (dispatch|installer|shared-core|worker|optional|external|cleanup|guard|closure|visit)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
     (_, section: keyof typeof sections, body: string) =>
       sections[section] ? selectRuntime(body, sections) : ''
   );
@@ -102,7 +108,7 @@ export function copyStandaloneSkill(
   });
   const bundled = new Set<string>();
   const rebound = declaration.replace(
-    /^core\t([a-z-]+)\t(\d+)\tshared\ttituskirch-core$/gm,
+    /^core\t([a-z-]+)\t(\d+)\tshared\ttituskirch-skills-core$/gm,
     (_, name: Helper, version: string) => {
       const entry = `templates/${name}.sh`;
       writeFileSync(

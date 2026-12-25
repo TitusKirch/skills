@@ -1693,7 +1693,7 @@ describe('the login and the skills a run gets', { skip: unsealed }, () => {
               seen.skills.toSorted(),
               arm === 'with'
                 ? readdirSync(join(world.work, 'plugin'))
-                    .filter((name) => name !== 'tituskirch-core')
+                    .filter((name) => name !== 'tituskirch-skills-core')
                     .toSorted()
                 : []
             );
@@ -1701,7 +1701,10 @@ describe('the login and the skills a run gets', { skip: unsealed }, () => {
               assert.ok(seen.skills.length > 20);
               assert.match(
                 readFileSync(
-                  join(world.work, 'plugin/tituskirch-core/capabilities.tsv'),
+                  join(
+                    world.work,
+                    'plugin/tituskirch-skills-core/capabilities.tsv'
+                  ),
                   'utf8'
                 ),
                 /^verify-run\tverify-run\.sh$/m

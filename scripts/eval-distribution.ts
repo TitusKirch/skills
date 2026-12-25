@@ -1,5 +1,6 @@
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -78,6 +79,8 @@ export function installDistribution(
   }
   for (const path of catalog.skills) {
     const name = basename(path);
+    // Only the shared arm has the core, and it is already in place.
+    if (name === core) continue;
     const target = join(payload, name);
     if (arm === 'shared' && configConsumers.includes(name)) {
       cpSync(join(pilot, name), target, {
@@ -109,9 +112,9 @@ export function installDistribution(
         );
     }
   }
-  catalog.skills = catalog.skills.map(
-    (path) => `./skills/installed/${basename(path)}`
-  );
+  catalog.skills = catalog.skills
+    .filter((path) => existsSync(join(registry, basename(path))))
+    .map((path) => `./skills/installed/${basename(path)}`);
   writeFileSync(manifest, JSON.stringify(catalog, null, 2));
   return { payload: layout === 'copy' ? registry : payload, manifest };
 }

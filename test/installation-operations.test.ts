@@ -523,7 +523,7 @@ test('the release installer activates the shared closure and can replace it with
     'implement-issue',
     'review-issue',
     'review-issue-queue',
-    'tituskirch-core'
+    'tituskirch-skills-core'
   ]);
   const active = ['doctor', '--scope', scope];
   assert.match(status(0, ...active), /verify-run.*requires 1.*offers 1/);
@@ -595,7 +595,7 @@ test('install and doctor use only registered Forgemap providers and leave them u
   assert.deepEqual(readdirSync(scope).sort(), [
     'supervise-repo',
     'supervise-workspace',
-    'tituskirch-core'
+    'tituskirch-skills-core'
   ]);
   assert.match(status(1, ...doctor), missing);
   assert.match(
@@ -639,7 +639,7 @@ test('the installed suite agrees with the exported standalone roster after core 
   status(0, ...install, ...releaseSources, '--apply');
   const standalone = standaloneExport();
   const roster = readdirSync(scope).flatMap((name) => {
-    if (name === 'tituskirch-core' || name.startsWith('.')) return [];
+    if (name === 'tituskirch-skills-core' || name.startsWith('.')) return [];
     const helpers = [
       ...readFileSync(join(scope, name, 'dependencies.tsv'), 'utf8').matchAll(
         /^core\t(work-loop|worklock|verify-run)\t\d+\tshared\t/gm
@@ -690,7 +690,10 @@ test('the installed suite agrees with the exported standalone roster after core 
     });
   const shared = probe(true);
   status(0, ...install, '--source', standalone, '--apply');
-  rmSync(join(scope, 'tituskirch-core'), { recursive: true, force: true });
+  rmSync(join(scope, 'tituskirch-skills-core'), {
+    recursive: true,
+    force: true
+  });
   assert.deepEqual(probe(false), shared);
   assert.equal(
     readFileSync(join(root, '.tituskirch-skills.json'), 'utf8'),
@@ -1231,7 +1234,7 @@ for (const [layout, worker] of [
         }
       }
       if (layout === 'linked') {
-        const core = 'tituskirch-core';
+        const core = 'tituskirch-skills-core';
         symlinkSync(join(ROOT, 'cores', core), join(scope, core));
       }
       // Only implement-issue ships the guard.
@@ -1450,6 +1453,23 @@ test('doctor reports ambiguous providers and dependency cycles while unrelated s
   assert.match(output, /first -> second -> first: required cycle/);
   assert.match(output, /independent.*runnable/);
   assert.match(output, /core-one.*resolve-config offers 1 2/);
+});
+
+test('a damaged core holds the skills that run it, not a named skill without one', (t) => {
+  const root = fixture(t);
+  const scope = join(root, '.agents/skills');
+  skill(scope, 'app', 'core\tresolve-config\t1\tshared\tcore-one\n');
+  skill(scope, 'repair');
+  rmSync(join(core(scope, 'core-one', '1'), 'resolver.sh'));
+
+  // The skill that repairs installations has to pass its own check first.
+  const named = status(0, 'doctor', '--scope', scope, '--skill', 'repair');
+  assert.match(named, /core-one: inspection incomplete/);
+  assert.match(
+    status(1, 'doctor', '--scope', scope, '--skill', 'app'),
+    /app.*not runnable/
+  );
+  status(2, 'doctor', '--scope', scope);
 });
 
 function startInstall(args: string[], afterOutput?: (output: string) => void) {

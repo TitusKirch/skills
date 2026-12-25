@@ -633,13 +633,19 @@ export function syncSkillsSh(
   );
 }
 
+// Installers read this list, so a core that is missing here is never installed.
+function pluginCatalog(p: Paths, skills: Skill[]): string[] {
+  const cores = join(p.root, 'cores');
+  return [
+    ...skills.map((s) => `./skills/${s.path}`),
+    ...(existsSync(cores) ? readdirSync(cores).sort() : [])
+      .filter((name) => existsSync(join(cores, name, 'SKILL.md')))
+      .map((name) => `./cores/${name}`)
+  ];
+}
+
 export function syncPlugin(p: Paths, skills: Skill[], check: boolean): boolean {
-  return syncJsonKey(
-    p.plugin,
-    'skills',
-    skills.map((s) => `./skills/${s.path}`),
-    check
-  );
+  return syncJsonKey(p.plugin, 'skills', pluginCatalog(p, skills), check);
 }
 
 // A skill can be installed on its own, so it must not link to another skill or to a
@@ -1204,7 +1210,7 @@ function measuredTarget(root: string, baseline: SizeTarget) {
     const declared = JSON.parse(readText(source.plugin)).skills;
     if (
       JSON.stringify(declared) !==
-      JSON.stringify(catalog.map(({ path }) => `./skills/${path}`))
+      JSON.stringify(pluginCatalog(source, catalog))
     )
       throw new Error('trusted plugin skill catalog disagrees with the source');
     return baseline.preManifest

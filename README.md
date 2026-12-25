@@ -24,7 +24,7 @@ Choose your agent, then ask it to summarize an answer with `tldr`. That’s it. 
 
 Run `npx skills add TitusKirch/skills` in your project to choose more skills. See [installation and updates](https://tituskirch-skills.duxt.page/getting-started/use-a-coding-agent) for pnpm, Yarn, Bun and manual copies. Set `DISABLE_TELEMETRY=1` to opt out of skills.sh install telemetry.
 
-**For a workflow from this branch**, ask [`update-tituskirch-skills`](skills/meta/update-tituskirch-skills/SKILL.md) for an [install plan](docs/8.configure-and-check/1.update-tituskirch-skills.md#plan-an-install-or-update). A shared workflow needs its required siblings and `tituskirch-core` from the same release. Update them together. Use [the recovery guide](docs/8.configure-and-check/1.update-tituskirch-skills.md#recover-from-a-partial-upgrade) to check an incomplete install or [return to standalone](skills/README.md#shared-work-helpers).
+**For a workflow from this branch**, ask [`update-tituskirch-skills`](skills/meta/update-tituskirch-skills/SKILL.md) for an [install plan](docs/8.configure-and-check/1.update-tituskirch-skills.md#plan-an-install-or-update). A shared workflow needs its required siblings and `tituskirch-skills-core` from the same release. Update them together. Use [the recovery guide](docs/8.configure-and-check/1.update-tituskirch-skills.md#recover-from-a-partial-upgrade) to check an incomplete install or [return to standalone](skills/README.md#shared-work-helpers).
 
 **For local development**, run `pnpm skills:link` in a [contributor checkout](CONTRIBUTING.md#setup). It links the core and skills into `~/.claude/skills/` and `~/.agents/skills/`. Use `pnpm skills:links:check` to [check discovery](skills/local-link-trials.md) and `pnpm skills:unlink` to remove this checkout’s links.
 
@@ -122,7 +122,7 @@ For a repo's `.gitignore`, use the `gitignore-sync` skill once installed. It shi
 
 ## 🧪 What is verified, per client
 
-The [installer test](test/install.test.ts) copies the catalog into a temporary Codex project with the skills CLI. The following checks cover separate parts of each integration.
+The [installer test](test/install.test.ts) installs the catalog and the shared core for Codex and Claude Code into a temporary home, with the pinned skills CLI. The following checks cover separate parts of each integration.
 
 | Client      | Evidence                                                                                                          |
 | :---------- | :---------------------------------------------------------------------------------------------------------------- |

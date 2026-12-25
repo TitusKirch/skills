@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  echo 'Usage: check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
+  echo 'check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
   exit 2
 }
 [ "$#" -ge 1 ] || usage
@@ -149,7 +149,7 @@ entry_name() {
 
 skill_entry() {
   skill_file=$(payload SKILL.md) && [ "$(entry_name)" = "$1" ] ||
-    reject 'SKILL.md is missing, malformed or names another skill'
+    reject 'SKILL.md is missing, malformed or misnamed'
 }
 
 provider_file() (
@@ -171,8 +171,8 @@ record() {
   # endregion installer
   case $3 in *"$tab"* | *'
 '*) fail "$4" 'tab or newline in provider path' ;; esac
-  checksum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$checksum" "$4" "${5--}" || exit
+  sum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
+  lines "$1$tab$2$tab$3$tab$sum$tab$4$tab${5--}" || exit
 }
 
 manifest() {
@@ -201,8 +201,10 @@ capability() (
   chain="$1 -> $key"
   wanted="requires $key interface $version"
   mismatch() { reject "$wanted, $1"; }
+  # region shared-core
   if [ "$binding" = shared ]; then
     wanted="$wanted from $entry"
+    add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
     dir=$(provider "$entry" "$chain ($wanted)") || exit
     # region installer
   fi
@@ -224,6 +226,7 @@ capability() (
     esac
     record file "$key" "$index" "$chain"
   fi
+  # endregion shared-core
   file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
@@ -231,35 +234,32 @@ capability() (
       if (NF < 4) exit 1
       for (i=4; i<=NF; i++) {
         if ($i !~ /^[1-9][0-9]*$/ || seen[$i]++) exit 1
-        printf "%s%s", (i==4 ? "" : " "), $i
+        printf " %s", $i
       }
     }
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   # region installer
   if [ "$binding" = inventory ]; then
-    printf '%s\t%s\t%s\n' "$key" "$versions" "$file"
+    printf '%s\t%s\t%s\n' "$key" "${versions# }" "$file"
     exit 0
   fi
   [ "$runtime" != inspect ] || current=$version
   # endregion installer
-  case " $versions " in *" $version "*) ;; *) mismatch "observed $versions" ;; esac
+  case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
   case $key/$version in
     resolve-config/[34])
-      command -p grep -Fq " --core-only=$version)" "$checker" 2>/dev/null ||
+      command -p grep -Fqs " --core-only=$version)" "$checker" ||
         fail "$1" 'incompatible dependency checker' ;;
   esac
   record "$binding" "$key" "$file" "$chain" "$version"
 )
 
+# region shared-core
 same_entries() (
   for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
-    entry=${file##*/}
-    [ "$entry" != evals ] && present "$file" || continue
-    [ -e "$2/$entry" ] || exit 1
-    source=$(real_path "$file") && target=$(real_path "$2/$entry") &&
-      [ "$source" = "$target" ] || exit 1
+    [ "${file##*/}" = evals ] || ! present "$file" || [ "$file" -ef "$2/${file##*/}" ] || exit 1
   done
 )
 
@@ -285,9 +285,10 @@ EOF
   done << EOF
 $scopes
 EOF
-  [ -n "$found" ] || reject 'provider is missing'
+  [ -n "$found" ] || reject "provider is missing${add-}"
   lines "$found"
 )
+# endregion shared-core
 
 # region external
 external() (
@@ -338,12 +339,12 @@ visit() (
     $4 == "standalone" { bundled[$2] = $5 }
     $1 == "file" { files[$2] = 1 }
     END {
-      split("resolve-config work-loop worklock verify-run", keys, " ")
-      shared = core[keys[2]] || core[keys[3]] || core[keys[4]] ||
-        (core[keys[1]] && "templates/resolve-config.sh" in files)
+      split("resolve-config work-loop worklock verify-run", key, " ")
+      main = core[key[1]]
+      shared = core[key[2]] core[key[3]] core[key[4]] || main && "templates/resolve-config.sh" in files
       for (i=1; i<=4; i++) {
-        k = keys[i]
-        if (core[k] && core[k] != core[keys[1]]) exit 1
+        k = key[i]
+        if (core[k] && core[k] != main) exit 1
         path = "templates/" k ".sh"
         print k, path, (path in files), (core[k] && shared), (!shared && bundled[k] == path)
       }
@@ -351,13 +352,13 @@ visit() (
   checker=$dir/templates/check-dependencies.sh
   incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
-    command -p grep -Fxq 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed" 2>/dev/null
+    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"
   }
   while IFS=' ' read -r key path declared bound bundled; do
     installed=$dir/$path
     if [ "$bound" = 1 ]; then
       [ "$declared" = 1 ] && dispatch || incompatible 'shared helper entry'
-      [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$checker" 2>/dev/null ||
+      [ "$key" != resolve-config ] || grep -Fxqs 'if [ "${1-}" = --shared-helper ]; then' "$checker" ||
         reject 'incompatible shared dependency checker'
     elif present "$installed" || [ "$declared" = 1 ]; then
       [ "$bundled" = 1 ] && ! dispatch || incompatible 'helper binding'
@@ -393,7 +394,7 @@ EOF
   done << EOF
 $rows
 EOF
-  [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver declaration is missing'
+  [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
 )
 
 optional_branch() (
@@ -421,9 +422,8 @@ EOF
     reject 'optional skill selection is malformed'
   dir=$(provider "$candidate" "$chain") || exit
   skill_entry "$candidate"
-  if awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$dir/SKILL.md"; then
+  ! awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$dir/SKILL.md" ||
     reject 'skill disables model invocation'
-  fi
   if [ "$candidate" = "$default" ] && [ "$source" = sibling ] ||
      present "$dir/dependencies.tsv" ||
      lines "$declaration" | grep -Fxq "candidate$tab$candidate"; then

@@ -19,6 +19,15 @@ python3 "$tool" freshness "$@"
 
 **Update without a question only entries with `suite: true` and `hold: null`.** List everything else with its `hold`, new catalogue entries too, and leave it. Where only the evidence is missing (`manual`, no recorded origin or hash), ask before replacing the copy. One `skills update` replaces every copy of a name in its scope, so one copy that is edited, unreadable or outside holds that name. A client folder variable without an absolute path holds all of them. Run `freshness` again in the worktree right before a project update.
 
+**`tituskirch-skills-core` is updated with the skills that run its scripts.** If doctor reports it missing:
+
+- `skills-global`, `skills-project` → add it unasked in the same scope at the recorded `ref`: `skills add TitusKirch/skills[#<ref>] --skill tituskirch-skills-core -y -a <clients>`, with `-g` if global. Name every client that has the skills, else only the running one gets it. If it fails, report the command. Some clients may have the core already, a rerun completes it.
+- Others → add nothing, or two tools manage one folder. Name their way: `path = "cores/*"`, then `MISE_MINIMUM_RELEASE_AGE=0s mise skills upgrade` and `mise skills sync --global` for mise, `pnpm skills:link`, the plugin's updater or a managed plan.
+
+Leave links into `mise/skills/` to mise, even if `manual`. Ask once before replacing a damaged core or one without lock entry the same way.
+
+Before v0.47.0 the core was named `tituskirch-core`. Nothing bridges the names. Set up a `managed` scope afresh, update all others together, project skills too. Ask before removing an old folder.
+
 Always pass the names. Without them the command updates all sources. You get what the recorded source and ref deliver now. A pinned `ref` stays and is reported. Use the skills CLI already in use, else ask. Verify each copy afterwards.
 
 ### Several repositories

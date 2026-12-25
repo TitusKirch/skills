@@ -27,8 +27,7 @@ skills_md_paths() {
   node "$repo/scripts/gen-skills.ts" --paths
 }
 
-# The pilot's core providers are release directories without a skill entry point.
-# Print installable folders, including either form, in checkout-relative paths.
+# Print installable folders, skills and core providers, in checkout-relative paths.
 skill_install_dirs() {
   local repo="$1" listing path name
   local names='|'
