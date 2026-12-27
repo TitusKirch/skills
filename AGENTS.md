@@ -16,6 +16,7 @@ This repo publishes [agent skills](https://agentskills.io/specification). Start 
 ## Generated files and limits
 
 - **Never hand-edit generated files.** Edit the source and sync. Use skill frontmatter for the root README table, category READMEs, `.claude-plugin/plugin.json` skills and `skills.sh.json` groups. Edit marked calls for `dependencies.tsv`, `scripts/*-block.md` for mirrored guidance and the originals in `scripts/` for generated helpers and core files. Check `scripts/gen-skills.ts` and `test/isolation.test.ts` before editing a template.
+- **For an isolated `pnpm verify`**, pass `--ref refs/remotes/origin/dev --ref refs/remotes/origin/main` to `verify-run.sh`. With the default skills configuration the snapshot has no Git history. The size check and promotion test need these refs.
 - **Fetch and incorporate the target before verifying size.** Standalone and shared installations each pay for their growth against the trusted revision. Sync regenerates `scripts/skill-sizes.json`. Raising either budget requires a maintainer-approved issue naming the byte increase. Respect the counted 20,000-byte `SKILL.md` limit and [shrink-only ceilings](skills/README.md#size).
 - **Never run `pnpm skills:eval` as a check.** [Paired runs](skills/README.md#paired-runs-pnpm-skillseval) spend real model tokens.
 - **Test a distinct, realistic failure.** Explain what would escape existing tests. Never assert a skill contains a sentence. Justify more than about five eval cases per skill.
