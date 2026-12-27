@@ -142,7 +142,7 @@ export default defineAppConfig({
           icon: 'lucide:file-cog',
           title: 'Share one config across the repo',
           description:
-            'Share project choices in .tituskirch-skills.json. These settings come from the skills repository.',
+            'Use the defaults without a file, or share project choices in .tituskirch-skills.json.',
           bullets: [
             {
               icon: 'lucide:git-branch',
