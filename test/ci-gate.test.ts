@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROOT } from './helpers.ts';
+import { landRegistry, resolve, ROOT, sandbox } from './helpers.ts';
 
 const scripts = (
   JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
@@ -83,22 +83,34 @@ describe('a pull request waits for one short job', () => {
   });
 });
 
-describe('the local gate stays the same gate', () => {
-  const config = JSON.parse(
-    readFileSync(join(ROOT, '.tituskirch-skills.json'), 'utf8')
-  ) as { verify?: string; mergeDeps?: { verify?: string } };
+test('merge-deps detects the full local gate from the project scripts', () => {
+  const box = sandbox(null, 'repo/merge-deps');
+  try {
+    for (const file of [
+      '.tituskirch-skills.json',
+      'package.json',
+      'pnpm-lock.yaml'
+    ])
+      cpSync(join(ROOT, file), join(box.repo, file));
+    landRegistry(box.repo);
 
-  test('the config points at the script CI mirrors', () => {
-    assert.equal(config.verify, 'pnpm verify');
-  });
-
-  // merge-deps checks a Dependabot PR in a throwaway worktree, where nothing is
-  // installed — and installs that head's own lockfile itself before running this
-  // command. So the effective value is the gate and nothing else: prepending an
-  // install here would install twice and re-teach the pattern the skill removed.
-  test("merge-deps gets the gate alone, because the install is the skill's job", () => {
-    assert.equal(config.mergeDeps?.verify ?? config.verify, 'pnpm verify');
-  });
+    const run = resolve(box, {}, box.resolver, [
+      '--with-provenance',
+      '--check',
+      'verify'
+    ]);
+    assert.equal(run.status, 0, run.stderr);
+    const { config, keys } = JSON.parse(run.stdout);
+    assert.equal(config.verify, 'pnpm run verify');
+    assert.deepEqual(
+      keys.find(({ path }: { path: string[] }) => path[0] === 'verify'),
+      { path: ['verify'], layer: 'detected' }
+    );
+    // The skill installs the lockfile itself. No second install or gate.
+    assert.equal(config.mergeDeps?.verify, undefined);
+  } finally {
+    box.cleanup();
+  }
 });
 
 /** The `with:` inputs of the job that calls the reusable check, as key → value. */
