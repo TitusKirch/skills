@@ -11,6 +11,7 @@ import {
   constants,
   cpSync,
   fstatSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   openSync,
@@ -25,6 +26,12 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+export function repositoryPreferences(root = ROOT): Record<string, unknown> {
+  const file = join(root, '.tituskirch-skills.json');
+  if (!lstatSync(file, { throwIfNoEntry: false })) return {};
+  return JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+}
 
 /** Observe both the permissions and the bytes of a single fixture file. */
 export function readWithMode(path: string) {

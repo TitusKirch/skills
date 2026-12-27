@@ -86,11 +86,7 @@ describe('a pull request waits for one short job', () => {
 test('merge-deps detects the full local gate from the project scripts', () => {
   const box = sandbox(null, 'repo/merge-deps');
   try {
-    for (const file of [
-      '.tituskirch-skills.json',
-      'package.json',
-      'pnpm-lock.yaml'
-    ])
+    for (const file of ['package.json', 'pnpm-lock.yaml'])
       cpSync(join(ROOT, file), join(box.repo, file));
     landRegistry(box.repo);
 
@@ -242,7 +238,6 @@ describe('CI can see the release branch the promotion test merges with', () => {
     try {
       for (const file of [
         'package.json',
-        '.tituskirch-skills.json',
         '.claude-plugin/plugin.json',
         'test/plugin-version.test.ts',
         'test/helpers.ts'

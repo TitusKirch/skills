@@ -2,10 +2,17 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Ajv2020, type AnySchema, type ErrorObject } from 'ajv/dist/2020.js';
-import { ROOT } from './helpers.ts';
+import { repositoryPreferences, ROOT } from './helpers.ts';
 
 const schema = JSON.parse(
   readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
@@ -73,11 +80,23 @@ test('repository records accept both owners and refuse preferences', () => {
 });
 
 describe('configs that actually exist', () => {
-  test("this repo's own config validates", () => {
-    accepts(
-      JSON.parse(readFileSync(join(ROOT, '.tituskirch-skills.json'), 'utf8')),
-      '.tituskirch-skills.json'
-    );
+  test("this repo's preferences validate", () => {
+    accepts(repositoryPreferences(), '.tituskirch-skills.json');
+  });
+
+  test('only an absent preferences file falls back to the defaults', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'repo-preferences-'));
+    const file = join(dir, '.tituskirch-skills.json');
+    try {
+      assert.deepEqual(repositoryPreferences(dir), {});
+      const preferences = { release: { base: 'stable' } };
+      writeFileSync(file, JSON.stringify(preferences));
+      assert.deepEqual(repositoryPreferences(dir), preferences);
+      writeFileSync(file, '{');
+      assert.throws(() => repositoryPreferences(dir), SyntaxError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('project fixtures validate and the legacy profile fixture fails', () => {
