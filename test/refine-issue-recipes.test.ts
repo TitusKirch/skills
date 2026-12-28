@@ -2256,6 +2256,22 @@ describe('local: a stale claim is read against the revision the claim committed'
     assert.equal(judge(s.dir).stdout, 'human');
   });
 
+  it('an autonomous question carries what was ruled out on its own line, never on a Found line', () => {
+    const note = 'The storage rule excludes keeping a bad row.';
+    const inline = claimedStore();
+    appendFileSync(
+      inline.file,
+      `\n${questions(inline.day).replace('the file?', `the file? ${note}`)}\n`
+    );
+    assert.equal(judge(inline.dir).stdout, 'stored');
+    const separate = claimedStore();
+    appendFileSync(
+      separate.file,
+      `\n${questions(separate.day)}\n  - Found: ${note}\n`
+    );
+    assert.equal(judge(separate.dir).stdout, 'human');
+  });
+
   it('a consensus question without its marker is not a whole block', () => {
     const s = claimedStore();
     appendFileSync(

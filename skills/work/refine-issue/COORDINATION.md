@@ -102,7 +102,7 @@ An explicit attended request authorizing the agreed [revision-bound write](REFER
 
 **Autonomous** uses the [same grant checks](REFERENCE.md#the-write-and-its-approval) for both blocks.
 
-**The outcomes and the record are the pass's**: `recommendReady` where nothing is left for the human and the refined text is in the body, `awaitingAnswers` naming each disputed and open point by id, `awaitingWrite` where the proposal is not in the body, and `awaitingApproval` recorded only as [the record](REFERENCE.md#the-claim-the-record-and-the-way-back) allows.
+**The outcomes and the record are the pass's** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). `awaitingAnswers` names each disputed and open point by id.
 
 ### The consensus report
 
