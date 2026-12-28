@@ -10,6 +10,7 @@ For private issues the setup journal and revocable store grants replace Git writ
 - **The four standard questions come from the loop's own escalations.** Issues left them open, implementers settled them silently and reviewers disputed the choice.
 - **The answers go into the body.** The loop reads it as its brief, and a worker never sees an answer in a comment.
 - **Rounds, not single questions.** Independent questions asked one by one only interrupt. A dependent one needs the earlier answer. Confirming text that only repeats the answers adds nothing, so they approve the write. Drafting, refinement and decisions share the root `grilling` control ([ADR-0059](/adr/0059-use-fixed-optional-integrations)).
+- **Evidence rounds close a question only on evidence.** Closing one by repeating an answer would hide a decision.
 - **Agent-decided entries are recorded at all** because the implementer makes these choices either way. Recorded, the review reads a choice instead of a slip.
 - **One choice keeps one id.** Asked twice, as `OQ-1` and `OQ-2`, it would stay pending after a human answered one of them.
 

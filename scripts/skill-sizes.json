@@ -12,7 +12,7 @@
     "outcome-block.md": 1438,
     "plan-block.md": 1329,
     "records-block.md": 6476,
-    "result-block.md": 9323,
+    "result-block.md": 9335,
     "tldr-block.md": 2199,
     "verify-block.md": 8907,
     "worklock-block.md": 13834
@@ -131,12 +131,12 @@
       "markdown": 53114
     },
     "work/refine-issue": {
-      "skillMd": 17257,
-      "markdown": 100471
+      "skillMd": 16550,
+      "markdown": 100438
     },
     "work/refine-issue-queue": {
-      "skillMd": 19031,
-      "markdown": 19424
+      "skillMd": 19056,
+      "markdown": 19449
     },
     "work/report-loop": {
       "skillMd": 5422,

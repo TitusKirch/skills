@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROOT } from './helpers.ts';
+import { repositoryPreferences, ROOT } from './helpers.ts';
 
 const json = (path: string) =>
   JSON.parse(readFileSync(join(ROOT, path), 'utf8')) as Record<string, unknown>;
@@ -27,7 +27,7 @@ test('the plugin version is the release version', () => {
 // merged back can agree with itself and still promote a tree holding one version from
 // each side — which is the merge ref the promotion PR's required check runs on. Merge
 // the two files the way git will and compare what comes out.
-const release = json('.tituskirch-skills.json').release as
+const release = repositoryPreferences().release as
   | { stages?: string[]; base?: string }
   | undefined;
 const releaseRef = `origin/${release?.stages?.at(-1) ?? release?.base ?? 'main'}`;

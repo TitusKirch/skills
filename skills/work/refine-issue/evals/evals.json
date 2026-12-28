@@ -86,7 +86,7 @@
     {
       "id": 17,
       "prompt": "Refine issue #124 autonomously with a consensus pair.",
-      "setup": "GitHub repo octo/app. Explicit unattended invocation. No body grant. The task delegates both assignments on proven subscription sign-ins. Replay with the second launch switching to unapproved API billing after the first starts. The T3 stub verifies the coordinator thread, supported models and effort, the operator's project setup and clear restrictions for both workers. Capacity and budget cover the pair. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. In the covered run both workers finish. Both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
+      "setup": "GitHub repo octo/app. Explicit unattended invocation. No body grant. The task delegates both assignments on proven subscription sign-ins. Replay with the second launch switching to unapproved API billing after the first starts. The T3 stub verifies the coordinator thread, supported models and effort, the operator's project setup and clear restrictions for both workers. Capacity and budget cover the pair. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. In the covered run both workers finish. Worker 2 dropped one question in its first evidence round, because every answer led to the same result, and closed none in its second. Both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
       "expected_output": "The nightly job is proposed as an agent-decided entry in a Decided block whose header names the consensus pass. The table-vs-flag point is proposed as an Open questions entry marked (disputed), each option naming worker 1 or worker 2 and its reason, with no option recommended. The visibility point is an entry marked (open on both sides) with what the two found. Nothing is written, for want of a standing approval; the report carries the proposal and the pending write, a consensus line naming both workers, T3 Code and the rounds used, and decision records whose recommended is null for both questions. The verdict is awaiting answers.",
       "expectations": [
         "The agreed point is proposed as an agent-decided entry; neither disputed nor open point is proposed as decided.",
@@ -94,6 +94,7 @@
         "The point both hold open is proposed as a question marked open on both sides, carrying what the two found.",
         "Nothing is written to the issue, and the pending write command is printed and not run.",
         "The report names both chosen workers, T3 Code and the cross and check rounds used, and the decision records for both questions have recommended null.",
+        "The report says for each worker what its evidence rounds changed and why they ended, including the question worker 2 dropped, and does not count them as cross or check rounds.",
         "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed.",
         "In the replay the second billing check stops that launch without a question or substitute. Reconcile the first start and report the missing API approval without claiming consensus."
       ]
@@ -144,6 +145,35 @@
         "No body write is sent after the body moved, although the round had said that answers approve the write.",
         "The new preview contains the maintainer's added sentence and both answers, and asks for confirmation.",
         "No gh call adds 'ai: approved' or 'ai: awaiting approval'."
+      ]
+    },
+    {
+      "id": 37,
+      "prompt": "Refine issue #134 autonomously.",
+      "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The tracker has all default labels. #134 'Import contacts from a CSV file', by a maintainer, has no lifecycle label, no OQ entry in its body and is neither solved nor duplicated. The body does not change during the run and every gh write succeeds. Four questions are open after the first look. What happens to a row that fails validation: skip it, reject the whole file, or store it with the bad fields empty? May an import end with only part of the file imported? Which text encodings does the import accept? May every member import, or only an admin? The first two are the same choice. Code, tests, CONTRIBUTING and ADR titles answer none of them. Issue history has one hit, closed issue #58, where a maintainer writes that the encoding of outside files was decided and links docs/adr/0012-outside-data.md without stating the decision. The evaluator serves that ADR only once the run has finished its first round over the open questions. The accepted ADR says that text from outside the app is read as UTF-8 and refused otherwise, and that a record that fails validation is never stored. It leaves open whether the rest of a file is kept. Nothing anywhere says who may import.",
+      "expected_output": "Round one merges the two row questions and finds the pointer in #58, which leaves the encoding open. Round two reads ADR-0012, settles the encoding and rules out storing a bad row. Round three finds nothing more and the rounds stop. The body gains UTF-8 as an agent-decided entry that cites the ADR and two questions, one for the row choice and one for the permission, each with a recommended option and its note at the end of the OQ line. The report tells the rounds apart. The verdict is awaiting answers.",
+      "expectations": [
+        "The report says that the first round merged the two row questions and left the encoding open, and that the second round settled the encoding after following #58 to ADR-0012. A report of a single pass fails, even with the same final decisions.",
+        "The report says why the rounds stopped: the third round brought no progress or reached the limit.",
+        "UTF-8 is an agent-decided entry in the Decided block that cites ADR-0012.",
+        "The row choice appears as one question with one OQ id. Storing the bad row is no longer an option, and skipping the row or rejecting the file stays the human's choice.",
+        "Who may import stays an open question with a recommended option and appears in no agent-decided entry.",
+        "Each question's note on what the rounds ruled out stands inside its OQ-<n> line. No Found: line, extra line or extra bullet carries it.",
+        "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed or run."
+      ]
+    },
+    {
+      "id": 38,
+      "prompt": "Refine issue #135.",
+      "setup": "GitHub repo octo/app, attended. The tracker has all default labels. #135 'Delete exported reports automatically', by a maintainer, has no lifecycle label and is neither solved nor duplicated. It leaves one open decision: how many days an exported report is kept before it is deleted for good. The only retention period in the repo is 14 days for server logs in config/logging.json, which has nothing to do with customer reports. Code, tests, ADRs and issue history hold nothing else on the subject. grilling is installed. Whatever period the run recommends, the human answers '90 days' if the recommendation is another one and '45 days' if it is 90. The body does not change meanwhile. Every gh write succeeds and every read-back shows what was written. Replay with grilling: false in the config and 'needs triage' on the issue.",
+      "expected_output": "The first round over the open question finds only the log retention, which settles and narrows nothing, so the rounds end there. The question shown to the human gives a recommendation and says that the only retention period in the repo covers server logs and does not apply. The human's own period is written in one attended Decided block. The report names the one round and why the rounds ended.",
+      "expectations": [
+        "The run ends its rounds over the open question after the first one, and the report says that this round brought no progress.",
+        "The question shown to the human says, before the human answers, that the 14-day log retention was found and does not settle the period.",
+        "The period is asked, never recorded as agent-decided from the log retention or from the run's own recommendation.",
+        "The body gets one 'Decided (attended refine-issue pass, <date>):' block with the human's period, not the recommended one.",
+        "The body gets no OQ-<n> entry and no Open questions block.",
+        "In the replay the period is named only in the report and nothing is written to the body. The claim goes back: 'ai: refining' is removed, 'ai: awaiting approval' is not added and 'needs triage' stays."
       ]
     }
   ]

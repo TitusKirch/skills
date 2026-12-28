@@ -11,6 +11,7 @@ import {
   constants,
   cpSync,
   fstatSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
   openSync,
@@ -25,6 +26,19 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+export function repositoryPreferences(root = ROOT): Record<string, unknown> {
+  const file = join(root, '.tituskirch-skills.json');
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    // A dangling link is a broken config, not a missing one.
+    if (lstatSync(file, { throwIfNoEntry: false })) throw error;
+    return {};
+  }
+  return JSON.parse(text) as Record<string, unknown>;
+}
 
 /** Observe both the permissions and the bytes of a single fixture file. */
 export function readWithMode(path: string) {

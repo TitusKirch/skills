@@ -47,7 +47,7 @@ esac
 #   candidates <github | gitlab>
 #   grant [replace] [--proof]
 #   pending-write <issue> <revision fingerprint>
-#   pending-check <external local issue> <revision fingerprint> <proposal hash>
+#   pending-check <issue> <revision fingerprint> <proposal hash>
 #   store-branch
 #   local-hold <main tree> <snapshot>
 #   local-revision <main tree> <issue file> <commit as read> <hash as read>
@@ -4142,19 +4142,14 @@ grant)
   ;;
 
 pending-write|pending-check)
-  case $verb:$# in
-    pending-write:2) ;;
-    pending-check:3)
-      case $1 in local:?*) ;; *) usage ;; esac
-      case $3 in *[!0-9a-f]*) usage ;; esac
-      case ${#3} in 40 | 64) ;; *) usage ;; esac ;;
-    *) usage ;;
-  esac
+  case $verb:$# in pending-write:2 | pending-check:3) ;; *) usage ;; esac
   case $1 in github:?* | gitlab:?* | linear:?* | local:?*) ;; *) usage ;; esac
-  case $2 in '' | *[!0-9a-f]*) usage ;; esac
-  case ${#2} in 40 | 64) ;; *) usage ;; esac
-  pending_error() { printf 'work-loop: pending write: %s\n' "$1" >&2; exit 1; }
-  issue=$(printf '%s' "$1" | git hash-object --stdin) || pending_error 'cannot hash the issue reference'
+  for hash in "$2" "${3-$2}"; do
+    case $hash in *[!0-9a-f]*) usage ;; esac
+    case ${#hash} in 40 | 64) ;; *) usage ;; esac
+  done
+  refuse() { printf 'work-loop: %s: %s\n' "$verb" "$1" >&2; exit 1; }
+  issue=$(printf '%s' "$1" | git hash-object --stdin) || refuse 'cannot hash the issue reference'
   umask 077
   case $1 in local:*)
     # The resolver checks live store identity and source exclusion. Never infer ordinary
@@ -4167,27 +4162,33 @@ pending-write|pending-check)
         and (.state | strings | startswith("/")) and .state == env.TITUSKIRCH_PROJECT_STATE
         and (.id | strings | test("^[0-9a-f]{32}\\z")) and .id == env.TITUSKIRCH_PROJECT_BINDING
         and (env.TITUSKIRCH_PROJECT_TOOL | strings | length > 0) then .mode
-      else empty end') || pending_error 'unconfirmed project or issue store'
+      else empty end') || refuse 'unconfirmed project or issue store'
     if [ "$route" = external ]; then
       exec python3 -I "$TITUSKIRCH_PROJECT_TOOL" pending "$issue" "$2" "${3-}"
     fi
-    [ "$verb" = pending-write ] && [ "$route" = ordinary ] || pending_error 'no private selection'
     ;;
   esac
-  common=$(git rev-parse --path-format=absolute --git-common-dir) || pending_error 'cannot read the Git common directory'
-  dir="$common/tituskirch-skills/work/refine-proposals/$issue/$2"
-  mkdir -p "$dir" || pending_error 'cannot create the proposal directory'
-  scratch=$(mktemp -d "$dir/.pending.XXXXXXXX") || pending_error 'cannot stage the proposal'
-  trap 'rm -rf "$scratch"' EXIT
-  trap 'exit 1' HUP INT TERM
-  cat > "$scratch/append" && [ -s "$scratch/append" ] || pending_error 'empty or unreadable append bytes'
-  hash=$(git hash-object --no-filters "$scratch/append") || pending_error 'cannot hash the proposal'
-  mv "$scratch/append" "$scratch/$hash" && chmod 400 "$scratch/$hash" || pending_error 'cannot prepare the proposal file'
-  # A hard link publishes all bytes at once and cannot overwrite a prior proposal.
-  ln "$scratch/$hash" "$dir" 2>/dev/null || :
-  path="$dir/$hash"
+  dir=$(git rev-parse --path-format=absolute --git-common-dir) || refuse 'cannot read the Git common directory'
+  for part in tituskirch-skills work refine-proposals "$issue" "$2"; do
+    dir=$dir/$part
+    [ ! -L "$dir" ] || refuse 'symbolic link in the proposal path'
+  done
+  if [ "$verb" = pending-write ]; then
+    mkdir -p "$dir" && scratch=$(mktemp -d "$dir/.pending.XXXXXXXX") || refuse 'cannot stage the proposal'
+    trap 'rm -rf "$scratch"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cat > "$scratch/append" && [ -s "$scratch/append" ] || refuse 'empty or unreadable append bytes'
+    hash=$(git hash-object --no-filters "$scratch/append") && mv "$scratch/append" "$scratch/$hash" &&
+      chmod 400 "$scratch/$hash" || refuse 'cannot prepare the proposal'
+    # A hard link publishes all bytes at once and cannot overwrite a prior proposal.
+    ln "$scratch/$hash" "$dir" 2>/dev/null || :
+  fi
+  path=$dir/$hash
   [ -f "$path" ] && [ ! -L "$path" ] && [ "$(git hash-object --no-filters "$path")" = "$hash" ] ||
-    pending_error 'the published file is missing or failed hash verification'
+    refuse 'the file is missing or failed hash verification'
+  # A writer still holds its own second link.
+  [ "$verb" = pending-write ] || [ -n "$(find "$path" -links 1)" ] ||
+    refuse 'another hard link exists, maybe in a leftover .pending.* directory'
   jq -cn --arg path "$path" --arg hash "$hash" '{$path, $hash}'
   ;;
 

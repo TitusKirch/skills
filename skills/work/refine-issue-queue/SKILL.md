@@ -160,7 +160,7 @@ List and withhold unadopted private revisions even outside intake. Withhold with
 
 Order what is left by priority (Linear's native priority, elsewhere urgent, high, medium, low, then unprioritized), then oldest first — **except an issue the pending-write ledger defers**, below. The cap is applied after the ordering.
 
-**The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. For private issues keep all progress in owner-only state under the binding ID. Verify both fields with `pending-check` against the known issue and revision as in the worker's Pending write rule. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
+**The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. For private issues keep all progress in owner-only state under the binding ID. In every store verify both fields with `pending-check` per the worker's Pending write rule, with its exact reference and the current revision. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
 
 - Check revision, related sources and edges before deferral. Drop stale entries in intake, keep others and report gaps. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
 - After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove after confirmed `awaitingApproval`. Otherwise preserve.
@@ -196,7 +196,7 @@ For related plans show child revisions, readiness, dependencies, parallel work, 
 
 - **Workers** — thread link, issue, disposition, failures and coordinator phase entries.
 - **Awaiting approval** — confirmed records. For `recommendReady` give revision and approval command (replace `awaitingApproval` and marker with `approved` together). To return, request another pass or remove the record state and restore the enabled marker. For private issues show only the operator approval route and direct pass option. Report unchanged briefs returned to intake separately with their revision and next human action.
-- **Awaiting the write** — verify pending paths and hashes in the correct storage. On failure report why and keep the full proposal privately. Show deferral and how a grant, issue change or exit from intake can end it.
+- **Awaiting the write** — verify pending paths and hashes with `pending-check`. On failure report why and keep the full proposal privately. Show deferral and how a grant, issue change or exit from intake can end it.
 - For either group show `awaitingAnswers` records with IDs, options and recommendations for `decide` before approval.
 - **Not worth working** — give covering evidence and recommend closure only.
 - **Withheld** and **Skipped** — include reason, missing adoption revision or open children.
