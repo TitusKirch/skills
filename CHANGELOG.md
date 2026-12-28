@@ -1,5 +1,15 @@
 # Changelog
 
+# 0.48.0 (2026-12-28)
+
+## Features
+
+- **refine-issue:** iterate on open questions before asking (#895, [0871950](https://github.com/tituskirch/skills/commit/0871950524391155f3463a71c2a6570d753a8467))
+
+## Bug Fixes
+
+- **refine-issue-queue:** verify saved proposals in every store (#894, [0c803fc](https://github.com/tituskirch/skills/commit/0c803fc6a28935c6bb82a15f1febab85c14b5087))
+
 # 0.47.0 (2026-12-25)
 
 ## ⚠ BREAKING CHANGES
