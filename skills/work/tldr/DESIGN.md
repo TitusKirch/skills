@@ -17,9 +17,3 @@
 - **No config section.** The frame is fixed on purpose, so there is nothing for a repo to vary; a `tldr.*` section could only ever be empty, and adding one later is additive while removing one is a break. `language` is read because every skill that writes prose reads it.
 - **`work/`, not a new category.** Its neighbour `handoff` is likewise neither an issue nor a work loop, and a fifth category holding exactly one skill would be reserved for neighbours that do not exist. `docs/` was the other candidate — it is the category that produces text — but everything in it writes a file into the repo, and this skill writes none.
 - **The name is `tldr`, not `work-tldr`.** The category carries the grouping; a shared stem is for a family read as one unit (`implement-issue` / `implement-issue-queue`), which this is not.
-
-## Consequences
-
-Fixing the ends and naming the middle is what makes a repo-level knob pointless: there is nothing left to vary, which is why the skill owns no config section and why adding one later stays additive.
-
-Refusing the persistent-formatter half is the boundary worth remembering. "Shorten every answer from now on" is an **output style**, and a skill fires on a description match — exactly the reliability that promise needs and cannot have.
