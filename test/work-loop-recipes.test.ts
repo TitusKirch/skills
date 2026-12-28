@@ -677,8 +677,13 @@ describe('pending proposals under the Git common directory', () => {
         .sort()
         .map((name) => {
           const path = join(main, '.git', name);
+          let content: string | null = null;
+          try {
+            content = readFileSync(path, 'hex');
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EISDIR') throw error;
+          }
           const { mode, ino, nlink, mtimeMs, ctimeMs } = lstatSync(path);
-          const content = statSync(path).isFile() && readFileSync(path, 'hex');
           return { name, mode, ino, nlink, mtimeMs, ctimeMs, content };
         });
     const refuse = (hash: string, why: RegExp, at?: string) => {

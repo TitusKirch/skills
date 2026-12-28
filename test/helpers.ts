@@ -29,8 +29,15 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export function repositoryPreferences(root = ROOT): Record<string, unknown> {
   const file = join(root, '.tituskirch-skills.json');
-  if (!lstatSync(file, { throwIfNoEntry: false })) return {};
-  return JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    // A dangling link is a broken config, not a missing one.
+    if (lstatSync(file, { throwIfNoEntry: false })) throw error;
+    return {};
+  }
+  return JSON.parse(text) as Record<string, unknown>;
 }
 
 /** Observe both the permissions and the bytes of a single fixture file. */
