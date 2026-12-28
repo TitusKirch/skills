@@ -48,7 +48,7 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 - Use the [reading map](REFERENCE.md#reading-this-file) and tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
 - For private issues follow [Private tracker](trackers/local.md#private-tracker) throughout, including claims, second passes, writes and approval reports. On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
-- A [consensus worker](COORDINATION.md#as-a-consensus-worker) only returns a `Consensus result`. It takes no lock, starts nothing and writes nothing. The coordinating pass follows this workflow.
+- A [consensus worker](COORDINATION.md#as-a-consensus-worker) only returns a `Consensus result`. The coordinating pass follows this workflow.
 - Choose [consensus](COORDINATION.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](COORDINATION.md#starting-the-pair), including both members of a pair.
 - **An undecided feature gets one line, nothing more.** In the [autonomous mode](#autonomous-mode) on Linear or local, where `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
@@ -56,7 +56,7 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 ### 2. Resolve the target issue
 
 - **Explicit** — an id, number or key the user names (`/refine-issue 42`, `ENG-123`).
-- **None given** → **list the candidates and ask which one**, or report the choice unattended ([query](REFERENCE.md#finding-the-candidates)). Never pick one silently, and never work more than one per run: draining them is `refine-issue-queue`'s.
+- **None given** → **list the candidates and ask which one**, or report the choice unattended ([query](REFERENCE.md#finding-the-candidates)). Never pick one silently. Draining them is `refine-issue-queue`'s.
 
 ### 3. Read the issue, and read its label
 
@@ -118,9 +118,9 @@ Skip interviews when explicitly unattended or asked for autonomous refinement. S
 
 #### Consensus mode
 
-On direct and queued passes [both workers](COORDINATION.md#consensus-mode) independently refine the same revision, cross-check each point, draft and check the block. The queue's first worker coordinates. Never proceed with a partial pair.
+On direct and queued passes follow [its rules](COORDINATION.md#consensus-mode) with both workers, never with a partial pair.
 
-Only what both explicitly state they agree on is written as settled, as **agent-decided** entries. The rest goes to the human [with both positions and no recommended option](COORDINATION.md#what-counts-as-agreed). A draft that is not accepted or a worker that fails stops publication. [Writing it](COORDINATION.md#writing-the-consensus) has its own preview rule.
+Only what both explicitly state they agree on is written as settled, as **agent-decided** entries. The rest goes to the human [with both positions and no recommended option](COORDINATION.md#what-counts-as-agreed). [Writing it](COORDINATION.md#writing-the-consensus) has its own preview rule.
 
 ### 7. Write the plan and answers into the issue body
 
@@ -143,7 +143,7 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 
 **Record the state** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). Use the private recipe where applicable. Under queue proposal scope keep the opening state. Otherwise on ordinary trackers apply the following.
 
-- **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on: a write of its own, after the body write and its read-back. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
+- **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 

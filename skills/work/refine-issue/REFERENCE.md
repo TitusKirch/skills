@@ -322,7 +322,7 @@ For ordinary trackers claim with `refining` if enabled, otherwise lock only. Ret
 
 - **The lock comes first**, then a re-read of the label under it, then the claim. `acquire refine:<ref>` exiting `10` (held) or `11` (probably orphaned) stops the run before any write, naming the holder from the lock's owner record; an orphaned lock is reported with its removal command, never removed by a run. Heartbeat at each step boundary: `12` means the lock is no longer this run's, so stop before the next write and report.
 - **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
-- **Record `awaitingApproval`** for ready or still-open briefs once every proposed block is in the body and read back. An unchanged brief can qualify.
+- **Record `awaitingApproval`** for ready or still-open briefs once every proposed block is in the body and read back. An unchanged brief can qualify, but a question only in the report returns the claim.
 - **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
 - **Read the labels back after each write.** Include any remaining marker in the approval command. On a failed record or return, report `error` and the remaining state, release the lock and omit the approval command. The next run reconciles it.
 - **To send the brief back**, ask for another pass, or remove `awaitingApproval` and restore an enabled marker the record removed so the queue can take it.
