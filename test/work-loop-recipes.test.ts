@@ -13,11 +13,13 @@ import {
   cpSync,
   existsSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -633,6 +635,132 @@ describe('external local pending proposals', () => {
         assert.ok(ref.path.startsWith(common + '/'));
         assert.equal(readFileSync(ref.path, 'utf8'), bytes);
       }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('pending proposals under the Git common directory', () => {
+  const revision = 'a'.repeat(40);
+  const bytes = '\r\n\r\nDecided:\r\n\r\n- Keep the line endings.\r\n';
+
+  function fixture(issue: string) {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'proposals-')));
+    const main = join(base, 'main');
+    const linked = join(base, 'linked');
+    mkdirSync(main);
+    initRepo(main, 'dev');
+    configured(main, { issue: { tracker: 'local' } });
+    const added = spawnSync(
+      'git',
+      ['worktree', 'add', '-q', '--detach', linked],
+      { cwd: main, encoding: 'utf8' }
+    );
+    assert.equal(added.status, 0, added.stderr);
+    const run = (cwd: string, args: string[]) =>
+      spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: bare(base),
+        input: bytes
+      });
+    const write = () => run(main, ['pending-write', issue, revision]);
+    const check = (hash: string, at = revision, cwd = main) =>
+      run(cwd, ['pending-check', issue, at, hash]);
+    const work = join(main, '.git/tituskirch-skills/work');
+    mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, 'refine-pending.json'), '{"entry":{}}\n');
+    /** Every entry below the Git common directory, down to its inode times. */
+    const tree = () =>
+      readdirSync(join(main, '.git'), { recursive: true, encoding: 'utf8' })
+        .sort()
+        .map((name) => {
+          const path = join(main, '.git', name);
+          const { mode, ino, nlink, mtimeMs, ctimeMs } = lstatSync(path);
+          const content = statSync(path).isFile() && readFileSync(path, 'hex');
+          return { name, mode, ino, nlink, mtimeMs, ctimeMs, content };
+        });
+    const refuse = (hash: string, why: RegExp, at?: string) => {
+      const before = tree();
+      const checked = check(hash, at);
+      assert.equal(checked.status, 1, checked.stderr);
+      assert.equal(checked.stdout, '');
+      assert.match(checked.stderr, why);
+      assert.deepEqual(tree(), before);
+    };
+    return { base, main, linked, work, write, check, tree, refuse };
+  }
+
+  const saving = (write: () => { status: number | null; stdout: string }) => {
+    const saved = write();
+    assert.equal(saved.status, 0);
+    return JSON.parse(saved.stdout) as { path: string; hash: string };
+  };
+
+  for (const issue of [
+    'github:octo/app#42',
+    'gitlab:octo/app#42',
+    'linear:ENG-42',
+    'local:0042'
+  ])
+    it(`${issue}: verifies the saved draft from any worktree and only reads`, () => {
+      const { base, main, linked, write, check, tree, refuse } = fixture(issue);
+      try {
+        const saved = saving(write);
+        const before = tree();
+        for (const cwd of [main, linked]) {
+          const checked = check(saved.hash, revision, cwd);
+          assert.equal(checked.status, 0, checked.stderr);
+          assert.deepEqual(JSON.parse(checked.stdout), saved);
+        }
+        assert.deepEqual(tree(), before);
+        refuse(saved.hash, /missing/, 'c'.repeat(40));
+      } finally {
+        rmSync(base, { recursive: true, force: true });
+      }
+    });
+
+  it('refuses changed bytes and leaves them in place', () => {
+    const { base, write, refuse } = fixture('github:octo/app#42');
+    try {
+      const { path, hash } = saving(write);
+      chmodSync(path, 0o600);
+      writeFileSync(path, 'outside edit');
+      refuse(hash, /hash verification/);
+      assert.equal(readFileSync(path, 'utf8'), 'outside edit');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a substituted link that holds the right bytes', () => {
+    const { base, work, write, refuse } = fixture('github:octo/app#42');
+    try {
+      const { path, hash } = saving(write);
+      const other = join(base, 'other');
+      for (const [redirect, why] of [
+        [symlinkSync, /hash verification/],
+        [linkSync, /hard link/]
+      ] as const) {
+        renameSync(path, other);
+        redirect(other, path);
+        refuse(hash, why);
+        rmSync(path);
+        renameSync(other, path);
+      }
+      for (let dir = dirname(path); dir !== join(work, '../..');) {
+        renameSync(dir, other);
+        symlinkSync(other, dir);
+        refuse(hash, /symbolic link/);
+        const written = write();
+        assert.equal(written.status, 1, dir);
+        assert.equal(written.stdout, '');
+        rmSync(dir);
+        renameSync(other, dir);
+        dir = dirname(dir);
+      }
+      assert.deepEqual(saving(write), { path, hash });
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
