@@ -963,6 +963,11 @@ const authorityClass: Record<
     reason:
       "the branch's own commits and the repo's PR template — no third-party text"
   },
+  'work/catch-up': {
+    tier: 'none',
+    reason:
+      "the session's own conversation, git state and the live state of its requests and issues — it acts on none of it, reads no config and ships no resolver, and its own workflow holds any text returned with that state as data"
+  },
   'work/solve-problem': {
     tier: 'none',
     reason: "the user's requirements, the repo and results from its own trials"
