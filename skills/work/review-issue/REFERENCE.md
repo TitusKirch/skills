@@ -1232,7 +1232,7 @@ Only `refine` with `recommendReady` or `awaitingAnswers` and the brief stored in
 
 Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return `{path, hash}`. Use the verified `pending-write` output. Require an absolute path and the complete append bytes' lowercase Git blob hash (40 or 64 hex digits). Otherwise use `null`, including on save or verification failure. A reference grants no write.
 
-For private proposals require the selected store at both ends. With the verified local ref and revision, use `pending-check "$issue" "$fingerprint" "$hash"` and compare both fields before reuse. This derives the path in owner-only state, checks containment and hash without writing Git objects, and rejects links. Never open a worker-supplied path. Recheck authority, hold, edges and revision separately. On failure keep drafts and report privately without a path.
+Before reuse in any store run `pending-check "$issue" "$fingerprint" "$hash"` with the verified reference and current revision and compare both fields. It only reads, derives the path (Git common directory or owner-only state) and refuses links and changed bytes. Never open a worker-supplied path. Recheck authority, hold, edges and revision separately. On failure keep drafts and report. Private ones need the selected store at both ends and a private report without a path.
 
 ### Open questions
 
