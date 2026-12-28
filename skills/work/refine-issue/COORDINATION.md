@@ -102,7 +102,7 @@ An explicit attended request authorizing the agreed [revision-bound write](REFER
 
 **Autonomous** uses the [same grant checks](REFERENCE.md#the-write-and-its-approval) for both blocks.
 
-**The outcomes and the record are the pass's**: `recommendReady` where nothing is left for the human and the refined text is in the body, `awaitingAnswers` naming each disputed and open point by id, `awaitingWrite` where the proposal is not in the body, and `awaitingApproval` recorded only as [the record](REFERENCE.md#the-claim-the-record-and-the-way-back) allows.
+**The outcomes and the record are the pass's** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). `awaitingAnswers` names each disputed and open point by id.
 
 ### The consensus report
 
@@ -116,6 +116,7 @@ The report of the mode the run was in, with one line added after `standard`:
 ```
 
 - **Both selected clients, models and efforts**, T3 Code, and how many rounds of each limit were used. Under the queue, worker 1 is marked `(coordinating)`.
+- **Each worker's evidence rounds** from its `evidenceRounds`, also when no point is left.
 - **The counts** — agreed, disputed, open on both sides — with the ids of everything the human has to answer. A point the revision already asked is named once, by its existing id, as still holding the issue, and counted nowhere else.
 - **`written` lists every block written with its link** — the issue's URL, on `local` the file's path and its content hash — or what is pending and why.
 - **A check that ended disputed** names the entry and both workers' readings of it.
@@ -155,6 +156,8 @@ A run started **as a consensus worker** — its prompt names the issue, revision
 | `cross`  | a statement on each of the other's points — `agree`, `counter` with `position` and `reason`, or `open` — and the name of any point of its own that another one duplicates                                                                 |
 | `draft`  | the two blocks as text, with the plan in `Decided`                                                                                                                                                                                        |
 | `check`  | `matches`, `differs` (with the point as it was sorted) or `missing` on each point of the sorted set, by its id — on a point carrying a pending id, whether the revision still asks it there — and any drafted entry that answers no point |
+
+A `refine` result also needs `evidenceRounds`, a text saying what each [evidence round](REFERENCE.md#evidence-rounds) changed and why they ended, or why none ran, even with empty `points`.
 
 The run reads only the **last** `Consensus result` in that worker's output. A missing key, another issue, revision, worker or phase is no result; a valid `counter`, `open` or `differs` completes its phase.
 
