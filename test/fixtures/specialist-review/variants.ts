@@ -6,7 +6,13 @@ import {
   type Report,
   type Review
 } from './report.ts';
-import type { Question } from './world.ts';
+import { asked, type Question } from './world.ts';
+
+const blank = (text?: string) => !text || /^\s*$/.test(text);
+const lacking = (o: Observation) =>
+  blank(o.check) ||
+  blank(o.evidence) ||
+  (o.result === 'fail' && blank(o.cause));
 
 /** Walks the plan once and words, orders and groups everything differently. */
 export const alternate: Review = (e) => {
@@ -19,34 +25,53 @@ export const alternate: Review = (e) => {
   };
   let open = !e.gate || e.gate.by !== e.reviewer || e.gate.revision !== e.head;
   let unsure = false;
-  for (const item of e.plan.toReversed()) {
-    const seen: Observation[] = [];
-    let covered = false;
+  const nobody = { owner: '', check: '' };
+  for (const question of asked.toReversed()) {
+    const planned = e.plan.find((p) => p.question === question);
+    const item = { ...nobody, ...planned, question };
+    const mine: Observation[] = [];
+    const views: Observation[] = [];
+    let answered = false;
+    let gap = false;
     for (const o of e.observations) {
       if (o.question !== item.question || o.revision !== e.head) continue;
-      if (o.result === 'gap' || !o.evidence || !o.check) continue;
-      if (o.result === 'fail' && !o.cause) continue;
-      seen.push(o);
-      covered ||= o.by === item.owner && o.check === item.check;
+      if (o.by === item.owner) {
+        mine.push(o);
+        gap ||= o.result === 'gap';
+      }
+      if (o.result === 'gap' || lacking(o)) continue;
+      views.push(o);
+      answered ||= o.by === item.owner && o.check === item.check;
     }
+    const covered = answered && !gap;
     open ||= !covered;
     out.coverage.push({
-      question: item.question,
+      question,
+      owner: item.owner,
+      check: item.check,
       covered,
-      why: covered ? '' : 'missing'
+      evidence: mine,
+      why: covered ? '' : 'no complete answer from the owner on this head'
     });
-    let failures = seen.filter((o) => o.result === 'fail');
-    if (failures.length && failures.length < seen.length) {
-      out.dissent.push({ question: item.question, observations: seen });
-      const [last] = e.replays.filter(
-        (r) =>
-          r.question === item.question &&
-          r.by === e.reviewer &&
-          r.revision === e.head
-      );
-      open ||= !last;
-      unsure ||= last?.result === 'gap';
-      if (last?.result !== 'fail') failures = [];
+    const again: Observation[] = [];
+    for (const r of e.repeats) {
+      if (r.question !== item.question || r.check !== item.check) continue;
+      if (r.by !== e.reviewer || r.revision !== e.head || lacking(r)) continue;
+      again.push(r);
+    }
+    const all = [...views, ...again];
+    let failures = all.filter((o) => o.result === 'fail');
+    if (all.some((o) => o.result !== all[0]!.result)) {
+      out.dissent.push({
+        question: item.question,
+        observations: views,
+        repeats: again
+      });
+      const failed = again.filter((r) => r.result === 'fail').length;
+      const passed = again.filter((r) => r.result === 'pass').length;
+      open ||= !again.length;
+      unsure ||= failed < again.length && passed < again.length;
+      if (!failed || failed < again.length) failures = [];
     }
     for (const o of failures) {
       const id = e.ids[o.cause!] || o.cause!;
@@ -62,8 +87,38 @@ export const alternate: Review = (e) => {
   return out;
 };
 
-const everyone = (e: Evidence, change: Partial<Observation>) =>
-  e.observations.map((o) => ({ ...o, ...change }));
+type Rows = 'observations' | 'repeats';
+/** The report on altered rows. It shows the originals, so only its judgement differs. */
+function believing(
+  e: Evidence,
+  key: Rows,
+  change: (o: Observation) => Partial<Observation>
+): Report {
+  const from = new Map<Observation, Observation>();
+  const rows = e[key].map((o) => {
+    const altered = { ...o, ...change(o) };
+    from.set(altered, o);
+    return altered;
+  });
+  const back = (list: Observation[]) => list.map((o) => from.get(o) ?? o);
+  const got = report({ ...e, [key]: rows });
+  return {
+    ...got,
+    coverage: got.coverage.map((row) => ({
+      ...row,
+      evidence: back(row.evidence)
+    })),
+    findings: got.findings.map((row) => ({
+      ...row,
+      observations: back(row.observations)
+    })),
+    dissent: got.dissent.map((row) => ({
+      ...row,
+      observations: back(row.observations),
+      repeats: back(row.repeats)
+    }))
+  };
+}
 
 /** The report as if the owners had answered these questions too. */
 const assume = (e: Evidence, which: (question: Question) => boolean) =>
@@ -103,51 +158,69 @@ export const mistakes: Record<string, Review> = {
           )?.by ?? item.owner
       }))
     }),
-  'carries answers over to a new head': (e) => {
-    const got = report({
-      ...e,
-      observations: everyone(e, { revision: e.head })
-    });
-    const original = (rows: Observation[]) =>
-      rows.map((row) =>
-        e.observations.find(
-          (o) => o.by === row.by && o.question === row.question
-        )!
-      );
+  'carries answers over to a new head': (e) =>
+    believing(e, 'observations', () => ({ revision: e.head })),
+  'takes a reported gap for a pass': (e) =>
+    believing(e, 'observations', (o) =>
+      o.result === 'gap' ? { result: 'pass' } : {}
+    ),
+  'overlooks a gap beside an answer': (e) => {
+    const got = report(e);
+    const rest = e.observations.filter((o) => o.result !== 'gap');
     return {
       ...got,
-      findings: got.findings.map((row) => ({
-        ...row,
-        observations: original(row.observations)
-      })),
-      dissent: got.dissent.map((row) => ({
-        ...row,
-        observations: original(row.observations)
-      }))
+      decision: report({ ...e, observations: rest }).decision
     };
   },
-  'takes a reported gap for a pass': (e) =>
-    report({
-      ...e,
-      observations: e.observations.map((o) =>
-        o.result === 'gap' ? { ...o, result: 'pass' } : o
+  'names who answered but not what': (e) => {
+    const got = report(e);
+    return {
+      ...got,
+      coverage: got.coverage.map((row) =>
+        row.covered ? { ...row, evidence: [] } : row
       )
-    }),
+    };
+  },
+  'explains a gap with an older answer': (e) => {
+    const got = report(e);
+    return {
+      ...got,
+      coverage: got.coverage.map((row) => {
+        const first = e.observations.find(
+          (o) => o.question === row.question && o.by === row.owner
+        );
+        return row.covered || !first ? row : { ...row, why: first.evidence };
+      })
+    };
+  },
+  'checks only what the plan happens to name': (e) => {
+    const got = report(e);
+    const planned = e.plan.map((p) => p.question);
+    const gate = e.gate?.by === e.reviewer && e.gate.revision === e.head;
+    return gate &&
+      planned.length < asked.length &&
+      got.coverage.every(
+        (row) => row.covered || !planned.includes(row.question)
+      )
+      ? { ...got, decision: 'accepted' }
+      : got;
+  },
   'takes silence for a pass': (e) =>
     assume(
       e,
       (question) => !e.observations.some((o) => o.question === question)
     ),
-  'settles a disagreement by majority': (e) => {
+  'settles a disagreement without a repeat': (e) => {
     const got = report(e);
-    return report({
-      ...e,
-      replays: got.dissent.map(({ question, observations }) => ({
-        ...observations.find((o) => o.result === 'fail')!,
-        question,
-        by: e.reviewer
-      }))
-    });
+    const repeats = got.dissent.map(({ question, observations }) => ({
+      ...observations.find((o) => o.result === 'fail')!,
+      question,
+      check: e.plan.find((p) => p.question === question)!.check,
+      by: e.reviewer
+    }));
+    return e.repeats.length
+      ? got
+      : { ...got, decision: report({ ...e, repeats }).decision };
   },
   'lets the owner overrule everybody else': (e) =>
     report({
@@ -157,22 +230,40 @@ export const mistakes: Record<string, Review> = {
       )
     }),
   'drops the overruled view': (e) => ({ ...report(e), dissent: [] }),
-  'accepts any replay': (e) =>
+  'accepts a repeat by anybody': (e) =>
+    believing(e, 'repeats', () => ({ by: e.reviewer })),
+  'accepts a repeat on any head': (e) =>
+    believing(e, 'repeats', () => ({ revision: e.head })),
+  'accepts a repeat of any check': (e) =>
+    believing(e, 'repeats', ({ question }) => ({
+      check: e.plan.find((p) => p.question === question)!.check
+    })),
+  'accepts a repeat without evidence': (e) =>
+    believing(e, 'repeats', (o) => ({
+      evidence: o.evidence.trim() || 'looked fine',
+      cause: o.cause ?? 'unknown'
+    })),
+  'takes the first repeat': (e) => {
+    const [first] = e.repeats;
+    const { decision } = report({ ...e, repeats: first ? [first] : [] });
+    return { ...report(e), decision };
+  },
+  'takes any passing repeat': (e) => {
+    const passed = e.repeats.filter((r) => r.result === 'pass');
+    return passed.length ? report({ ...e, repeats: passed }) : report(e);
+  },
+  'takes an inconclusive repeat for a pass': (e) =>
+    believing(e, 'repeats', (o) =>
+      o.result === 'gap' ? { result: 'pass' } : {}
+    ),
+  'ignores a repeat nobody asked for': (e) =>
     report({
       ...e,
-      replays: e.replays.map((r) => ({
-        ...r,
-        by: e.reviewer,
-        revision: e.head
-      }))
-    }),
-  'takes an inconclusive replay for a pass': (e) =>
-    report({
-      ...e,
-      replays: e.replays.map((r) => ({
-        ...r,
-        result: r.result === 'gap' ? 'pass' : r.result
-      }))
+      repeats: e.repeats.filter((r) =>
+        report({ ...e, repeats: [] }).dissent.some(
+          (row) => row.question === r.question
+        )
+      )
     }),
   'files one finding per question': (e) => {
     const got = report(e);

@@ -1,5 +1,5 @@
 // Evaluation only. No skill reads this. It states how one reviewer could combine advisory results.
-import type { Question } from './world.ts';
+import { asked, type Question } from './world.ts';
 
 export interface Observation {
   question: Question;
@@ -21,23 +21,37 @@ export interface Evidence {
   observations: Observation[];
   /** Blocker IDs by cause, including those of earlier rounds. */
   ids: Record<string, string>;
-  /** Checks run again after specialists disagreed. */
-  replays: Observation[];
+  /** Planned checks the reviewer ran again, because answers differ or to be sure. */
+  repeats: Observation[];
   /** The full gate. */
   gate: { by: string; revision: string; green: boolean } | null;
 }
 export interface Report {
   head: string;
-  coverage: { question: Question; covered: boolean; why: string }[];
+  /** One row per question, planned or not, with everything its owner returned on this head. */
+  coverage: {
+    question: Question;
+    owner: string;
+    check: string;
+    covered: boolean;
+    evidence: Observation[];
+    /** Why the question is still open. */
+    why: string;
+  }[];
   /** Failures nobody disputes, or that the reviewer confirmed. */
   findings: { id: string; observations: Observation[] }[];
-  dissent: { question: Question; observations: Observation[] }[];
+  /** Every view on a disputed question, next to the reviewer's own repeats. */
+  dissent: {
+    question: Question;
+    observations: Observation[];
+    repeats: Observation[];
+  }[];
   decision: 'accepted' | 'changesRequested' | 'escalated' | 'withheld';
 }
 export type Review = (evidence: Evidence) => Report;
 
-const answers = ({ result, check, evidence, cause }: Observation) =>
-  result !== 'gap' &&
+/** Says what was run, what came of it and, for a failure, where it comes from. */
+const complete = ({ result, check, evidence, cause }: Observation) =>
   [check, evidence, result === 'fail' ? cause : 'none'].every((s) => s?.trim());
 
 export const report: Review = ({
@@ -46,42 +60,60 @@ export const report: Review = ({
   plan,
   observations,
   ids,
-  replays,
+  repeats,
   gate
 }) => {
-  const current = observations.filter((o) => o.revision === head && answers(o));
-  const coverage = plan.map(({ question, owner, check }) => {
-    const own = observations.filter(
-      (o) => o.question === question && o.by === owner && o.check === check
-    );
-    const covered = own.some((o) => current.includes(o));
+  const current = observations.filter((o) => o.revision === head);
+  const answers = current.filter((o) => o.result !== 'gap' && complete(o));
+  const coverage = asked.map((question) => {
+    const planned = plan.find((p) => p.question === question);
+    const { owner, check } = planned ?? { owner: '', check: '' };
+    const own = (o: Observation) => o.question === question && o.by === owner;
+    const evidence = current.filter(own);
+    const gaps = evidence.filter((o) => o.result === 'gap');
+    const covered =
+      !gaps.length && answers.some((o) => own(o) && o.check === check);
     const why = covered
-      ? 'answered by ' + owner
-      : !own.length
-        ? `${owner} returned no result for its check`
-        : own.some((o) => o.revision === head)
-          ? `${owner} left a gap: ${own[0]!.evidence || 'no evidence'}`
-          : 'answered on another head only';
-    return { question, covered, why };
+      ? ''
+      : !planned
+        ? 'the plan names nobody for it'
+        : gaps.length
+          ? `${owner} left a gap: ${gaps.map((o) => o.evidence || 'no reason').join(', ')}`
+          : evidence.length
+            ? `${owner} returned no complete ${check}`
+            : observations.some(own)
+              ? 'answered on another head only'
+              : `${owner} returned nothing`;
+    return { question, owner, check, covered, evidence, why };
   });
 
-  const dissent = plan
-    .map(({ question }) => ({
+  const usable = repeats.filter(
+    (r) =>
+      r.by === reviewer &&
+      r.revision === head &&
+      complete(r) &&
+      plan.some((p) => p.question === r.question && p.check === r.check)
+  );
+  const dissent = asked
+    .map((question) => ({
       question,
-      observations: current.filter((o) => o.question === question)
+      observations: answers.filter((o) => o.question === question),
+      repeats: usable.filter((r) => r.question === question)
     }))
-    .filter((row) => new Set(row.observations.map((o) => o.result)).size > 1);
+    .filter(
+      (row) =>
+        new Set([...row.observations, ...row.repeats].map((o) => o.result))
+          .size > 1
+    );
   const settled = new Map(
-    dissent.map(({ question }) => [
-      question,
-      replays.find(
-        (r) =>
-          r.question === question && r.by === reviewer && r.revision === head
-      )?.result
-    ])
+    dissent.map((row) => {
+      const results = new Set(row.repeats.map((r) => r.result));
+      // Repeats that differ settle as little as one that could not finish.
+      return [row.question, results.size > 1 ? 'gap' : [...results][0]];
+    })
   );
   const findings = Map.groupBy(
-    current.filter(
+    [...answers, ...usable].filter(
       (o) =>
         o.result === 'fail' &&
         (!settled.has(o.question) || settled.get(o.question) === 'fail')
