@@ -493,31 +493,48 @@ Report the verified `path` and `hash` in `pendingWrite`. On failure set it to `n
 
 ### Publishing a saved proposal
 
-Lock `refine:<ref>` through readback. Repeat intake and authority checks before any claim or write. Require no lifecycle state except to verify an already finalized repeat. Never claim or approve. Preview destination, complete body and state together and confirm once.
+Hold `refine:<ref>` through readback. Recheck intake. Never claim or approve. Before publishing verify the saved `opening` still holds (null or the inbox on a second pass). Confirm destination, full body and state in one attended preview (`confirmed`). Headers grant nothing.
 
-Bind the verified issue and original title, body and revision (`original`), its fingerprint (`revision`), exact `pending-check` bytes (`append`) and hash (`proposal`), and authorized answer IDs and formatted `decisions` (empty if none). List unresolved IDs in `open`. Defer publication until all close.
+Bind issue, `original` title/body/revision, fingerprint (`revision`), exact `append` and hash (`proposal`), authorized answer IDs and formatted `decisions` (empty if none). Report unresolved IDs (`open`) and wait for all.
 
-Before publication, state change and reconciliation rerun `pending-check` against the original fingerprint, compare both fields and reread `live` in original format. Require current authority (`authorized`), hold check (`held`), complete plan, unchanged relations and satisfied prerequisites (`ready`), and explicit attended publication consent (`confirmed`). Stop on unknowns or drift. Resolve current lifecycle `state` (null if none), all `labels`, awaitingApproval (`inbox`) and needsTriage (`marker`), null when disabled. Use canonical spellings. For local checks include lifecycle in the label view and map it back to state. Set marker null for private records.
+Before each action verify both `pending-check` fields against the original export. Reread `live` in the same format as `original`. Recheck authority (`authorized`), hold (`held`), complete plan, unchanged relations and satisfied prerequisites (`ready`). Stop on unknowns or drift. Supply all canonical `labels`, lifecycle `state` (null if absent), awaitingApproval (`inbox`) and needsTriage (`marker`), null if off. Map local state into labels and back. Private markers use null.
 
-Run this jq filter with those fields. Use `phase` publish only for an untouched export. After writing or on confirmed recovery use record only. On repeat verify the recorded state without writing. Prove `successor` from history linking the original export directly to this exact published revision without lost edits. Never infer consent from headers. Follow tracker recipes. Hosted trackers write returned labels together once after body verification. Local trackers combine body and state atomically using projected results and verify both. Private stores retain their marker and grant rules.
+Use `phase` publish only on untouched originals. After writing or on recovery use record. Set `successor` true only if history links the original directly to this exact published revision without lost edits. Follow tracker recipes. Hosted trackers apply only missing label changes in one call after body verification. Locally project and commit body and state atomically. Keep private marker and grant rules.
+
+Only the locked drain supplies `ledger` and bound `key`. For this check set `recorded` to the published body revision only if history proves this export’s authorized attended handoff and inbox readback without the enabled marker. Later approval preserves that proof but cannot supply it. Cleanup never republishes or restores labels.
 
 <!-- publication -->
 
 ```jq
-.inbox as $inbox | .marker as $marker | .key as $key | (.original.body + .append + .decisions) as $body |
-if .confirmed!=true or .held!=false or .authorized!=true or .ready!=true or .open!=[]
-   or ((has("state") and has("marker") and has("inbox") and (.labels|type=="array")
-       and (.append|type=="string" and length>0) and .live.revision and .original.revision)|not) then {}
-elif .phase=="publish" and .live==.original and .state==null then {body:$body}
-elif .phase=="record" and .inbox and .successor==true and .live.body==$body and .live.title==.original.title then
-  if .state==null then {labels:((.labels-[.marker])+[.inbox])}
-  elif .state==.inbox and (.labels|index($inbox)) and (.labels|index($marker)|not)
-    and .ledger and .revision and .proposal and .ledger[.key].revision==.revision and .ledger[.key].proposal==.proposal
+def complete:
+  .held==false and .authorized==true and .ready==true and .open==[]
+  and has("opening") and has("state") and has("marker") and has("inbox")
+  and (.labels|type=="array") and (.append|type=="string" and length>0)
+  and all(.original.title,.original.body,.decisions; type=="string")
+  and .live.revision and .original.revision and .revision and .proposal;
+def body: .original.body + .append + .decisions;
+.inbox as $inbox | .marker as $marker | .state as $state | .key as $key |
+if (complete|not) then {}
+elif .opening!=null and .opening!=$inbox then {}
+elif $state and (.labels|index($state)|not) then {}
+elif $inbox and (($state==$inbox) != (.labels|index($inbox)!=null)) then {}
+elif .phase=="publish" then
+  if (has("ledger")|not) and .confirmed==true and .live==.original and $state==.opening
+  then {body:body} else {} end
+elif .phase!="record" or ($inbox|not) or .successor!=true
+     or .live.body!=body or .live.title!=.original.title then {}
+elif has("ledger") then
+  if .recorded==.live.revision and (.labels|index($marker)|not)
+     and (.ledger|type=="object") and $key
+     and .ledger[$key].revision==.revision and .ledger[$key].proposal==.proposal
   then {ledger:(.ledger|del(.[$key]))} else {} end
+elif .confirmed!=true then {}
+elif $state==null and .opening==null then {labels:((.labels-[$marker])+[$inbox])}
+elif $state==$inbox and $marker and (.labels|index($marker)) then {labels:(.labels-[$marker])}
 else {} end
 ```
 
-Read back and rerun after each write. Only the locked drain supplies `ledger` and bound `key`. Empty output object requests no write. Report body, state and ledger separately, including cleanup due. With inbox off retain the marker and report handoff only. On failure or incomplete readback report error and preserve confirmed work. Never retry a failed write without renewed confirmation.
+Read back and rerun after each write. `{}` means no write. Report body, state and ledger separately, including pending cleanup. With inbox off keep the marker and report handoff only. On failure or uncertain readback report error, preserve progress and reconfirm only proven missing changes.
 
 ### The autonomous report
 
