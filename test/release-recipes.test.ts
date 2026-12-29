@@ -434,6 +434,18 @@ describe('promotion readiness from recorded GitHub evidence', () => {
   };
   const gate = { name: 'CI / Gate', kind: 'check', app: 42 };
   const green = { ...gate, sha: identity.sha, state: 'success' };
+  const key = ['ci.yml', 'pull_request', 84, 2, 301];
+  const running = {
+    ...green,
+    state: 'pending',
+    key,
+    latest: key,
+    phase: 'running',
+    started: 900,
+    completed: [950, 980],
+    expected: 110,
+    source: 'ci.yml runs 81–83'
+  };
   const evidence = {
     before: identity,
     after: identity,
@@ -442,11 +454,15 @@ describe('promotion readiness from recorded GitHub evidence', () => {
     missing: [] as string[],
     required: [gate],
     additional: [] as (typeof gate)[],
-    current: [green],
+    current: [green] as (typeof green | typeof running)[],
     summaryCause: 'Rollup still includes the superseded CI attempt'
   };
 
-  const assess = (snapshots: Partial<typeof evidence>[], timeout = 45) => {
+  const assess = (
+    snapshots: Partial<typeof evidence>[],
+    timeout = 45,
+    options: Record<string, string> = {}
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), 'promotion-evidence-'));
     try {
       writeFileSync(
@@ -454,11 +470,13 @@ describe('promotion readiness from recorded GitHub evidence', () => {
         snapshots.map((s) => JSON.stringify({ ...evidence, ...s })).join('\n')
       );
       writeFileSync(join(dir, 'clock'), '1000\n');
+      writeFileSync(join(dir, 'writes'), '');
       const out = spawnSync(
         'sh',
         [
           '-c',
-          `promotion_snapshot() {
+          `gh() { echo "$*" >>"$dir/writes"; return 1; }
+check_snapshot() {
   i=$(cat "$dir/calls" 2>/dev/null || echo 0)
   i=$((i + 1))
   printf '%s\\n' "$i" > "$dir/calls"
@@ -467,6 +485,7 @@ describe('promotion readiness from recorded GitHub evidence', () => {
 date() { cat "$dir/clock"; }
 sleep() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
 ${cut('# promotion-readiness:begin', '# promotion-readiness:end')}
+wait_checks "\${kind:-promotion}" || exit 1
 printf '%s\\n' 'request confirmation'`
         ],
         {
@@ -474,6 +493,7 @@ printf '%s\\n' 'request confirmation'`
           env: {
             ...process.env,
             dir,
+            ...options,
             assessed: JSON.stringify(identity),
             timeout: String(timeout)
           }
@@ -481,6 +501,7 @@ printf '%s\\n' 'request confirmation'`
       );
       return {
         ...out,
+        writes: readFileSync(join(dir, 'writes'), 'utf8'),
         waited: Number(readFileSync(join(dir, 'clock'), 'utf8')) - 1000
       };
     } finally {
@@ -619,7 +640,7 @@ printf '%s\\n' 'request confirmation'`
     const timeout = assess([snapshot], 5);
     assert.equal(timeout.status, 1);
     assert.equal(
-      timeout.stderr.trim(),
+      timeout.stderr.trim().split('\n').at(-1),
       'promotion timed out: pending\tCodeQL / Analyze'
     );
     assert.equal(timeout.stdout, '');
@@ -679,6 +700,212 @@ printf '%s\\n' 'request confirmation'`
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, /request confirmation/);
     assert.equal(out.waited, 20);
+  });
+
+  const reports = (out: ReturnType<typeof assess>) =>
+    out.stderr
+      .split('\n')
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line));
+
+  it('reports an overdue silent job on a timer before the deadline, even without logs', () => {
+    const job = { ...running, expected: 130 };
+    const out = assess(
+      [
+        { current: [job] },
+        { current: [job] },
+        { current: [{ ...job, completed: [980, 950] }] },
+        {}
+      ],
+      65
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.waited, 60);
+    const rows = reports(out);
+    assert.deepEqual(
+      rows.map((row) => row.progress),
+      ['running', 'running', 'suspected stall']
+    );
+    assert.partialDeepStrictEqual(rows[2], {
+      name: gate.name,
+      sha: identity.sha,
+      key,
+      phase: 'running',
+      elapsed: 140,
+      expected: 130,
+      source: running.source,
+      last: 980,
+      progress: 'suspected stall',
+      next: 1060
+    });
+  });
+
+  it('separates step progress from silence on a sibling despite reordered jobs', () => {
+    const other = [...key.slice(0, -1), 302];
+    const sibling = {
+      ...running,
+      ...codeql,
+      key: other,
+      latest: other,
+      completed: [995]
+    };
+    const out = assess([
+      { additional: [codeql], current: [running, sibling] },
+      {
+        additional: [codeql],
+        current: [sibling, { ...running, completed: [1012, 980, 950] }]
+      },
+      {}
+    ]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.waited, 40);
+    const latest = reports(out).slice(-2);
+    assert.equal(
+      latest.find((row) => row.name === gate.name)?.progress,
+      'advancing'
+    );
+    assert.equal(
+      latest.find((row) => row.name === codeql.name)?.progress,
+      'suspected stall'
+    );
+  });
+
+  it('times the queue separately and leaves missing history or step evidence unknown', () => {
+    const queued = {
+      ...running,
+      phase: 'queued',
+      started: null,
+      queued: 800,
+      completed: [],
+      expected: 210
+    };
+    const out = assess(
+      [
+        { current: [queued] },
+        { current: [queued] },
+        { current: [{ ...running, started: 1030, completed: [] }] },
+        {}
+      ],
+      75
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(
+      reports(out).map((r) => [r.phase, r.elapsed, r.progress]),
+      [
+        ['queued', 200, 'queued'],
+        ['queued', 220, 'suspected stall'],
+        ['running', 10, 'advancing']
+      ]
+    );
+    for (const job of [
+      { ...running, expected: null, source: null },
+      { ...running, completed: null },
+      ...pending.current
+    ]) {
+      const result = assess([{ current: [job] }, { current: [job] }], 25);
+      assert.equal(result.status, 1);
+      assert.equal(result.waited, 25);
+      assert.equal(reports(result).at(-1)?.progress, 'unknown');
+    }
+  });
+
+  it('resets progress on rerun and excludes late events, even an old success', () => {
+    const latest = ['ci.yml', 'pull_request', 84, 3, 399];
+    const successor = { ...running, key: latest, latest };
+    const stale = { ...running, state: 'success', latest };
+    const out = assess(
+      [{ current: [running] }, { current: [stale, successor] }],
+      25
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.waited, 25);
+    assert.deepEqual(
+      reports(out).map((r) => [r.key, r.progress]),
+      [
+        [key, 'running'],
+        [latest, 'running']
+      ]
+    );
+    const raced = assess([{ current: [stale] }]);
+    assert.equal(raced.status, 1);
+    assert.equal(raced.stdout, '');
+    assert.equal(raced.waited, 0);
+  });
+
+  it('keeps the original deadline through progress and a successor, without writing', () => {
+    const latest = ['ci.yml', 'pull_request', 85, 1, 401];
+    const out = assess(
+      [
+        { current: [running] },
+        { current: [{ ...running, completed: [1010] }] },
+        {
+          current: [
+            { ...running, key: latest, latest, started: 1035, completed: [] }
+          ]
+        },
+        {}
+      ],
+      600,
+      { deadline: '1042' }
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    assert.equal(out.waited, 42);
+    assert.deepEqual(
+      reports(out).map((r) => r.next),
+      [1020, 1040, 1042]
+    );
+    assert.equal(out.writes, '');
+  });
+
+  it('hands off the current attempt and manual check time when the runner cannot wake', () => {
+    const out = assess([{ current: [running] }, {}], 12, { wake: 'no' });
+    assert.equal(out.status, 1);
+    assert.equal(out.waited, 0);
+    assert.equal(out.writes, '');
+    assert.match(out.stderr, /no automatic (wake|alert)/i);
+    assert.match(out.stderr, /manual.*1012/i);
+    assert.match(out.stderr, /actions\/runs\/84\/attempts\/2\/jobs/);
+    assert.equal(reports(out)[0].sha, identity.sha);
+  });
+
+  it('waits for managed release jobs without relying on a promotion rollup', () => {
+    const release = { summary: 'UNKNOWN' };
+    const out = assess([{ ...release, current: [running] }, release], 60, {
+      kind: 'release'
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.waited, 20);
+    assert.equal(reports(out)[0].name, gate.name);
+    const skipped = assess(
+      [{ ...release, current: [{ ...green, state: 'skipped' }] }],
+      60,
+      { kind: 'release' }
+    );
+    assert.equal(skipped.status, 1);
+    assert.equal(skipped.stdout, '');
+  });
+
+  it('does not infer silence across unreadable steps or a missing execution start', () => {
+    const incomplete = { ...running, completed: null };
+    const observed = { ...running, completed: [] };
+    const out = assess(
+      [{ current: [incomplete] }, { current: [observed] }],
+      25
+    );
+    assert.deepEqual(
+      reports(out).map((r) => r.progress),
+      ['unknown', 'running']
+    );
+    const untimed = {
+      ...observed,
+      started: null,
+      queued: 800,
+      phase: 'running'
+    };
+    const result = assess([{ current: [untimed] }, { current: [untimed] }], 25);
+    assert.equal(reports(result).at(-1)?.elapsed, null);
+    assert.equal(reports(result).at(-1)?.progress, 'unknown');
   });
 
   it('stops at the deadline with the pending job named', () => {
