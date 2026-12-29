@@ -650,15 +650,15 @@ no right to record answers, change lifecycle, implement, add rounds or merge.
 6. **Check the current revision.** Other answers are **stale** on issue revision or artifact
    hash mismatch.
 
-Preview the complete edit and confirm once per target. Immediately before writing, reread issue
-revision and bytes or rehash the artifact. Discard a moved preview even after an undo. Report
-stale or unresolvable targets without writing. New answers need a fresh export.
+On explicit request to publish a saved proposal, pass verified export and answers to `refine-issue` step 3 and stop. If unavailable, report publication pending.
 
-For explicit publication of a saved refinement, route verified answers to `refine-issue` step 8 before writing. Ordinary answers confer no state change.
+Ordinary answers leave state unchanged. Preview and confirm the full edit once per target.
+Immediately before writing, reread issue revision and bytes or rehash the artifact. Discard
+moved previews even after undo. Report stale or unresolvable targets without writing.
+New answers need a fresh export.
 
-Use the dialog's write path to append `Decided` or follow artifact conventions. Read back issue
-writes and report replaced concurrent edits. The forge replaces the whole body unconditionally,
-so a pre-write read can only narrow the race.
+Append `Decided` via the dialog or follow artifact conventions. Read back issue writes and report
+lost concurrent edits. A final read only narrows the race. Forges replace the entire body.
 
 </skills-decision>
 

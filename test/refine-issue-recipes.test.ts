@@ -3212,37 +3212,61 @@ describe('publishing a saved refinement', () => {
     return JSON.parse(result.stdout);
   }
 
-  it('routes direct question-free publication and retry before an enabled claim', () => {
-    const intake = readFileSync(join(skill, 'SKILL.md'), 'utf8').split(
-      '### 4.'
-    )[0];
-    const filter = intake
-      ?.split('<!-- refinement-entry -->')[1]
+  const workflow = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  function enter(section: string, input: object) {
+    const filter = section
+      .split('<!-- refinement-entry -->')[1]
       ?.split('```jq')[1]
       ?.split('```')[0];
+    assert.ok(filter, 'handoff did not reach a publication entry');
+    const result = spawnSync('jq', ['-er', filter], {
+      input: JSON.stringify(input),
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  }
+
+  it('routes direct question-free publication and retry before an enabled claim', () => {
+    const intake = workflow.split('### 4.')[0] ?? '';
     const draft = {
       ...proposal,
       decisions: '',
       append: '\n\nPlan',
       refining: 'ai: refining'
     };
-    function enter(live: typeof original, saved = true) {
-      assert.ok(filter);
-      const result = spawnSync('jq', ['-er', filter], {
-        input: JSON.stringify({ ...draft, live, saved }),
-        encoding: 'utf8'
-      });
-      assert.equal(result.status, 0, result.stderr);
-      return result.stdout.trim();
-    }
-    assert.equal(enter(original, false), 'claim');
-    const first = plan({ ...draft, phase: enter(original) });
+    const route = (live: typeof original, saved = true) =>
+      enter(intake, { ...draft, live, saved });
+    assert.equal(route(original, false), 'claim');
+    const first = plan({ ...draft, phase: route(original) });
     assert.deepEqual(first, { body: 'Original\n\nPlan' });
     const live = { ...original, ...first, revision: 'r2' };
     // A refused label write leaves the published body and intake labels in place.
-    const retry = plan({ ...draft, live, successor: true, phase: enter(live) });
+    const retry = plan({ ...draft, live, successor: true, phase: route(live) });
     assert.deepEqual(retry, { labels: ['feature', inbox] });
   });
+
+  for (const file of ['SKILL.md', 'REFERENCE.md']) {
+    it(`publishes the answered proposal through the handoff in decide/${file}`, () => {
+      const caller = readFileSync(join(skill, '../decide', file), 'utf8');
+      const step = caller.match(/`refine-issue` step (\d+)/)?.[1];
+      const entry = workflow
+        .split(/^### /m)
+        .find((part) => part.startsWith(`${step}. `));
+      const draft = { ...proposal, saved: true, refining: 'ai: refining' };
+      const body = plan({ ...draft, phase: enter(entry ?? '', draft) });
+      const live = { ...original, ...body, revision: 'r2' };
+      const record = { ...draft, live, successor: true };
+      const state = plan({ ...record, phase: enter(entry ?? '', record) });
+      assert.deepEqual(
+        [body, state],
+        [
+          { body: 'Original\n\nPlan\nOQ-1?\n\nDecided OQ-1: A' },
+          { labels: ['feature', inbox] }
+        ]
+      );
+    });
+  }
 
   it('recovers a failed label write without repeating the body or answers', () => {
     const body = 'Original\n\nPlan\nOQ-1?\n\nDecided OQ-1: A';

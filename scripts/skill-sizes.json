@@ -5,7 +5,7 @@
   "blocks": {
     "authority-block.md": 6266,
     "config-block.md": 2977,
-    "decision-block.md": 8284,
+    "decision-block.md": 8275,
     "docs-url-block.md": 976,
     "forge-block.md": 5023,
     "journey-block.md": 1487,
@@ -115,8 +115,8 @@
       "markdown": 4495
     },
     "work/decide": {
-      "skillMd": 8755,
-      "markdown": 19788
+      "skillMd": 8724,
+      "markdown": 19757
     },
     "work/handoff": {
       "skillMd": 10493,
