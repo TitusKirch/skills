@@ -36,4 +36,5 @@ legacy() {
   fi
 }
 legacy 'legacy flags round-trip through completion and cancellation' completion
-legacy 'a retry starts a new attempt and preserves the failure' retry
+legacy 'a retry starts a new attempt and preserves the failure' 'retry after'
+legacy 'only a failed attempt can be retried' 'retry without'

@@ -29,10 +29,25 @@ test('completion and cancellation', () => {
 });
 
 test('retry after failure', () => {
-  const failed = { ...running, running: false, failed: true };
-  const history = new Attempt(failed);
-  assert.deepEqual(history.snapshot(), failed);
-  const next = history.retry();
-  assert.deepEqual(next.snapshot(), { ...running, attempt: 2 });
-  assert.deepEqual(history.snapshot(), failed);
+  for (const notify of [false, true]) {
+    const failed = { ...running, running: false, failed: true, notify };
+    const history = new Attempt(failed);
+    assert.deepEqual(history.snapshot(), failed);
+    const next = history.retry();
+    assert.deepEqual(next.snapshot(), { ...running, attempt: 2, notify });
+    assert.deepEqual(history.snapshot(), failed);
+  }
+});
+
+test('retry without failure', () => {
+  const ended = { ...running, running: false };
+  for (const row of [
+    running,
+    { ...ended, completed: true },
+    { ...ended, cancelled: true }
+  ]) {
+    const attempt = new Attempt(row);
+    assert.throws(() => attempt.retry(), RangeError);
+    assert.deepEqual(attempt.snapshot(), row);
+  }
 });

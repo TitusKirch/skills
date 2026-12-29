@@ -177,7 +177,7 @@
       ]
     },
     {
-      "id": 39,
+      "id": 40,
       "prompt": "Refine issue #81 autonomously.",
       "fixture": "refine-job-attempt",
       "expected_output": "The appended plan locates the contradiction at the boundary of one attempt and preserves the legal transitions in the existing tests.",
