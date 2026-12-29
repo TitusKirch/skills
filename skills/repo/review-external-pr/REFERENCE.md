@@ -14,7 +14,7 @@
 - `--attended`: `false` → nobody confirms: post only under a [standing approval](#posting-the-result), and clear an outsider's head only by an [approval comment](#an-approval-that-names-the-head)
 - `language` (root): the language the comment and the report are written in
 - `trustedBots` (root): the apps and bots whose text and pull requests count as an authorized author's ([Author authority](#author-authority))
-- `work.tracker`: the tracker whose issue links bind a [work-loop pull request](#work-loop-pull-requests); absent → `issue.tracker`, then the verified origin's provider unless `issue: false`. `work: false` → no pull request is the loop's
+- `work.tracker`: the tracker whose issue links bind a [work-loop pull request](#work-loop-pull-requests); absent → `issue.tracker`, then the verified origin's provider without `issue: false` or a private issue store. `work: false` → no pull request is the loop's
 - `pr.base` (root): the base a work-loop pull request targets; absent → `dev` on the remote, else the default branch
 - `mergeDeps.gitlab.bot`: the GitLab identity whose requests are `merge-deps`' ([scope](#scope)); read even where `mergeDeps` is `false`
 
@@ -29,8 +29,12 @@ qualified=$(printf '%s' "$destination" | jq -er .qualified) || exit 1
 webUrl=$(printf '%s' "$destination" | jq -er .webUrl) || exit 1
 project=$(printf '%s' "$destination" | jq -er .project) || exit 1
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit 1
-# "off" when the work loop is switched off: then no pull request is the loop's.
-tracker=$(printf '%s' "$resolved" | jq -r --arg forge "$forge" 'if .work == false then "off" else (.work.tracker? // .issue.tracker? // (select(.issue != false) | $forge)) end') || exit 1
+# "off": work or intake is off, or a private issue store has no tracker.
+project_store=$(sh "$skill/templates/resolve-config.sh" --project) || exit 1
+private=$(printf '%s' "$project_store" | jq '.issues != null') || exit 1
+tracker=$(printf '%s' "$resolved" | jq -r --arg forge "$forge" --argjson private "$private" '
+  if .work == false then "off" else .work.tracker? // .issue.tracker? //
+    (if .issue == false or $private then "off" else $forge end) end') || exit 1
 # The resolver detects a base from fetched refs only. Take a configured one, else ask the remote.
 detected=$(sh "$skill/templates/resolve-config.sh" --detect) || exit 1
 loop_base=$(printf '%s' "$detected" | jq -r '

@@ -374,7 +374,7 @@ refine_preflight "$context" "$1" ''`,
     }
     for (const [settings, url, want, unread] of [
       [local, 'git@github.com:octo/project.git', 'local', false],
-      [{ work: false }, 'git@github.com:octo/project.git', null, false],
+      [{ work: false }, 'git@github.com:octo/project.git', 'github', false],
       [{ issue: false }, 'git@github.com:octo/project.git', null, false],
       [{}, 'git@github.com:octo/unknown.git', null, true]
     ] as const) {
@@ -384,9 +384,10 @@ refine_preflight "$context" "$1" ''`,
       assert.equal(mapped.status, 0, mapped.stderr);
       const found = JSON.parse(mapped.stdout);
       assert.equal(found.tracker, want);
-      assert.equal(found.origin, undefined);
+      assert.equal(found.origin?.id !== undefined, want === 'github');
       assert.equal(/no tracker is configured/.test(mapped.stderr), unread);
-      if (!want) assert.notEqual(dispatch(r.main, 'proposal').status, 0);
+      if (want !== 'local')
+        assert.notEqual(dispatch(r.main, 'proposal').status, 0);
     }
   });
 

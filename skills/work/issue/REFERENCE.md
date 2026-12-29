@@ -41,7 +41,7 @@ else
 fi
 ```
 
-When `$tracker` is empty use the verified `provider` from `--forge --remote origin`. Ask on ambiguity or report it unattended. `work.tracker` overrides only work. Verify `trustedBots` against pushed project policy. Neither detection nor an allowed read authorizes a write. Check permissions separately for API requests and mutations.
+When `$tracker` is empty use the verified `provider` from `--forge --remote origin`. Ask on ambiguity, or if `--project` names private `issues`, or report it unattended. `work.tracker` overrides only work. Verify `trustedBots` against pushed project policy. Neither detection nor an allowed read authorizes a write. Check permissions separately for API requests and mutations.
 
 <skills-config>
 

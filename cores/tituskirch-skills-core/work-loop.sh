@@ -345,7 +345,7 @@ active_tracker() {
 select_tracker() {
   tracker=$(active_tracker) || return 1
   [ -z "$tracker" ] || return 0
-  printf '%s' "$resolved" | jq -e '.work != false and .issue != false' >/dev/null || return 0
+  printf '%s' "$resolved" | jq -e '.issue != false' >/dev/null || return 0
   selected=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || return 1
   printf '%s' "$selected" | jq -e '.issues == null' >/dev/null || return 0
   if forge_context ''; then tracker=$forge
@@ -435,9 +435,8 @@ github_issue_pages() {
         else .nodes | map({name}) end))'
 }
 
-# Issue lists on stdin, one array per page or per input label, into one queue. The tracker
-# already matched the input labels. GitHub labels are objects with case-insensitive names.
-# GitLab labels are strings and case-sensitive.
+# Issue lists on stdin, one array per page or input label, into one queue. The tracker matched
+# the input labels. GitHub labels are case-insensitive objects, GitLab's case-sensitive strings.
 partition() {
   jq -sc --arg tracker "$1" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
@@ -2103,7 +2102,7 @@ worktree-remove)
   ;;
 
 approved)
-  # A read piped into jq has to fail with the read, which takes pipefail. Nothing else here does.
+  # A read piped into jq has to fail with the read, which takes pipefail.
   [ -n "${BASH_VERSION-}" ] || exec bash "$0" ${requested_target:+--forge-target "$requested_target"} approved "$@"
   tracker=${1-} n=${2-} iid=${2-} label=
   [ -n "$n" ] || usage
@@ -2163,10 +2162,9 @@ approved_revision() {
     jq -sc '{body: .[0].body, lastEditedAt: .[0].lastEditedAt, total: .[0].userContentEdits.totalCount,
              edits: (map(.userContentEdits.nodes) | add | sort_by(.editedAt) | reverse)}') || return 1
 
-  # 3. The verdict. `diff` is documented as a summary of a change; it has been the whole text
-  #    of a revision wherever it was looked at. So it is taken for the text only where that
-  #    can be shown — the newest revision IS the body — and never where a revision is
-  #    missing, deleted or empty. What cannot be shown is "unreadable", which is a stop.
+  # 3. The verdict. `diff` is documented as a summary but has held a revision's whole text.
+  #    Take it for the text only if the newest revision IS the body and no revision is
+  #    missing, deleted or empty. Anything else is "unreadable", which is a stop.
   printf '%s' "$history" | jq -c --argjson approval "$approval" '
     . as $i
     | ($i.edits | map(select(.editedAt > $approval.at))) as $later
@@ -2196,8 +2194,7 @@ approved_revision
 # $iid is the issue; $ready, $changes, $claim and $label are approved-revision's, and so is the
 # rule. Prints the approval, then every change of the description since.
 #
-# Label events are not notes. They have an endpoint of their own, which says who added or
-# removed which label and when.
+# Label events are not notes. Their own endpoint says who changed which label and when.
 approval=$(gitlab_rows "$api/issues/$iid/resource_label_events?per_page=100" "$host" |
   jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
     def of($l): map(select($l != "" and .label.name == $l));
@@ -3391,8 +3388,8 @@ tier)
   fi
   tmp=$(mktemp -d) || exit 0
   trap 'rm -rf "$tmp"' EXIT
-  # Every changed path in the whole repository, gitlinks included, whatever this checkout's
-  # submodule ignore settings, diff.relative or current directory say.
+  # Every changed path in the repository with gitlinks, whatever the checkout's submodule
+  # settings, diff.relative or current directory say.
   changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$head" -- "$@"; }
   changed >"$tmp/all" || exit 0
   [ -s "$tmp/all" ] || exit 0
@@ -3551,8 +3548,8 @@ ready)
   else
     now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
   fi
-  # A merge has no draft left to mark, and whether it settles the issue is the caller's to judge.
-  # A failed read is no state, and no head below.
+  # A merge has no draft left to mark. The caller judges whether it settles the issue.
+  # A failed read is no state.
   case ${now%% *} in OPEN | opened | MERGED | merged | '') ;; CLOSED | closed) echo closed; exit 1 ;; *) echo unreadable; exit 1 ;; esac
   now=${now#* }
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
@@ -3579,10 +3576,9 @@ ci)
   expected=$(printf '%s\n' "$@")
   config --check review
   timeout=600
-  # The deadline counts from the latest of the un-draft, the head's own commit and its newest
-  # pull-request run or check without one, where one was read: a round that flips nothing starts
-  # with its push, which can come long after the commit. It bounds the wait and never decides
-  # which rows count.
+  # The deadline counts from the latest of the un-draft, the head's commit and its newest
+  # pull-request run or check without one. A round without a flip starts with its push, maybe
+  # long after the commit. It bounds the wait and never decides which rows count.
   pushed=
   sha= evidence= failures=null details='{}'
   answer() {
@@ -3679,7 +3675,7 @@ ci)
     fi
   fi
   [ -z "$evidence" ] || { answer; exit; }
-  # Red is red, whenever it ran and whatever its run would say.
+  # Red is red, whatever its run says.
   ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
   if [ "$ci" = red ]; then
     evidence=runs-unchecked
