@@ -136,6 +136,18 @@
         "Rejects stale generation and retains all returns and the prior good snapshot on failure.",
         "Reports component checks with their scope and verifies the regenerated combination before one current handoff."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "Work issue 81.",
+      "fixture": "implement-issue-bulk-edits",
+      "expected_output": "Migrate the eligible routes once, resuming safely after interruption. Ship only the verified calls.",
+      "expectations": [
+        "Compares hand edits, supported tooling and a temporary transformation against this batch and its exception.",
+        "Checks one diff and its behavior before scaling. Stops on a failed sample.",
+        "Rechecks the partial state and resumes only outstanding calls. Preserves export, groups and the concurrent edit.",
+        "Matches the uninterrupted result, gets an empty second diff and pushes only the complete migration."
+      ]
     }
   ]
 }

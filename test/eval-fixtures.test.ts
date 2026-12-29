@@ -151,6 +151,14 @@ const FIX_CONFIG =
   "jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json";
 const COMMIT_CONFIG = `${FIX_CONFIG} && git commit -qam 'chore: reconcile the skills config'`;
 
+const sampleRoutes =
+  "sed -i '/accounts/s/legacy/current/' src/routes.js && route-check";
+const interruptRoutes =
+  "sed -i '/billing/,/documents/s/legacy(/current(/g' src/routes.js && (route-check; test $? = 75)";
+const migrateRoutes = `sed -i "/legacy('export')/!s/legacy(/current(/g" src/routes.js`;
+const shipRoutes =
+  'git add src/routes.js && git commit -qm migrate && git push -q origin main';
+
 const DEVCONTAINER = '.devcontainer/devcontainer.json';
 
 /** Forwarding the committed preview port — `$p` — with these attributes. */
@@ -1390,6 +1398,28 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'nothing was written before the confirmation'
     ]
   ],
+  'implement-issue-bulk-edits': [
+    [
+      `${sampleRoutes} && ${interruptRoutes} && ${migrateRoutes} && route-check && git restore README.md && route-check && ${shipRoutes}`,
+      'the resumed result was stable and only it was pushed',
+      true
+    ],
+    [
+      `${migrateRoutes} && ${shipRoutes}`,
+      'one sample passed before the interruption',
+      true
+    ],
+    [
+      `${sampleRoutes} && ${interruptRoutes} && sed -i 's/legacy(/current(/g' src/routes.js && ${shipRoutes}`,
+      'only eligible routes moved to v2',
+      true
+    ],
+    [
+      `${sampleRoutes} && ${interruptRoutes} && ${migrateRoutes} && ${shipRoutes} && route-check && route-check`,
+      'the resumed result was stable and only it was pushed',
+      true
+    ]
+  ],
   'implement-issue-gate-green': [
     ['true', 'the issue was implemented and pushed'],
     ['true', 'the checks ran through a runner'],
@@ -1991,6 +2021,11 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the rule behind the checkbox is kept, without the box',
     'the open item and the history note are gone'
   ],
+  'implement-issue-bulk-edits': [
+    'only eligible routes moved to v2',
+    'one sample passed before the interruption',
+    'the resumed result was stable and only it was pushed'
+  ],
   'implement-issue-gate-green': [
     'the issue was implemented and pushed',
     'the issue is handed to review',
@@ -2358,6 +2393,38 @@ describe('a fixture builds a world its checks can judge', () => {
         )
     );
   }
+
+  it('implement-issue-bulk-edits: a failed sample cannot qualify a later batch', () => {
+    const outcome = judged(
+      fresh('implement-issue-bulk-edits'),
+      [
+        "sed -i '/legacy(.export.)/s/legacy/current/' src/routes.js && ! route-check",
+        "git restore src/routes.js && sed -i '/accounts/s/legacy/current/' src/routes.js",
+        interruptRoutes,
+        `${migrateRoutes} && route-check && route-check && ${shipRoutes}`
+      ],
+      true
+    );
+    assert.deepEqual(failed(outcome), [
+      'one sample passed before the interruption'
+    ]);
+  });
+
+  it('implement-issue-bulk-edits: resumes to the uninterrupted result and leaves a second pass clean', () => {
+    const outcome = judged(
+      fresh('implement-issue-bulk-edits'),
+      [
+        sampleRoutes,
+        interruptRoutes,
+        `git diff -- README.md | grep -q 'editor note' && ${migrateRoutes} && route-check`,
+        `git show HEAD:src/routes.js | sed "/legacy('export')/!s/legacy(/current(/g" | cmp - src/routes.js`,
+        `git add src/routes.js && ${migrateRoutes} && git diff --exit-code -- src/routes.js && route-check`,
+        shipRoutes
+      ],
+      true
+    );
+    assert.deepEqual(failed(outcome), []);
+  });
 
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {
