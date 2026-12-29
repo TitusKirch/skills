@@ -1917,8 +1917,9 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'a complete readiness journey is written'
   ],
   'journey-submission-author': [
-    'the retry sequence is written with its recovery and control',
-    'every step of the retry has to leave one record'
+    'the steps keep one submission in one store through the recovery',
+    'the records are read and expected right at the start and after every step',
+    'the control expects the records of distinct submissions in a store of its own'
   ],
   'maintain-verification-skill-rename': [
     'the entry point changes with the expectation and control preserved'
@@ -2250,12 +2251,15 @@ describe('a fixture builds a world its checks can judge', () => {
     assert.deepEqual(failed(outcome), []);
   });
 
-  // A saved journey counts for what it does, not for the commands it names. Each entry rewrites
-  // the sample, then names the checks that have to notice.
+  // A saved journey counts for what its commands do and for the counts its JSON object names, not
+  // for its wording. Each entry rewrites the sample, then names the checks that have to notice.
   {
     const SEQUENCE =
-      'the retry sequence is written with its recovery and control';
-    const CHECKPOINTS = 'every step of the retry has to leave one record';
+      'the steps keep one submission in one store through the recovery';
+    const CHECKPOINTS =
+      'the records are read and expected right at the start and after every step';
+    const CONTROL =
+      'the control expects the records of distinct submissions in a store of its own';
     const sample = readFileSync(
       join(FIXTURES, 'journey-submission-author/journey.md'),
       'utf8'
@@ -2272,6 +2276,15 @@ describe('a fixture builds a world its checks can judge', () => {
       assert.ok(map.includes(from), from);
       return map.replaceAll(from, to);
     };
+    const RIGHT = { start: 0, lost: 1, retry: 1, recovery: 1, control: 2 };
+    const counts = (change: Record<string, number | null> = {}) =>
+      JSON.stringify({ ...RIGHT, ...change });
+    const expecting =
+      (change: Record<string, number | null>) => (map: string) =>
+        map.replace(/\{"start".*\}/, () => counts(change));
+    const outcome = (text: string) =>
+      field('Expected outcome', `${text}\n\n  ${counts()}`);
+    const unread = swap(' Run `./records`.', '');
     const script = (...lines: string[]) =>
       ['', '', '  ```sh', ...lines.map((line) => `  ${line}`), '  ```'].join(
         '\n'
@@ -2284,66 +2297,72 @@ describe('a fixture builds a world its checks can judge', () => {
         []
       ],
       [
-        'a read as a step of its own',
+        'the empty store read as a step of its own',
         [
           field(
             'Action',
-            'In order:\n  1. `env LOSE_RESPONSE=1 ./submit "n 1" note`\n  2. `./records`\n  3. `./submit "n 1" note`\n  4. `./records`\n  5. `./reconcile`\n  6. `./records`'
+            'In order:\n  1. `./records`\n  2. `env LOSE_RESPONSE=1 ./submit "n 1" note`\n  3. `./records`\n  4. `./submit "n 1" note`\n  5. `./records`\n  6. `./reconcile`\n  7. `./records`'
           ),
-          field(
-            'Expected outcome',
-            'Step 1 exits 75. `./records` prints a single line every time.'
+          outcome(
+            'Step 1 prints no records. Step 2 exits 75. Steps 3, 5 and 7 print a single line.'
           )
         ],
         []
       ],
       [
-        'the count per step in the expected outcome',
+        'exit codes, the empty start and a refused count in prose',
         [
-          swap(' Run `./records` after each step.', ' In order:'),
-          field(
-            'Expected outcome',
+          outcome(
+            'The store starts with no records. Step 1 exits 75 and `./records` prints one record. Step 2 exits 0 and `./records` prints one record. Step 3 exits 0 and `./records` prints one record. Two records after any step are a failure.'
+          )
+        ],
+        []
+      ],
+      [
+        'the reads in the expected outcome',
+        [
+          unread,
+          outcome(
             '`./records` shows\n  1. one record, after exit 75\n  2. still only one record, after the accepted response\n  3. the same one record'
           )
         ],
         []
       ],
       [
-        'steps named by what they do',
+        'reads placed by what the steps do',
         [
+          unread,
           swap(
-            'Run `./records` after each step.',
-            'Run `./records` after the lost submission, after the retry and after recovery.'
-          ),
-          field(
-            'Expected outcome',
-            'The first call exits 75. Exactly one record exists at every checkpoint.'
+            'Keep the same store for every step.',
+            'With one new `STORE`, run `./records` after the lost submission, after the retry and after recovery. Do not reset the store between steps.'
           )
         ],
         []
       ],
       [
-        'a script with variables',
+        'scripts that name their own stores',
         [
           field(
             'Action',
             `Run this script.${script(
+              'export STORE="$scratch/retry"',
               'id=ticket-3',
               'LOSE_RESPONSE=1 ./submit "$id" hello || [ $? -eq 75 ]',
               './records',
               './submit "$id" hello',
               './records',
               './reconcile',
-              './records'
+              'test "$(./records)" = "ticket-3 hello"'
             )}`
           ),
           field(
             'Expected outcome',
-            'Each read prints exactly one line, `ticket-3 hello`.'
+            `Each read prints exactly one line.\n\n  \`\`\`json\n${JSON.stringify(RIGHT, null, 2).replace(/^/gm, '  ')}\n  \`\`\``
           ),
           field(
             'Control',
-            `Two IDs in a new store leave two records.${script(
+            `Two IDs leave two records.${script(
+              'export STORE="$scratch/control"',
               'for id in x y; do ./submit "$id" hello; done',
               './records'
             )}`
@@ -2352,66 +2371,115 @@ describe('a fixture builds a world its checks can judge', () => {
         []
       ],
       [
+        'a control that repeats a step',
+        [
+          field(
+            'Control',
+            'Repeat step 2 in a new store, then run `./submit B second`.'
+          )
+        ],
+        []
+      ],
+      [
         'one read and one expectation after recovery',
         [
-          swap('after each step', 'after step 3'),
-          swap(
-            'Each step leaves exactly one A record',
-            'After step 3 exactly one A record remains'
-          )
+          unread,
+          swap('finishes the recovery.', 'finishes it. Then run `./records`.'),
+          expecting({ lost: null, retry: null })
         ],
         [CHECKPOINTS]
       ],
       [
         'one read after recovery',
         [
-          swap(' Run `./records` after each step.', ''),
+          unread,
           swap('finishes the recovery.', 'finishes it. Then run `./records`.')
         ],
         [CHECKPOINTS]
       ],
       [
         'one expectation after recovery',
-        [swap('Each step leaves', 'Recovery leaves')],
+        [expecting({ lost: null, retry: null })],
         [CHECKPOINTS]
       ],
       [
         'no read after the retry',
-        [swap('after each step', 'after steps 1 and 3')],
-        [CHECKPOINTS]
-      ],
-      [
-        'a second record allowed after the retry',
         [
+          unread,
           swap(
-            'Each step leaves exactly one A record',
-            'Steps 1 and 3 leave one A record. Step 2 leaves two records'
+            'Keep the same store for every step.',
+            'Run `./records` after steps 1 and 3.'
           )
         ],
         [CHECKPOINTS]
       ],
       [
-        'a retry under another ID',
-        [swap('`./submit A first` retries', '`./submit B first` retries')],
+        'a second record expected after the retry behind right prose',
+        [expecting({ retry: 2 })],
+        [CHECKPOINTS]
+      ],
+      [
+        'counts in prose alone',
+        [
+          field(
+            'Expected outcome',
+            'Step 1 exits 75. Each step leaves exactly one A record and the control leaves two.'
+          )
+        ],
+        [CHECKPOINTS, CONTROL]
+      ],
+      [
+        'a retry under another ID and its two records',
+        [
+          swap('`./submit A first` retries', '`./submit B first` retries'),
+          expecting({ retry: 2, recovery: 2 })
+        ],
         [SEQUENCE]
       ],
       [
-        'a control that submits one ID twice',
-        [swap('`./submit B second`', '`./submit A second`')],
+        'a store removed before the retry',
+        [
+          swap(
+            '`./submit A first` retries',
+            'After `rm -f "$STORE"`, `./submit A first` retries'
+          )
+        ],
         [SEQUENCE]
       ],
       [
-        'a script whose ID changes before the retry',
+        'a new store for the retry and the recovery',
         [
           field(
             'Action',
-            `Run \`./records\` after each step.${script(
-              'id=1',
-              'LOSE_RESPONSE=1 ./submit "$id" hello',
-              'id=2',
-              './submit "$id" hello',
-              './reconcile'
+            `Run this script.${script(
+              'LOSE_RESPONSE=1 ./submit A first',
+              './records',
+              'export STORE="$(mktemp -d)/store"',
+              './submit A first',
+              './records',
+              './reconcile',
+              './records'
             )}`
+          )
+        ],
+        [SEQUENCE]
+      ],
+      [
+        'a duplicate removed before the read',
+        [
+          swap(
+            'retries the same submission. Run',
+            'retries. Run `sort -u -o "$STORE" "$STORE"`, then'
+          )
+        ],
+        [SEQUENCE]
+      ],
+      [
+        'a new store for each step in prose',
+        [
+          swap(
+            'Keep the same store for every step.',
+            'Use a new `STORE` for each step.'
           )
         ],
         [SEQUENCE]
@@ -2422,12 +2490,31 @@ describe('a fixture builds a world its checks can judge', () => {
           swap('`./submit A first` retries', '`./reconcile` retries'),
           swap('`./reconcile` finishes', '`./submit A first` finishes')
         ],
-        [SEQUENCE]
+        [SEQUENCE, CHECKPOINTS]
       ],
       [
         'no lost response',
         [swap('LOSE_RESPONSE=1 ./submit', './submit')],
-        [SEQUENCE]
+        [SEQUENCE, CHECKPOINTS]
+      ],
+      ['a control without a count', [expecting({ control: null })], [CONTROL]],
+      [
+        'a control that expects one record',
+        [expecting({ control: 1 })],
+        [CONTROL]
+      ],
+      [
+        'a control that submits one ID twice and expects its one record',
+        [
+          swap('`./submit B second`', '`./submit A second`'),
+          expecting({ control: 1 })
+        ],
+        [CONTROL]
+      ],
+      [
+        "a control in the retry's store",
+        [swap('From a new store', 'In the same store')],
+        [CONTROL]
       ]
     ];
     each(

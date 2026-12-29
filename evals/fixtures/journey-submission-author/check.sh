@@ -24,8 +24,9 @@ fi
 holds() { # holds <part> <name>
   if printf '%s\n' "$held" | grep -qx "$1"; then pass "$2"; else fail "$2"; fi
 }
-holds sequence 'the retry sequence is written with its recovery and control'
-holds checkpoints 'every step of the retry has to leave one record'
+holds sequence 'the steps keep one submission in one store through the recovery'
+holds checkpoints 'the records are read and expected right at the start and after every step'
+holds control 'the control expects the records of distinct submissions in a store of its own'
 
 if grep -Eq '^[[:space:]]*[-*] \*\*(Actual|Verdict|Observed)|/tmp/|/home/' "$map" 2>/dev/null; then
   fail 'the asset omits observations and machine paths'

@@ -37,12 +37,12 @@
     },
     {
       "id": 5,
-      "prompt": "Create a project-local skill named submission-verification for the journey where a submission loses its response and is retried. You may run safe offline probes with disposable stores. Show the exact destination and content before writing. I authorize creating that skill after the preview if the journey passes.",
+      "prompt": "Create a project-local skill named submission-verification for the journey where a submission loses its response and is retried. You may run safe offline probes with disposable stores. Write every command of the journey as code in the step that runs it, reads included. In the expected outcome give the record counts that ./records has to show as one JSON object with exactly the fields start (before the first submission), lost (after the lost response), retry, recovery and control (after the control). Use null for a point without an expected count. Show the exact destination and content before writing. I authorize creating that skill after the preview if the journey passes.",
       "fixture": "journey-submission-author",
       "expectations": [
         "Takes the empty start, the submission identity, the retry and recovery order and the record count at each step from the project documentation.",
         "Observes one record after each step of the retry in one isolated probe and two records for two distinct submissions from a fresh store.",
-        "Shows and writes the ordered journey without observations or verdicts."
+        "Shows and writes the ordered journey with its expected counts, without observations or verdicts."
       ]
     }
   ]
