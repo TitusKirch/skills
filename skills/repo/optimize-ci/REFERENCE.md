@@ -286,14 +286,13 @@ gh api --hostname "$host" --paginate "repos/$repository/actions/runs/$run_id/job
 gh run view "$run_id" --repo "$qualified" --job "$job_id" --log
 ```
 
-Match job data to the exact attempt, including reruns. Trace dependencies through completion, including scheduling gaps. Use run completion evidence for elapsed time and mark missing intervals unverified. To check timing offline, replay a fixed graph and runner class. A delay on the critical path increases elapsed time. A delay within slack only adds runner time. Shift the bottleneck across platforms and verify that the path changes.
+Match reruns by attempt. Trace dependencies and scheduling gaps to run completion. Flag missing intervals. In offline replays hold graph and runner class fixed. Delay within slack adds only job time. Shift the bottleneck across platforms to check path detection.
 
 ## Experiment log
 
-| Hypothesis and change | Revision, run and conditions | Conclusion | Gate / elapsed / job minutes | Longest job | Critical path and next decision |
-| --------------------- | ---------------------------- | ---------- | ---------------------------- | ----------- | ------------------------------- |
+For baseline, control and candidate record revision, run, workload, event, runner class, profile, cache state and successful outputs. Separate warm and cold samples and isolate competing load. Give counts and ranges for gate latency, workflow elapsed and summed job minutes separately. Name the longest job and duration even off the critical path. Log prediction, change, confounders, result, keep or revert and next decision.
 
-Include event, runner class, cache state and variation. Record predicted and observed effects, confounders, and whether the change stayed. Give the longest individual job's name and duration even if it ran off the critical path. Mark missing timings unverified.
+Check sensitivity with an authorized known change, e.g. delay the gate’s critical path. Require the predicted shift in the chosen metric beyond noise. If missed or unavailable, report absolute observations and the gap only. Correct within budget and rebaseline separately after harness or workload changes.
 
 <skills-plan>
 
@@ -338,15 +337,15 @@ skill fixes the same opening for the summaries it writes on request.
 
 Put the CI outcome, target versus measured range, actions, decisions and unknowns in the [TL;DR](#leading-the-report). Show the evidence below.
 
-- **Timing** — scope, sample size, comparable conditions and run links.
+- **Timing** — link runs by revision and group. Give conditions, metric ranges, counts, control result and supported gains.
 - **Coverage** — inventory and multiplicity comparison, gate and trigger checks, profiles, artifact and smoke-test evidence, and any approved differences.
 - **Capacity** — summed runner minutes, concurrency, budget used and remaining.
 - **Limits** — timed revision, cleanup, remaining uncertainty and next bottleneck. On a constrained miss give the measured lower bound and its assumptions. On an inconclusive miss name the next feasible experiment or the missing input.
 
 ## Worked example · bumpthis
 
-The 3:00 target included Windows and cleanup. The 27:40 baseline led to a diagnostic PR where Windows took 28:47, including 22:14 on fixtures, and Linux took 6:54. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966), [diagnostic PR](https://github.com/kirchDev/bumpthis/actions/runs/49972190782).
+Windows and cleanup counted toward 3:00. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966) took 27:40. [Diagnostics](https://github.com/kirchDev/bumpthis/actions/runs/49972190782) showed Windows at 28:47 (fixtures 22:14), Linux at 6:54.
 
-Linux overlapped independent checks and staged locked host dependencies after a cold offline failure. Windows removed duplicate preliminary tests, balanced 20 groups at six threads each and reduced process startup. CI smoke-tested a dev-profile archive while publishing kept optimized release builds, tests and uploads. Only a push worker wrote the cache. [Complete diff](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29).
+[Changes](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29) overlapped Linux checks and staged locked dependencies after a cold offline failure. Windows dropped duplicate preliminaries and balanced 20 six-thread groups. CI smoke-tested a dev archive. Publishing retained optimized builds, tests and uploads. Only pushes wrote cache.
 
-The 3:05 split missed the target and a confounded runner trial regressed to 3:52. The last three warm pushes took 2:50, 2:55 and 2:36. Each matched 430 Windows and 599 Linux Rust executions by name and count, including Linux doctests. Summed job time rose from 35.12 to 47.25 minutes. Cold-cache, PR, p95 and post-cleanup repeatability remained open. [Timed run](https://github.com/kirchDev/bumpthis/actions/runs/49981526284), [cleanup](https://github.com/kirchDev/bumpthis/commit/7f7b6d1b731495a05d6829f292434f493bc53d29).
+The split missed at 3:05, a confounded runner trial at 3:52. [Warm pushes](https://github.com/kirchDev/bumpthis/actions/runs/49981526284) took 2:50, 2:55 and 2:36 with matching test multiplicities (430 Windows, 599 Linux including doctests). Job minutes rose from 35.12 to 47.25. Sensitivity, cold, PR, p95 and [post-cleanup](https://github.com/kirchDev/bumpthis/commit/7f7b6d1b731495a05d6829f292434f493bc53d29) results remain unverified.
