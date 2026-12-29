@@ -493,7 +493,7 @@ Report the verified `path` and `hash` in `pendingWrite`. On failure set it to `n
 
 ### Publishing a saved proposal
 
-Only on explicit operator request, including with zero questions. Preview destination, complete body and state together and confirm once. Acquire `refine:<ref>` before live checks and hold through readback. Start only from no lifecycle state. Never claim or approve. Preserve ordinary pass rules elsewhere.
+Lock `refine:<ref>` through readback. Repeat intake and authority checks before any claim or write. Require no lifecycle state except to verify an already finalized repeat. Never claim or approve. Preview destination, complete body and state together and confirm once.
 
 Bind the verified issue and original title, body and revision (`original`), its fingerprint (`revision`), exact `pending-check` bytes (`append`) and hash (`proposal`), and authorized answer IDs and formatted `decisions` (empty if none). List unresolved IDs in `open`. Defer publication until all close.
 
