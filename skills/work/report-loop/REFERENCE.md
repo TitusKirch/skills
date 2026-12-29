@@ -283,7 +283,7 @@ Read aggregates only. Require an explicit request for `--drill-down`. Never expo
 
 Alongside workers, inventory authorized attempts by phase, coordinator, worker, child, status and retry, including failures, abandonment and idle turns. Join to the issue and revision by proven identity. T3 v0.1.18 thread and run metadata establish lineage, timing and status only. Keep daily provider/model buckets separate. Never prorate. Treat missing final counters, resets and unresolved stream overlaps as gaps for affected metrics.
 
-For each issue and metric use this private calculation on existing records in memory. Give each attempt a distinct local `id` (reuse for verified copies). Set `meter` to that id for a proven independent charge, or the outer charging attempt's id for proven inclusion. Unknown linkage or boundary → null. Use final `value` once per meter. Leave gaps in `rows`. Set `complete` only with full inventory and history.
+Use these calculations privately in memory on authorized records only. Never request imports, read raw sessions or persist intermediate rows. Reconcile one issue and metric at a time. For total tokens use a proven total or sum the four disjoint counters. Missing components leave only a lower bound. Give each attempt a distinct local `id` (reuse for verified copies). Set `meter` to that id for a proven independent charge, or the outer charging attempt's id for proven inclusion. Unknown linkage or boundary → null. Use final `value` once per meter. Leave gaps in `rows`. Set `complete` only with full inventory and history.
 
 ```sh
 # charges:begin
@@ -301,7 +301,7 @@ jq -ce '
 # charges:end
 ```
 
-Show ambiguous and unlinked counts separately. Incomplete sums are lower bounds. Attribute only supported subdivisions. Show measured tool output and repeated input as subsets, never additions. Keep byte estimates separate.
+Show ambiguous and unlinked counts separately. Keep relevant gaps in the denominator even without counters. Incomplete sums are lower bounds. Attribute only supported subdivisions. Show measured tool output and repeated input as subsets, never additions. Keep byte estimates separate.
 
 ### Compare safeguards
 
@@ -331,19 +331,67 @@ jq -ce '
 
 Pair once by proven task and conditions, without choosing by result. For progressive disclosure compare broad then selective reads. Report measured activation, optional and repeated reads separately. Count unnecessary loads (for example a local recipe on a GitHub-only path) without quoting content. Unknown attribution stays unknown regardless of installed bytes.
 
-For each metric check both runs together. Use verified `required` and `passed` check sets (empty only if proven), successful outcome and equivalent independent review (`exempt` only if explicitly inapplicable). Use the same observation horizon. Report unmatched counts and reasons. A null delta supports no savings claim. Net improvement per acceptance requires comparable end-to-end coverage.
+For each metric check both runs together. Mark outcome only for equivalent confirmed success (`accepted` for issue acceptance, `completed` for a task). Use verified `required` and `passed` check sets (empty only if proven), successful outcome and equivalent independent review (`exempt` only if explicitly inapplicable). Use the same observation horizon. Report unmatched counts and reasons. A null delta supports no savings claim. Net improvement per acceptance requires comparable end-to-end coverage.
 
 ```sh
 # pair:begin
 jq -ce '
   def key: [.task,.client,.model,.tracker,.effort,.outcome,.review];
   def valid:
-    all(key[]; type=="string" and test("[^[:space:]]")) and (.review|IN("independent","exempt"))
+    all(key[]; type=="string" and test("[^[:space:]]")) and (.outcome|IN("accepted","completed"))
+    and (.review=="independent" or (.review=="exempt" and .outcome=="completed"))
     and all(.required,.passed; type=="array" and all(.[]; type=="string" and length>0))
     and (.required-.passed==[]) and .complete==true and (.total|type=="number" and isfinite and .>=0);
-  {delta:(if length==2 and all(.[]; valid) and (map([key, (.required|unique)]) | .[0]==.[1])
+  def routes:
+    all(.[]; has("route")|not) or
+    (all(.[]; .permitted==true and (.size|type=="string" and length>0)
+      and ((.route|IN("coordinator","fresh")) or (.route=="continuation" and .eligible==true)))
+      and .[0].size==.[1].size and .[0].route!=.[1].route);
+  {delta:(if length==2 and routes and all(.[]; valid) and (map([key, (.required|unique)]) | .[0]==.[1])
           then .[1].total-.[0].total else null end)}'
 # pair:end
+```
+
+### Delegation
+
+Compare permitted coordinator, fresh T3 worker and eligible child continuation pairwise. Never launch work to fill gaps. State observable criteria for ordered pre-run size groups shared across routes (e.g. number of requested lookups). Set `size` only from that classification. Exclude and count unclassified tasks. In [matched runs](#matched-runs) always supply `route`, proven `permitted` and continuation eligibility. Include available reference checks and mark missing measurements locally.
+
+#### Time
+
+Use equal units from startup through completion, including coordination, follow-ups, checks, retries and waits. For each task use verified `start`, `end` and `spans` of [worker key (null for coordinator), start, end]. Keep confirmed open ends null at cutoff. Use null for missing span history. Mark `complete` false for gaps, conflicting identities or missing boundaries. Union overlaps for wall time and within each worker before summing.
+
+```sh
+# duration:begin
+jq -ce '
+  def duration:
+    sort_by(.[1]) | reduce .[] as $r ({end:0,sum:0};
+      .sum+=([0,$r[2]-([.end,$r[1]]|max)]|max) | .end=([.end,$r[2]]|max)) | .sum;
+  if (.spans|type)!="array" then {wall:null,workers:null,open:null} else
+  .start as $a | .end as $b | .complete as $ok | .spans | unique
+  | if $ok==true and length>0 and all($a,$b; type=="number" and .>=0)
+      and all(.[]; length==3 and (.[0]==null or (.[0]|type=="string" and length>0))
+        and all(.[1:][]; type=="number") and $a<=.[1] and .[1]<=.[2] and .[2]<=$b)
+      and duration==($b-$a)
+    then {wall:($b-$a), workers:(map(select(.[0])) | group_by(.[0]) | map(duration) | add // 0), open:0}
+    else {wall:null,workers:null,open:(map(select(.[2]==null))|length)} end end'
+# duration:end
+```
+
+#### Observed range
+
+Use the second route minus the first for each independent pair. Calculate separately for wall time and total tokens using the same ordered sizes. Pass each group's deltas, retaining nulls for missing evidence and empty groups. Report pair counts, missing counts, median and spread. Name which route used less per measure. Only adjacent comparable groups with complete evidence and opposite median signs bound a crossover. Report those intervals (zero-based group indices below), never a threshold. Otherwise say unknown.
+
+```sh
+# ranges:begin
+jq -ce '
+  map((map(numbers)|sort) as $v | ($v|length) as $n |
+    {pairs:$n, missing:(length-$n), min:$v[0], max:$v[-1],
+     median:(if $n>0 then ($v[($n/2|floor)]+$v[(($n-1)/2|floor)])/2 else null end)})
+  | [range(1;length) as $i | .[$i-1:$i+1]
+     | select(all(.[]; .missing==0 and .pairs>0) and .[0].median * .[1].median < 0)
+     | [$i-1,$i]] as $ranges
+  | {groups:., ranges:(if $ranges==[] then null else $ranges end)}'
+# ranges:end
 ```
 
 ## Coverage
@@ -354,7 +402,9 @@ Give coverage for each metric.
 - Per verdict, give [finding classes and sources](#findings-by-kind), including unusable records. Unknowns make kind counts lower bounds.
 - Per run, count records carrying the field out of [observed runs](#runtime-and-cost-per-model). Flag uncertain populations.
 
-Capture responses before filtering. Treat failed reads, unexpected shapes and unavailable histories as unreadable for the affected metric. Count gaps and name them in the lead.
+For GitHub and GitLab use the earliest window start for candidate discovery. Read all pages once. Filter actual events per window, including closes only on [loop issues](#a-close-counts-only-on-a-loop-issue). Apply [request binding and deduplication](#where-verdicts-are-read) before counting. Check each author once per run under [Author authority](#author-authority). Count exclusions. Use issue links only on requested drill-down.
+
+Capture responses before filtering. Require page arrays for REST reads and pass label values as data to local jq. Treat failed reads, unexpected shapes and unavailable histories as unreadable for the affected metric. Count gaps and name them in the lead.
 
 ## Report output
 

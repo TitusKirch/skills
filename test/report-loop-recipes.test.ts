@@ -607,6 +607,7 @@ it('compares whole matched attempts and rejects cheaper runs that skipped checks
   }
   for (const gap of [
     { review: 'self' },
+    { review: 'exempt' },
     { outcome: null },
     { passed: [] },
     { model: null },
@@ -614,4 +615,158 @@ it('compares whole matched attempts and rejects cheaper runs that skipped checks
   ]) {
     assert.equal(compare({ ...broad, ...gap }, { ...selective, ...gap }), null);
   }
+});
+
+it('unions the wall clock, sums distinct workers and keeps open and incomplete runs separate', () => {
+  const periods = [
+    [null, 0, 2],
+    ['private-one', 2, 10],
+    ['private-two', 4, 12],
+    ['private-one', 3, 6],
+    [null, 12, 15]
+  ];
+  const elapsed = (spans: unknown, complete = true) =>
+    calculate('duration', { spans, complete, start: 0, end: 15 });
+  const expected = { wall: 15, workers: 16, open: 0 };
+  assert.deepEqual(elapsed(periods), expected);
+  assert.deepEqual(
+    elapsed([...periods].reverse().concat([periods[1]!])),
+    expected
+  );
+  assert.deepEqual(elapsed([[null, 0, 15]]), { wall: 15, workers: 0, open: 0 });
+  assert.deepEqual(
+    elapsed([
+      [null, 0, 2],
+      ['private-one', 2, null]
+    ]),
+    { wall: null, workers: null, open: 1 }
+  );
+  for (const rows of [
+    [],
+    [[null, 1, 15]],
+    [
+      [null, 0, 4],
+      ['private-one', 5, 15]
+    ],
+    [[null, 15, 0]],
+    [[null, 0, 16]],
+    [
+      [null, 0, 15],
+      [null, 10, 9]
+    ]
+  ]) {
+    assert.equal(elapsed(rows).wall, null);
+  }
+  assert.equal(elapsed(periods, false).workers, null);
+  assert.deepEqual(elapsed(null, false), {
+    wall: null,
+    workers: null,
+    open: null
+  });
+});
+
+it('limits delegation to permitted route pairs in the same preclassified group', () => {
+  const local = {
+    ...matchedTask,
+    route: 'coordinator',
+    permitted: true,
+    size: 'lookup',
+    total: 40
+  };
+  const fresh = { ...local, route: 'fresh', total: 70 };
+  const continued = {
+    ...fresh,
+    route: 'continuation',
+    eligible: true,
+    total: 50
+  };
+  const delta = (a: object, b: object) => calculate('pair', [a, b]).delta;
+  assert.equal(delta(local, fresh), 30);
+  assert.equal(delta(fresh, continued), -20);
+  assert.equal(delta(local, continued), 10);
+  for (const gap of [
+    { permitted: false },
+    { permitted: null },
+    { eligible: false },
+    { eligible: null },
+    { size: 'batch' },
+    { size: null },
+    { route: 'other' }
+  ]) {
+    assert.equal(
+      delta(local, { ...continued, ...gap }),
+      null,
+      JSON.stringify(gap)
+    );
+  }
+  assert.equal(delta({ ...local, size: null }, { ...fresh, size: null }), null);
+  const lookup = {
+    ...local,
+    outcome: 'completed',
+    review: 'exempt',
+    required: [],
+    passed: []
+  };
+  assert.equal(delta(lookup, { ...lookup, route: 'fresh', total: 70 }), 30);
+  assert.equal(delta(fresh, fresh), null);
+  assert.equal(delta({ ...matchedTask, total: 40 }, fresh), null);
+});
+
+it('reports a time crossover between adjacent sizes even when tokens always increase', () => {
+  const groups = (rows: (number | null)[][]) => calculate('ranges', rows);
+  const pair = (size: string, before: number, after: number) =>
+    calculate('pair', [
+      {
+        ...matchedTask,
+        permitted: true,
+        size,
+        route: 'coordinator',
+        total: before
+      },
+      { ...matchedTask, permitted: true, size, route: 'fresh', total: after }
+    ]).delta;
+  const parallel = calculate('duration', {
+    start: 0,
+    end: 15,
+    complete: true,
+    spans: [
+      [null, 0, 2],
+      ['a', 2, 14],
+      ['b', 2, 14],
+      [null, 14, 15]
+    ]
+  });
+  assert.equal(parallel.workers, 24);
+  const small = [pair('one', 4, 7), pair('one', 5, 10)];
+  const large = [pair('four', 24, parallel.wall), pair('four', 25, 20)];
+  assert.deepEqual(groups([small, large]), {
+    groups: [
+      { pairs: 2, missing: 0, min: 3, max: 5, median: 4 },
+      { pairs: 2, missing: 0, min: -9, max: -5, median: -7 }
+    ],
+    ranges: [[0, 1]]
+  });
+  const tokens = [
+    [pair('one', 40, 70), pair('one', 45, 70)],
+    [pair('four', 210, 240), pair('four', 260, 270)]
+  ];
+  assert.equal(groups(tokens).ranges, null);
+  assert.equal(groups([large, small]).groups[0].median, -7);
+  for (const rows of [
+    [small],
+    [small, [], large],
+    [small, [-4, 4], large],
+    [small, [null, -7]],
+    [small, small],
+    [[], large]
+  ]) {
+    assert.equal(groups(rows).ranges, null);
+  }
+  assert.deepEqual(groups([[0, null]]).groups[0], {
+    pairs: 1,
+    missing: 1,
+    min: 0,
+    max: 0,
+    median: 0
+  });
 });

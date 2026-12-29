@@ -2,7 +2,7 @@
 name: report-loop
 metadata:
   summary: Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates.
-description: Reports the AI work loop over a period on GitHub, GitLab, Linear or local issues. Shows issues touched, accepted and shipped, rounds, verdicts, escalations, findings by kind, recurring hints, elapsed time, runtime and cost per model, and recorded token usage per accepted issue. Read-only, with gaps shown and anonymised aggregates by default. Per-issue detail requires an explicit drill-down. Use for loop statistics and retrospectives such as "report the loop", "how did the loop run last week", "loop report", "Auswertung des Loops" or "wie lief der Loop". Use tldr for one session.
+description: Report the AI work loop on GitHub, GitLab, Linear or local issues. Compare token use, rework and elapsed time across periods, safeguards, reference reads or delegation routes. Shows issues touched, accepted and shipped, rounds, verdicts, escalations, findings by kind, recurring hints, elapsed time, runtime and cost per model, and recorded token usage per accepted issue. Read-only, with gaps shown and anonymised aggregates by default. Per-issue detail requires an explicit drill-down. Use for loop statistics and retrospectives such as "report the loop", "how did the loop run last week", "loop report", "Auswertung des Loops" or "wie lief der Loop". Use tldr for one session.
 allowed-tools:
   - Read
   - Grep
@@ -14,7 +14,7 @@ allowed-tools:
 
 # report-loop
 
-Report recorded history for one period or [compare safeguards](REFERENCE.md#compare-safeguards) across two periods or groups. The outermost active run owns current status from fresh evidence. Use `tldr` for one session.
+Report recorded history for one period or [compare safeguards](REFERENCE.md#compare-safeguards) across two periods or groups. For routing overhead compare [delegation](REFERENCE.md#delegation) on matched tasks. The outermost active run owns current status from fresh evidence. Use `tldr` for one session.
 
 Never read outside approved scope. If `.work == false`, say it is off and stop before reading `.work.*`. An absent block uses defaults.
 
