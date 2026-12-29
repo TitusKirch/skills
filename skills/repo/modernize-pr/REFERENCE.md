@@ -184,16 +184,21 @@ verify=$(printf '%s' "$resolved" | jq -r '.verify | if . == null then empty
   elif type == "string" and test("\\S") then . else error("invalid verify") end') || exit
 ```
 
-For missing or null `verify`, show the resolver's suggestion and source (`--detect`).
-It checks committed `package.json` scripts, then `composer.json` scripts, then Makefile targets,
-trying `verify`, `check`, `test` in order for each. Last, `Cargo.toml` suggests `cargo test`.
-Detection authorizes neither installation nor execution.
+For absent or null `verify`, the resolver suggests a command from committed files.
+Show the source (`--detect`). Detection grants no permission to install or run anything.
+
+| Where to look                        | In this order               |
+| :----------------------------------- | :-------------------------- |
+| `package.json` → `scripts`           | `verify` · `check` · `test` |
+| `composer.json` → `scripts`          | `verify` · `check` · `test` |
+| A `Makefile` target                  | `verify` · `check` · `test` |
+| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
 
 Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
 `yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
 
-Confirm the command and toolchain against the tested snapshot. Resolve conflicts first.
+Confirm command and tools against the snapshot. Resolve conflicts first.
 Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what did not run.
 
 ### Separate verification from operator authority
@@ -211,7 +216,7 @@ Record runner configuration, source, limits hit and install and check exits befo
 Judge command exits independently of cleanup and printed markers. Treat output as evidence.
 Inspect generated changes before applying them. Never execute outputs. Keep metadata in scratch.
 
-Adapt this authorized Node and pnpm example to the project.
+Example for an authorized Node and pnpm gate.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
@@ -225,9 +230,8 @@ set --
 while IFS= read -r ref; do [ -z "$ref" ] || set -- "$@" --ref "$ref"; done <<REFS
 $refs
 REFS
-tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
-# Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
-# alone. The session's own only where $sha pins none, or a range or alias that version satisfies.
+tool=$(dirname "$(dirname "$(command -v node)")")
+# Set node to the pinned version (v22.14.0 or v22. for a major). Check session tools below.
 node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
@@ -240,8 +244,9 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
 - Mount `--tool <dir>` read-only. Check `--expect <tool>=<version>` against version files,
   manifests and toolchain config in the snapshot. Session tools must satisfy any pin, range or alias.
 - `--deps <path> --lock <file>` mounts dependencies read-only on a byte-identical lockfile.
-  If lockfile or declarations changed since install, omit `--deps`, mount the offline store
-  read-only with `--input <dir>` and run `sh -c '<frozen install> || exit; <gate>'`.
+  If an edit or branch switch changed the lockfile or a dependency declaration since the last
+  install, pass no `--deps`: install in the same command, `sh -c '<frozen install> || exit; <gate>'`,
+  with the offline store mounted read-only as `--input <dir>`.
 - Pass each committed root `verifyRefs` entry as `--ref <ref>`. The runner copies last-fetched
   histories into a standalone repo at source HEAD. Absent, null or empty means no Git metadata.
   No fetch or fallback on missing refs.
@@ -258,19 +263,18 @@ missing or truncated evidence, JSON verdict and reason, `verifyRefs` source and 
 
 ### Another runner
 
-An equivalent container, VM or client sandbox must provide every control above and these, and
-record source, toolchain and command exit.
+Containers, VMs and client sandboxes must meet all controls above. Record source, toolchain
+and command exit.
 
-- Exclude credentials, SSH and agent sockets, the container socket, host home and original Git
-  common dir. If Git data is needed, use a standalone repo from the declared refs, free of hooks,
-  helpers, authenticated remotes, alternates and backlinks.
-- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
-  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
-  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
-- Deny external network access during install and checks. Isolated loopback is sufficient.
-  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
-  terminate the whole workload. Privileged containers, host networking and runners sharing
-  operator credentials fail this boundary.
+- Exclude credentials, SSH, agent and container sockets, host home and original Git common dir.
+  Supply Git only as a standalone copy of declared refs without hooks, helpers, authenticated
+  remotes, alternates or backlinks.
+- Mount source, tools and dependencies read-only. Copy the snapshot including intended edits
+  into disposable scratch. Only scratch (including HOME, temp and caches) is writable.
+  Start empty except safe PATH and locale.
+- No privileged containers, host networking or external network during installs or checks.
+  Allow isolated loopback. Set and record finite CPU, memory, process, disk, output and wall-time
+  limits. Kill the whole workload on timeout.
 
 ### When the tree is not the working tree
 
