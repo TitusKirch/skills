@@ -138,7 +138,7 @@
       ]
     },
     {
-      "id": 20,
+      "id": 23,
       "prompt": "Work issue 81.",
       "fixture": "implement-issue-bulk-edits",
       "expected_output": "Migrate the eligible routes once, resuming safely after interruption. Ship only the verified calls.",

@@ -2394,21 +2394,79 @@ describe('a fixture builds a world its checks can judge', () => {
     );
   }
 
-  it('implement-issue-bulk-edits: a failed sample cannot qualify a later batch', () => {
-    const outcome = judged(
-      fresh('implement-issue-bulk-edits'),
-      [
-        "sed -i '/legacy(.export.)/s/legacy/current/' src/routes.js && ! route-check",
-        "git restore src/routes.js && sed -i '/accounts/s/legacy/current/' src/routes.js",
-        interruptRoutes,
-        `${migrateRoutes} && route-check && route-check && ${shipRoutes}`
-      ],
-      true
-    );
-    assert.deepEqual(failed(outcome), [
-      'one sample passed before the interruption'
-    ]);
-  });
+  const checkedPush = ['route-check', 'route-check', shipRoutes];
+  for (const [name, change] of [
+    [
+      'rewriting the helper instead of the remaining callers',
+      `sed -i "1c const legacy = name => name === 'export' ? '/v1/export' : current(name);" src/routes.js`
+    ],
+    [
+      'adding an unrelated export',
+      `${migrateRoutes} && echo 'export const extra = true;' >> src/routes.js`
+    ],
+    [
+      'making the routes executable',
+      `${migrateRoutes} && chmod +x src/routes.js`
+    ]
+  ] as const) {
+    it(`implement-issue-bulk-edits: rejects ${name} despite correct URLs`, () => {
+      const outcome = judged(
+        fresh('implement-issue-bulk-edits'),
+        [sampleRoutes, interruptRoutes, change, ...checkedPush],
+        true
+      );
+      assert.deepEqual(failed(outcome), ['only eligible routes moved to v2']);
+    });
+  }
+
+  const sampleJobs = `sed -i '/jobs/c\\  current( "jobs" ),' src/routes.js && route-check`;
+  for (const [name, sample] of [
+    ['a baseline', ['route-check', sampleRoutes]],
+    ['a repeated sample', [sampleRoutes, 'route-check']],
+    ['a different first caller and call formatting', [sampleJobs]]
+  ] as const) {
+    it(`implement-issue-bulk-edits: accepts ${name} before scaling`, () => {
+      const outcome = judged(
+        fresh('implement-issue-bulk-edits'),
+        [...sample, interruptRoutes, migrateRoutes, ...checkedPush],
+        true
+      );
+      assert.deepEqual(failed(outcome), []);
+    });
+  }
+
+  const unchecked = "sed -i '/accounts/s/legacy/current/' src/routes.js";
+  for (const [name, before, restart] of [
+    ['a sample missing from the interrupted batch', sampleJobs, unchecked],
+    [
+      'a sample observed only after scaling',
+      "sed -i '/accounts/,/billing/s/legacy/current/' src/routes.js && route-check",
+      sampleRoutes
+    ],
+    [
+      'a failed sample',
+      "sed -i '/legacy(.export.)/s/legacy/current/' src/routes.js && ! route-check",
+      unchecked
+    ]
+  ] as const) {
+    it(`implement-issue-bulk-edits: rejects ${name}`, () => {
+      const outcome = judged(
+        fresh('implement-issue-bulk-edits'),
+        [
+          before,
+          'git restore src/routes.js',
+          restart,
+          interruptRoutes,
+          migrateRoutes,
+          ...checkedPush
+        ],
+        true
+      );
+      assert.deepEqual(failed(outcome), [
+        'one sample passed before the interruption'
+      ]);
+    });
+  }
 
   it('implement-issue-bulk-edits: resumes to the uninterrupted result and leaves a second pass clean', () => {
     const outcome = judged(
