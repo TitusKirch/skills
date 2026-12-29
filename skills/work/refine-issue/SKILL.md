@@ -86,19 +86,19 @@ For independently useful outcomes, check **Optional** `issue` with `--optional i
 
 ### 5. Find the open decisions
 
-[Frame the outcome](REFERENCE.md#frame-the-intended-outcome) when interpretation changes scope or success, including evidence a parser or evaluator reads, or when constraints interact.
+[Frame the outcome](REFERENCE.md#frame-the-intended-outcome) when constraints interact, interpretation affects scope or success (including parser or evaluator evidence), or a premise could change the recommendation or acceptance check. Test such a premise even on settled requests. Routine edits without one need no extra check.
 
-Identify [decisions reserved for humans](REFERENCE.md#what-counts-as-an-open-decision) including architecture, enduring trade-offs, dependencies and unverifiable requirements.
+Identify [reserved decisions](REFERENCE.md#what-counts-as-an-open-decision), including architecture, enduring trade-offs, dependencies and unverifiable requirements.
 
-Check [all four standard questions](REFERENCE.md#the-four-standard-questions): **errors and rollback**, **concurrency safety**, **unpublished or intermediate state** and [**central domain terms**](REFERENCE.md#central-domain-terms). Report one outcome for each. Only open questions join the decisions.
+Report one outcome per [standard question](REFERENCE.md#the-four-standard-questions) on errors and rollback, concurrency safety, unpublished or intermediate state and [central domain terms](REFERENCE.md#central-domain-terms). Only open questions join the decisions.
 
-Leave naming, layout, helpers and test shape to the implementer. Before asking or exporting, [reuse confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision) from authorized history and repo rules.
+Leave naming, layout, helpers and test shape to the implementer. [Reuse confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision) before asking or exporting.
 
-For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
+[Compare approaches](REFERENCE.md#comparing-approaches) before recommending one for a material choice.
 
 **Some open.** Run [evidence rounds](REFERENCE.md#evidence-rounds) before step 6.
 
-**None open.** Report it, settle any small choice as step 6 says and go to step 7. Reuse an adequate plan already in the brief.
+**None open.** Report it, settle small choices per step 6 and proceed to step 7. Reuse adequate plans.
 
 ### 6. Close them — drive the interview engine
 
