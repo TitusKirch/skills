@@ -258,6 +258,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   ],
   isolated: [
     'repo/create-verification-skill',
+    'repo/maintain-formal-verification-skill',
     'repo/maintain-verification-skill',
     'repo/merge-deps',
     'repo/modernize-pr',
@@ -303,6 +304,7 @@ const PLAN_CARRIERS = [
   'repo/address-review',
   'repo/atomic-commit',
   'repo/create-verification-skill',
+  'repo/maintain-formal-verification-skill',
   'repo/maintain-repo',
   'repo/maintain-verification-skill',
   'repo/merge-deps',
@@ -358,6 +360,7 @@ const TLDR_CARRIERS = [
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
+  'repo/maintain-formal-verification-skill',
   'repo/maintain-repo',
   'repo/merge-deps',
   'repo/modernize-pr',
@@ -496,7 +499,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      44,
+      45,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -714,7 +717,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 26);
+    assert.equal(roster.size, 27);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -848,6 +851,10 @@ const authorityClass: Record<
   'repo/create-verification-skill': {
     tier: 'reduced',
     reads: 'project evidence and probe observations'
+  },
+  'repo/maintain-formal-verification-skill': {
+    tier: 'reduced',
+    reads: 'local specifications, source mappings and checker observations'
   },
   'repo/maintain-verification-skill': {
     tier: 'reduced',
