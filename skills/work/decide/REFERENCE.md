@@ -4,7 +4,7 @@ Mechanics for [`decide`](SKILL.md). The session supplies the questions, or an ex
 
 ## Config
 
-Use the resolved language and verify [author authority](#author-authority) against pushed project policy. For issue evidence follow `issue.tracker`, using an explicit `work.tracker` exception for work targets. Without a selection or private store, verify a unique native origin with `--forge --remote origin`. Show the source and hold ambiguous targets. Recheck `--check write` and destination before saving. An answer cannot authorize worker starts or change private operator restrictions.
+Use the resolved language and verify [author authority](#author-authority) against pushed project policy. For issue evidence follow `issue.tracker`, using an explicit `work.tracker` exception for work targets. Without a selection, private store or `issue: false`, verify a unique native origin with `--forge --remote origin`. Show the source and hold ambiguous targets. Recheck `--check write` and destination before saving. An answer cannot authorize worker starts or change private operator restrictions.
 
 For `local` follow `update-tituskirch-skills` REFERENCE, **Private project store**. Hold on conflicting locations, failed checks or unconfirmed external storage. If `resolve` returns a non-null `issues` path these rules supersede file, Git history, export and handoff instructions.
 

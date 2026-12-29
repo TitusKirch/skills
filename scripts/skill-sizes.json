@@ -116,7 +116,7 @@
     },
     "work/decide": {
       "skillMd": 8550,
-      "markdown": 19567
+      "markdown": 19583
     },
     "work/handoff": {
       "skillMd": 10493,
@@ -131,8 +131,8 @@
       "markdown": 16331
     },
     "work/issue": {
-      "skillMd": 7809,
-      "markdown": 53157
+      "skillMd": 7857,
+      "markdown": 53200
     },
     "work/refine-issue": {
       "skillMd": 16550,

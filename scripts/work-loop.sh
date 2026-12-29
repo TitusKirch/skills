@@ -63,7 +63,7 @@ usage() {
   exit 2
 }
 
-# A native Windows jq ends its lines in CRLF, as in resolve-config.sh: `-b` where it takes it.
+# Native Windows jq ends lines in CRLF: `-b` where it takes it.
 [ "$(jq -rn '"x"' 2>/dev/null)" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 
 # The resolved config, `{}` where the repo has none.
@@ -3378,7 +3378,7 @@ tier)
   '') ;;
   *) usage ;;
   esac
-  # Every failure falls through to nothing: a gate that could not be sized is the full gate.
+  # Any failure prints nothing: an unsized gate is the full gate.
   printf '%s' "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
     and ((.verifyTiers // []) | length > 0)' >/dev/null 2>&1 || exit 0
   if [ "$ci" = null ]; then base=$(git merge-base "$base_rev" "$head") || exit 0
@@ -3621,7 +3621,7 @@ ci)
         elif .status == "skipped" then $silent
         elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
         else "unreadable" end') || ci=
-    # Marking ready starts no pipeline. The draft's counts, reported with its age.
+    # Marking ready normally starts no pipeline. The draft's counts, reported with its age.
     created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
     pipeline_sha=$(printf '%s' "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
     if [ -n "$pipeline_sha" ] && [ "$pipeline_sha" = "$sha" ]; then
