@@ -518,3 +518,100 @@ it('counts only distinct proven charges, even when a child has its own counters'
   assert.equal(count(attempts, false).complete, false);
   assert.equal(count([]).complete, false);
 });
+
+it('divides through-acceptance usage by covered cases only, beside unresolved spend', () => {
+  const covered = { accepted: true, complete: true };
+  const rows = [
+    { ...covered, total: 100 },
+    { ...covered, total: 200 },
+    { ...covered, total: 600 },
+    { ...covered, total: 0 },
+    { ...covered, total: 40, complete: false },
+    { ...covered, total: null, complete: false },
+    { accepted: false, total: 90, complete: true },
+    { accepted: null, total: 80 }
+  ];
+  assert.deepEqual(calculate('coverage', rows), {
+    sample: 8,
+    accepted: 6,
+    covered: 4,
+    total: 900,
+    perAccepted: 225,
+    median: 150,
+    partial: 40,
+    unresolved: 1,
+    unresolvedTotal: 90,
+    unknown: 1
+  });
+  for (const sample of [[], rows.slice(4), rows.slice(6)]) {
+    const side = calculate('coverage', sample);
+    assert.equal(side.perAccepted, null);
+    assert.equal(side.median, null);
+    assert.equal(side.total, null);
+  }
+  assert.equal(calculate('coverage', [rows[3]]).perAccepted, 0);
+});
+
+const matchedTask = {
+  task: 'private-task',
+  client: 'client',
+  model: 'test',
+  tracker: 'github',
+  effort: 'high',
+  required: ['gate', 'review'],
+  passed: ['review', 'gate'],
+  review: 'independent',
+  outcome: 'accepted',
+  complete: true
+};
+
+it('compares whole matched attempts and rejects cheaper runs that skipped checks', () => {
+  function run(...values: number[]) {
+    const rows = values.map((value, i) => ({
+      id: String(i),
+      meter: String(i),
+      value
+    }));
+    return {
+      ...matchedTask,
+      ...calculate('charges', { complete: true, rows })
+    };
+  }
+  const broad = run(100, 70);
+  const selective = { ...run(130), required: ['review', 'gate'] };
+  const compare = (left: object, right: object) =>
+    calculate('pair', [left, right]).delta;
+  assert.equal(compare(broad, selective), -40);
+  assert.equal(compare(run(100), selective), 30);
+  assert.equal(compare(selective, broad), 40);
+  for (const gap of [
+    { passed: ['gate'] },
+    { required: ['gate'] },
+    { review: 'self' },
+    { outcome: null },
+    { outcome: 'failed' },
+    { task: 'other' },
+    { client: 'other' },
+    { tracker: 'local' },
+    { model: 'other' },
+    { effort: 'low' },
+    { complete: false },
+    { total: null },
+    { required: null }
+  ]) {
+    assert.equal(
+      compare(broad, { ...selective, ...gap }),
+      null,
+      JSON.stringify(gap)
+    );
+  }
+  for (const gap of [
+    { review: 'self' },
+    { outcome: null },
+    { passed: [] },
+    { model: null },
+    { task: '' }
+  ]) {
+    assert.equal(compare({ ...broad, ...gap }, { ...selective, ...gap }), null);
+  }
+});

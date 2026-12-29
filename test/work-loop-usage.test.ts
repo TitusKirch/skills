@@ -411,3 +411,34 @@ test('Claude cannot use an earlier snapshot after a missing final counter', () =
     assert.equal(records[0].usage[0].partial.output, 0);
   });
 });
+
+test('adjacent windows assign an acceptance once and keep its earlier retry', () => {
+  inClone((dir) => {
+    const history = {
+      populationComplete: true,
+      issues: [{ issue, history: true, acceptedAt: 30, returned: true }],
+      events: [
+        { issue, stage: 'implement', at: 11, id: 'first' },
+        { issue, stage: 'implement', at: 14, id: 'retry' },
+        { issue, stage: 'review', at: 30, beforeAcceptance: true, id: 'last' }
+      ]
+    };
+    const period = (start: number, end: number) =>
+      JSON.parse(
+        command(
+          dir,
+          ['usage-report'],
+          JSON.stringify({ ...history, start, end })
+        )
+      );
+    const before = period(10, 30);
+    assert.equal(before.accepted.issues, 0);
+    assert.equal(before.accepted.metrics.output.median, undefined);
+    assert.equal(before.outsideCohort.open.observedStarts, 2);
+    const after = period(30, 50);
+    assert.equal(after.accepted.issues, 1);
+    assert.equal(after.returned.observedStarts, 3);
+    assert.equal(after.returned.attempts.unlinkedEvents, 3);
+    assert.equal(after.accepted.metrics.output.partial, null);
+  });
+});

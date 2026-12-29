@@ -14,7 +14,7 @@ allowed-tools:
 
 # report-loop
 
-Report recorded history over a **period**. The outermost active run owns current status from fresh evidence. Use `tldr` for one session.
+Report recorded history for one period or [compare safeguards](REFERENCE.md#compare-safeguards) across two periods or groups. The outermost active run owns current status from fresh evidence. Use `tldr` for one session.
 
 Never read outside approved scope. If `.work == false`, say it is off and stop before reading `.work.*`. An absent block uses defaults.
 
@@ -44,19 +44,11 @@ Apply [Coverage](REFERENCE.md#coverage) and [Author authority](REFERENCE.md#auth
 
 ### 4. Count
 
-Use [Counting](REFERENCE.md#counting) for:
-
-- **Issues** touched, accepted and shipped, each counted separately.
-- **Rounds** in the period and distribution of rounds to acceptance, using the tracker’s round definition.
-- **Verdicts** by normalized outcome and **escalations** by source and recorded reason.
-- **Rework** ([rules](REFERENCE.md#rework)), including returns, later rounds, same-head repeats and changed-head persistence.
-- **Findings by kind** from complete records or [Markdown fallback](REFERENCE.md#findings-by-kind), with coverage and prose-only findings unclassified.
-- **Recurring hints and category overlap** across **two or more issues**.
-- [Elapsed time, integration and eligible idle](REFERENCE.md#elapsed-time), **runtime and cost per model**, and [token usage per accepted issue](REFERENCE.md#token-usage-per-accepted-issue).
+Follow [Counting](REFERENCE.md#counting) for issues touched, accepted and shipped separately, rounds and their distribution through acceptance, verdicts, escalations, [rework](REFERENCE.md#rework), findings by kind with fallback coverage, recurring hints and category overlap. Include [elapsed time](REFERENCE.md#elapsed-time), integration, eligible idle, model runtime and cost, [tokens per acceptance](REFERENCE.md#token-usage-per-accepted-issue) and [attempt coverage](REFERENCE.md#metering-boundaries).
 
 ### 5. Report
 
-Use the configured `language` and [report format](REFERENCE.md#report-output). Include the [attempt inventory](REFERENCE.md#metering-boundaries) with coverage. Keep qualitative observations outside totals. Include the [drill-down](REFERENCE.md#drill-down) only on explicit request and mark it unshareable.
+Use the configured `language` and [report format](REFERENCE.md#report-output). Give aggregates with coverage. Keep qualitative observations outside totals. Include the [drill-down](REFERENCE.md#drill-down) only on explicit request and mark it unshareable.
 
 <skills-plan>
 
