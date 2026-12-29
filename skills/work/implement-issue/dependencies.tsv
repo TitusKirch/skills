@@ -48,6 +48,7 @@ candidate	prevent-regressions
 candidate	prune-adrs
 candidate	prune-branches
 candidate	prune-comments
+candidate	prune-instructions
 candidate	pull-request
 candidate	record-demo
 candidate	refine-issue

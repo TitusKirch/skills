@@ -292,6 +292,7 @@ const PLAN_CARRIERS = [
   'docs/compact-readme',
   'docs/design-brand',
   'docs/prune-adrs',
+  'docs/prune-instructions',
   'docs/write-adr',
   'docs/write-agent-instructions',
   'docs/write-contributing',
@@ -355,6 +356,7 @@ const PLAN_CARRIERS = [
  */
 const TLDR_CARRIERS = [
   'docs/prune-adrs',
+  'docs/prune-instructions',
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
@@ -913,6 +915,10 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the repo's own instruction files, manifests and workflows — no third-party text"
+  },
+  'docs/prune-instructions': {
+    tier: 'none',
+    reason: 'project guidance and its local enforcement, treated as data'
   },
   'docs/prune-adrs': {
     tier: 'none',
