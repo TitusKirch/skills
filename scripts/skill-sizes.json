@@ -59,8 +59,8 @@
       "markdown": 10772
     },
     "repo/prevent-regressions": {
-      "skillMd": 3908,
-      "markdown": 4472
+      "skillMd": 3800,
+      "markdown": 4364
     },
     "repo/prune-branches": {
       "skillMd": 7998,
@@ -200,7 +200,7 @@
     },
     "docs/write-agent-instructions": {
       "skillMd": 17236,
-      "markdown": 55903
+      "markdown": 55911
     },
     "docs/write-contributing": {
       "skillMd": 14357,
