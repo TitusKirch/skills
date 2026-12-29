@@ -13,7 +13,7 @@
     "plan-block.md": 1201,
     "records-block.md": 6476,
     "result-block.md": 9335,
-    "tldr-block.md": 2035,
+    "tldr-block.md": 2199,
     "verify-block.md": 8907,
     "worklock-block.md": 13834
   },
@@ -27,8 +27,8 @@
       "markdown": 29247
     },
     "repo/create-formal-verification-skill": {
-      "skillMd": 4105,
-      "markdown": 4105
+      "skillMd": 4075,
+      "markdown": 4075
     },
     "repo/create-verification-skill": {
       "skillMd": 2046,

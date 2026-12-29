@@ -52,7 +52,8 @@ const text = (path: string) => readFileSync(path, 'utf8');
 const checksum = (body: string) =>
   execFileSync('cksum', { input: body, encoding: 'utf8' }).trim();
 
-// The columns of a `# guidance-files` row. The last two are absent in a skill without them.
+// The columns of a `# guidance-files` row, named by the contract's first row. The last two are
+// absent in a skill without them.
 const guidedFiles = [
   'SKILL.md',
   'dependencies.tsv',
@@ -62,16 +63,17 @@ const guidedFiles = [
   'COORDINATION.md'
 ];
 
-const guidanceFiles = String.raw`guidance_files() {
-  command -p awk -F '\t' -v consumer="$1" '
-    $1 == "# guidance-files" && $2 == consumer {
-      if (NF != 8 || ++found != 1) exit 1
-      n = split("${guidedFiles.join(' ')}", file, " ")
-      for (i = 1; i <= n; i++) if (i < 5 || $(i + 2) != "-") print file[i] FS $(i + 2)
-    }
-    END { if (found != 1) exit 1 }
-  ' "$2"
-}`;
+/** The shell command that prints a consumer's paths and checksums from the contract. */
+const guidanceFiles = (consumer: string, contract: string) =>
+  String.raw`command -p awk -F '\t' -v consumer="${consumer}" '
+      $1 != "# guidance-files" { next }
+      !n { n = split($0, file); next }
+      $2 == consumer {
+        if (NF != n || ++found != 1) exit 1
+        for (i = 3; i <= n; i++) if (i < 7 || $i != "-") print file[i] FS $i
+      }
+      END { if (found != 1) exit 1 }
+    ' "${contract}"`;
 
 function localRecipe(names: string[], skill: string, reference: string) {
   const sharedResolver = configConsumers.includes(skill);
@@ -155,7 +157,6 @@ require_file() {
   [ -f "$1" ] && actual=$(command -p cksum < "$1") && [ "$actual" = "$2" ] ||
     fail "missing or mixed payload: ${'$'}{1##*/}"
 }
-${guidanceFiles}
 section() {
   case $1 in
 ${[...sections].map(([name, body]) => `    ${name}) expected='${checksum(body)}' ;;`).join('\n')}
@@ -170,7 +171,7 @@ case ${'$'}{1-} in
     skill=$(CDPATH= cd -- "$2" && pwd -P) || fail "skill directory unavailable"
     name=$(command -p awk -F '\\t' 'NR == 1 {print $2}' "$skill/dependencies.tsv") ||
       fail "unreadable dependency declaration"
-    files=$(guidance_files "$name" "$0") || fail "unrecognized shared consumer"
+    files=$(${guidanceFiles('$name', '$0')}) || fail "unrecognized shared consumer"
     tab=$(printf '\\t')
     while IFS="$tab" read -r path expected; do
       require_file "$skill/$path" "$expected"
@@ -211,21 +212,20 @@ function sharedChecker(checker: string) {
     );
   // Check all three markers before installed rows can select dependencies.
   // A partial update may have replaced any two files with regular copies.
-  return checker.replace('visit() (', `${guidanceFiles}\n\nvisit() (`).replace(
+  return checker.replace(
     firstRecord,
-    String.raw`  if [ -z "$core_only" ] && {
+    String.raw`  if full && {
     command -p grep -Fq '](${recipe})' "$skill_file" ||
-    printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
+    lines "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
     command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
   }; then
-    core=$(provider '${configCore}' "$chain -> read-guidance") || exit
-    contract=$(provider_file "$core" '${reader}' capabilities.tsv) &&
-      files=$(guidance_files "$expected" "$contract") ||
-      fail "$chain" 'shared guidance contract is missing or incomplete'
+    core=$(provider ${configCore} "$chain -> read-guidance") || exit
+    contract=$(provider_file "$core" ${reader} capabilities.tsv) &&
+      files=$(${guidanceFiles('$expected', '$contract')}) ||
+      reject 'shared guidance contract is missing or incomplete'
     while IFS="$tab" read -r path wanted; do
-      file=$(provider_file "$dir" "$path") &&
-        actual=$(command -p cksum < "$file") && [ "$actual" = "$wanted" ] ||
-        fail "$chain" "mixed guidance installation, $path is missing or changed"
+      file=$(payload "$path") && [ "$(command -p cksum < "$file")" = "$wanted" ] ||
+        reject "mixed guidance installation, $path is missing or changed"
     done <<EOF
 $files
 EOF
@@ -318,7 +318,7 @@ export function exportSharedGuidance(
   output: string
 ) {
   const mirrors = instructionMirrors(paths);
-  const contracts: string[] = [];
+  const contracts = [['# guidance-files', 'skill', ...guidedFiles].join('\t')];
   const allSections = new Set<string>();
   const pilot = catalog.some(({ name }) => configConsumers.includes(name));
   if (pilot) exportSharedConfig(paths, catalog, output);

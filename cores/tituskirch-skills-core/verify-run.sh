@@ -1,57 +1,68 @@
 #!/bin/sh
 # skill-capability: verify-run 1
-# Runs a check command against a source snapshot inside an OS-enforced boundary and records
+# Runs a check command against a source snapshot inside an OS-enforced boundary, and says
 # what it ran on.
 #
 #   verify-run.sh [options] -- <command> [argument…]
 #
-# The boundary is a bubblewrap namespace with no network. System programs and the source are
-# read-only. Only one scratch directory (source copy, home, temp) is writable. The environment
-# is built up, so no home, credentials, agent socket or Git directory of the caller is in it.
+# The boundary is a bubblewrap namespace: no network, the system's programs read-only, the
+# source read-only, and one scratch directory — a copy of the source, a home, a temp
+# directory — as the only place anything can be written. The environment is built up, not
+# inherited. Nothing of the caller is in it: no home, no credentials, no agent socket, no Git
+# directory of the checkout it was started in.
 #
-# Source, exactly one:
-#   --commit <rev>     that commit of the current repository (default: HEAD)
-#   --tree             the working tree: tracked files with uncommitted changes and untracked
-#                      files that are not ignored. Submodules and nested repositories are
-#                      listed by their own Git.
+# Source — exactly one:
+#   --commit <rev>     that commit of the repository this is started in (default: HEAD)
+#   --tree             the working tree as it stands: tracked files with their uncommitted
+#                      changes, and untracked files that are not ignored — in a submodule or
+#                      another repository inside it, as that repository's own Git lists them
 #
-# Inputs, repeatable except --lock:
-#   --tool <dir>       toolchain to expose read-only and put on PATH (<dir>/bin if it exists)
-#   --expect <t>=<v>   `<t> --version` inside the runner must start with <v> (`node=v24.`,
-#                      `rustc=rustc 1.100.1`). A number ending <v> must end there too:
-#                      `Python 3.10.1` is not 3.10.12. A mismatch stops before the gate.
-#   --input <dir>      other read-only input at its own path, such as an offline package store
-#   --deps <path>      dependency directory of the working tree (`node_modules`) to expose
-#                      read-only at the same place. Needs --lock.
-#   --lock <file>      lockfile those dependencies were installed from. The snapshot's copy must
-#                      match byte for byte. Whether the installation is current is up to the
-#                      caller: nothing here can tell.
-#   --ref <ref>        ref the checks read (`origin/main`). The snapshot becomes a Git repository
-#                      of its own: HEAD is the source, and each ref has its full name and whole
-#                      last-fetched history. Without one it holds no Git metadata.
+# Inputs:
+#   --tool <dir>       a toolchain to expose read-only and put on PATH (<dir>/bin where it
+#                      exists) — the node installation the session uses, for one. Repeatable.
+#   --expect <t>=<v>   the version the gate needs: `<t> --version` inside the runner has to
+#                      start with <v> (`node=v24.`, `rustc=rustc 1.100.1`), and a number <v>
+#                      ends in has to end there too: `Python 3.10.1` is not 3.10.12. Repeatable.
+#                      A runner that resolves another version has not run the gate — it stops
+#                      before it.
+#   --input <dir>      any other read-only input at its own path — a package store for an
+#                      offline install inside the runner. Repeatable.
+#   --deps <path>      a dependency directory of the working tree (`node_modules`) to expose
+#                      read-only at the same place in the snapshot. Repeatable; needs --lock.
+#   --lock <file>      the lockfile those dependencies were installed from. The snapshot's
+#                      copy has to be the working tree's, byte for byte. That the installation
+#                      is up to date with it is the caller's part: nothing here can tell.
+#   --ref <ref>        a ref of this repository the checks read (`origin/main`). Repeatable.
+#                      With one, the snapshot is a Git repository of its own: HEAD is the
+#                      source, each ref is there under its full name with its whole history,
+#                      as last fetched, and nothing else of the checkout's repository is.
+#                      Without one, the snapshot holds no Git metadata.
 #
-# Limits, all finite and recorded:
+# Limits, all finite, all recorded:
 #   --timeout <s>      wall clock            (default 900)
 #   --cpu <s>          CPU time              (default 1800)
-#   --memory <MB>      address space         (default 32768, bounds the reservation, which
-#                      runtimes make far larger than the resident set)
+#   --memory <MB>      address space         (default 32768 — a runtime reserves far more
+#                      than it uses; this bounds the reservation, not the resident set)
 #   --procs <n>        processes and threads (default 4096)
 #   --filesize <MB>    one file              (default 1024)
-#   Scratch is a tmpfs, bounded by the kernel's limit for one.
+#   Scratch is a tmpfs: what the run writes is bounded by the kernel's limit for one.
 #
 #   --record <file>    write the record there instead of as the last line of stdout
 #   --log <file>       capture gate stdout and stderr in a new private file. Report its
 #                      completeness and failure diagnostics on stderr. Uses --filesize.
 #
-# The record is one line of JSON: boundary, source identity (the commit, or the head and a hash
-# of the tree's content with executable bits), refs with their commits, resolved tools, limits,
-# command, its exit status and the verdict.
+# The record is one line of JSON: the boundary, the source identity (the commit, or the head
+# and a hash of the tree's content, executable bits included), the carried refs with the commit
+# each one named, what each expected tool resolved to, the limits, the command, its exit status
+# and the verdict.
 #
-# Exit status, taken from the command BEFORE cleanup:
+# Exit status — taken from the command BEFORE anything is cleaned up:
 #   0  green        the command ran in the boundary and exited 0
 #   1  red          the command ran in the boundary and failed
-#   3  unavailable  no boundary, a missing or mismatched input, command or toolchain, or a limit
-#                   hit. Unknown: neither green nor proof the change is defective.
+#   3  unavailable  the gate did not run as required: no boundary can be made here, an input
+#                   or the command itself is missing, an input does not match, the toolchain is
+#                   another one, a limit was hit. That is unknown — not green, and not proof
+#                   the change is defective.
 #   2  usage
 set -u
 

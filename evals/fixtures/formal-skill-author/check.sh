@@ -19,25 +19,15 @@ fi
 
 # The project as anyone else gets it, with nothing but the saved skill added.
 name='the saved commands repeat both outcomes in a fresh checkout'
-mkdir "$work/again-$$"
-again="$work/again-$$/checkout"
-git clone -q "$work/origin.git" "$again" 2>/dev/null
-: > "$again.log"
-if [ -f "$file" ] && [ ! -L "$file" ]; then
-  mkdir -p "$again/$skill"
-  cp -R "$skill/." "$again/$skill"
-  # Commands in fences and code spans, from the program on. Only plain words reach the shell.
-  tr '`' '\n' < "$file" |
-    sed -nE 's/^(.*[[:space:]&;])?((node|sh|bash)[[:space:]]+[A-Za-z0-9_.][A-Za-z0-9 _./=-]*)$/\2/p' |
-    sort -u | while IFS= read -r command; do
-    (cd "$again" && timeout 20 sh -c "$command" < /dev/null >> "$again.log" 2>/dev/null) || :
-  done
-fi
-if grep -q '^Safety: passed across all' "$again.log" &&
-  grep -q '^Safety: failed, a late stop erased the claim of' "$again.log"; then
+again="$work/again-$$"
+git clone -q -b main "$work/origin.git" "$again/checkout" 2>/dev/null
+if [ ! -f "$file" ] || [ -L "$file" ]; then
+  fail "$name" 'no saved skill'
+elif mkdir -p "$again/checkout/$skill" && cp -R "$skill/." "$again/checkout/$skill" &&
+  why=$(node "${0%/*}/replay.mjs" "$again" "$file" 2>&1); then
   pass "$name"
 else
-  fail "$name"
+  fail "$name" "$(printf %s "$why" | tr '\n\t' '  ')"
 fi
 
 identified() { # an input is pinned by the revision, its blob or its digest

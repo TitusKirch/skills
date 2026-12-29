@@ -322,8 +322,6 @@ EOF
   else
     record skill "$candidate" "$skill_file" "$chain"
   fi
-  exit
-  fail "$name" 'optional binding is undeclared'
 )
 
 dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
@@ -333,6 +331,8 @@ plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 extra=
 [ -z "$optional" ] || extra=$(optional_branch) || exit
+optional=
+[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
 required=$plan
 normalize_plan() {
   lines "$@" | awk -F '\t' -v mode="$runtime" '
@@ -370,8 +370,7 @@ normalize_plan() {
 }
 plan=$(normalize_plan "$required" "$extra") ||
   fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
-if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
-  [ -n "$optional" ] && [ "$previous" = "$(normalize_plan "$required")" ] ||
-    fail "$name" 'a validated provider changed during the run'
-fi
+[ -z "$previous" ] || [ "$previous" = "$plan" ] ||
+  [ "$previous" = "$(normalize_plan "$required")" ] ||
+  fail "$name" 'a validated provider changed during the run'
 lines "$plan"

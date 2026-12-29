@@ -150,17 +150,19 @@ findings report) is read **once, in a terminal**, so **every part of it renders 
 ## Leading the report
 
 The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section (`## Kurzfassung` in a German run) before every other heading, giving in a few
-lines:
+a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
+few lines:
 
-- **the counts** per group with the total, in the words the groups below use;
-- **what the run acted on** or proposes to, or that it acted on nothing;
+- **the counts**, per group, in the words the groups below use, with the total stated;
+- **what the run acted on**, or proposes to — or that it acted on nothing;
 - **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish**, such as a check that never ran or an unreadable list.
+- **whatever the run could not establish** — a check that never ran, a list it could not read —
+  because a reader who stops here must not leave with a picture the rest would correct.
 
-**The lead never replaces the detail.** Every item that needs action renders in full below. A group
-that needs none may be counted with its reason and the command that lists it. **"Nothing found" is
-a result too:** one line naming the scope searched. The `tldr` skill opens its summaries the same way.
+**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
+below. A group that needs none may be counted with its reason and the command that lists it.
+**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
+skill fixes the same opening for the summaries it writes on request.
 
 </skills-tldr>
 

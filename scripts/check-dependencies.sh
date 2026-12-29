@@ -397,8 +397,8 @@ EOF
   [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
 )
 
+# region optional
 optional_branch() (
-  # region optional
   lines "$optional" | LC_ALL=C grep -Eq '^[A-Za-z][A-Za-z0-9.-]*$' ||
     fail "$name" 'optional binding is malformed'
   chain="$name -> $optional"
@@ -431,10 +431,8 @@ EOF
   else
     record skill "$candidate" "$skill_file" "$chain"
   fi
-  exit
-  # endregion optional
-  fail "$name" 'optional binding is undeclared'
 )
+# endregion optional
 
 dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 # region closure
@@ -467,7 +465,11 @@ full || exit 0
 # region closure
 extra=
 # endregion closure
+# region optional
 [ -z "$optional" ] || extra=$(optional_branch) || exit
+optional=
+# endregion optional
+[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
 # region closure
 required=$plan
 normalize_plan() {
@@ -551,10 +553,9 @@ normalize_plan() {
 plan=$(normalize_plan "$required" "$extra") ||
   fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
 # endregion closure
-if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
+[ -z "$previous" ] || [ "$previous" = "$plan" ] ||
   # region optional
-  [ -n "$optional" ] && [ "$previous" = "$(normalize_plan "$required")" ] ||
+  [ "$previous" = "$(normalize_plan "$required")" ] ||
   # endregion optional
-    fail "$name" 'a validated provider changed during the run'
-fi
+  fail "$name" 'a validated provider changed during the run'
 lines "$plan"

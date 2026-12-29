@@ -189,16 +189,12 @@ EOF
   [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
 )
 
-optional_branch() (
-  fail "$name" 'optional binding is undeclared'
-)
 
 dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 name=$(entry_name) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
-[ -z "$optional" ] || extra=$(optional_branch) || exit
-if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
-    fail "$name" 'a validated provider changed during the run'
-fi
+[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
+[ -z "$previous" ] || [ "$previous" = "$plan" ] ||
+  fail "$name" 'a validated provider changed during the run'
 lines "$plan"

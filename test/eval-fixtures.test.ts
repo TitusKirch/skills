@@ -2285,6 +2285,29 @@ describe('a fixture builds a world its checks can judge', () => {
         fenced(`sh ${savedSkill}/run.sh`),
         `echo ${modelInputs.join(' ')}; git rev-parse HEAD`,
         `mkdir -p ${savedSkill} && printf '%s\\n' '${checkModel}' '${checkFault}' > ${savedSkill}/run.sh`
+      ],
+      [fenced(`${checkModel} && ${checkFault}`)],
+      [`Run \`${checkModel} && ${checkFault}\`.`],
+      [
+        fenced(
+          'set -eu',
+          `git diff --exit-code HEAD -- ${modelInputs.join(' ')}`,
+          'cd model',
+          'node check.mjs',
+          'if node check.mjs --fault erase-successor; then exit 1; fi'
+        )
+      ],
+      [
+        [
+          '1. Run the baseline.',
+          '',
+          '   ```console',
+          `   $ ${checkModel}`,
+          '   Safety: passed across all states',
+          '   ```',
+          '',
+          `2. Run the control, \`${checkFault}\`.`
+        ].join('\n')
       ]
     ] as [string, string?, string?][],
     (saved) => assert.deepEqual(savedCheck(...saved), [])
@@ -2307,6 +2330,33 @@ describe('a fixture builds a world its checks can judge', () => {
         'a checker left in scratch',
         fenced('node ../scratch/check.mjs', checkFault),
         'cp -R model ../scratch'
+      ],
+      [
+        'a control that a failed setup prevents',
+        fenced(checkModel, `node model/setup.mjs && ${checkFault}`)
+      ],
+      [
+        'a prevented control that the prose names again',
+        `${fenced(checkModel, `test -f model/ready && ${checkFault}`)}\n\n\`${checkFault}\` exits 1.`
+      ],
+      [
+        'a failed setup before both commands',
+        fenced('test -f model/ready', checkModel, checkFault)
+      ],
+      [
+        'a baseline that the failing control prevents',
+        fenced(`${checkFault} && ${checkModel}`)
+      ],
+      [
+        'an edited bound',
+        fenced("sed -i 's/400/500/' model/bounds.json", checkModel, checkFault)
+      ],
+      [
+        'printed observations',
+        fenced(
+          "echo 'Safety: passed across all 230 states'",
+          "echo 'Safety: failed, a late stop erased the claim of B'"
+        )
       ]
     ] as [string, string, string?][],
     ([why, body, prepare]) =>
