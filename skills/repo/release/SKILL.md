@@ -82,7 +82,7 @@ Poll the [detected tool’s PR](REFERENCE.md#gh-recipes) every 20 seconds within
 
 ### 4. Validate (gather facts — the human decides)
 
-Bind the diff and checks to the recorded repository, PR, base/head branches, full head SHA, title and body. For bumpthis, also bind the [live base SHA and stable channel](REFERENCE.md#bumpthis). Recheck after validation and discard stale evidence. Show the assessed SHA(s) and title.
+Bind the diff and checks to the recorded repository, PR, base/head branches, full head SHA, title and body. Record the release branch tip. For bumpthis, also bind the [live base SHA and stable channel](REFERENCE.md#bumpthis). Recheck after validation and discard stale evidence. Show the assessed SHA(s) and title.
 
 - **Identity** — exactly one same-repository PR into the release branch. Match the tool’s branch and metadata and verify the opener’s immutable `user.id`.
 - **Scope, bump and changelog** — show each changed path, the released and proposed versions, the evidence for the bump and the corresponding changelog. Use the [tool-specific checks](REFERENCE.md#validation-checklist), including the [offline bumpthis prediction](REFERENCE.md#bumpthis).
@@ -90,11 +90,13 @@ Bind the diff and checks to the recorded repository, PR, base/head branches, ful
 
 For failed checks, use [Failure follow-up](REFERENCE.md#failure-follow-up). Unexplained results stop validation. A successful assessment still requires confirmation.
 
+**Push runs** on the recorded release branch tip can fail while the PR is green. [Show each failed, unfinished or unreadable one](REFERENCE.md#push-runs-on-the-release-branch) in the plan with its job, link and effect, and ask whether to release anyway. They inform the human and never count as the PR's checks.
+
 ### 5. Merge
 
 After confirmation, prefer squash where the forge permits it, otherwise use a merge commit. For bumpthis squash, copy the assessed managed commit’s subject and body verbatim using [the merge recipe](REFERENCE.md#gh-recipes).
 
-Immediately before merging, recheck the confirmed inputs, including bumpthis’s live base SHA and prerelease labels. Use `--match-head-commit` with the confirmed SHA. Hold on missing evidence or a prerelease label.
+Immediately before merging, recheck the confirmed inputs, including bumpthis’s live base SHA and prerelease labels, and [refresh the push runs](REFERENCE.md#push-runs-on-the-release-branch). A failure the human has not seen goes back to them. Use `--match-head-commit` with the confirmed SHA. Hold on missing evidence or a prerelease label.
 
 Read back `MERGED` and its merge commit. The repository automation owns tagging and publishing. For bumpthis, [observe each component’s tag and publication](REFERENCE.md#bumpthis) within the timeout. A release branch may remain where the tool is configured to keep it.
 

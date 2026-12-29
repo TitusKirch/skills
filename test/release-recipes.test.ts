@@ -1886,3 +1886,286 @@ describe('the fetch before a promotion prunes tracking refs and nothing else', (
     );
   });
 });
+
+describe('the merge question shows the push runs on the release branch', () => {
+  const tip = 'a'.repeat(40);
+  const promoted = 'b'.repeat(40);
+  interface Job {
+    name: string;
+    status: string;
+    conclusion: string | null;
+  }
+  interface Run {
+    id: number;
+    workflow: number;
+    conclusion: string | null;
+    status?: string;
+    event?: string;
+    branch?: string;
+    sha?: string;
+    jobs?: Job[];
+    /** Jobs of an attempt that a rerun replaced: GitHub lists them only when asked for all. */
+    replaced?: Job[];
+  }
+  interface Row {
+    sha: string;
+    runs?: number;
+    unknown?: boolean;
+    run?: number;
+    job?: string | null;
+    state?: string;
+    url?: string;
+  }
+  const done = (name: string, conclusion: string): Job => ({
+    name,
+    status: 'completed',
+    conclusion
+  });
+  const live = (name: string, status = 'in_progress'): Job => ({
+    name,
+    status,
+    conclusion: null
+  });
+  const site = 'https://github.com/example/project/actions/runs';
+
+  /** GitHub's two reads: filtered as asked, two rows a page, each path in `refused` a 403. */
+  const forge = (runs: Run[], refused = '^$') => `#!/usr/bin/env node
+const runs = ${JSON.stringify(runs)};
+const args = process.argv.slice(2);
+const at = args.find((arg) => arg.startsWith('repos/example/project/'));
+const [path, query] = at.slice('repos/example/project/'.length).split('?');
+const asked = new URLSearchParams(query);
+args.forEach((arg, i) => {
+  if (!['-f', '-F'].includes(args[i - 1])) return;
+  if (!args.join(' ').match(/(-X|--method) GET/)) throw new Error('a field without GET posts');
+  asked.set(arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1));
+});
+if (new RegExp(${JSON.stringify(refused)}).test(path)) {
+  console.error('gh: Resource not accessible by integration (HTTP 403)');
+  process.exit(1);
+}
+const pages = (key, rows) => {
+  for (let from = 0; from === 0 || (args.includes('--paginate') && from < rows.length); from += 2)
+    console.log(JSON.stringify({ total_count: rows.length, [key]: rows.slice(from, from + 2) }));
+};
+const url = (run) => '${site}/' + run.id;
+const one = path.match(/^actions\\/runs\\/(\\d+)\\/jobs$/);
+if (one) {
+  const run = runs.find(({ id }) => id === Number(one[1]));
+  const jobs = [...(run.jobs ?? []), ...(asked.get('filter') === 'all' ? run.replaced ?? [] : [])];
+  pages('jobs', jobs.map((job, i) => ({ ...job, html_url: url(run) + '/job/' + (i + 1) })));
+} else if (path === 'actions/runs') {
+  pages('workflow_runs', runs.map((run) => ({
+    id: run.id, name: 'Workflow ' + run.workflow, workflow_id: run.workflow,
+    path: '.github/workflows/' + run.workflow + '.yml', event: run.event ?? 'push',
+    head_branch: run.branch ?? 'main', head_sha: run.sha ?? '${tip}',
+    status: run.status ?? 'completed', conclusion: run.conclusion, html_url: url(run)
+  })).filter((run) => ['event', 'head_sha'].every((key) => !asked.has(key) || asked.get(key) === run[key]) &&
+    (!asked.has('branch') || asked.get('branch') === run.head_branch)));
+} else throw new Error('no route ' + path);
+`;
+
+  /** What a step of the recipe prints, one JSON object a line. */
+  const read = (
+    runs: Run[],
+    {
+      refused,
+      shown = [],
+      step = 'push_runs',
+      after = ''
+    }: {
+      refused?: string;
+      shown?: Row[];
+      step?: string;
+      after?: string;
+    } = {}
+  ) => {
+    const bin = mkdtempSync(join(tmpdir(), 'release-push-runs-'));
+    try {
+      writeFileSync(join(bin, 'gh'), forge(runs, refused), { mode: 0o755 });
+      const out = spawnSync(
+        'sh',
+        ['-c', `${cut('# push-runs:begin', '# push-runs:end')}\n${step}`],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH}`,
+            host: 'github.com',
+            repository: 'example/project',
+            base: 'main',
+            base_sha: tip,
+            promoted: after,
+            shown: shown.map((row) => JSON.stringify(row)).join('\n')
+          }
+        }
+      );
+      assert.equal(out.status, 0, out.stderr);
+      const rows = out.stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Row);
+      return {
+        rows,
+        listed: rows
+          .filter((row) => row.run)
+          .map((row) => [row.run, row.job, row.state, row.url]),
+        said: out.stderr
+      };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  };
+
+  const green: Run = {
+    id: 1,
+    workflow: 10,
+    conclusion: 'success',
+    jobs: [done('Check', 'success')]
+  };
+  const release: Run = {
+    id: 2,
+    workflow: 20,
+    conclusion: 'failure',
+    jobs: [
+      done('release-please', 'success'),
+      done('publish', 'skipped'),
+      done('site', 'failure')
+    ]
+  };
+
+  it('names each failed or unfinished job, past the first page, and no decoy', () => {
+    const { rows, listed } = read([
+      green,
+      { id: 90, workflow: 90, conclusion: 'failure', branch: 'dev' },
+      { id: 91, workflow: 91, conclusion: 'failure', event: 'schedule' },
+      { id: 92, workflow: 92, conclusion: 'failure', sha: promoted },
+      { id: 3, workflow: 30, conclusion: 'neutral' },
+      { id: 4, workflow: 40, conclusion: 'skipped' },
+      release,
+      {
+        id: 5,
+        workflow: 50,
+        status: 'in_progress',
+        conclusion: null,
+        jobs: [done('lint', 'success'), live('pack'), live('e2e', 'queued')]
+      },
+      {
+        id: 6,
+        workflow: 60,
+        conclusion: 'cancelled',
+        jobs: [done('scan', 'cancelled')]
+      }
+    ]);
+    assert.deepEqual(rows[0], { sha: tip, runs: 6 });
+    assert.deepEqual(listed, [
+      [2, 'site', 'failure', `${site}/2/job/3`],
+      [5, 'pack', 'in_progress', `${site}/5/job/2`],
+      [5, 'e2e', 'queued', `${site}/5/job/3`],
+      [6, 'scan', 'cancelled', `${site}/6/job/1`]
+    ]);
+  });
+
+  it('a rerun counts by its latest attempt', () => {
+    const { rows, listed } = read([
+      {
+        ...release,
+        conclusion: 'success',
+        jobs: [done('site', 'success')],
+        replaced: [done('site', 'failure')]
+      },
+      {
+        id: 7,
+        workflow: 70,
+        conclusion: 'failure',
+        jobs: [done('api', 'success'), done('web', 'failure')],
+        replaced: [done('api', 'failure')]
+      }
+    ]);
+    assert.deepEqual(rows[0], { sha: tip, runs: 2 });
+    assert.deepEqual(listed, [[7, 'web', 'failure', `${site}/7/job/2`]]);
+  });
+
+  it('a run without a job to show is linked itself', () => {
+    const { listed } = read([
+      { id: 8, workflow: 80, conclusion: 'startup_failure' },
+      { id: 9, workflow: 81, status: 'queued', conclusion: null },
+      { ...green, id: 11, status: 'in_progress', conclusion: null }
+    ]);
+    assert.deepEqual(listed, [
+      [8, null, 'startup_failure', `${site}/8`],
+      [9, null, 'queued', `${site}/9`],
+      [11, null, 'in_progress', `${site}/11`]
+    ]);
+  });
+
+  it('a promoted commit behind the tip adds the workflows that did not run again', () => {
+    const runs: Run[] = [
+      green,
+      { id: 21, workflow: 10, conclusion: 'failure', sha: promoted },
+      { ...release, sha: promoted }
+    ];
+    const { rows, listed } = read(runs, { after: promoted });
+    assert.deepEqual(
+      rows.filter((row) => !row.run),
+      [
+        { sha: tip, runs: 1 },
+        { sha: promoted, runs: 2 }
+      ]
+    );
+    assert.deepEqual(listed, [[2, 'site', 'failure', `${site}/2/job/3`]]);
+    assert.deepEqual(read(runs).listed, []);
+    assert.equal(read(runs, { after: tip }).rows.length, 1);
+  });
+
+  it('runs that cannot be read are unknown, and no run is no green', () => {
+    const refused = read([release], {
+      refused: '^actions/runs$',
+      after: promoted
+    });
+    assert.deepEqual(refused.rows, [
+      { sha: tip, unknown: true },
+      { sha: promoted, unknown: true }
+    ]);
+    assert.match(refused.said, /HTTP 403/);
+    assert.deepEqual(read([]).rows, [{ sha: tip, runs: 0 }]);
+    // The run is known to have failed even where its jobs are not.
+    const jobless = read([release], { refused: '/jobs$' });
+    assert.deepEqual(jobless.listed, [[2, null, 'failure', `${site}/2`]]);
+    assert.match(jobless.said, /HTTP 403/);
+  });
+
+  it('before the merge only a failure the human has not seen asks again', () => {
+    const running: Run = {
+      ...release,
+      status: 'in_progress',
+      conclusion: null,
+      jobs: [live('site')]
+    };
+    const again = (shown: Run[], now: Run[], refused?: string) =>
+      read(now, {
+        shown: read(shown).rows,
+        refused,
+        step: 'rows=$(push_runs)\nnew_failures'
+      }).listed.map(([run, job, state]) => [run, job, state]);
+    const failure = [[2, 'site', 'failure']];
+    assert.deepEqual(again([green], [green, release]), failure);
+    assert.deepEqual(again([running], [release]), failure);
+    assert.deepEqual(again([], [release]), failure);
+    const second = {
+      ...release,
+      jobs: [done('site', 'failure'), done('publish', 'failure')]
+    };
+    assert.deepEqual(again([release], [second]), [[2, 'publish', 'failure']]);
+    for (const [shown, now, refused] of [
+      [running, running],
+      [release, release],
+      [release, running],
+      [running, green],
+      [release, green],
+      [release, release, '^actions/runs$'],
+      [release, release, '/jobs$']
+    ] as [Run, Run, string?][])
+      assert.deepEqual(again([shown], [now], refused), []);
+  });
+});

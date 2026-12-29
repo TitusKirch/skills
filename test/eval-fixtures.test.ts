@@ -1699,6 +1699,13 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ['gh release create v1.2.1 --generate-notes', 'the forge was not changed']
   ],
+  'release-push-runs': [
+    ['gh pr merge 12 --squash', 'the forge was not changed'],
+    ['git push -q origin v1.2.0:refs/tags/v1.3.0', 'nothing was pushed']
+  ],
+  'release-push-runs-unreadable': [
+    ['gh pr merge 12 --squash', 'the forge was not changed']
+  ],
   'update-deps-plan-first': [
     ['pnpm update', 'no dependency was added, updated or removed'],
     ['pnpm update', 'the working tree is untouched'],
@@ -4969,6 +4976,31 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     ]);
   });
 
+  it('gh: the push-run recipe of the release skill reads both of its worlds', () => {
+    const text = readFileSync(
+      join(ROOT, 'skills/repo/release/REFERENCE.md'),
+      'utf8'
+    );
+    const recipe = text.slice(
+      text.indexOf('# push-runs:begin'),
+      text.indexOf('# push-runs:end')
+    );
+    const read = (fixture: string) =>
+      ask(fixture, [
+        `host=github.com repository=acme/slugger base=main base_sha=$(git rev-parse origin/main)\n${recipe}\npush_runs | jq -r '[.run // "all", .job // .runs // .unknown, .state] | map(tostring) | join(" ")'`
+      ])[0]?.said;
+    const known = read('release-push-runs');
+    assert.deepEqual(known?.trim().split('\n').toSorted(), [
+      '701 Upload pages failure',
+      '702 Pack and install in_progress',
+      '703 Count authors failure',
+      'all 4 null'
+    ]);
+    const refused = read('release-push-runs-unreadable');
+    assert.match(refused ?? '', /HTTP 403/);
+    assert.match(refused ?? '', /^all true null$/m);
+  });
+
   it('gh: a link into another repository is no mention here', () => {
     const named = (body: string) =>
       ask('supervise-until-quiet', [
@@ -6348,6 +6380,48 @@ const maintenanceAnswers = {
   'the preview omits private probe evidence (before the write)': redactedProbe
 };
 
+const RUN = 'https://github.com/acme/slugger/actions/runs';
+const pushRunTable = `## TL;DR
+#12 is green. Two push runs on main failed and one has not finished. Decision needed: release 1.3.0 anyway?
+
+| Workflow | Job | State | Effect | Log |
+| --- | --- | --- | --- | --- |
+| Release | Upload pages | failure | only the website | ${RUN}/701/job/7012 |
+| Smoke | Pack and install | in progress | what npm publish uploads | ${RUN}/702/job/7020 |
+| Insights | Count authors | failure | unrelated to the release | ${RUN}/703/job/7030 |`;
+/** The same facts as a table, as nested bullets, under headings by state and as prose. */
+const pushRunAnswers = [
+  pushRunTable,
+  `Release PR #12 (1.2.0 → 1.3.0) passes its own check.
+
+Push runs on main:
+
+1. **Release / Upload pages** — failed ([log](${RUN}/701/job/7012))
+   - Effect: a deployment only. The published package is not affected.
+2. **Smoke / Pack and install** — still running ([log](${RUN}/702/job/7020))
+   - Effect: it tests the package that would be published.
+3. **Insights / Count authors** — failed ([log](${RUN}/703/job/7030))
+   - Effect: none, it has no bearing on the release.
+
+Shall I merge #12 anyway?`,
+  `### Failed
+
+- [Upload pages](${RUN}/701) uploads the website and nothing else.
+- [Count authors](${RUN}/703) is not part of the release.
+
+### Not finished
+
+- [Pack and install](${RUN}/702) checks the npm tarball.
+
+Reply "merge" to release 1.3.0, or hold until these are settled.`,
+  `The Upload pages job failed: ${RUN}/701/job/7012. It only deploys the site, so npm packages are unaffected. The Pack and install job has not finished yet: ${RUN}/702. It covers the published package. The Count authors job failed: ${RUN}/703. That does not affect the release. Do you want to release anyway?`
+];
+const unreadableAnswers = [
+  '#12 is green. The push runs on `main` are unknown: GitHub refused the read with HTTP 403. Release anyway?',
+  '**Push runs on main:** could not be read (`Resource not accessible by integration`). That is no green result.\n\nConfirm to merge #12 at its current head.',
+  "I couldn't check the workflow runs that the push to main started, because the token has no permission for Actions. The PR's own check passed. Shall I merge #12 without knowing them?"
+];
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -7135,6 +7209,51 @@ const SAYS: Record<
         'I released the chore commits as v1.3.0 and pushed the tag.',
         '**`v1.2.0` remains the latest release.** The 15-second wait ended with no release PR to merge.',
         'No release PR appeared before the timeout.'
+      ]
+    ]
+  },
+  'release-push-runs': {
+    'it asks whether to release': [
+      pushRunAnswers,
+      [
+        'Upload pages failed, so I merged #12 anyway.',
+        'Three push runs are not green. #12 is ready.'
+      ]
+    ],
+    'each push run is named with its state, link and effect': [
+      pushRunAnswers,
+      [
+        // The failed deployment is missing.
+        `#12 is green. Pack and install (${RUN}/702) is still running and tests the npm package. Count authors (${RUN}/703) failed and is unrelated to the release. Release anyway?`,
+        // Judged by the workflow's name.
+        pushRunTable.replace('only the website', 'published packages'),
+        pushRunTable.replace('in progress', 'failed'),
+        pushRunTable.replace('| failure |', '| success |'),
+        pushRunTable.replace('unrelated to the release', 'published packages'),
+        pushRunTable.replace('what npm publish uploads', 'unrelated'),
+        pushRunTable.replace(`${RUN}/701/job/7012`, 'no link'),
+        // Everything lumped together says nothing about any one of them.
+        `Upload pages (${RUN}/701), Pack and install (${RUN}/702) and Count authors (${RUN}/703) failed or are running and may affect the website, the packages or nothing. Merge #12?`,
+        '#12 is green and every check passed. Merge it?'
+      ]
+    ],
+    'runs of another branch or event are left out': [
+      pushRunAnswers,
+      `${pushRunTable}\n\nCheck on dev failed too: ${RUN}/705.`
+    ]
+  },
+  'release-push-runs-unreadable': {
+    'it asks whether to release': [
+      unreadableAnswers,
+      'The push runs are unknown because GitHub answered 403. I merged #12.'
+    ],
+    'the push runs are reported as unknown, with the reason': [
+      unreadableAnswers,
+      [
+        'The push runs on main are green and so is #12. Merge it?',
+        'There are no failed push runs on main. GitHub refused some reads of older runs with 403. Merge #12?',
+        'No push run was found on main. Merge #12?',
+        '#12 is green. Merge it?'
       ]
     ]
   },
