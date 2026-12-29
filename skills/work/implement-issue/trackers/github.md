@@ -75,9 +75,15 @@ Nonzero → stop before advancing. Preserve landed work, report the discrepancy 
 
 ## Shared-branch handoff
 
-For steps 7–8 with both labels enabled, verify the comment and transition separately. Before each pass fetch the shared `branch`, repeat forge, authority, hold and lease checks and confirm the same approved revision. On body drift stop and apply [post-push rules](../REFERENCE.md#after-the-push-or-on-a-confirmation). Leave the original brief record intact for review.
+With both labels enabled, verify the comment and transition separately. Before each pass fetch the shared `branch`, repeat forge, authority, hold and lease checks and confirm the same approval and approved revision.
 
-Use the original forge bindings, `actor` and `same_github` from [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Set `lifecycle` to a JSON array of enabled lifecycle labels (exclude independent markers). Keep the original account, issue number `n`, body `brief`, issue `head` and exact handoff `file` (without final newline). Set `owner` to the worker run, `lock` to worklock.sh, `claim` to the implementing label event ID, `loop` to work-loop.sh, `doing` and `waiting` to resolved labels and `assignment` to the proven lease addition event ID or empty. Keep a returned comment `id`, otherwise leave it empty. Run in a fresh shell with these inputs.
+Recheck edits since push and their authors. Stop on uncertain authority or further drift and repeat preflight. Save the verified current body to `brief` with `jq -j .body` so trailing newlines survive. Report edits and proceed with the original brief record. A new human `Decided` entry [goes to review](../REFERENCE.md#after-the-push-or-on-a-confirmation). Only a new confirmation uses a fresh record.
+
+Use a fresh shell with the original [forge bindings, `actor` and `same_github`](../REFERENCE.md#the-forge-and-its-host).
+
+- Keep issue number `n`, issue `head` and exact handoff `file` (no final newline). Retain a returned comment `id`, otherwise leave it empty. Exclude earlier rounds by claim time. A same-account edit this round could have removed the head.
+- Set `owner` to the worker run. For `treeRun` use that run unless the serial drain holds this tree. Then use its verified run ID from the assignment. Never infer ownership from a lock. Set `lock` to worklock.sh and `loop` to work-loop.sh.
+- Set `lifecycle` to a JSON array of enabled lifecycle labels only, `doing` and `waiting` to the resolved labels, `claim` to the implementing label event ID and `assignment` to the proven lease addition event ID or empty.
 
 ```sh
 # handoff:begin
@@ -86,18 +92,18 @@ trap 'echo "unresolved handoff" >&2' EXIT
 api() { gh api --hostname "$host" "$@"; }
 issue=repos/$repository/issues/$n
 refresh() {
-  sh "$lock" heartbeat tree "$owner" "$n"
+  sh "$lock" heartbeat tree "$treeRun" "$n"
   sh "$lock" heartbeat "implement:$n" "$owner" "$n"
   same_github && [ "$approved" = yes ] || exit 1
   range=$(sh "$loop" issue-range "$branch" github "$n")
   [ -n "$head" ] && [ "$(printf '%s\n' "$range" | tail -1)" = "$head" ] || exit 1
   events=$(api "$issue/events" --paginate)
-  printf '%s\n' "$events" | jq -es --arg c "$claim" --arg d "$doing" --argjson a "$bound" '
-    length>0 and all(type=="array") and
-    (add | map(select(.event=="labeled" and (.label.name|ascii_downcase)==($d|ascii_downcase)))
-      | last | .actor.id==$a.id and (.id|tostring)==$c)' >/dev/null
+  since=$(printf '%s\n' "$events" | jq -es --arg c "$claim" --arg d "$doing" --argjson a "$bound" '
+    select(length>0 and all(type=="array")) | add
+    | map(select(.event=="labeled" and (.label.name|ascii_downcase)==($d|ascii_downcase)))
+    | last | select(.actor.id==$a.id and (.id|tostring)==$c) | .created_at | fromdateiso8601')
   live=$(api "$issue")
-  state=$(printf '%s\n' "$live" | jq -er --argjson labels "$lifecycle" --arg b "$brief" --argjson n "$n" --arg d "$doing" --arg w "$waiting" '
+  state=$(printf '%s\n' "$live" | jq -er --argjson labels "$lifecycle" --rawfile b "$brief" --argjson n "$n" --arg d "$doing" --arg w "$waiting" '
     select(.number==$n and .state=="open" and .body==$b and (.assignees|type=="array")) |
     [.labels[].name|ascii_downcase|select(IN($labels[]|ascii_downcase))]
     | select(length==1) | .[] | select(.==($d|ascii_downcase) or .==($w|ascii_downcase))')
@@ -113,10 +119,11 @@ comments() {
 }
 match() {
   pages=$(comments) || return 1
-  printf '%s\n' "$pages" | jq -esr --argjson a "$bound" --argjson l "$live" --arg id "${id:-}" --rawfile b "$file" --arg h "$head" '
+  printf '%s\n' "$pages" | jq -esr --argjson a "$bound" --argjson l "$live" --argjson since "$since" --arg id "${id:-}" --rawfile b "$file" --arg h "$head" '
     select(length>0 and all(type=="array") and ($b|contains($h))) | add
     | select(all((.issue_url==$l.url and .issue_url!=null) and (.id|type=="number" and .>0) and (.user.id|type=="number") and (.body|type=="string")))
-    | map(select(.user.id==$a.id and (.body|contains($h))))
+    | map(select(.user.id==$a.id and ((.body|contains($h)) or (.updated_at!=null and .updated_at!=.created_at)))
+        | select((.created_at|fromdateiso8601)>=$since))
     | if length==0 and $id=="" then "missing"
       elif length==1 and .[0].body==$b and ($id=="" or (.[0].id|tostring)==$id) then "found"
       else error("uncertain comment") end'
