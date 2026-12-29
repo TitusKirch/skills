@@ -56,7 +56,7 @@ Use [Counting](REFERENCE.md#counting) for:
 
 ### 5. Report
 
-Use the configured `language` and [report format](REFERENCE.md#report-output). Give aggregates with coverage. Keep qualitative observations outside totals. Include the [drill-down](REFERENCE.md#drill-down) only on explicit request and mark it unshareable.
+Use the configured `language` and [report format](REFERENCE.md#report-output). Include the [attempt inventory](REFERENCE.md#metering-boundaries) with coverage. Keep qualitative observations outside totals. Include the [drill-down](REFERENCE.md#drill-down) only on explicit request and mark it unshareable.
 
 <skills-plan>
 

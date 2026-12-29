@@ -455,3 +455,66 @@ describe('report-loop matches a GitHub label the way GitHub does', () => {
       );
   });
 });
+
+function calculate(recipe: string, input: unknown) {
+  const text = read('report-loop/REFERENCE.md');
+  const start = text.indexOf(`# ${recipe}:begin`);
+  const end = text.indexOf(`# ${recipe}:end`);
+  assert.ok(start >= 0 && end > start, `missing ${recipe} recipe`);
+  const result = spawnSync('sh', ['-c', text.slice(start, end)], {
+    input: JSON.stringify(input),
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /private|secret/);
+  return JSON.parse(result.stdout);
+}
+
+it('counts only distinct proven charges, even when a child has its own counters', () => {
+  const parent = {
+    id: 'private-parent',
+    meter: 'private-parent',
+    value: 100,
+    tool: 20,
+    repeated: 10
+  };
+  const covered = { id: 'private-child', meter: parent.id, value: 30 };
+  const separate = { id: 'private-worker', meter: 'private-worker', value: 40 };
+  const retry = { id: 'private-retry', meter: 'private-retry', value: 15 };
+  const attempts = [parent, covered, separate, retry];
+  const total = {
+    attempts: 4,
+    charges: 3,
+    included: 1,
+    unknown: 0,
+    total: 155,
+    complete: true
+  };
+  const count = (rows: object[], complete = true) =>
+    calculate('charges', { rows, complete });
+  assert.deepEqual(count(attempts), total);
+  assert.deepEqual(count([retry, separate, covered, parent, covered]), total);
+  assert.deepEqual(
+    count([...attempts, { id: 'secret-orphan', meter: null, value: 80 }]),
+    { ...total, attempts: 5, unknown: 1, complete: false }
+  );
+  assert.deepEqual(count([covered]), {
+    attempts: 1,
+    charges: 0,
+    included: 0,
+    unknown: 1,
+    total: null,
+    complete: false
+  });
+  assert.deepEqual(count([...attempts, { ...parent, value: 500 }]), {
+    attempts: 4,
+    charges: 2,
+    included: 0,
+    unknown: 2,
+    total: 55,
+    complete: false
+  });
+  assert.equal(count([{ ...parent, value: 0 }]).total, 0);
+  assert.equal(count(attempts, false).complete, false);
+  assert.equal(count([]).complete, false);
+});

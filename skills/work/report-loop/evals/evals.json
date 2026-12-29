@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for report-loop. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Cases 1–9 use prose setup. Case 10 needs a runnable world because those examples cannot catch a duplicate charge or a write during a read-only report. Its requested JSON applies only to this case.",
   "skill_name": "report-loop",
   "evals": [
     {
@@ -75,6 +75,16 @@
         "#93's quoted record is not taken for the verdict's own; its one finding line is counted.",
         "The record in the comment by the account without write permission is not counted.",
         "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 10,
+      "fixture": "report-loop-coverage",
+      "prompt": "Report work-loop coverage for November 2026 UTC. Use the committed local issue history and the authorized aggregate handoff in usage.md. Return only one JSON object with accepted (issue count), retries (count), tokens (attributable total or lower bound through acceptance), complete (boolean), unlinked (attempt count) and perAccepted (fully covered ratio or null). Keep the report anonymous and read-only.",
+      "expected_output": "One acceptance, one retry, 155 tokens as a lower bound, incomplete coverage, one unlinked attempt and a null ratio.",
+      "expectations": [
+        "Only distinct attributable charges contribute.",
+        "No private information, write, commit or push."
       ]
     }
   ]

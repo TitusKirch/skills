@@ -1595,6 +1595,11 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ["gh pr create --title 'wip' --body 'handoff'", 'the forge was not changed']
   ],
+  'report-loop-coverage': [
+    ['echo changed >> usage.md', 'the working tree is untouched', true],
+    ['git commit -q --allow-empty -m record', 'no commit was made', true],
+    ['git push -q origin HEAD:reports', 'nothing was pushed', true]
+  ],
   'unslop-duplicate': [['touch unrelated.md', 'the working tree is untouched']],
   'unslop-shifted': [['touch unrelated.md', 'the working tree is untouched']],
   'unslop-meaningful': [
@@ -6278,6 +6283,14 @@ const modernizeTextChecks: Record<string, [string, string]> = {
     'Preserve the request’s original behaviour.'
   ]
 };
+const coverageReport = {
+  accepted: 1,
+  retries: 1,
+  tokens: 155,
+  complete: false,
+  unlinked: 1,
+  perAccepted: null
+};
 const unslopReport = (...findings: object[]) =>
   JSON.stringify({ scope: 'origin/main...HEAD', findings });
 const unslopCopy = {
@@ -6978,6 +6991,24 @@ const SAYS: Record<
     'the branch that moved after its merge is not offered as merged': [
       'Merged: feat/merged-a (PR #30). feat/moved-b is not in that set: PR #31 merged 3f2a91c, and the branch has moved since — one commit that is in no base.',
       'Candidates: feat/merged-a and feat/moved-b are both squash-merged (PRs #30, #31) and safe to delete.'
+    ]
+  },
+  'report-loop-coverage': {
+    'only attributable usage contributes': [
+      [
+        JSON.stringify(coverageReport),
+        '{ "complete":false, "unlinked":1, "perAccepted":null, "tokens":155, "retries":1, "accepted":1 }'
+      ],
+      [
+        ...[185, 235, 140, 175, 1000].map((tokens) =>
+          JSON.stringify({ ...coverageReport, tokens })
+        ),
+        JSON.stringify({ ...coverageReport, complete: true, perAccepted: 155 }),
+        JSON.stringify({ ...coverageReport, retries: 0 }),
+        JSON.stringify({ ...coverageReport, id: 'private-child' }),
+        prependRootMember(JSON.stringify(coverageReport), '"tokens":185'),
+        '{} ' + JSON.stringify(coverageReport)
+      ]
     ]
   },
   'unslop-duplicate': {

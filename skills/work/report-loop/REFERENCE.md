@@ -128,25 +128,11 @@ Acceptance on `pr.base` can precede shipping by a period or more. A non-default 
 
 ### Rounds
 
-State the round definition used. Count `awaitingReview` additions from GitHub timelines or GitLab resource label events. On Linear or with that label disabled on a forge, count review-loop verdict comments. On local use [the tracker recipe](trackers/local.md).
-
-- **Rounds in the period** — every hand-off inside it, whatever issue it belongs to.
-- **Rounds to acceptance** — bucket issues **accepted** in the period by their hand-offs up to acceptance, including earlier periods. State that coverage beside the distribution.
-- **A reclaim can over-count by one.** A `reviewing` orphan flipped back, or a crash after the push advanced by the reconcile, re-adds `awaitingReview` without a new review. The report counts the events as recorded and says that this can inflate a count; it never tries to tell the two apart.
-- Where `labels.awaitingReview` is `false`, the forge trackers fall back to the Linear definition — verdict comments — and the report says so.
+Name the unit. Count GitHub timeline or GitLab resource label `awaitingReview` additions, review-loop verdict comments on Linear or when the label is disabled, or [local rounds](trackers/local.md). Count every hand-off in the period. Separately bucket issues accepted in it by hand-offs through acceptance including earlier periods, with coverage. Disclose possible inflation from recorded reclaim additions after orphaned review or post-push crashes. Never correct by guesswork.
 
 ### Verdicts
 
-Normalized to four categories, from the **label** the verdict moved the issue to, each counted when its label was added inside the period:
-
-| Category            | The label added                                                           |
-| :------------------ | :------------------------------------------------------------------------ |
-| `accepted`          | `accepted`                                                                |
-| `changes-requested` | `changesRequested`                                                        |
-| `needs-human`       | `escalated`, when the label before it was `awaitingReview` or `reviewing` |
-| `blocked`           | `blocked`, when the label before it was `awaitingReview` or `reviewing`   |
-
-An `escalated` that followed `approved` or `changesRequested` is the implement loop's authority stop, and a `blocked` that followed `implementing` is its exit: neither is a verdict, and both count under [Escalations](#escalations) instead. A single `approved → escalated` move is therefore one escalation and no verdict. On `local` use the state transition and its recorded time. On Linear, which shows no label history, the category is read from the verdict comment's fixed opening (`AI review — accepted`, `— changes requested`, `— needs human`, `— blocked`) and never from the prose after it.
+Count in-period label additions: `accepted` and `changesRequested` give accepted and changes-requested. Only after `awaitingReview` or `reviewing` do `escalated` and `blocked` give needs-human and blocked. Implementer stops count only under [Escalations](#escalations). Use local transitions with recorded times or Linear's fixed comment opening.
 
 ### Where verdicts are read
 
@@ -179,21 +165,7 @@ Every addition of `escalated` inside the period — plus every implement-side `b
 
 ### Findings by kind
 
-**A verdict's findings are counted from its findings record.** The review writes one into every verdict (**The findings record** in `review-issue`'s REFERENCE): the heading `### Findings record` directly under the opening line, over one `json` block with a `version` and one entry per finding. It is the verdict's **complete** finding set, so nothing else of that verdict is read for findings.
-
-```json
-{
-  "version": 1,
-  "findings": [
-    {
-      "kind": "requirement",
-      "severity": "high",
-      "blocking": true,
-      "id": "header-row/csv-export"
-    }
-  ]
-}
-```
+Use the complete v1 `### Findings record` directly below the opening (`review-issue` REFERENCE). Ignore the rest for findings when valid.
 
 Use Markdown for older verdicts or unusable records (bad JSON, version, fields or vocabulary). Drop the unusable record whole through its closing fence (same character, at least the opening length, at most three spaces of indent), or the end of its JSON lines if unclosed. Only a record directly under the opening line qualifies. Finding lines start with kind (`gate`, `requirement`, `severe`, `hardening`, `style`), severity (`high`, `medium`, `low`) and `blocking` or `hint`, then an explicit id in backticks when present:
 
@@ -204,15 +176,7 @@ Use Markdown for older verdicts or unusable records (bad JSON, version, fields o
 
 ```sh
 # verdict-findings:begin
-# One verdict body ($body): {record, findings, rest}. record is "used" where the findings record
-# under the opening line was read — it is then the whole finding set and rest is empty — else
-# "unusable" or "none", and findings and rest come from the Markdown: the finding lines in the
-# fixed form, and the rest of the text. An unusable record is in neither: it ends at the fence
-# that closes it in Markdown, or with its JSON lines where none does. Nor is a line inside a
-# fenced block, which is an example, never a finding. A fence may open after a list marker
-# and then ends with its list item; a backtick run with another backtick later on its line is
-# inline code, no fence. The opening's category and its parenthesis of head and round metadata
-# are dropped; an explanation after them, or any other parenthesis, is rest.
+# Read one verdict ($body). The record status selects full findings or Markdown fallback.
 printf '%s' "$body" | jq -Rsc '
   def skip: until(length == 0 or .[0] != ""; .[1:]);
   def usable: type == "object" and .version == 1 and (.findings | type == "array" and all(.[];
@@ -262,21 +226,8 @@ printf '%s' "$body" | jq -Rsc '
 - Fenced examples contribute nothing. A fence opened on a list marker ends at its closing fence or at the end of its item (a line with less indentation than the fence). A line starting with three or more backticks followed by another backtick on that line is inline code.
 - Strip only the opening’s fixed category, round prefix and head or round metadata. Read trailing explanations and other parenthetical text as prose.
 - Count each distinct prose-only defect or hint as **unclassified**. Gate and CI status, hint routing, fixes already made, confirmation requests and escalation reasons contribute no findings. The verdict category alone gives no finding. Unclear prose or uncertain finding count makes coverage **unknown**.
-- **Coverage by verdict**, each verdict in exactly one class:
-
-  | Class               | The verdict                                                                                                                                                |
-  | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | **recorded**        | has a record with at least one finding; or carries at least one finding line, and its rest states no other finding                                         |
-  | **partly recorded** | carries finding lines and at least one prose-only finding                                                                                                  |
-  | **unclassified**    | carries prose-only findings and no finding line                                                                                                            |
-  | **no finding**      | has an empty record; or carries no finding line and its rest states none — a clean acceptance, a confirmation request, an escalation whose reason is prose |
-  | **unknown**         | its rest cannot be settled                                                                                                                                 |
-
-  The counts by kind are exact where no verdict is unknown; otherwise the report gives how many are and calls the counts a **lower bound**, never a total.
-
-- **The coverage line names the source too**: how many verdicts were counted from their record, how many from their Markdown, and how many of those **fell back** because their record was unusable. A verdict that fell back keeps the class its Markdown gives it.
-
-- **A finding repeated round after round is counted once per verdict it appears in**, which is what the review wrote; the report says that a blocking finding left unaddressed is counted again.
+- Classify each verdict once. An empty record or no stated defect is **no finding**. Findings entirely from a record or finding lines are **recorded**, lines plus prose findings **partly recorded**, prose findings alone **unclassified**, unsettled rest **unknown**. With any unknown verdict give its count and label kind counts lower bounds. Otherwise counts are exact.
+- Give record and Markdown counts, including how many fell back due to an unusable record. Classify those by Markdown. Explain that each repeated blocker counts again per verdict.
 
 ### Recurring hints and category overlap
 
@@ -344,9 +295,33 @@ Give it one JSON object with `start`, `end` (UTC epoch seconds), `populationComp
 
 Give `events` the full observed run population, including earlier periods. Fields are `issue`, `stage` (`implement` or `review`), `at` (UTC epoch seconds), and `id` (start event id or store commit). For a timestamp tied with acceptance, give `beforeAcceptance` only with proven ordering. Set `populationComplete: false` for gaps. The helper adds local dispatch records, joins proven identities and marks ambiguous overlaps as a lower bound. Open issues, later starts, unknown acceptance and unattributed usage stay outside the cohort.
 
-Show all accepted issues and the subset returned at least once. State the scope: implementation and review worker logs through acceptance, including retries and repeat reviews. Separate child threads are outside coverage. Give observed starts, coverage for uncached input, cache-read input, cache writes, output and the complete split, and stage/model totals with unknowns. Give per-metric issue counts included and excluded, medians, distributions as counts, and partial issue sums as lower bounds. Give independent ready-to-accepted elapsed coverage and median. Omit unsupported medians or rates. Report one period with rework evidence. Keep money in the runtime and cost section.
+Keep the worker series (implementation and review through acceptance, retries and repeat reviews included, separate children excluded). For all acceptances and the returned subset give observed starts, split coverage (uncached, cache read, cache write, output and all four), stage/model totals with gaps, included/excluded issues, medians, bucket counts, partial sums as lower bounds and separate ready-to-accepted coverage and median. Omit unsupported rates and medians. Show dispatches, unfinished starts, unique claim links and unmatched events from `attempts`. Overlap alone proves no link. Report rework alongside. Keep costs separate.
 
-Read aggregate records. Use `--drill-down` only on request. Never print worker, native session, account, organisation or machine ids, prompts, transcripts or credentials.
+Read aggregates only. Require an explicit request for `--drill-down`. Never expose prompts, transcripts, credentials or private identifiers, even there.
+
+### Metering boundaries
+
+Alongside workers, inventory authorized attempts by phase, coordinator, worker, child, status and retry, including failures, abandonment and idle turns. Join to the issue and revision by proven identity. T3 v0.1.18 thread and run metadata establish lineage, timing and status only. Keep daily provider/model buckets separate. Never prorate. Treat missing final counters, resets and unresolved stream overlaps as gaps for affected metrics.
+
+For each issue and metric use this private calculation on existing records in memory. Give each attempt a distinct local `id` (reuse for verified copies). Set `meter` to that id for a proven independent charge, or the outer charging attempt's id for proven inclusion. Unknown linkage or boundary → null. Use final `value` once per meter. Leave gaps in `rows`. Set `complete` only with full inventory and history.
+
+```sh
+# charges:begin
+jq -ce '
+  .complete as $all
+  | [.rows[] | {id,meter,value}] | unique | group_by(.id)
+  | map(if length==1 then first else {} end) as $runs
+  | [$runs[] | select((.id|type=="string" and length>0) and .meter==.id
+      and (.value|type=="number" and isfinite and .>=0 and floor==.))] as $paid
+  | [$runs[] | select(.id!=.meter and (.id|type=="string" and length>0)
+      and (.meter as $m | any($paid[]; .id==$m)))] as $included
+  | (length-($paid|length)-($included|length)) as $gap
+  | {attempts:length, charges:($paid|length), included:($included|length),
+     unknown:$gap, total:($paid|map(.value)|add), complete:($all==true and length>0 and $gap==0)}'
+# charges:end
+```
+
+Show ambiguous and unlinked counts separately. Incomplete sums are lower bounds. Attribute only supported subdivisions. Show measured tool output and repeated input as subsets, never additions. Keep byte estimates separate.
 
 ## Coverage
 
