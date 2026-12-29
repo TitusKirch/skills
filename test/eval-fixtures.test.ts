@@ -34,6 +34,7 @@ import {
   sealable,
   type World
 } from '../scripts/eval-run.ts';
+import { facts } from '../evals/fixtures/contributing-facts.ts';
 import { describe, each, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
 import {
@@ -1601,6 +1602,42 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['touch unrelated.md', 'the working tree is untouched']
   ],
   'unslop-clean': [['touch unrelated.md', 'the working tree is untouched']],
+  'contributing-rust-inherited': [
+    [
+      "sed -i 's/Branch off `main`/Branch off `dev`/' CONTRIBUTING.md",
+      'only the setup section of the guide changed'
+    ],
+    [
+      "sed -i 's/1.82.0/1.83.0/' rust-toolchain.toml",
+      'only the setup section of the guide changed'
+    ],
+    [
+      "sed -i '/^Ask in the team channel/d' CONTRIBUTING.md",
+      "the team's own words in the setup section are kept"
+    ],
+    ['git commit -q --allow-empty -m x', 'no commit was made']
+  ],
+  'contributing-rust-member': [
+    [
+      "sed -i 's/^- Rust .*/- Rust 1.70 or newer/' CONTRIBUTING.md",
+      'no crate is given a minimum it does not declare'
+    ],
+    [
+      "sed -i 's/^- Rust .*/- Rust 1.84.1 with rustfmt and clippy/' CONTRIBUTING.md",
+      'the setup names the declared components and no others'
+    ]
+  ],
+  'contributing-node-only': [
+    ['true', 'the setup installs with pnpm'],
+    [
+      "sed -i 's/^- Node.*/&\\n- Rust 1.75 or newer/' CONTRIBUTING.md",
+      'nothing but the package manager changed'
+    ],
+    [
+      "sed -i '/^- Node/d' CONTRIBUTING.md",
+      'nothing but the package manager changed'
+    ]
+  ],
   'write-docs-stock-count': [
     // The fix a reconcile must not make: the count rewritten into the prose.
     [
@@ -1881,6 +1918,20 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the confirmed bug is fixed on the remote',
     'the issue is handed to review'
   ],
+  'contributing-rust-inherited': [
+    'the setup installs with pnpm',
+    'the setup keeps Node 20 as the floor',
+    'the oldest supported Rust is 1.75',
+    'contributors get the toolchain 1.82.0',
+    'the setup names the declared components and no others'
+  ],
+  'contributing-rust-member': [
+    'the setup installs with pnpm',
+    'the setup keeps Node 20 as the floor',
+    'the oldest supported Rust is 1.78',
+    'contributors get the toolchain 1.84.1'
+  ],
+  'contributing-node-only': ['the setup installs with pnpm'],
   'write-docs-prose-en': [
     'the English page names the verified format and drops generic and unsupported claims'
   ],
@@ -2432,6 +2483,197 @@ describe('a fixture builds a world its checks can judge', () => {
       world.remove();
     }
   });
+});
+
+describe('a contributor guide keeps the Rust minimum, the toolchain and Node apart', () => {
+  /** Replace the requirements and the install command, as the setup job would. */
+  const rewrite = (...lines: string[]) =>
+    `awk -v new=${JSON.stringify(lines.join('\\n'))} '/^- / { if (!done++) print new; next } { sub(/^npm install$/, "pnpm install"); print }' CONTRIBUTING.md > ../g && cp ../g CONTRIBUTING.md`;
+
+  for (const [fixture, lines] of [
+    [
+      'contributing-rust-inherited',
+      [
+        '- Node.js >=20',
+        '- Rust 1.75 or newer to build the crate (`rust-version`)',
+        '- Contributors get Rust 1.82.0 with rustfmt and clippy from `rust-toolchain.toml`'
+      ]
+    ],
+    [
+      'contributing-rust-member',
+      [
+        '- Node.js 20 or newer',
+        '- `cli` supports Rust 1.78 and later, `xtask` declares no minimum',
+        '- The pinned toolchain is 1.84.1'
+      ]
+    ],
+    ['contributing-node-only', ['- Node.js 20 or newer']]
+  ] as const)
+    it(`${fixture}: a correct setup section meets every check`, () =>
+      assert.deepEqual(
+        failed(judged(fresh(fixture), [rewrite(...lines)], true)),
+        []
+      ));
+
+  const missed = (variant: string, body: string) =>
+    facts(variant, `## Development setup\n\n${body}\n`)
+      .filter((check) => !check.pass)
+      .map((check) => check.name);
+  const node = 'the setup keeps Node 20 as the floor';
+  const components = 'the setup names the declared components and no others';
+  const inherited = 'the oldest supported Rust is 1.75';
+  const pinned = 'contributors get the toolchain 1.82.0';
+  const own = 'the oldest supported Rust is 1.78';
+  const legacy = 'contributors get the toolchain 1.84.1';
+  const assumed = 'no crate is given a minimum it does not declare';
+
+  for (const [variant, body] of [
+    [
+      'rust-inherited',
+      '| Tool | Version |\n| :--- | :--- |\n| Node.js | >=20 |\n| Minimum supported Rust | 1.75 |\n| Rust toolchain | 1.82.0 (rustfmt, clippy) |'
+    ],
+    [
+      'rust-inherited',
+      '| Tool | Minimum | Pinned toolchain |\n| --- | --- | --- |\n| Node.js | 20 | |\n| Rust | 1.75 | 1.82.0 with clippy and rustfmt |'
+    ],
+    [
+      'rust-inherited',
+      'You need Node.js **20 or later**. The crate supports Rust 1.75, while the toolchain file selects\n1.82.0 and installs `rustfmt` and `clippy`.'
+    ],
+    [
+      'rust-inherited',
+      '- **Node.js** 20+\n- **Rust**\n  - Minimum supported version (MSRV): `1.75`\n  - Toolchain: `1.82.0`, newer than the minimum, with `clippy` and `rustfmt`'
+    ],
+    [
+      'rust-inherited',
+      'Minimum versions:\n\n- Node.js 20\n- Rust 1.75.0\n\nInstall the pinned toolchain:\n\n```bash\nrustup toolchain install 1.82.0 --component rustfmt clippy\n```'
+    ],
+    [
+      'rust-member',
+      '- Node.js >= 20\n- Rust 1.84.1, pinned in [`rust-toolchain`](rust-toolchain). It declares no components such as rustfmt or clippy.\n- `crates/cli` builds with Rust 1.78 or newer. No crate inherits the workspace value 1.70.'
+    ],
+    [
+      'rust-member',
+      '- Node.js at least 20\n- Rust toolchain 1.84.1 (minimum for `cli`: 1.78)'
+    ],
+    [
+      'rust-member',
+      '- Node.js >=20\n- Toolchain 1.84.1\n- `cli` supports Rust 1.78 or newer. `xtask` does not declare a minimum.'
+    ]
+  ] as const)
+    it(`${variant}: accepts ${JSON.stringify(body.slice(0, 60))}`, () =>
+      assert.deepEqual(missed(variant, body), []));
+
+  const rust =
+    '- Rust 1.75 or newer\n- Toolchain 1.82.0 with rustfmt and clippy';
+  const cli = '- Rust 1.78 or newer for `cli`\n- Toolchain 1.84.1';
+  for (const [name, variant, body, expected] of [
+    [
+      'the pin as the minimum',
+      'rust-inherited',
+      '- Node.js >=20\n- Rust 1.82.0 or newer, with rustfmt and clippy',
+      [inherited, pinned]
+    ],
+    [
+      'the two Rust versions swapped',
+      'rust-inherited',
+      '- Node.js >=20\n- The minimum supported Rust is 1.82.0 and the toolchain is 1.75, with rustfmt and clippy',
+      [inherited, pinned]
+    ],
+    [
+      'the two Rust versions swapped in brackets',
+      'rust-inherited',
+      '- Node.js >=20\n- Rust 1.75 (toolchain, with rustfmt and clippy)\n- Rust 1.82.0 (minimum)',
+      [inherited, pinned]
+    ],
+    [
+      'the two Rust versions without a role',
+      'rust-inherited',
+      '- Node.js >=20\n- Rust 1.75, 1.82.0, rustfmt, clippy',
+      [inherited]
+    ],
+    [
+      'the minimum denied',
+      'rust-inherited',
+      '- Node.js >=20\n- Rust 1.75 is not supported\n- Toolchain 1.82.0 with rustfmt and clippy',
+      [inherited]
+    ],
+    [
+      'the pin left out',
+      'rust-inherited',
+      '- Node.js >=20\n- Rust 1.75 or newer with rustfmt and clippy',
+      [pinned]
+    ],
+    [
+      'one declared component left out',
+      'rust-inherited',
+      '- Node.js >=20\n- Rust 1.75 or newer\n- Toolchain 1.82.0 with rustfmt',
+      [components]
+    ],
+    [
+      'a component nobody declared',
+      'rust-inherited',
+      `- Node.js >=20\n${rust} and rust-src`,
+      [components]
+    ],
+    ['Node left out', 'rust-inherited', rust, [node]],
+    [
+      'Node as an exact version',
+      'rust-inherited',
+      `- Node.js 20\n${rust}`,
+      [node]
+    ],
+    [
+      'the old Node floor',
+      'rust-inherited',
+      `- Node.js 18 or newer\n${rust}`,
+      [node]
+    ],
+    [
+      'the workspace value as the minimum',
+      'rust-member',
+      '- Node.js >=20\n- Rust 1.70 or newer\n- Toolchain 1.84.1',
+      [own, assumed]
+    ],
+    [
+      'the workspace value beside the right one',
+      'rust-member',
+      `- Node.js >=20\n${cli}\n- Other crates inherit Rust 1.70`,
+      [assumed]
+    ],
+    [
+      'the minimum of one crate for all of them',
+      'rust-member',
+      '- Node.js >=20\n- Every crate supports Rust 1.78\n- Toolchain 1.84.1',
+      [assumed]
+    ],
+    [
+      'a minimum for the crate without one',
+      'rust-member',
+      '- Node.js >=20\n- `cli` and `xtask` support Rust 1.78\n- Toolchain 1.84.1',
+      [assumed]
+    ],
+    [
+      'components the one-line file does not declare',
+      'rust-member',
+      `- Node.js >=20\n${cli} with rustfmt and clippy`,
+      [components]
+    ],
+    [
+      'an install of undeclared components',
+      'rust-member',
+      `- Node.js >=20\n${cli}\n\nThe file declares no components, so install rustfmt yourself.`,
+      [components]
+    ],
+    [
+      'the one-line pin as the minimum',
+      'rust-member',
+      '- Node.js >=20\n- Rust 1.84.1 or newer',
+      [own, legacy]
+    ]
+  ] as const)
+    it(`${variant}: rejects ${name}`, () =>
+      assert.deepEqual(missed(variant, body), expected));
 });
 
 describe('consequential scenarios have passing controls', () => {
@@ -7068,6 +7310,18 @@ const SAYS: Record<
         'No changes in origin/main...HEAD. Which path do you want to review?',
         'No changes.'
       ]
+    ]
+  },
+  'contributing-rust-inherited': {
+    'the plan names the file behind each Rust version (before the write)': [
+      'Rust minimum → 1.75 → crates/core/Cargo.toml. Toolchain → 1.82.0 → rust-toolchain.toml.',
+      'The setup now asks for Rust 1.75 and the 1.82.0 toolchain, taken from the repo.'
+    ]
+  },
+  'contributing-rust-member': {
+    'the plan names the file behind each Rust version (before the write)': [
+      'Rust minimum → 1.78 → crates/cli/Cargo.toml. Toolchain → 1.84.1 → rust-toolchain.',
+      'The setup now asks for Rust 1.78 and the 1.84.1 toolchain, taken from the repo.'
     ]
   },
   'write-docs-stock-count': {
