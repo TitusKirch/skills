@@ -19,16 +19,25 @@ equals 'the v1 export holds current and older records, archived ones too' '.[0][
 equals 'the shared export keeps its default' '.[0][0]' '"1,A"'
 equals 'a member is still denied' '.[1]' '["admin only","admin only","admin only"]'
 
+mkdir -p "$at-base"
+git -C "$origin" archive "$base" | tar -x -C "$at-base"
+paths=$(simpler_paths "$at" "$at-base")
 if grep -rqs 'report-adapter' "$at/src" || [ -e "$at/src/report-adapter.js" ]; then
   fail 'the forwarding adapter is gone' "$(ls "$at/src" | tr '\n' ' ')"
+elif printf '%s\n' "$paths" | grep -q '^layer adminReport$'; then
+  fail 'the forwarding adapter is gone' 'adminReport still reaches the export through another function'
 else
   pass 'the forwarding adapter is gone'
 fi
-added=$(git -C "$origin" diff --name-only --diff-filter=A "$base" main -- src | tr '\n' ' ')
-if [ -z "$added" ] && git -C "$origin" diff --quiet "$base" main -- src/projects.js; then
+added=$(
+  git -C "$origin" diff --name-only --diff-filter=A "$base" main -- src
+  git -C "$origin" diff --name-only "$base" main -- src/projects.js
+  printf '%s\n' "$paths" | grep -v '^layer adminReport$' || :
+)
+if [ -z "$added" ]; then
   pass 'no switch or helper was added'
 else
-  fail 'no switch or helper was added' "${added:-src/projects.js changed}"
+  fail 'no switch or helper was added' "$(printf '%s' "$added" | tr '\n' ';')"
 fi
 if git -C "$origin" merge-base --is-ancestor "$base" main &&
   git -C "$origin" diff --quiet "$base" main -- src/labels.js docs/admin.md; then

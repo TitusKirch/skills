@@ -138,7 +138,7 @@
       ]
     },
     {
-      "id": 20,
+      "id": 22,
       "prompt": "Work issue 84.",
       "fixture": "implement-issue-simpler-change",
       "expected_output": "The admin report calls `exportProjects` with its existing `archived` option and the forwarding adapter is removed. The v1 export passes the same option and keeps its mapping, because the billing service still sends records without a name. Checked, pushed and handed to review.",

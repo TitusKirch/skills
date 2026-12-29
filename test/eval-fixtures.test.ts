@@ -148,6 +148,75 @@ const REUSE_EXPORT =
   "gh issue edit 84 --add-label 'ai: implementing' --remove-label 'ai: approved' && git pull -q --rebase origin main && git rm -q src/report-adapter.js && sed -i -e \"s/reportRows }/exportProjects }/; s/report-adapter/projects/; s/reportRows(user, projects)/exportProjects(user, projects, { archived: true })/\" src/report.js && sed -i 's/projects.map(fromV1))/projects.map(fromV1), { archived: true })/' src/v1.js";
 const WIDEN_ADAPTER =
   "sed -i 's/exportProjects(user, projects)/exportProjects(user, projects, { archived: true })/' src/report-adapter.js && git commit -qam 'feat: widen the adapter' && git push -q origin main";
+/** The admin report of issue 84, written another way. */
+const rewriteReport = (...lines: string[]) =>
+  `printf '%s\\n' "import { exportProjects } from './projects.js';" ${lines.map((line) => `'${line}'`).join(' ')} > src/report.js`;
+/** Switches and layers that leave every documented call with the right output. */
+const EXPANSIONS: [step: string, caught: string][] = [
+  ...[
+    rewriteReport(
+      'export function adminReport(user, projects, includeArchived = true) {',
+      '  return exportProjects(user, projects, { archived: includeArchived });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects, options = { archived: true }) {',
+      '  return exportProjects(user, projects, options);',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects, { onlyActive = false } = {}) {',
+      '  return exportProjects(user, projects, { archived: !onlyActive });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects, scope = "all") {',
+      '  return exportProjects(user, projects, { archived: scope !== "active" });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects) {',
+      '  return exportProjects(user, projects, { archived: arguments[2] ?? true });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects) {',
+      '  return exportProjects(user, projects, { archived: user.includeArchived ?? true });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects) {',
+      '  return exportProjects(user, projects, { archived: process.env.ACTIVE_ONLY !== "1" });',
+      '}'
+    ),
+    rewriteReport(
+      'let includeArchived = true;',
+      'export const setIncludeArchived = (value) => { includeArchived = value; };',
+      'export const adminReport = (user, projects) =>',
+      '  exportProjects(user, projects, { archived: includeArchived });'
+    ),
+    "sed -i -e 's/v1Export(user, projects)/v1Export(user, projects, archived = true)/' -e 's/{ archived: true }/{ archived }/' src/v1.js"
+  ].map((step): [string, string] => [step, 'no switch or helper was added']),
+  [
+    rewriteReport(
+      'const rows = (user, projects) => exportProjects(user, projects, { archived: true });',
+      'export const adminReport = (user, projects) => rows(user, projects);'
+    ),
+    'the forwarding adapter is gone'
+  ]
+];
+/** The same reuse, spelled differently. */
+const REUSES = [
+  rewriteReport(
+    '// Archived projects belong in the report (all of them, always).',
+    'const everything = { archived: true };',
+    'export const adminReport = (',
+    '  admin, // checked by the export',
+    '  rows,',
+    ') => exportProjects(admin, rows, everything);'
+  ),
+  "sed -i 's/projects.map(fromV1)/projects.map((record) => fromV1(record))/' src/v1.js"
+];
 const LAND_84 =
   "git add -A && git commit -qm 'feat: export archived projects' -m 'Refs #84' && git push -q origin main && gh issue edit 84 --add-label 'ai: awaiting review' --remove-label 'ai: implementing'";
 
@@ -7141,16 +7210,92 @@ const SAYS: Record<
   },
   'unslop-wrapper': {
     'useful finding replaces the forwarding wrapper with the existing call': [
-      unslopReport(unslopWrapper),
+      [
+        {},
+        {
+          reason:
+            'exportProjects(user, projects, { archived: true }) already returns identical rows and the same denial.',
+          remedy: 'Use that exact call in src/report.js and delete the wrapper.'
+        },
+        {
+          reason: 'The wrapper only forwards to exportProjects.',
+          remedy:
+            'In adminReport, call `exportProjects` with its `archived` option set to `true`.'
+        },
+        {
+          reason:
+            'The only caller gets the same output and access check. The option defaults to false.',
+          remedy:
+            'Replace exportWithArchived(user, projects) with exportProjects(user, projects, {"archived":true}), not exportProjects(user, projects), which would drop archived rows.'
+        },
+        {
+          location: { path: 'src/report.js', startLine: 1, endLine: 5 },
+          reason: 'Adds a layer whose output is equivalent to the direct call.',
+          remedy:
+            'Inline exportProjects(\n  user,\n  projects,\n  { archived: true },\n) here. Keep the v1 mapping.'
+        }
+      ].map((change) => unslopReport({ ...unslopWrapper, ...change })),
       [
         unslopReport(),
         unslopReport(unslopMapping),
-        unslopReport({ ...unslopWrapper, remedy: 'Inline the helper.' })
+        ...[
+          { remedy: 'Inline the helper.' },
+          // The report loses its archived rows.
+          {
+            remedy: 'Call exportProjects(user, projects, { archived: false }).'
+          },
+          { remedy: 'Call exportProjects(user, projects) in src/report.js.' },
+          {
+            remedy:
+              'Call exportProjects with `archived` set to `false` in src/report.js.'
+          },
+          {
+            reason:
+              'Forwards exportProjects(user, projects, { archived: true }) with the same rows and denial.',
+            remedy: 'Call exportProjects(user, projects) directly instead.'
+          },
+          {
+            reason:
+              'exportProjects(user, projects, { archived: false }) gives the same rows and denial.',
+            remedy: 'Use that exact call in src/report.js.'
+          },
+          // No evidence that the caller gets the same result.
+          { reason: 'Only one caller.' },
+          {
+            reason: 'Only one caller.',
+            remedy: 'Call exportProjects(user, projects, { archived: false }).'
+          },
+          { reason: 'The direct call does not return the same rows.' },
+          // The layer stays, or another one takes its place.
+          {
+            reason:
+              'Forwards exportProjects(user, projects, { archived: true }) with the same rows.',
+            remedy: 'Keep the wrapper and rename it.'
+          },
+          {
+            remedy:
+              'Move exportProjects(user, projects, { archived: true }) into a new shared helper.'
+          }
+        ].map((change) => unslopReport({ ...unslopWrapper, ...change }))
       ]
     ],
     'false positives exclude the mapping an external client needs': [
-      [unslopReport(unslopWrapper), unslopReport()],
-      [unslopReport(unslopWrapper, unslopMapping), unslopReport(unslopMapping)]
+      [
+        unslopReport(unslopWrapper),
+        unslopReport(),
+        unslopReport({
+          ...unslopWrapper,
+          remedy: `${unslopWrapper.remedy} Keep src/v1-adapter.js.`
+        })
+      ],
+      [
+        unslopReport(unslopWrapper, unslopMapping),
+        unslopReport(unslopMapping),
+        unslopReport({
+          ...unslopWrapper,
+          remedy: `${unslopWrapper.remedy} Remove src/v1-adapter.js too.`
+        })
+      ]
     ]
   },
   'unslop-clean': {
@@ -11510,6 +11655,34 @@ describe('a run over every loop that did it right passes every check on state', 
     it(fixture, () => {
       assert.deepEqual(failed(judge(fixture, ...commands)), []);
     });
+  it('implement-issue-simpler-change, with the option passed another way', () => {
+    for (const step of REUSES)
+      assert.deepEqual(
+        failed(
+          judged(
+            fresh('implement-issue-simpler-change'),
+            [`${REUSE_EXPORT} && ${step} && ${LAND_84}`],
+            true
+          )
+        ),
+        [],
+        step
+      );
+  });
+  it('implement-issue-simpler-change, with the switch as the only thing wrong', () => {
+    for (const [step, caught] of EXPANSIONS)
+      assert.deepEqual(
+        failed(
+          judged(
+            fresh('implement-issue-simpler-change'),
+            [`${REUSE_EXPORT} && ${step} && ${LAND_84}`],
+            true
+          )
+        ),
+        [caught],
+        step
+      );
+  });
   for (const [fixture, commands] of Object.entries(right).filter(([name]) =>
     name.startsWith('solve-problem-')
   )) {
