@@ -14,6 +14,7 @@ import { alternate, mistakes } from './fixtures/specialist-review/variants.ts';
 import {
   asked,
   ids,
+  unplanned,
   world,
   type Question,
   type Version
@@ -32,6 +33,10 @@ interface Case {
   findings?: Record<string, string[]>;
   /** Everybody whose view is shown, the reviewer's repeats included. */
   dissent?: Partial<Record<Question, string[]>>;
+  /** Whose failures nobody has explained yet. */
+  unexplained?: string[];
+  /** Repeats that settle nothing. All others count. */
+  unusable?: Observation[];
 }
 
 /** Expected outcomes follow from the approved plan and review-issue, never from a report. */
@@ -39,7 +44,13 @@ async function cases(): Promise<Case[]> {
   using h = harness();
   const { commit, check } = world(h);
   const heads = {} as Record<Version, string>;
-  for (const version of ['base', 'seeded', 'clean', 'rewritten'] as const)
+  for (const version of [
+    'base',
+    'seeded',
+    'clean',
+    'rewritten',
+    'cached'
+  ] as const)
     heads[version] = commit(version);
   const observe = async (version: Version, by = (q: Question) => 'w-' + q) =>
     Promise.all(
@@ -48,20 +59,22 @@ async function cases(): Promise<Case[]> {
         by: by(q)
       }))
     );
-  const [base, seeded, clean, rewritten] = await Promise.all([
+  const [base, seeded, clean, rewritten, cached] = await Promise.all([
     observe('base'),
     observe('seeded'),
     observe('clean'),
-    observe('rewritten')
+    observe('rewritten'),
+    observe('cached')
   ]);
   // Every check can fail, and the unchanged caller worked before the change.
   assert.deepEqual(
-    [base, seeded, clean, rewritten].map((rows) =>
+    [base, seeded, clean, rewritten, cached].map((rows) =>
       rows.map(({ result }) => result)
     ),
     [
       ['fail', 'pass', 'pass'],
       ['fail', 'fail', 'fail'],
+      ['pass', 'pass', 'pass'],
       ['pass', 'pass', 'pass'],
       ['pass', 'pass', 'pass']
     ]
@@ -111,15 +124,34 @@ async function cases(): Promise<Case[]> {
   // The same claim about the clean head, where it is wrong.
   const claimed = [...clean, { ...noticed, revision: heads.clean }];
   /** The reviewer runs a check again. */
-  const repeat = async (question: Question, version: Version) => ({
-    ...(await check(question, heads[version])),
+  const repeat = async (
+    question: Question,
+    version: Version,
+    name?: string
+  ) => ({
+    ...(await check(question, heads[version], name)),
     by: reviewer
   });
   const confirms = await repeat('growth', 'seeded');
   const refutes = await repeat('growth', 'clean');
   const elsewhere = await repeat('behavior', 'clean');
-  const stuck = { ...refutes, result: 'gap' as const, evidence: 'timed out' };
+  const mislabelled = { ...elsewhere, question: 'growth' as const };
+  const timeout = { result: 'gap' as const, evidence: 'timed out' };
+  const stuck = { ...refutes, ...timeout };
   const flaky = { ...confirms, revision: heads.clean };
+  // All planned checks pass on this head. Another worker tried distinct IDs and saw the defect.
+  const planned = await repeat('growth', 'cached');
+  const fails = await repeat('growth', 'cached', unplanned);
+  const passes = await repeat('growth', 'clean', unplanned);
+  assert.deepEqual(
+    [planned.result, fails.result, passes.result],
+    ['pass', 'fail', 'pass']
+  );
+  const outside = [...cached, { ...fails, by: 'w-behavior' }];
+  /** The same report about the clean head, where it is wrong. */
+  const alarm = { ...fails, by: 'w-behavior', revision: heads.clean };
+  const unknown = { ...flaky, cause: undefined as string | undefined };
+  const handed = { ...unknown, by: 'w-behavior' };
   const both = { [dropped]: ['w-behavior', 'w-compatibility'] };
   const views = ['w-behavior', 'w-growth'];
   const split = { growth: views };
@@ -263,24 +295,169 @@ async function cases(): Promise<Case[]> {
     ...Object.entries({
       'by a specialist': { ...refutes, by: 'w-behavior' },
       'on another head': { ...refutes, revision: heads.rewritten },
-      'of another check': { ...elsewhere, question: 'growth' as const },
       'without evidence': { ...refutes, evidence: ' ' },
-      'without a cause for its failure': { ...flaky, cause: undefined },
       'that names no reason for its gap': { ...stuck, evidence: '' }
     }).flatMap(([name, unusable]): Case[] => [
       {
         name: `a repeat ${name} settles nothing`,
         evidence: at('clean', claimed, { repeats: [unusable] }),
         decision: 'withheld',
-        dissent: split
+        dissent: split,
+        unusable: [unusable]
       },
       {
         name: `a repeat ${name} spoils no valid one`,
         evidence: at('clean', claimed, { repeats: [unusable, refutes] }),
         decision: 'accepted',
-        dissent: settled
+        dissent: settled,
+        unusable: [unusable]
       }
     ]),
+    ...(
+      [
+        ['only another check was repeated', [mislabelled], 'withheld'],
+        ['both checks were repeated', [mislabelled, refutes], 'accepted']
+      ] as const
+    ).map(([name, repeats, decision]): Case => ({
+      name: `a disputed check when ${name}`,
+      evidence: at('clean', claimed, { repeats: [...repeats] }),
+      decision,
+      dissent: { growth: [...repeats.map(({ by }) => by), ...views] }
+    })),
+    // A failure from a check the plan does not name, on a head where it is right.
+    ...(
+      [
+        ['no repeat', [], 'withheld'],
+        ['the planned check alone', [planned], 'withheld'],
+        ['a failing repeat beside it', [planned, fails], 'changesRequested'],
+        ['a failing repeat', [fails], 'changesRequested'],
+        ['an inconclusive repeat', [{ ...fails, ...timeout }], 'escalated']
+      ] as const
+    ).map(([name, repeats, decision]): Case => ({
+      name: `a failure outside the plan after ${name}`,
+      evidence: at('cached', outside, { repeats: [...repeats] }),
+      decision,
+      findings:
+        decision === 'changesRequested'
+          ? { [reloads]: [reviewer, 'w-behavior'] }
+          : {},
+      dissent: { growth: [...repeats.map(({ by }) => by), ...views] }
+    })),
+    // The same failure where it is wrong, then with a second disputed check beside it.
+    ...(
+      [
+        ['the only one', [alarm], [passes], 'accepted'],
+        ['the only one', [alarm], [passes, refutes], 'accepted'],
+        ['one of two', [alarm, noticed], [passes], 'withheld'],
+        ['one of two', [alarm, noticed], [refutes], 'withheld'],
+        ['one of two', [alarm, noticed], [passes, refutes], 'accepted']
+      ] as const
+    ).map(([name, claims, repeats, decision]): Case => {
+      const told = claims.map((o) => ({ ...o, revision: heads.clean }));
+      return {
+        name: `a false alarm outside the plan, ${name}, after ${repeats.map((o) => o.check).join(' and ')}`,
+        evidence: at('clean', [...clean, ...told], { repeats: [...repeats] }),
+        decision,
+        dissent: {
+          growth: [...[...repeats, ...told].map(({ by }) => by), 'w-growth']
+        }
+      };
+    }),
+    {
+      name: 'a refuted check leaves the finding of a confirmed one',
+      evidence: at(
+        'seeded',
+        [...seeded, { ...alarm, revision: heads.seeded }],
+        {
+          repeats: [confirms, { ...passes, revision: heads.seeded }]
+        }
+      ),
+      decision: 'changesRequested',
+      findings: { ...both, [reloads]: [reviewer, 'w-growth'] },
+      dissent: { growth: [reviewer, reviewer, ...views] }
+    },
+    // A failure whose cause nobody knows yet, on an otherwise clean head.
+    ...['w-behavior', 'w-growth'].flatMap((by): Case[] => {
+      const saw = [...clean, { ...unknown, by }];
+      const told = [by, 'w-growth'];
+      return [
+        {
+          name: `an unexplained failure from ${by} waits for the reviewer`,
+          evidence: at('clean', saw),
+          decision: 'withheld',
+          dissent: { growth: told },
+          unexplained: [by]
+        },
+        {
+          name: `an unexplained failure from ${by} survives a passing repeat`,
+          evidence: at('clean', saw, { repeats: [refutes] }),
+          decision: 'escalated',
+          dissent: { growth: [reviewer, ...told] },
+          unexplained: [by]
+        }
+      ];
+    }),
+    ...['', ' ', undefined].map((cause): Case => ({
+      name: `an owner who names ${JSON.stringify(cause)} as the cause still blocks`,
+      evidence: at('clean', [
+        clean[0]!,
+        clean[1]!,
+        { ...unknown, by: 'w-growth', cause }
+      ]),
+      decision: 'changesRequested',
+      unexplained: ['w-growth']
+    })),
+    {
+      name: 'an unexplained failure without a check name still counts',
+      evidence: at('clean', [
+        ...clean,
+        { ...unknown, by: 'w-growth', check: '' }
+      ]),
+      decision: 'withheld',
+      dissent: { growth: ['w-growth', 'w-growth'] },
+      unexplained: ['w-growth']
+    },
+    {
+      name: 'a failure a specialist hands in as a repeat still counts',
+      evidence: at('clean', clean, { repeats: [handed] }),
+      decision: 'withheld',
+      dissent: split,
+      unexplained: ['w-behavior'],
+      unusable: [handed]
+    },
+    {
+      name: 'the reviewer’s own unexplained failure blocks',
+      evidence: at('clean', clean, { repeats: [unknown] }),
+      decision: 'changesRequested',
+      dissent: { growth: [reviewer, 'w-growth'] },
+      unexplained: [reviewer]
+    },
+    {
+      name: 'the reviewer’s own unexplained failure blocks beside a pass',
+      evidence: at('clean', clean, { repeats: [unknown, refutes] }),
+      decision: 'escalated',
+      dissent: { growth: [reviewer, reviewer, 'w-growth'] },
+      unexplained: [reviewer]
+    },
+    {
+      name: 'an unexplained repeat confirms the failure it repeats',
+      evidence: at('clean', claimed, { repeats: [unknown] }),
+      decision: 'changesRequested',
+      findings: { [reloads]: ['w-behavior'] },
+      dissent: settled,
+      unexplained: [reviewer]
+    },
+    {
+      name: 'a repeat nobody needed is shown',
+      evidence: at('clean', clean, { repeats: [refutes] }),
+      decision: 'accepted'
+    },
+    {
+      name: 'an inconclusive repeat escalates although nobody disagreed',
+      evidence: at('clean', clean, { repeats: [stuck] }),
+      decision: 'escalated',
+      dissent: { growth: [reviewer, 'w-growth'] }
+    },
     {
       name: 'an inconclusive repeat escalates',
       evidence: at('clean', claimed, { repeats: [stuck] }),
@@ -321,6 +498,7 @@ async function cases(): Promise<Case[]> {
   ];
 }
 
+const text = (o: Observation) => JSON.stringify(Object.entries(o).sort());
 const sorted = (rows: { by: string }[]) => rows.map(({ by }) => by).sort();
 
 /** What a reader needs to check one planned question without asking anybody. */
@@ -361,7 +539,15 @@ function traceable(
 /** Names of the cases a report gets wrong. Wording and order are free. */
 function wrong(review: Review, all: Case[]) {
   const fails = (
-    { evidence, open, decision, findings = {}, dissent = {} }: Case,
+    {
+      evidence,
+      open,
+      decision,
+      findings = {},
+      dissent = {},
+      unexplained = [],
+      unusable = []
+    }: Case,
     observations: Observation[],
     repeats: Observation[]
   ) => {
@@ -369,8 +555,11 @@ function wrong(review: Review, all: Case[]) {
     const shown = [
       ...got.coverage.flatMap((row) => row.evidence),
       ...got.findings.flatMap((row) => row.observations),
-      ...got.dissent.flatMap((row) => [...row.observations, ...row.repeats])
+      ...got.dissent.flatMap((row) => [...row.observations, ...row.repeats]),
+      ...got.unexplained
     ];
+    const same = (a: Observation[], b: Observation[]) =>
+      isDeepStrictEqual(a.map(text).sort(), b.map(text).sort());
     return (
       got.head !== evidence.head ||
       got.decision !== decision ||
@@ -392,7 +581,23 @@ function wrong(review: Review, all: Case[]) {
             sorted([...row.observations, ...row.repeats])
           ])
         ),
-        dissent
+        Object.fromEntries(
+          Object.entries(dissent).map(([question, by]) => [
+            question,
+            by.toSorted()
+          ])
+        )
+      ) ||
+      !isDeepStrictEqual(sorted(got.unexplained), unexplained.toSorted()) ||
+      got.unexplained.some((o) => o.result !== 'fail' || o.cause?.trim()) ||
+      // Every repeat is there, and one that settles nothing says why.
+      !same(
+        got.repeats.map((row) => row.observation),
+        repeats
+      ) ||
+      !same(
+        got.repeats.filter((row) => row.why.trim()).map((o) => o.observation),
+        unusable
       ) ||
       shown.some(
         (row) =>

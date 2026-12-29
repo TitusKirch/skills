@@ -9,7 +9,11 @@ import {
   type Plan
 } from './fixtures/specialist-review/dispatch.ts';
 import { report } from './fixtures/specialist-review/report.ts';
-import { ids, type Question } from './fixtures/specialist-review/world.ts';
+import {
+  ids,
+  unplanned,
+  type Question
+} from './fixtures/specialist-review/world.ts';
 import { issue } from './fixtures/t3.ts';
 
 const [dropped, reloads] = Object.values(ids) as [string, string];
@@ -264,9 +268,9 @@ test('the ordinary route accepts the clean control once every worker has left', 
   assert.equal(review.start('growth').state, 'capacity');
   assert.equal(review.settle('behavior').state, 'held');
   assert.equal(review.start('growth').state, 'capacity');
-  // This worker also reports something about a question it does not own. It is wrong.
+  // This worker also ran a check nobody planned, for a question it does not own. It is wrong.
   await answer('behavior', {
-    ...(await d.check('growth', head)),
+    ...(await d.check('growth', head, unplanned)),
     evidence: '[1,10,100]',
     result: 'fail',
     cause: 'reader loads the store for each ID'
@@ -312,7 +316,14 @@ test('the ordinary route accepts the clean control once every worker has left', 
     waiting.dissent.map((row) => row.question),
     ['growth']
   );
-  const settled = review.evidence([await review.repeat('growth')]);
+  // The planned check never disputed anything. Only the check that failed can settle this.
+  const planned = await review.repeat('growth');
+  assert.equal(planned.result, 'pass');
+  assert.equal(report(review.evidence([planned])).decision, 'withheld');
+  const settled = review.evidence([
+    planned,
+    await review.repeat('growth', unplanned)
+  ]);
   assert.equal(report(settled).decision, 'accepted');
   assert.equal(report({ ...settled, gate: null }).decision, 'withheld');
 

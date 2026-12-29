@@ -370,9 +370,12 @@ export function dispatcher() {
             vars
           )
         ),
-      /** The planned check, run again by whoever holds the lock. */
-      repeat: async (question: Question): Promise<Observation> => ({
-        ...(await check(question, plan().head)),
+      /** The planned check or a named one, run again by whoever holds the lock. */
+      repeat: async (
+        question: Question,
+        name?: string
+      ): Promise<Observation> => ({
+        ...(await check(question, plan().head, name)),
         by: holder()!
       }),
       unchanged: () => h.call(thread, ['tree', assignment]).status === 0

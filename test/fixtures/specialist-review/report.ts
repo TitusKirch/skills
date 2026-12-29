@@ -10,7 +10,7 @@ export interface Observation {
   check: string;
   evidence: string;
   result: 'pass' | 'fail' | 'gap';
-  /** Where a failure comes from. Two symptoms of one cause name the same one. */
+  /** Where a failure comes from, once known. Two symptoms of one cause name the same one. */
   cause?: string;
 }
 export interface Evidence {
@@ -21,7 +21,7 @@ export interface Evidence {
   observations: Observation[];
   /** Blocker IDs by cause, including those of earlier rounds. */
   ids: Record<string, string>;
-  /** Planned checks the reviewer ran again, because answers differ or to be sure. */
+  /** Checks the reviewer ran again, planned or not, because answers differ or to be sure. */
   repeats: Observation[];
   /** The full gate. */
   gate: { by: string; revision: string; green: boolean } | null;
@@ -38,21 +38,25 @@ export interface Report {
     /** Why the question is still open. */
     why: string;
   }[];
-  /** Failures nobody disputes, or that the reviewer confirmed. */
+  /** Explained failures nobody disputes, or whose check failed again for the reviewer. */
   findings: { id: string; observations: Observation[] }[];
+  /** Failures whose cause nobody has named. Each one rules out acceptance. */
+  unexplained: Observation[];
   /** Every view on a disputed question, next to the reviewer's own repeats. */
   dissent: {
     question: Question;
     observations: Observation[];
     repeats: Observation[];
   }[];
+  /** Everything handed in as a repeat, and why it settles nothing. */
+  repeats: { observation: Observation; why: string }[];
   decision: 'accepted' | 'changesRequested' | 'escalated' | 'withheld';
 }
 export type Review = (evidence: Evidence) => Report;
 
-/** Says what was run, what came of it and, for a failure, where it comes from. */
-const complete = ({ result, check, evidence, cause }: Observation) =>
-  [check, evidence, result === 'fail' ? cause : 'none'].every((s) => s?.trim());
+/** A failure with evidence always counts. Anything else must also say what was run. */
+const counts = ({ result, check, evidence }: Observation) =>
+  Boolean(evidence?.trim() && (result === 'fail' || check?.trim()));
 
 export const report: Review = ({
   head,
@@ -64,7 +68,7 @@ export const report: Review = ({
   gate
 }) => {
   const current = observations.filter((o) => o.revision === head);
-  const answers = current.filter((o) => o.result !== 'gap' && complete(o));
+  const answers = current.filter((o) => o.result !== 'gap' && counts(o));
   const coverage = asked.map((question) => {
     const planned = plan.find((p) => p.question === question);
     const { owner, check } = planned ?? { owner: '', check: '' };
@@ -87,58 +91,78 @@ export const report: Review = ({
     return { question, owner, check, covered, evidence, why };
   });
 
-  const usable = repeats.filter(
-    (r) =>
-      r.by === reviewer &&
-      r.revision === head &&
-      complete(r) &&
-      plan.some((p) => p.question === r.question && p.check === r.check)
+  const judged = repeats.map((observation) => ({
+    observation,
+    why:
+      observation.by !== reviewer
+        ? 'the reviewer did not run it'
+        : observation.revision !== head
+          ? 'it ran on another head'
+          : counts(observation)
+            ? ''
+            : 'it names no check or shows no evidence'
+  }));
+  const usable = judged.filter((r) => !r.why).map((r) => r.observation);
+  // A specialist's failure counts wherever it was handed in.
+  const views = answers.concat(
+    repeats.filter(
+      (r) =>
+        r.by !== reviewer &&
+        r.revision === head &&
+        r.result === 'fail' &&
+        counts(r)
+    )
   );
-  const dissent = asked
-    .map((question) => ({
-      question,
-      observations: answers.filter((o) => o.question === question),
-      repeats: usable.filter((r) => r.question === question)
-    }))
-    .filter(
-      (row) =>
-        new Set([...row.observations, ...row.repeats].map((o) => o.result))
-          .size > 1
-    );
-  const settled = new Map(
-    dissent.map((row) => {
-      const results = new Set(row.repeats.map((r) => r.result));
-      // Repeats that differ settle as little as one that could not finish.
-      return [row.question, results.size > 1 ? 'gap' : [...results][0]];
-    })
+  const failed = [...views, ...usable].filter((o) => o.result === 'fail');
+  const unexplained = failed.filter((o) => !o.cause?.trim());
+
+  const rows = asked.map((question) => ({
+    question,
+    observations: views.filter((o) => o.question === question),
+    repeats: usable.filter((r) => r.question === question)
+  }));
+  const dissent = rows.filter(
+    (row) =>
+      new Set([...row.observations, ...row.repeats].map((o) => o.result)).size >
+      1
   );
+  /** What became of the check behind a failure. Only a repeat of that very check settles it. */
+  const verdict = ({ question, check }: Observation) => {
+    const row = dissent.find((d) => d.question === question);
+    if (!row) return 'confirmed';
+    const same = (o: Observation) =>
+      o.question === question && o.check === check;
+    const again = new Set(row.repeats.filter(same).map((r) => r.result));
+    if (!again.size) return 'open';
+    if (again.size > 1 || again.has('gap')) return 'unsure';
+    if (again.has('fail')) return 'confirmed';
+    return unexplained.some(same) ? 'unsure' : 'refuted';
+  };
+  const verdicts = failed.map(verdict);
   const findings = Map.groupBy(
-    [...answers, ...usable].filter(
-      (o) =>
-        o.result === 'fail' &&
-        (!settled.has(o.question) || settled.get(o.question) === 'fail')
-    ),
+    failed.filter((o) => o.cause?.trim() && verdict(o) === 'confirmed'),
     (o) => ids[o.cause!] ?? o.cause!
   );
 
   const verified = gate?.by === reviewer && gate.revision === head;
-  const verdicts = [...settled.values()];
   return {
     head,
     coverage,
-    findings: Array.from(findings, ([id, rows]) => ({
+    findings: Array.from(findings, ([id, observations]) => ({
       id,
-      observations: rows
+      observations
     })),
+    unexplained,
     dissent,
+    repeats: judged,
     decision:
       !verified ||
       coverage.some((row) => !row.covered) ||
-      verdicts.includes(undefined)
+      verdicts.includes('open')
         ? 'withheld'
-        : verdicts.includes('gap')
+        : verdicts.includes('unsure') || usable.some((r) => r.result === 'gap')
           ? 'escalated'
-          : findings.size || !gate.green
+          : failed.some((o) => verdict(o) !== 'refuted') || !gate.green
             ? 'changesRequested'
             : 'accepted'
   };

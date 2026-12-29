@@ -54,6 +54,15 @@ const readers = {
   for (const [id, row] of store.load()) if (wanted.has(id)) wanted.set(id, row);
   return Array.from(ids, (id) => wanted.get(String(id)));
 }
+`,
+  // Answers every planned check, yet loads the store once per distinct ID.
+  cached: `export function readBatch(store, ids) {
+  const seen = new Map();
+  return ids.map((id) => {
+    if (!seen.has(id)) seen.set(id, store.load().get(String(id)) ?? null);
+    return seen.get(id);
+  });
+}
 `
 };
 export type Version = keyof typeof readers;
@@ -67,25 +76,34 @@ function store() {
   return { load: () => (loads++, rows), loads: () => loads };
 }
 
-/** What each question's check observes, next to what the contract requires. */
-const checks: Record<Question, [(m: Modules) => unknown, unknown, Cause]> = {
-  behavior: [
+type Check = [(m: Modules) => unknown, unknown, Cause];
+const loads = (idsOf: (size: number) => string[]) => (m: Modules) =>
+  [1, 10, 100].map((size) => {
+    const counted = store();
+    m.readBatch(counted, idsOf(size));
+    return counted.loads();
+  });
+/** A growth check the plan does not name. The planned one repeats a single ID. */
+export const unplanned = 'distinct IDs check';
+/** What each check observes, next to what the contract requires. */
+const checks: Record<string, Check> = {
+  'behavior check': [
     (m) => m.readBatch(store(), ['a', 2, 'gone']),
     [{ name: 'Ada' }, { name: 'Bo' }, null],
     'reader drops missing rows'
   ],
-  compatibility: [
+  'compatibility check': [
     (m) => m.labels(store(), ['a', 'gone', '2']),
     'a=Ada gone=missing 2=Bo',
     'reader drops missing rows'
   ],
-  growth: [
-    (m) =>
-      [1, 10, 100].map((size) => {
-        const counted = store();
-        m.readBatch(counted, Array(size).fill('a'));
-        return counted.loads();
-      }),
+  'growth check': [
+    loads((size) => Array(size).fill('a')),
+    [1, 1, 1],
+    'reader loads the store for each ID'
+  ],
+  [unplanned]: [
+    loads((size) => Array.from({ length: size }, (_, i) => `id-${i}`)),
     [1, 1, 1],
     'reader loads the store for each ID'
   ]
@@ -100,7 +118,11 @@ export function world(h: ReturnType<typeof harness>) {
     h.git(h.clone, 'commit', '-q', '-m', version);
     return h.git(h.clone, 'rev-parse', 'HEAD');
   }
-  async function check(question: Question, revision: string) {
+  async function check(
+    question: Question,
+    revision: string,
+    name = `${question} check`
+  ) {
     const dir = join(h.base, 'at', revision);
     mkdirSync(dir, { recursive: true });
     for (const file of ['reader.mjs', 'caller.mjs'])
@@ -113,7 +135,7 @@ export function world(h: ReturnType<typeof harness>) {
       ...(await load('reader.mjs')),
       ...(await load('caller.mjs'))
     };
-    const [observe, required, cause] = checks[question];
+    const [observe, required, cause] = checks[name]!;
     const seen = observe(modules);
     let pass = true;
     try {
@@ -124,7 +146,7 @@ export function world(h: ReturnType<typeof harness>) {
     return {
       question,
       revision,
-      check: `${question} check`,
+      check: name,
       evidence: JSON.stringify(seen),
       ...(pass
         ? { result: 'pass' as const }

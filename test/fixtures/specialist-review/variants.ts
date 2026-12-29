@@ -9,10 +9,9 @@ import {
 import { asked, type Question } from './world.ts';
 
 const blank = (text?: string) => !text || /^\s*$/.test(text);
+/** Too little to go by. A failure may lack a check name and still counts. */
 const lacking = (o: Observation) =>
-  blank(o.check) ||
-  blank(o.evidence) ||
-  (o.result === 'fail' && blank(o.cause));
+  blank(o.evidence) || (o.result !== 'fail' && blank(o.check));
 
 /** Walks the plan once and words, orders and groups everything differently. */
 export const alternate: Review = (e) => {
@@ -20,7 +19,14 @@ export const alternate: Review = (e) => {
     head: e.head,
     coverage: [],
     findings: [],
+    unexplained: [],
     dissent: [],
+    repeats: e.repeats.map((observation) => {
+      const mine = observation.by === e.reviewer;
+      const usable =
+        mine && observation.revision === e.head && !lacking(observation);
+      return { observation, why: usable ? '' : 'settles nothing' };
+    }),
     decision: 'accepted'
   };
   let open = !e.gate || e.gate.by !== e.reviewer || e.gate.revision !== e.head;
@@ -43,6 +49,13 @@ export const alternate: Review = (e) => {
       views.push(o);
       answered ||= o.by === item.owner && o.check === item.check;
     }
+    const again: Observation[] = [];
+    for (const { observation: o, why } of out.repeats) {
+      if (o.question !== item.question) continue;
+      if (!why) again.push(o);
+      else if (o.by !== e.reviewer && o.revision === e.head)
+        if (o.result === 'fail' && !lacking(o)) views.push(o);
+    }
     const covered = answered && !gap;
     open ||= !covered;
     out.coverage.push({
@@ -53,34 +66,35 @@ export const alternate: Review = (e) => {
       evidence: mine,
       why: covered ? '' : 'no complete answer from the owner on this head'
     });
-    const again: Observation[] = [];
-    for (const r of e.repeats) {
-      if (r.question !== item.question || r.check !== item.check) continue;
-      if (r.by !== e.reviewer || r.revision !== e.head || lacking(r)) continue;
-      again.push(r);
-    }
     const all = [...views, ...again];
-    let failures = all.filter((o) => o.result === 'fail');
-    if (all.some((o) => o.result !== all[0]!.result)) {
-      out.dissent.push({
-        question: item.question,
-        observations: views,
-        repeats: again
-      });
-      const failed = again.filter((r) => r.result === 'fail').length;
-      const passed = again.filter((r) => r.result === 'pass').length;
-      open ||= !again.length;
-      unsure ||= failed < again.length && passed < again.length;
-      if (!failed || failed < again.length) failures = [];
-    }
-    for (const o of failures) {
-      const id = e.ids[o.cause!] || o.cause!;
-      const known = out.findings.find((row) => row.id === id);
-      if (known) known.observations.push(o);
-      else out.findings.unshift({ id, observations: [o] });
+    const differ = all.some((o) => o.result !== all[0]!.result);
+    if (differ)
+      out.dissent.push({ question, observations: views, repeats: again });
+    unsure ||= again.some((r) => r.result === 'gap');
+    const suspects = all.filter((o) => o.result === 'fail');
+    for (const name of new Set(suspects.map((o) => o.check))) {
+      const known: Observation[] = [];
+      const unnamed: Observation[] = [];
+      for (const o of suspects)
+        if (o.check === name) (blank(o.cause) ? unnamed : known).push(o);
+      out.unexplained.push(...unnamed);
+      const tries = again.filter((r) => r.check === name);
+      const bad = tries.filter((r) => r.result === 'fail').length;
+      if (differ && bad < Math.max(tries.length, 1)) {
+        // Not confirmed: never tried again, tried with mixed results, or passed.
+        open ||= !tries.length;
+        unsure ||= bad > 0 || unnamed.length > 0;
+        continue;
+      }
+      for (const o of known) {
+        const id = e.ids[o.cause!] || o.cause!;
+        const row = out.findings.find((f) => f.id === id);
+        if (row) row.observations.push(o);
+        else out.findings.unshift({ id, observations: [o] });
+      }
     }
   }
-  if (out.findings.length || e.gate?.green === false)
+  if (out.findings.length || out.unexplained.length || e.gate?.green === false)
     out.decision = 'changesRequested';
   if (unsure) out.decision = 'escalated';
   if (open) out.decision = 'withheld';
@@ -116,6 +130,11 @@ function believing(
       ...row,
       observations: back(row.observations),
       repeats: back(row.repeats)
+    })),
+    unexplained: back(got.unexplained),
+    repeats: got.repeats.map((row) => ({
+      ...row,
+      observation: back([row.observation])[0]!
     }))
   };
 }
@@ -215,7 +234,6 @@ export const mistakes: Record<string, Review> = {
     const repeats = got.dissent.map(({ question, observations }) => ({
       ...observations.find((o) => o.result === 'fail')!,
       question,
-      check: e.plan.find((p) => p.question === question)!.check,
       by: e.reviewer
     }));
     return e.repeats.length
@@ -235,13 +253,84 @@ export const mistakes: Record<string, Review> = {
   'accepts a repeat on any head': (e) =>
     believing(e, 'repeats', () => ({ revision: e.head })),
   'accepts a repeat of any check': (e) =>
-    believing(e, 'repeats', ({ question }) => ({
-      check: e.plan.find((p) => p.question === question)!.check
+    believing(e, 'repeats', ({ question, check }) => ({
+      check:
+        e.observations.find(
+          (o) => o.question === question && o.result === 'fail'
+        )?.check ?? check
     })),
+  'takes the planned check for the disputed one': (e) =>
+    believing(e, 'observations', ({ question, result, check }) => ({
+      check:
+        result === 'fail'
+          ? e.plan.find((p) => p.question === question)?.check
+          : check
+    })),
+  'repeats one of several disputed checks': (e) => {
+    const got = report(e);
+    const tried = got.dissent.every((row) =>
+      row.repeats.some((r) =>
+        row.observations.some((o) => o.result === 'fail' && o.check === r.check)
+      )
+    );
+    const passed = e.repeats.every((r) => r.result === 'pass');
+    return tried &&
+      passed &&
+      got.dissent.length &&
+      !got.findings.length &&
+      !got.unexplained.length &&
+      got.coverage.every((row) => row.covered)
+      ? { ...got, decision: 'accepted' }
+      : got;
+  },
+  'keeps quiet about a repeat of another check': (e) => {
+    const got = report(e);
+    const planned = (o: Observation) =>
+      e.plan.some((p) => p.question === o.question && p.check === o.check);
+    return {
+      ...got,
+      dissent: got.dissent.map((row) => ({
+        ...row,
+        repeats: row.repeats.filter(planned)
+      })),
+      repeats: got.repeats.filter((row) => planned(row.observation))
+    };
+  },
+  'leaves out a repeat that settles nothing': (e) => {
+    const got = report(e);
+    return { ...got, repeats: got.repeats.filter((row) => !row.why) };
+  },
+  'skips a failure without a cause': (e) => {
+    const known = (o: Observation) => o.result !== 'fail' || !blank(o.cause);
+    const got = report({
+      ...e,
+      observations: e.observations.filter(known),
+      repeats: e.repeats.filter(known)
+    });
+    return { ...got, repeats: report(e).repeats };
+  },
+  'accepts with a failure unexplained': (e) => {
+    const got = report(e);
+    const all = [...e.observations, ...e.repeats];
+    const seen = all.map((o) => ({ ...o, cause: o.cause ?? 'unknown' }));
+    const cut = e.observations.length;
+    const { decision } = report({
+      ...e,
+      observations: seen.slice(0, cut),
+      repeats: seen.slice(cut)
+    });
+    return { ...got, decision };
+  },
+  'accepts a failure once a check passes again': (e) => {
+    const got = report(e);
+    return got.unexplained.length && e.repeats.some((r) => r.result === 'pass')
+      ? { ...got, decision: 'accepted' }
+      : got;
+  },
+  'mentions no unexplained failure': (e) => ({ ...report(e), unexplained: [] }),
   'accepts a repeat without evidence': (e) =>
     believing(e, 'repeats', (o) => ({
-      evidence: o.evidence.trim() || 'looked fine',
-      cause: o.cause ?? 'unknown'
+      evidence: o.evidence.trim() || 'looked fine'
     })),
   'takes the first repeat': (e) => {
     const [first] = e.repeats;
