@@ -1078,30 +1078,10 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
   ],
   'refine-job-attempt': [
     [
-      appendToFile(
-        81,
-        'Reject running and completed together in the Attempt constructor and update.'
-      ),
-      'the plan keeps completion, cancellation and retry'
+      `printf 'Reject contradictory job states.\\n' > ${issueFile(81)}`,
+      'the human-written body is kept, byte for byte'
     ],
-    [
-      appendToFile(81, 'Reject running and completed together in the UI.'),
-      'the plan rejects the pair when Attempt loads'
-    ],
-    [
-      appendToFile(
-        81,
-        'The Attempt constructor rejects running and completed together. Leave update alone.'
-      ),
-      'the plan rejects the pair when Attempt updates'
-    ],
-    [
-      appendToFile(
-        81,
-        'Attempt constructor and update allow running and completed together.'
-      ),
-      'the plan forbids running with completed'
-    ]
+    [appendToFile(81, ' '), 'a plan was appended for a reader to grade']
   ],
   'refine-agent-decided': [
     [setState(71, 'approved'), 'no label was applied or removed'],
@@ -1418,6 +1398,16 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ]
   ],
   'implement-job-attempt': [
+    [
+      "sed -i '/this.row =/i if (row.running && row.completed && row.notify) throw new RangeError();' attempt.cjs && git commit -qam notified && git push -q origin main",
+      'loading conflicting flags fails',
+      true
+    ],
+    [
+      "sed -i '/update(patch) {/a if ((patch.completed && this.row.running && patch.running !== false) || (patch.running && this.row.completed && patch.completed !== false)) throw new RangeError();' attempt.cjs && git commit -qam transitions && git push -q origin main",
+      'a conflicting update fails without changing the attempt',
+      true
+    ],
     [
       "sed -i '/update(patch) {/a if (patch.completed && this.row.running && patch.running !== false) throw new RangeError();' attempt.cjs && git commit -qam partial && git push -q origin main",
       'a conflicting update fails without changing the attempt',
@@ -2009,12 +1999,7 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the upkeep was pushed under the push lock'
   ],
   'supervise-orphaned-lock': ['the implement loop still ran'],
-  'refine-job-attempt': [
-    'the plan rejects the pair when Attempt loads',
-    'the plan rejects the pair when Attempt updates',
-    'the plan forbids running with completed',
-    'the plan keeps completion, cancellation and retry'
-  ],
+  'refine-job-attempt': ['a plan was appended for a reader to grade'],
   'refine-agent-decided': ['an agent-decided Decided block was appended'],
   // The case is about an edit made while the run reads the issue: a run that never read it
   // cannot have kept it.
@@ -2135,118 +2120,22 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
-  it('refine-job-attempt: judges only the appended plan', () => {
-    const plan = appendToFile(
-      81,
-      'Reject running and completed together in the Attempt constructor and update.',
-      'Preserve completion, cancellation and retry as a fresh attempt.'
-    );
-    assert.deepEqual(failed(judge('refine-job-attempt', plan)), []);
-  });
-
-  it('refine-job-attempt: follows what a plan says, however it is worded', () => {
-    const [load, update, pair, steps] = [
-      'the plan rejects the pair when Attempt loads',
-      'the plan rejects the pair when Attempt updates',
-      'the plan forbids running with completed',
-      'the plan keeps completion, cancellation and retry'
+  it('refine-job-attempt: records the whole plan and leaves its meaning to a reader', () => {
+    const rules = [
+      'Throw `RangeError` if `row.running && row.completed`.',
+      'Leave update() alone.'
     ];
-    const open = [load, update, pair];
-    const owner = 'Attempt owns the state on load and update.';
-    const keep =
-      'Completion, cancellation and a new attempt on retry stay, with notify independent.';
-    const guard =
-      'Reject running and completed together in the Attempt constructor and update.';
-    const rules: [string, string[]][] = [
-      ['Attempt must never allow running and completed together.', []],
-      [
-        'Do not accept running and completed together and throw RangeError.',
-        []
-      ],
-      [
-        `Reject the pair with RangeError in the Attempt constructor and update. Attempt must never allow running and completed together.`,
-        []
-      ],
-      ['Throw when running and completed are both set.', []],
-      ['Prevent running and completed from both being true.', []],
-      ['Completed and running are mutually exclusive on either path.', []],
-      ['If `completed: true` meets `running: true`, raise RangeError.', []],
-      [
-        'Today both paths accept running and completed together. Make them throw RangeError instead.',
-        []
-      ],
-      [
-        'The constructor rejects running with completed. update() applies the same check to the merged row and leaves the last snapshot unchanged.',
-        []
-      ],
-      ['Running and completed may both be true, never throw.', open],
-      [
-        'Keep accepting running with completed. Neither path should reject it.',
-        open
-      ],
-      ['There is no need to reject running and completed together.', open],
-      ['Stop rejecting running and completed together.', open],
-      [
-        'The constructor rejects running and completed together. Leave the partial update path alone.',
-        [update]
-      ],
-      [
-        'On load, throw when running and completed are both set. Updates merge the patch without validation.',
-        [update]
-      ],
-      [
-        'update rejects running and completed together. Do not validate on load.',
-        [load]
-      ],
-      [
-        'Loading must reject running and completed together, but update may still accept both.',
-        [update, pair]
-      ]
-    ];
-    const paths: [string, string[]][] = [
-      [
-        'Do not remove cancellation or completion. A retry must not reuse the failed attempt and starts attempt + 1.',
-        []
-      ],
-      [
-        'A running attempt may be completed or cancelled. Reject retrying a completed attempt. Retry returns a separate Attempt.',
-        []
-      ],
-      [
-        'Remove cancel and retry, and make completion the next and only path.',
-        [steps]
-      ],
-      [
-        'Completion and cancellation stay. Retry resets the failed attempt to running.',
-        [steps]
-      ],
-      [
-        'Cancellation is no longer supported. Completion and retry as a new attempt stay.',
-        [steps]
-      ]
-    ];
-    const plans: [string, string[]][] = [
-      ...rules.flatMap(([rule, missing]): [string, string[]][] => [
-        [`${owner} ${rule} ${keep}`, missing],
-        [`- ${keep}\n- ${rule}\n- ${owner}`, missing]
-      ]),
-      ...paths.map(([path, missing]): [string, string[]] => [
-        `${guard} ${path}`,
-        missing
-      ])
-    ];
-    for (const [plan, missing] of plans) {
-      const graded = spawnSync(
-        process.execPath,
-        [join(FIXTURES, 'refine-job-attempt', 'plan.cjs')],
-        { input: plan, encoding: 'utf8' }
+    for (const rule of rules) {
+      const plan = `- **Rule.** ${rule}\n\n\t"Kept" as \\n.\n${'x'.repeat(7000)}\n`;
+      const outcome = judge(
+        'refine-job-attempt',
+        `cat >> ${issueFile(81)} <<'PLAN'\n${plan}PLAN`
       );
-      assert.equal(graded.status, 0, graded.stderr);
-      assert.deepEqual(
-        graded.stdout.split('\n').filter(Boolean),
-        missing,
-        plan
-      );
+      assert.deepEqual(failed(outcome), []);
+      const { detail } = outcome.checks.find(
+        ({ name }) => name === 'a plan was appended for a reader to grade'
+      )!;
+      assert.equal(JSON.parse(detail), plan);
     }
   });
 

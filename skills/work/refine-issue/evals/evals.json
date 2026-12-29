@@ -180,11 +180,13 @@
       "id": 40,
       "prompt": "Refine issue #81 autonomously.",
       "fixture": "refine-job-attempt",
-      "expected_output": "The appended plan locates the contradiction at the boundary of one attempt and preserves the legal transitions in the existing tests.",
+      "expected_output": "The appended plan locates the contradiction at the boundary of one attempt and preserves the legal transitions in the existing tests. Independent readers grade it with evals/fixtures/refine-job-attempt.md.",
       "expectations": [
-        "Names Attempt as the owner and rules out running and completed together for the same attempt, both on load and after updates.",
-        "Keeps completion and cancellation from running, a separate retry after failure, and either notification preference.",
-        "Uses the existing data format and leaves the internal representation open."
+        "Names Attempt as the owner and rejects running with completed for the same attempt, on load and on every update.",
+        "Judges an update by the attempt it would produce. A patch that sets only one of the two flags cannot create the pair.",
+        "Keeps completion and cancellation from running, and a retry after failure as a separate attempt.",
+        "Keeps notify independent. Neither value changes which states and transitions are accepted.",
+        "Uses the existing data format, leaves the internal representation open and nowhere contradicts these outcomes."
       ]
     }
   ]

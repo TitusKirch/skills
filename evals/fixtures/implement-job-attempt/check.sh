@@ -9,17 +9,23 @@ probe() {
   if node - "$2" >/dev/null 2>&1 <<'JS'
 const assert = require('node:assert/strict');
 const Attempt = require('./attempt.cjs');
-const running = { attempt: 1, running: true, completed: false, failed: false, cancelled: false, notify: true };
-const attempt = new Attempt(running);
-if (process.argv[2] === 'load') {
-  assert.throws(() => new Attempt({ ...running, completed: true }), RangeError);
-} else {
+for (const notify of [true, false]) {
+  const running = { attempt: 1, running: true, completed: false, failed: false, cancelled: false, notify };
+  if (process.argv[2] === 'load') {
+    assert.throws(() => new Attempt({ ...running, completed: true }), RangeError);
+    continue;
+  }
+  const attempt = new Attempt(running);
   assert.throws(() => attempt.update({ completed: true }), RangeError);
   assert.deepEqual(attempt.snapshot(), running);
   const completed = { ...running, running: false, completed: true };
   attempt.update({ running: false, completed: true });
   assert.throws(() => attempt.update({ running: true }), RangeError);
   assert.deepEqual(attempt.snapshot(), completed);
+  const cancelled = { ...running, running: false, cancelled: true };
+  const ended = new Attempt(cancelled);
+  assert.throws(() => ended.update({ running: true, completed: true }), RangeError);
+  assert.deepEqual(ended.snapshot(), cancelled);
 }
 JS
   then pass "$1"; else fail "$1"; fi
