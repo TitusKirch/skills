@@ -500,9 +500,11 @@ Recheck readable legacy blocker descriptions. Count an authorized legacy verdict
 
 ## Assessing the approved outcome
 
-Recover the approved body through tracker history and [author authority](#author-authority). Apply authorized amendments to the clauses they supersede. Read dated `Decided` entries headed `Implementation plan.` or `agent-decided: Implementation plan.` Verify shared choices cited by a child plan against their authorized source and revision. Settled outcomes, constraints and criteria bind. Suggested steps allow equivalent designs. A cited open question stays open until a later authorized `Decided` answer settles it. Older briefs supply obligations in approved prose and decisions. A hand-off can point to evidence. Review independently when it is absent.
+Recover the brief from tracker history under [author authority](#author-authority). Apply authorized amendments by clause. Read dated `Decided` plans (`Implementation plan.`, including `agent-decided`) or legacy prose. Verify cited shared decisions at their authorized source revision. Outcomes, constraints and criteria bind. Equivalent steps suffice. Only a later authorized `Decided` answer settles a cited open question.
 
-On the bound SHA map each material criterion and applicable repository rule to the diff, affected callers and an independent probe or decisive inspection. In verdict prose give its source, disposition, expected and observed behavior, revision and any gap. Include supported cases beyond the brief's examples. Escalate material uncertainty and keep all required gates.
+On the bound SHA, independently check each material criterion and applicable rule against the diff and callers beyond the examples, even without a hand-off. Report source, disposition, probe or decisive inspection, expected and observed behavior, revision and gaps. Escalate material uncertainty and keep all gates.
+
+For approved migrations, retrace callers per `implement-issue`'s **Approved plan and base**, including unchanged consumers. Regenerate in isolation and run the output. Test new and supported old clients. Check removal is justified and complete. Name unresolved callers and missing proof. Classify proven breaks as findings.
 
 ## Follow-up reviews
 

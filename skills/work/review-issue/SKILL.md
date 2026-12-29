@@ -114,8 +114,8 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 ### 6. Review — adversarially
 
-1. **Verify the approved outcome** against the bound diff, applicable rules, supported callers and independent evidence. Accept equivalent implementation choices that satisfy the contract.
-2. **Recheck open blockers and newly affected callers** on this SHA, including unchanged consumers. [Test suspected regressions](REFERENCE.md#testing-a-suspected-regression) and report defects anywhere in the scoped work.
+1. **Verify the approved outcome** independently against the bound diff, rules and supported callers. Accept equivalent solutions. For migrations verify retirement and compatibility.
+2. **Recheck open blockers and affected callers** on each SHA, even outside the diff. [Test suspected regressions](REFERENCE.md#testing-a-suspected-regression) and report defects throughout scope.
 3. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
 4. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
 

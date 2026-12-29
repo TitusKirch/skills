@@ -108,7 +108,7 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 
 ### 6. Implement
 
-**Recover and check the [approved plan](REFERENCE.md#approved-plan-and-base)** before editing. The claim owner verifies the combined snapshot. Deliver one PR in worktree mode or use step 8 for a shared branch.
+**Check the [approved plan](REFERENCE.md#approved-plan-and-base) before editing.** For migrations, verify callers and support before removal. The claim owner verifies the combined snapshot. Deliver one PR or follow step 8 on a shared branch.
 
 - The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
 - Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
