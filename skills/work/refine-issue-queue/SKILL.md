@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where that label is on), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the approved label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
+description: Drains new GitHub (gh), GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -29,6 +29,8 @@ For one operator invocation use
 Use this explicit attendance signal on any client for unattended work. Autonomous refinement alone grants no permission.
 
 ## Workflow
+
+Scope optional reads to each decision. Apply **Phase evidence** in implement’s COORDINATION when bound, including on resume.
 
 ### 1. Load config & lock
 

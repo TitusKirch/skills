@@ -2,11 +2,19 @@
 
 <!-- worker-preflight: task-v4 -->
 
-For runs that start, supervise or recover other work. [REFERENCE.md](REFERENCE.md) says when to open this file. Read only the section you need, with its subsections.
+Read only needed sections and their subsections per [REFERENCE.md](REFERENCE.md).
 
 - **Drain**: [Cap](#cap-and-concurrency), [Reconcile](#reconcile) with [holds](#holds-in-a-queue), [Rolling admission](#rolling-admission), [Parallel-batch mutex](#parallel-batch-mutex), [Queue state](#queue-state), [Between issues](#between-issues), [the startup sweep](#sweeping-worktrees-at-startup), [the locks](#coordinating-the-locks).
 - **Delegate**: [Launching a worker](#launching-a-worker). A delegated worker checks its hand-off [here](#before-any-issue-is-claimed).
 - **Split one issue**: [Integrating contributions](#integrating-contributions).
+
+## Phase evidence
+
+Scope optional input to the next decision, even on first reads. At intake check eligibility, at dispatch check authority and capacity, at reconciliation verify effects, at reporting substantiate outcomes and all blockers. Keep required full reads, pagination, current revision checks and limits. Never delegate to shed input.
+
+Leave logs at authorized sources. Inspect structured status, coverage and failure locations first. Open relevant ranges there, expanding to full evidence if coverage is unclear.
+
+Keep in memory scope, endpoint, task and drain IDs, remaining limits and deadline. Per repo, issue, attempt and revision retain owner, verified outcomes with locators, unresolved effects and next check. After compaction rebuild from task, queue and live records. Revalidate before acting. Pointers and summaries grant nothing. Name stale or missing proof, pause dependent decisions and retain locks and charges until reconciled. Never replay possible writes.
 
 ## Cap and concurrency
 
@@ -84,7 +92,7 @@ A queue reports one state to its driver. Keep the task ID across drains.
 - `quiescent`: nothing eligible, and nothing anywhere can still become eligible. **Stop**.
 
 1. **Settle the cap first.** Cap reached is not queue empty.
-2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if it finds none to take now. That is never one withheld, held, deferred or skipped, nor one this run itself left in its input state, unless its head or brief changed since; and it is none at all once `gate unavailable` or a hard error stopped the drain.
+2. **Requery before waiting** after the last worker finishes. Wait only without eligible work. Exclude withheld, held, deferred, skipped and self-returned issues unless head or brief changed. Hard errors and `gate unavailable` stop the drain.
 3. **An empty query right after a finished issue is expected**, never evidence for `quiescent`. Only a check that follows a **wait** is.
 4. **Report the state after the lock is released.** Waits happen between drains and hold nothing.
 

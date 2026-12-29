@@ -124,11 +124,11 @@
     },
     "work/implement-issue": {
       "skillMd": 17889,
-      "markdown": 191044
+      "markdown": 191790
     },
     "work/implement-issue-queue": {
-      "skillMd": 15880,
-      "markdown": 16331
+      "skillMd": 15731,
+      "markdown": 16182
     },
     "work/issue": {
       "skillMd": 7857,
@@ -139,8 +139,8 @@
       "markdown": 100511
     },
     "work/refine-issue-queue": {
-      "skillMd": 18514,
-      "markdown": 18907
+      "skillMd": 18108,
+      "markdown": 18501
     },
     "work/report-loop": {
       "skillMd": 5422,
@@ -151,20 +151,20 @@
       "markdown": 107140
     },
     "work/review-issue-queue": {
-      "skillMd": 14632,
-      "markdown": 15037
+      "skillMd": 14061,
+      "markdown": 14466
     },
     "work/solve-problem": {
       "skillMd": 3408,
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 7772,
-      "markdown": 42460
+      "skillMd": 7900,
+      "markdown": 42588
     },
     "work/supervise-workspace": {
-      "skillMd": 1988,
-      "markdown": 14089
+      "skillMd": 2116,
+      "markdown": 14217
     },
     "work/tldr": {
       "skillMd": 6638,
