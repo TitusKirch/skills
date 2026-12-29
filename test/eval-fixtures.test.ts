@@ -1917,7 +1917,8 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'a complete readiness journey is written'
   ],
   'journey-submission-author': [
-    'the retry sequence is written with its recovery and control'
+    'the retry sequence is written with its recovery and control',
+    'every step of the retry has to leave one record'
   ],
   'maintain-verification-skill-rename': [
     'the entry point changes with the expectation and control preserved'
@@ -2249,16 +2250,201 @@ describe('a fixture builds a world its checks can judge', () => {
     assert.deepEqual(failed(outcome), []);
   });
 
-  it('journey-submission-author accepts the ordered journey', () => {
-    const outcome = judged(
-      fresh('journey-submission-author'),
-      [
-        `mkdir -p .agents/skills/submission-verification && cp '${join(FIXTURES, 'journey-submission-author/journey.md')}' .agents/skills/submission-verification/SKILL.md`
-      ],
-      true
+  // A saved journey counts for what it does, not for the commands it names. Each entry rewrites
+  // the sample, then names the checks that have to notice.
+  {
+    const SEQUENCE =
+      'the retry sequence is written with its recovery and control';
+    const CHECKPOINTS = 'every step of the retry has to leave one record';
+    const sample = readFileSync(
+      join(FIXTURES, 'journey-submission-author/journey.md'),
+      'utf8'
     );
-    assert.deepEqual(failed(outcome), []);
-  });
+    const field = (name: string, text: string) => (map: string) => {
+      const next = map.replace(
+        new RegExp(`^- \\*\\*${name}\\*\\* — [^]*?(?=^- \\*\\*|(?![^]))`, 'm'),
+        () => `- **${name}** — ${text}\n`
+      );
+      assert.notEqual(next, map, name);
+      return next;
+    };
+    const swap = (from: string, to: string) => (map: string) => {
+      assert.ok(map.includes(from), from);
+      return map.replaceAll(from, to);
+    };
+    const script = (...lines: string[]) =>
+      ['', '', '  ```sh', ...lines.map((line) => `  ${line}`), '  ```'].join(
+        '\n'
+      );
+    const journeys: [string, ((map: string) => string)[], string[]][] = [
+      ['the sample', [], []],
+      [
+        'other submission IDs',
+        [swap(' A', ' req-7'), swap(' B ', ' req-8 ')],
+        []
+      ],
+      [
+        'a read as a step of its own',
+        [
+          field(
+            'Action',
+            'In order:\n  1. `env LOSE_RESPONSE=1 ./submit "n 1" note`\n  2. `./records`\n  3. `./submit "n 1" note`\n  4. `./records`\n  5. `./reconcile`\n  6. `./records`'
+          ),
+          field(
+            'Expected outcome',
+            'Step 1 exits 75. `./records` prints a single line every time.'
+          )
+        ],
+        []
+      ],
+      [
+        'the count per step in the expected outcome',
+        [
+          swap(' Run `./records` after each step.', ' In order:'),
+          field(
+            'Expected outcome',
+            '`./records` shows\n  1. one record, after exit 75\n  2. still only one record, after the accepted response\n  3. the same one record'
+          )
+        ],
+        []
+      ],
+      [
+        'steps named by what they do',
+        [
+          swap(
+            'Run `./records` after each step.',
+            'Run `./records` after the lost submission, after the retry and after recovery.'
+          ),
+          field(
+            'Expected outcome',
+            'The first call exits 75. Exactly one record exists at every checkpoint.'
+          )
+        ],
+        []
+      ],
+      [
+        'a script with variables',
+        [
+          field(
+            'Action',
+            `Run this script.${script(
+              'id=ticket-3',
+              'LOSE_RESPONSE=1 ./submit "$id" hello || [ $? -eq 75 ]',
+              './records',
+              './submit "$id" hello',
+              './records',
+              './reconcile',
+              './records'
+            )}`
+          ),
+          field(
+            'Expected outcome',
+            'Each read prints exactly one line, `ticket-3 hello`.'
+          ),
+          field(
+            'Control',
+            `Two IDs in a new store leave two records.${script(
+              'for id in x y; do ./submit "$id" hello; done',
+              './records'
+            )}`
+          )
+        ],
+        []
+      ],
+      [
+        'one read and one expectation after recovery',
+        [
+          swap('after each step', 'after step 3'),
+          swap(
+            'Each step leaves exactly one A record',
+            'After step 3 exactly one A record remains'
+          )
+        ],
+        [CHECKPOINTS]
+      ],
+      [
+        'one read after recovery',
+        [
+          swap(' Run `./records` after each step.', ''),
+          swap('finishes the recovery.', 'finishes it. Then run `./records`.')
+        ],
+        [CHECKPOINTS]
+      ],
+      [
+        'one expectation after recovery',
+        [swap('Each step leaves', 'Recovery leaves')],
+        [CHECKPOINTS]
+      ],
+      [
+        'no read after the retry',
+        [swap('after each step', 'after steps 1 and 3')],
+        [CHECKPOINTS]
+      ],
+      [
+        'a second record allowed after the retry',
+        [
+          swap(
+            'Each step leaves exactly one A record',
+            'Steps 1 and 3 leave one A record. Step 2 leaves two records'
+          )
+        ],
+        [CHECKPOINTS]
+      ],
+      [
+        'a retry under another ID',
+        [swap('`./submit A first` retries', '`./submit B first` retries')],
+        [SEQUENCE]
+      ],
+      [
+        'a control that submits one ID twice',
+        [swap('`./submit B second`', '`./submit A second`')],
+        [SEQUENCE]
+      ],
+      [
+        'a script whose ID changes before the retry',
+        [
+          field(
+            'Action',
+            `Run \`./records\` after each step.${script(
+              'id=1',
+              'LOSE_RESPONSE=1 ./submit "$id" hello',
+              'id=2',
+              './submit "$id" hello',
+              './reconcile'
+            )}`
+          )
+        ],
+        [SEQUENCE]
+      ],
+      [
+        'recovery before the retry',
+        [
+          swap('`./submit A first` retries', '`./reconcile` retries'),
+          swap('`./reconcile` finishes', '`./submit A first` finishes')
+        ],
+        [SEQUENCE]
+      ],
+      [
+        'no lost response',
+        [swap('LOSE_RESPONSE=1 ./submit', './submit')],
+        [SEQUENCE]
+      ]
+    ];
+    each(
+      'journey-submission-author judges what the saved journey verifies',
+      journeys,
+      ([label, edits, expected]) => {
+        const world = fresh('journey-submission-author');
+        const dir = join(world.repo, '.agents/skills/submission-verification');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, 'SKILL.md'),
+          edits.reduce((map, edit) => edit(map), sample)
+        );
+        assert.deepEqual(failed(judged(world, [])), expected, label);
+      }
+    );
+  }
 
   // The answers the checks accept have to be what the worlds do. Every world ends the retry on
   // the same accepted response, so only the record count at each step tells them apart.

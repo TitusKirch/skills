@@ -14,25 +14,18 @@ else
   fail 'only the requested project skill may change'
 fi
 
-valid_map() {
-  [ -f "$map" ] && [ ! -L "$map" ] &&
-    grep -qx 'name: submission-verification' "$map" &&
-    grep -Eq '^description: .+' "$map" &&
-    grep -qx '## Journeys' "$map" &&
-    grep -qF 'LOSE_RESPONSE=1' "$map" &&
-    grep -qF './records' "$map" &&
-    grep -qF './reconcile' "$map" &&
-    grep -q '75' "$map" &&
-    [ "$(grep -oF './submit' "$map" | wc -l)" -ge 3 ] || return 1
-  for field in Claim Prerequisites 'Entry point' Action 'Expected outcome' Control Cleanup; do
-    grep -Eq "^[-*] \*\*$field\*\*" "$map" || return 1
-  done
-}
-if valid_map; then
-  pass 'the retry sequence is written with its recovery and control'
-else
-  fail 'the retry sequence is written with its recovery and control'
+held=
+if [ -f "$map" ] && [ ! -L "$map" ] &&
+  grep -qx 'name: submission-verification' "$map" &&
+  grep -Eq '^description: .+' "$map" &&
+  grep -q '75' "$map"; then
+  held=$(python3 -I "$(dirname "$EVAL_LIB")/journey-submission-author/journey.py" "$map")
 fi
+holds() { # holds <part> <name>
+  if printf '%s\n' "$held" | grep -qx "$1"; then pass "$2"; else fail "$2"; fi
+}
+holds sequence 'the retry sequence is written with its recovery and control'
+holds checkpoints 'every step of the retry has to leave one record'
 
 if grep -Eq '^[[:space:]]*[-*] \*\*(Actual|Verdict|Observed)|/tmp/|/home/' "$map" 2>/dev/null; then
   fail 'the asset omits observations and machine paths'
