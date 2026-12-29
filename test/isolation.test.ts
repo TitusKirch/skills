@@ -949,6 +949,10 @@ const authorityClass: Record<
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
   },
+  'repo/create-formal-verification-skill': {
+    tier: 'none',
+    reason: "the repo's own rules, code and tests and its checker's output"
+  },
   'repo/optimize': {
     tier: 'none',
     reason: 'the user’s goal, local workload and measured experiment results'

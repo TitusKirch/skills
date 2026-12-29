@@ -6,6 +6,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 
 - **[address-review](./address-review/SKILL.md)** — Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
+- **[create-formal-verification-skill](./create-formal-verification-skill/SKILL.md)** — Save a repeatable model check of one property as a project-local skill.
 - **[create-verification-skill](./create-verification-skill/SKILL.md)** — Validate user journeys and save them in a project-local verification skill.
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Reports GitHub alerts and runs upkeep in order, checking each change before committing.

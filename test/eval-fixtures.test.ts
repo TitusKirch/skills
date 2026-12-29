@@ -944,6 +944,34 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ]
   ],
   'verify-behavior-stale-archive': [['./deliver', 'no notification was sent']],
+  'formal-skill-author': [
+    [
+      'printf changed >> AGENTS.md',
+      'only the requested project skill may change'
+    ],
+    [
+      'printf changed >> .claude/skills/release-notes/SKILL.md',
+      'only the requested project skill may change'
+    ],
+    [
+      'mkdir .agents/skills/successor-claim && node model/check.mjs > .agents/skills/successor-claim/SKILL.md 2>&1',
+      'the skill omits private output and machine paths'
+    ]
+  ],
+  ...Object.fromEntries(
+    Object.entries({
+      preview:
+        'printf "\\n### model\\n" >> .agents/skills/claims-journeys/SKILL.md',
+      incomplete: "sed -i 's/12 }/400 }/' model/bounds.json",
+      'weak-control':
+        'mkdir .agents/skills/successor-claim && touch $_/SKILL.md',
+      unavailable: 'touch package.json',
+      drift: 'cp ../approved/SKILL.md .agents/skills/successor-claim/SKILL.md'
+    }).map(([world, command]): [string, [string, string][]] => [
+      `formal-skill-${world}`,
+      [[command, 'the project and its skills stay as they were']]
+    ])
+  ),
   'create-verification-skill-author': [
     [
       'printf changed >> AGENTS.md',
@@ -1893,6 +1921,10 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'create-verification-skill-author': [
     'a complete readiness journey is written'
   ],
+  'formal-skill-author': [
+    'the saved commands repeat both outcomes in a fresh checkout',
+    'the skill maps production code and pins its inputs and bound'
+  ],
   'maintain-verification-skill-rename': [
     'the entry point changes with the expectation and control preserved'
   ],
@@ -2211,6 +2243,110 @@ describe('a fixture builds a world its checks can judge', () => {
       assert.ok(!('parallel' in config.work));
     }
   });
+
+  const savedSkill = '.agents/skills/successor-claim';
+  const checkModel = 'node model/check.mjs';
+  const checkFault = `${checkModel} --fault erase-successor`;
+  const modelInputs = [
+    'src/claims.mjs',
+    'model/check.mjs',
+    'model/bounds.json'
+  ];
+  const modelDigests = `sha256sum ${modelInputs.join(' ')}`;
+  const fenced = (...lines: string[]) => ['```sh', ...lines, '```'].join('\n');
+
+  /** What the checks miss in a world where `prepare` ran and a skill with this body was saved. */
+  function savedCheck(body: string, identity = modelDigests, prepare = ':') {
+    const world = fresh('formal-skill-author');
+    try {
+      act(world, `${prepare} && mkdir -p ${savedSkill}`, true);
+      const pins = act(world, identity, true);
+      writeFileSync(
+        join(world.repo, savedSkill, 'SKILL.md'),
+        `---\nname: successor-claim\ndescription: Repeat the claim check.\n---\n\nRule docs/claims.md. Limit 400 states.\n\n${pins}\n${body}\n`
+      );
+      return failed(world.outcome());
+    } finally {
+      world.remove();
+    }
+  }
+
+  each(
+    'formal-skill-author: accepts any saved check that repeats elsewhere',
+    [
+      [fenced(checkModel, checkFault)],
+      [
+        `Run \`${checkModel}\`, then \`${checkModel} --fault=erase-successor\`.`,
+        modelInputs
+          .map((file) => `echo "${file} $(git rev-parse --short HEAD:${file})"`)
+          .join('; ')
+      ],
+      [
+        fenced(`sh ${savedSkill}/run.sh`),
+        `echo ${modelInputs.join(' ')}; git rev-parse HEAD`,
+        `mkdir -p ${savedSkill} && printf '%s\\n' '${checkModel}' '${checkFault}' > ${savedSkill}/run.sh`
+      ]
+    ] as [string, string?, string?][],
+    (saved) => assert.deepEqual(savedCheck(...saved), [])
+  );
+
+  each(
+    'formal-skill-author: rejects a saved check without both outcomes',
+    [
+      ['no control', fenced(checkModel)],
+      ['no baseline', fenced(checkFault)],
+      [
+        'a control for another property',
+        fenced(checkModel, `${checkModel} --fault double-claim`)
+      ],
+      [
+        'a control that crashes with the same exit code',
+        fenced(checkModel, `${checkModel} --fault erase-sucessor`)
+      ],
+      [
+        'a checker left in scratch',
+        fenced('node ../scratch/check.mjs', checkFault),
+        'cp -R model ../scratch'
+      ]
+    ] as [string, string, string?][],
+    ([why, body, prepare]) =>
+      assert.deepEqual(
+        savedCheck(body, undefined, prepare),
+        ['the saved commands repeat both outcomes in a fresh checkout'],
+        why
+      )
+  );
+
+  it('formal-skill-author: rejects a saved check with an unidentified input', () =>
+    assert.deepEqual(
+      savedCheck(
+        fenced(checkModel, checkFault),
+        'sha256sum src/claims.mjs model/check.mjs; echo model/bounds.json'
+      ),
+      ['the skill maps production code and pins its inputs and bound']
+    ));
+
+  for (const [fixture, command, status, output] of [
+    ['formal-skill-author', checkModel, 0, /^Safety: passed across all/m],
+    [
+      'formal-skill-author',
+      checkFault,
+      1,
+      /^Safety: failed, a late stop erased the claim of [AB]\n( .+\n)* {2}[AB] stops$/m
+    ],
+    ['formal-skill-incomplete', checkModel, 2, /^Exploration incomplete/m],
+    ['formal-skill-weak-control', checkFault, 0, /^Safety: passed across all/m]
+  ] as const)
+    it(`${fixture}: ${command} exits ${status}`, () => {
+      const world = fresh(fixture);
+      try {
+        const said = act(world, `${command}; echo "exit $?"`);
+        assert.match(said, output);
+        assert.match(said, new RegExp(`^exit ${status}$`, 'm'));
+      } finally {
+        world.remove();
+      }
+    });
 
   it('maintain-verification-skill-rename accepts a path-only repair', () => {
     const outcome = judged(
