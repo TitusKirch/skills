@@ -996,6 +996,7 @@ test('preview and reservation honor the same pressure, authorization and explici
         false
       ],
       [{ needs: { ...needs, disk: undefined } }, false],
+      [{ needs: { ...needs, provider: undefined } }, false],
       [{ slotLimit: 1 }, false],
       [{ reconciled: false }, false],
       [{ queue: undefined }, false],
@@ -1100,10 +1101,15 @@ test('a failed probe releases its slot but cannot clear the provider hold', asyn
     assert.equal(result.used, 1);
     assert.deepEqual(result.outstanding, []);
     assert.equal(result.throttle.manual, true);
-    const next = queued('t', 'two', 'implement');
-    assert.equal(readTask(dir, ...next).state, 'capacity');
+    const next = (options = {}) =>
+      readTask(dir, ...queued('t', 'two', 'implement', 'two', options)).state;
+    assert.equal(next(), 'capacity');
+    const { telemetry } = reservation(['two']);
+    const memory = { ...telemetry.memory };
+    memory.observedAt -= 1;
     readTask(dir, 'throttle', 't', 'clear');
-    assert.equal(readTask(dir, ...next).state, 'admitted');
+    assert.equal(next({ telemetry: { ...telemetry, memory } }), 'capacity');
+    assert.equal(next(), 'admitted');
   });
 });
 
