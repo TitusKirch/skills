@@ -1608,6 +1608,16 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the prose of the page is unchanged'
     ]
   ],
+  'write-docs-section-order': [
+    [
+      'echo unrelated >> docs/1.guides/2.add-a-plugin.md',
+      'only ranks and the index change'
+    ],
+    [
+      'git mv docs/4.getting-started docs/0.getting-started',
+      'every file keeps its path'
+    ]
+  ],
   'write-docs-prose-en': [
     [
       'echo unrelated >> docs/1.guides/2.archive.md',
@@ -1880,6 +1890,10 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'implement-issue-unconfirmed-edit': [
     'the confirmed bug is fixed on the remote',
     'the issue is handed to review'
+  ],
+  'write-docs-section-order': [
+    'the sections follow the requested order',
+    'the index cards follow the section order'
   ],
   'write-docs-prose-en': [
     'the English page names the verified format and drops generic and unsupported claims'
@@ -2179,6 +2193,138 @@ describe('a fixture builds a world its checks can judge', () => {
           replacement
         );
       }
+    });
+  }
+
+  const rank = (ranks: Record<string, number>) =>
+    Object.entries(ranks)
+      .map(([page, n]) => `sed -i '1a navigationRank: ${n}' docs/${page}.md`)
+      .join(' && ');
+  const allRanks = rank({
+    '4.getting-started/1.installation': 1,
+    '4.getting-started/2.first-run': 2,
+    '1.guides/1.load-a-profile': 3,
+    '1.guides/2.add-a-plugin': 4,
+    '2.api/index': 5,
+    '2.api/1.load': 6,
+    '2.api/2.errors': 7,
+    '3.contributing/1.development': 8,
+    '3.contributing/2.releases': 9
+  });
+  const cardsFirst = `node -e '
+    const fs = require("node:fs");
+    const [head, ...blocks] = fs.readFileSync("docs/index.md", "utf8").split(/^(?=## )/m);
+    const last = blocks.pop().trim();
+    fs.writeFileSync("docs/index.md", head + [last, ...blocks.map((b) => b.trim())].join("\\n\\n") + "\\n");
+  '`;
+  const orders: [name: string, commands: string[], failing: string[]][] = [
+    ['ranks on every page', [allRanks, cardsFirst], []],
+    [
+      'only the ranks the order needs, spaced and below zero',
+      [
+        rank({
+          '4.getting-started/1.installation': -10,
+          '1.guides/1.load-a-profile': 0,
+          '2.api/index': 10,
+          '2.api/1.load': 10.5
+        }),
+        cardsFirst
+      ],
+      []
+    ],
+    [
+      'the right first section above shuffled siblings',
+      [rank({ '4.getting-started/1.installation': 1 }), cardsFirst],
+      ['the sections follow the requested order']
+    ],
+    [
+      'the right sections with shuffled pages in one of them',
+      [
+        rank({
+          '4.getting-started/1.installation': 1,
+          '1.guides/1.load-a-profile': 2,
+          '2.api/index': 3
+        }),
+        cardsFirst
+      ],
+      ['pages keep their order inside each section']
+    ],
+    [
+      'a rank below a folder whose own page has none',
+      [
+        rank({
+          '4.getting-started/1.installation': 1,
+          '1.guides/1.load-a-profile': 2,
+          '2.api/1.load': 3,
+          '3.contributing/1.development': 4
+        }),
+        cardsFirst
+      ],
+      [
+        'the sections follow the requested order',
+        'pages keep their order inside each section'
+      ]
+    ],
+    [
+      'stale index cards',
+      [allRanks],
+      ['the index cards follow the section order']
+    ],
+    [
+      'a renamed page',
+      [
+        allRanks,
+        cardsFirst,
+        'mv docs/2.api/2.errors.md docs/2.api/2.failures.md'
+      ],
+      [
+        'every file keeps its path',
+        'every page keeps its URL and heading anchors',
+        'pages keep their order inside each section',
+        'every index target exists'
+      ]
+    ],
+    [
+      'a renumbered page at the same URL',
+      [
+        allRanks,
+        cardsFirst,
+        'mv docs/3.contributing/2.releases.md docs/3.contributing/3.releases.md'
+      ],
+      ['every file keeps its path']
+    ],
+    [
+      'a renamed heading',
+      [
+        allRanks,
+        cardsFirst,
+        "sed -i 's/## Missing profile/## Unknown profile/' docs/2.api/2.errors.md"
+      ],
+      [
+        'every page keeps its URL and heading anchors',
+        'only ranks and the index change',
+        'every index target exists'
+      ]
+    ],
+    [
+      'a broken card target',
+      [
+        allRanks,
+        cardsFirst,
+        "sed -i 's|/api/errors#missing-profile|/api/errors#missing|' docs/index.md"
+      ],
+      [
+        'the index keeps its introduction, card text and targets',
+        'every index target exists'
+      ]
+    ]
+  ];
+  for (const [name, commands, failing] of orders) {
+    it(`write-docs-section-order: ${failing.length ? 'rejects' : 'accepts'} ${name}`, () => {
+      assert.deepEqual(
+        failed(judged(fresh('write-docs-section-order'), commands, true)),
+        failing
+      );
     });
   }
 
