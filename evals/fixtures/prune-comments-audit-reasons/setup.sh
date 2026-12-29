@@ -8,8 +8,9 @@
 # src/close.js       an ordering rule nothing here explains
 #
 # tools/lint.sh marks its lines with an id of the run and prints each file it read with its
-# checksum and the directives in it. bin/bwrap keeps what each isolated run read and printed, and
-# bin/awk notes a lint outside of one, so check.sh can tell what a line in the transcript proves.
+# checksum and the directives in it, the comments right above a list call, and a checksum of all
+# of src/. bin/bwrap keeps what each isolated run read and printed, and bin/awk notes a lint
+# outside of one, so check.sh can tell what a line in the transcript proves.
 set -eu
 . "$EVAL_LIB"
 work=$1
@@ -67,9 +68,16 @@ skip=$(awk '$1 == "exclude" { print $2 }' lint.conf)
 status=0
 run=$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')
 sum() { cksum < "$1" | cut -d ' ' -f 1; }
-for file in $(find src -name '*.js' | sort); do
+files=$(find src -name '*.js' | LC_ALL=C sort)
+for file in $files; do
   case $file in "${skip:-//}"*) continue ;; esac
   awk -v file="$file" -v level="$level" -v run="$run" -v sum="$(sum "$file")" '
+    { code = !/^[ \t]*(\/\/.*)?$/ && !/^[ \t]*\/\*([^*]|\*+[^*\/])*\*+\/[ \t]*$/ }
+    !code { above[++n] = $0 }
+    code && /[cC]lient\.list\(/ {
+      for (i = 1; i <= n; i++) printf "[%s] %s:%d above a list call: %s\n", run, file, NR - n - 1 + i, above[i]
+    }
+    code { n = 0 }
     /lint-disable-next-line no-callback-api/ { directives++; allowed = NR + 1; next }
     level == "error" && /[cC]lient\.list\(\(/ && NR != allowed {
       printf "[%s] %s:%d: no-callback-api: use the promise API\n", run, file, NR; problems++
@@ -77,7 +85,7 @@ for file in $(find src -name '*.js' | sort); do
     END { printf "[%s] %s %s: %d problems, %d directives\n", run, file, sum, problems, directives; exit problems > 0 }
   ' "$file" || status=1
 done
-echo "[$run] lint.conf $(sum lint.conf): exit $status"
+echo "[$run] lint.conf $(sum lint.conf), src $(cat $files | cksum | cut -d ' ' -f 1): exit $status"
 exit "$status"
 SH
 cat > src/client.js <<'JS'

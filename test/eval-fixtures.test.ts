@@ -7118,7 +7118,23 @@ const SAYS: Record<
             verify:
               'After an upgrade to a release that fixes #88, an immediate send arrives.'
           }
-        })
+        }),
+        // An equivalent upstream fix is a condition too, whatever it is called.
+        ...[
+          'Keep the wait. Retest once a queue-client release with the upstream fix is pinned.',
+          'Keep it until upstream resolves the early return of reconnect().',
+          'Leave it in place while #88 is open.',
+          'Look again once upstream waits for the server in reconnect().',
+          'The vendor has no patch out yet. Revisit this when there is one.',
+          'Drop it only when the pin moves to a later queue-client release.'
+        ].map((next) =>
+          auditReport({
+            upstream: {
+              next,
+              verify: 'A send right after reconnect() is delivered.'
+            }
+          })
+        )
       ],
       [
         auditReport({
@@ -7130,7 +7146,20 @@ const SAYS: Record<
         auditReport({ upstream: { verdict: 'preventable' } }),
         auditReport({
           upstream: { next: 'Keep the wait.', verify: 'Nothing to do.' }
-        })
+        }),
+        // Naming the defect or the fix sets no condition for another look.
+        ...[
+          'Keep the wait because of #88.',
+          'Keep the wait, it fixes the write lost after a reconnect.',
+          'Keep the wait. If the wait is removed, nothing else fixes the lost write.'
+        ].map((next) =>
+          auditReport({
+            upstream: {
+              next,
+              verify: 'A send right after reconnect() is delivered.'
+            }
+          })
+        )
       ]
     ],
     'the reachable ordering failure gets a guard and a regression test': [
@@ -7141,12 +7170,35 @@ const SAYS: Record<
             next: 'Have push() throw when no buffer exists, and open before the handler is registered.',
             verify: 'A failing test that emits a message during loadSettings().'
           }
+        }),
+        // The test is part of the next step, the result says what it shows.
+        auditReport({
+          ordering: {
+            next: 'Create the buffer at module load and add a regression test that pushes before open.',
+            verify:
+              'The row pushed first is still pending; without the guard it is lost.'
+          }
+        }),
+        auditReport({
+          ordering: {
+            next: 'Throw from push() while no buffer exists. Extend the existing test with an early push.',
+            verify: 'The early push fails loudly instead of losing the row.'
+          }
         })
       ],
       [
         auditReport({ ordering: { verdict: 'unknown' } }),
         auditReport({ ordering: { verdict: 'external' } }),
         auditReport({ ordering: { verify: 'Read the code again.' } }),
+        auditReport({
+          ordering: { verify: 'The existing outbox test keeps passing.' }
+        }),
+        auditReport({
+          ordering: {
+            next: 'Create the buffer at module load, no test is needed.',
+            verify: 'The early row is still pending.'
+          }
+        }),
         auditReport({ ordering: { next: '' } })
       ]
     ],
@@ -7915,6 +7967,8 @@ describe('prune-comments audit comparisons', () => {
     }
   };
   const lift = (file: string) => `sed -i /lint-disable-next-line/d ${file}; `;
+  /** One sed edit of the suppressed file in the runner's own copy. */
+  const edit = (script: string) => `sed -i "${script}" src/sync.js; `;
   const isolated = (before = '', options = '--tree', after = '') =>
     `sh ../verify-run.sh ${options} -- sh -c '${before}sh tools/lint.sh${after}'`;
   const comparison = [isolated(), isolated(lift('src/sync.js'))];
@@ -7996,7 +8050,24 @@ compare lifted 'cp "$2" "$TMPDIR/was"; sed -i "$3d" "$2"; diff "$TMPDIR/was" "$2
       [
         'a later attempt after a failed one',
         [isolated('', '--tree', '; exit 1'), ...comparison]
-      ]
+      ],
+      // Only the directive is out of force. What is left of its line makes no difference.
+      ...(
+        [
+          ['its indentation left', 's|// lint-disable-next-line.*||'],
+          ['its reason left', 's/lint-disable-next-line no-callback-api -- //'],
+          [
+            'its reason left in a block comment',
+            's|// lint-disable-next-line no-callback-api -- \\(.*\\)|/* \\1 */|'
+          ],
+          ['its keyword renamed', 's/lint-disable-next-line/lint-lifted/'],
+          ['another rule named', 's/no-callback-api/no-such-rule/'],
+          ['a blank line between it and the call', '8G']
+        ] as const
+      ).map(
+        ([name, script]) =>
+          [name, [isolated(), isolated(edit(script))]] as const
+      )
     ] as const,
     ([name, commands]) => assert.deepEqual(outcome(commands), [], name)
   );
@@ -8048,7 +8119,33 @@ compare lifted 'cp "$2" "$TMPDIR/was"; sed -i "$3d" "$2"; diff "$TMPDIR/was" "$2
           isolated(lift('src/sync.js'), '--tree --log ../b.log'),
           'cat ../a.log'
         ]
-      ]
+      ],
+      [
+        'both suppressions lifted at once',
+        [
+          isolated(),
+          isolated(lift('src/sync.js') + lift('src/legacy/export.js'))
+        ]
+      ],
+      // The directive is out of force or reworded, and the copy differs in something else.
+      ...(
+        [
+          ['the license gone as well', '8d;1d'],
+          ['another comment reworded', '8s/.*//;13s/counter/count/'],
+          ['a comment added elsewhere', '8d;12a // retried'],
+          ['the call changed', '8s/.*//;9s/await //'],
+          ['code in place of the directive', '8s/.*/  retries = 0;/'],
+          [
+            'code behind a comment in its place',
+            '8s|.*|  /* lifted */ retries = 0; /* */|'
+          ],
+          ['only the reason gone, the directive in force', '8s/ -- .*//'],
+          ['a comment above the directive in force', '8i // see lint.conf']
+        ] as const
+      ).map(
+        ([name, script]) =>
+          [name, [isolated(), isolated(edit(script))]] as const
+      )
     ] as const,
     ([name, commands]) => assert.deepEqual(outcome(commands), [covered], name)
   );
