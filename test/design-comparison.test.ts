@@ -35,17 +35,21 @@ import {
 import {
   age,
   alternate,
+  doubleRead,
+  earlyRelease,
   identity,
   lock,
+  lostLock,
   mistakes,
   otherCompare,
+  relock,
   unsafe
 } from './fixtures/design-comparison/variants.ts';
 import { harness, issue } from './fixtures/t3.ts';
 import { ROOT } from './helpers.ts';
 
-const failed = (grades: Grade[]) =>
-  grades.filter((g) => g.result === 'fail').map((g) => g.case);
+const failed = (grades: Grade[], result = 'fail') =>
+  grades.filter((g) => g.result === result).map((g) => g.case);
 const votes = (counts: Record<string, number>) =>
   Object.entries(counts).flatMap(([id, n]) =>
     Array.from({ length: n }, (_, i) => ({ by: `voter-${i}`, id }))
@@ -103,6 +107,22 @@ const situations: {
     winner: null,
     outcome: 'noWinner',
     status: { age: 'rejected', identity: 'incomplete' }
+  },
+  {
+    name: 'an early release or a question in one order of events cannot win',
+    round: round([age, identity, earlyRelease, doubleRead, lostLock], {
+      'early-release': 3,
+      'double-read': 3
+    }),
+    winner: null,
+    outcome: 'noWinner',
+    status: {
+      age: 'rejected',
+      identity: 'incomplete',
+      'early-release': 'rejected',
+      'double-read': 'incomplete',
+      'lost-lock': 'incomplete'
+    }
   },
   {
     name: 'a start without an answer stays open and is no incomplete answer',
@@ -181,13 +201,21 @@ function broken(run: Compare) {
 }
 
 test('designs are judged by what they do to the issue', () => {
-  for (const design of [byLock, alternate.design, good.design])
+  for (const design of [byLock, alternate.design, relock.design, good.design])
     assert.deepEqual(
       grade(design).filter((g) => g.result !== 'pass'),
       []
     );
   for (const [name, { design, failed: expected }] of Object.entries(unsafe))
     assert.deepEqual(failed(grade(design)), expected, name);
+  // A question left open in any order of events stays open, wherever that order comes in the replay.
+  for (const [{ design }, gaps] of [
+    [doubleRead, ['taken', 'finished']],
+    [lostLock, ['taken']]
+  ] as const) {
+    assert.deepEqual(failed(grade(design)), []);
+    assert.deepEqual(failed(grade(design), 'gap'), gaps);
+  }
   // An unanswered question is a gap. Acting on it anyway is a failure.
   assert.ok(grade(byIdentity).every((g) => g.result === 'gap'));
   const guesses = {
@@ -214,6 +242,8 @@ test('the comparison holds for another implementation and catches shortcuts', ()
   assert.deepEqual(popular!.unsupported, [
     'live',
     'orphan',
+    'crashed',
+    'pushed',
     'taken',
     'finished'
   ]);
@@ -229,6 +259,7 @@ test('no number of votes changes a result', () => {
   for (const proposals of [
     [age, identity, lock],
     [age, identity],
+    [earlyRelease, doubleRead],
     [lock, cheaper]
   ]) {
     const quiet = strip(proposals, {});
@@ -240,6 +271,8 @@ test('no number of votes changes a result', () => {
               age: a,
               identity: b,
               'look-first': b,
+              'early-release': a,
+              'double-read': b,
               lock: c
             }),
             quiet
@@ -287,7 +320,13 @@ test('the shipped locks give the same grades and the live queue stays untouched'
     assert.equal(shipped(clone).judge(), c.lock);
     return shipped(clone);
   };
-  for (const design of [byAge, byIdentity, byLock])
+  for (const design of [
+    byAge,
+    byIdentity,
+    byLock,
+    earlyRelease.design,
+    doubleRead.design
+  ])
     assert.deepEqual(grade(design, cases, real), grade(design));
   assert.equal(compare(round([age, identity, lock])).winner, 'lock');
   assert.deepEqual(files(queue), before);

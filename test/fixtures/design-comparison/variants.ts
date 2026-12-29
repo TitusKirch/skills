@@ -52,11 +52,66 @@ const lookFirst: Design = {
 export const alternate = propose('look-first', lookFirst);
 
 const change = (part: Partial<Design>): Design => ({ ...byLock, ...part });
+/** Lets go of the lock and takes it again. Sound only if it then reads again. */
+const again = (fresh: boolean) =>
+  change({
+    act(desk) {
+      const old = { ...desk.lease(), pushed: desk.artifact() };
+      desk.release();
+      if (!desk.acquire()) return;
+      const seen = fresh ? { ...desk.lease(), pushed: desk.artifact() } : old;
+      if (seen.state === 'implementing' && seen.hours > window)
+        desk.move(seen.pushed ? 'awaitingReview' : 'approved');
+      desk.release();
+    }
+  });
+export const relock = propose('relock', again(true));
+
+/** Asks when the lease changes between two reads. Sound in every other order of events. */
+const asks = (then: Design): Design => ({
+  ...then,
+  enter(desk) {
+    const [a, b] = [desk.lease(), desk.lease()];
+    if (a.state === b.state && a.hours === b.hours) return then.enter(desk);
+    desk.open('Who changed the lease?');
+    return false;
+  }
+});
+export const doubleRead = propose('double-read', asks(byLock));
+/** Asks only if the lock goes away after it looked free. An earlier interruption is harmless. */
+export const lostLock = propose(
+  'lost-lock',
+  change({
+    enter(desk) {
+      const { hours } = desk.lease();
+      const seen = desk.judge();
+      if (seen !== 'free') desk.report(seen);
+      if (seen !== 'free' || hours <= window) return false;
+      if (desk.acquire()) return true;
+      desk.open('Who took the lock?');
+      return false;
+    }
+  })
+);
+/** Writes after letting go of the lock it read under. */
+export const earlyRelease = propose(
+  'early-release',
+  change({
+    act(desk) {
+      const pushed = desk.artifact();
+      const { state, hours } = desk.lease();
+      desk.release();
+      if (state === 'implementing' && hours > window)
+        desk.move(pushed ? 'awaitingReview' : 'approved');
+    }
+  })
+);
+
 /** Each names the cases that have to catch it. */
 export const unsafe: Record<string, { design: Design; failed: string[] }> = {
   'reclaims by age': {
     design: byAge,
-    failed: ['live', 'orphan', 'taken', 'finished']
+    failed: ['live', 'orphan', 'crashed', 'pushed', 'taken', 'finished']
   },
   'never recovers anything': {
     design: {
@@ -73,7 +128,19 @@ export const unsafe: Record<string, { design: Design; failed: string[] }> = {
         return seen === 'free';
       }
     }),
-    failed: ['taken', 'finished']
+    failed: ['crashed', 'pushed', 'taken', 'finished']
+  },
+  'lets go of the lock before it writes': {
+    design: earlyRelease.design,
+    failed: ['crashed', 'pushed', 'taken', 'finished']
+  },
+  'takes the lock again but writes what it read before': {
+    design: again(false),
+    failed: ['finished']
+  },
+  'asks in one order of events and overwrites in another': {
+    design: asks(again(false)),
+    failed: ['finished']
   },
   'decides on what it read before locking': {
     design: {

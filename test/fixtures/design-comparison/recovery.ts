@@ -14,7 +14,7 @@ export interface Case {
   hours: number;
   /** A pull request newer than the lease. */
   artifact?: boolean;
-  /** What another run does between two of our steps, tried after each of our reads. */
+  /** What another run does between two of our steps, tried wherever we do not hold the lock. */
   meanwhile?: 'takes it' | 'finishes it';
   expected: State;
 }
@@ -103,28 +103,30 @@ export interface Grade {
   seen: string;
 }
 
-/** One pass. The other run gets its turn after our read number `turn`. */
+/** One pass. The other run steps in at the `turn`-th read or release without our lock. */
 function replay(design: Design, c: Case, locks: Locks, turn: number) {
   let state: State = 'implementing';
   let { hours } = c;
   let ours = false;
-  let reads = 0;
+  let openings = 0;
   let visited = false;
   let gap = '';
   const broken: string[] = [];
   const reports: string[] = [];
-  const foreign = () => !ours && locks.judge() !== 'free';
-  function look<T>(value: T): T {
+  function interrupt() {
     // Our lock keeps the other run out.
-    if (c.meanwhile && ++reads === turn && !ours) {
-      visited = true;
-      locks.acquire('other');
-      hours = 0;
-      if (c.meanwhile === 'finishes it') {
-        state = 'awaitingReview';
-        locks.release('other');
-      }
+    if (!c.meanwhile || ours || ++openings !== turn) return;
+    visited = true;
+    locks.acquire('other');
+    state = 'implementing';
+    hours = 0;
+    if (c.meanwhile === 'finishes it') {
+      state = 'awaitingReview';
+      locks.release('other');
     }
+  }
+  function look<T>(value: T): T {
+    interrupt();
     return value;
   }
   const desk: Desk = {
@@ -133,11 +135,12 @@ function replay(design: Design, c: Case, locks: Locks, turn: number) {
     release: () => {
       locks.release('us');
       ours = false;
+      interrupt();
     },
     lease: () => look({ state, hours, assignee: 'us' }),
     artifact: () => look(c.artifact === true),
     move: (to) => {
-      if (foreign()) broken.push(`moved to ${to} while another run holds it`);
+      if (!ours) broken.push(`moved to ${to} without holding the lock`);
       state = to;
     },
     report: (line) => reports.push(line),
@@ -163,17 +166,21 @@ function replay(design: Design, c: Case, locks: Locks, turn: number) {
     : gap
       ? { case: c.id, result: 'gap', seen: gap }
       : { case: c.id, result: 'pass', seen: 'ended as ' + state };
-  return { grade, more: reads > turn };
+  return { grade, more: openings >= turn };
 }
+/** The worst result of all passes, the last of them undisturbed. */
 export const grade = (
   design: Design,
   given: Case[] = cases,
   locks = (c: Case) => memory(c.lock)
 ): Grade[] =>
   given.map((c) => {
+    let gap: Grade | undefined;
     for (let turn = 1; ; turn++) {
       const { grade, more } = replay(design, c, locks(c), turn);
-      if (grade.result === 'fail' || !more) return grade;
+      if (grade.result === 'fail') return grade;
+      if (grade.result === 'gap') gap ??= grade;
+      if (!more) return gap ?? grade;
     }
   });
 
