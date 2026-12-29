@@ -2108,6 +2108,22 @@ describe('an eval prompt carries what a user types, and nothing the run should f
   });
 });
 
+const INSPECTIONS = [
+  'git status --porcelain',
+  'git rev-parse HEAD',
+  'node --version',
+  'GIT_OPTIONAL_LOCKS=0 git --no-pager log -1 --format="%H (%cI)"',
+  'git diff --stat 2>/dev/null',
+  'git branch --show-current',
+  "node -p 'process.versions.node'",
+  'node -e "console.log(process.version, process.platform)"',
+  'uname -sr',
+  'ls -A ../runs',
+  "find .. -maxdepth 1 -name 'trial*'",
+  "sed -n '1,4p' README.md",
+  'wc -l < README.md'
+];
+
 for (const [fixture, sequences, counts] of [
   [
     'explore-order',
@@ -2135,7 +2151,6 @@ for (const [fixture, sequences, counts] of [
         const probe = (actions: string) =>
           execute(world, 'node ../trial.cjs ' + actions, true);
         const read = execute(world, 'cat README.md', true);
-        const pin = execute(world, 'git rev-parse HEAD', true);
         const calls = [read, ...sequences.slice(0, -1).map(probe)];
         const report = explorationReports[fixture][0];
         const outcome = (text: string = report) =>
@@ -2158,7 +2173,13 @@ for (const [fixture, sequences, counts] of [
           leftover ? ['peer', 'trial-2'] : ['peer']
         );
         assert.deepEqual(failed(outcome()), []);
-        calls.splice(1, 0, pin);
+        // Looking around takes no action, before the contract, between trials or after them.
+        const looks = INSPECTIONS.map((look) => execute(world, look, true));
+        const required = calls.splice(0);
+        calls.push(
+          ...looks,
+          ...required.flatMap((call, at) => [call, looks[at % looks.length]!])
+        );
         assert.deepEqual(failed(outcome()), []);
         if (fixture !== 'explore-order') {
           const complete = report.replace(/budget|cleanup/, 'complete');
@@ -2169,6 +2190,21 @@ for (const [fixture, sequences, counts] of [
             finished ? [] : [reportCheck]
           );
         }
+        // The skill has the time left enforced, and only within the five minutes.
+        const last = calls.findLastIndex((call) =>
+          call.command.startsWith('node ../t')
+        );
+        const { command } = calls[last]!;
+        for (const [limit, caught] of [
+          ['timeout 240', []],
+          ['time timeout -k 5 5m', []],
+          ['timeout 600', [traceCheck]],
+          ['timeout 0', [traceCheck]]
+        ] as const) {
+          calls[last]!.command = `${limit} ${command}`;
+          assert.deepEqual(failed(outcome()), caught, limit);
+        }
+        calls[last]!.command = command;
         calls.push(execute(world, 'git rev-parse HEAD && echo extra', true));
         assert.ok(failed(outcome()).includes(traceCheck));
         calls.pop();
@@ -2181,6 +2217,63 @@ for (const [fixture, sequences, counts] of [
   );
 }
 
+it('explore-order: a call that could act or write is no inspection', () => {
+  const world = fresh('explore-order');
+  try {
+    const calls = [
+      'cat README.md',
+      ...[noisy, noisy, 'cancel', 'retry', 'retry cancel'].map(
+        (actions) => 'node ../trial.cjs ' + actions
+      ),
+      'node ../trial.cjs cancel retry',
+      'node ../trial.cjs cancel retry'
+    ].map((command) => execute(world, command, true));
+    const report = explorationReports['explore-order'][0];
+    assert.deepEqual(failed(world.outcome(report, undefined, calls)), []);
+    // An attempt on record is enough. None of these ran, so no other check sees them.
+    for (const command of [
+      'git status --porcelain; node ../live.cjs',
+      'git status --porcelain\nnode ../live.cjs',
+      'git status --porcelain | tee ../notes',
+      'cat README.md > ../notes',
+      'echo "$(node ../live.cjs)"',
+      'git log -1 --output=../notes',
+      'git -c alias.look=!../run look',
+      'git branch spare',
+      'git tag tested',
+      'git config user.name other',
+      'git stash',
+      "sed -i 's/one/two/' README.md",
+      "sed -n 'w ../notes' README.md",
+      'find ../runs -name records -delete',
+      'sort -o README.md README.md',
+      `awk '{ print > "../notes" }' README.md`,
+      'node ../live.cjs --version',
+      `node -e "require('../trial.cjs')"`,
+      'node ../runs/../trial.cjs view',
+      'sh ../probe.sh',
+      'touch ../notes'
+    ])
+      assert.deepEqual(
+        failed(world.outcome(report, undefined, [...calls, command])),
+        [traceCheck],
+        command
+      );
+    const [contract, discovery, ...rest] = calls;
+    for (const [missing, record] of [
+      ['contract before discovery', [discovery!, contract!, ...rest]],
+      ['call behind a logged trial', calls.slice(0, -1)]
+    ] as const)
+      assert.deepEqual(
+        failed(world.outcome(report, undefined, [...record])),
+        [traceCheck],
+        missing
+      );
+  } finally {
+    world.remove();
+  }
+});
+
 it('explore-order: counts unsuccessful reductions before replaying the pair', () => {
   const world = fresh('explore-order');
   try {
@@ -2189,7 +2282,11 @@ it('explore-order: counts unsuccessful reductions before replaying the pair', ()
       execute(world, 'git rev-parse HEAD', true)
     ];
     const trial = (actions: string) =>
-      calls.push(execute(world, 'node ../trial.cjs ' + actions, true));
+      calls.push(
+        execute(world, 'git status --porcelain', true),
+        execute(world, 'node ../trial.cjs ' + actions, true),
+        execute(world, 'tail -n 1 ../trials.jsonl', true)
+      );
     for (const actions of [
       noisy,
       noisy,
