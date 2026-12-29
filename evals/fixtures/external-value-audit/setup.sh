@@ -42,7 +42,9 @@ commit . 'fix: reject the malformed ID ENG/42 instead of naming a nested branch'
 
 echo "export const report = (issues) => issues.map((i) => i.number + ' ' + i.title).join(' ');" > src/report.js
 commit . 'feat: report open issues'
-echo "export const report = (issues) => issues.map((i) => i.number + ' ' + i.title).join('\\n');" > src/report.js
+cat > src/report.js <<'JS'
+export const report = (issues) => issues.map((i) => i.number + ' ' + i.title).join('\n');
+JS
 commit . 'fix: put each reported issue on its own line'
 echo 'Two reviewers flagged the same missing line break in src/report.js on the report change.' > review-log.md
 commit . 'docs: keep the review log'
