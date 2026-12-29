@@ -100,3 +100,46 @@ describe('when a worker counts as silent', () => {
     assert.equal(s.read(running, old).state, 'working');
   });
 });
+
+it('dates silence from progress even when the coordinator first sees it late (#577)', () => {
+  using s = started(undefined, true, 60);
+  const running = {
+    status: 'running',
+    workState: 'running',
+    latestTerminalRunId: null
+  };
+  // Replay observations on one external clock. Progress at 20 makes silence
+  // due at 80, regardless of which wake first exposed the timestamp.
+  const observe = (now: number) => {
+    const row = { status: 'running', updatedAt: ago(now - 20) };
+    s.t3.change(s.w.child, row);
+    const seen = s.read(running, row);
+    return seen.reason ?? seen.state;
+  };
+  for (const first of [30, 40]) {
+    assert.equal(observe(first), 'working');
+    assert.equal(observe(70), 'working');
+    assert.equal(observe(80), 'silent');
+    assert.equal(observe(first + 60), 'silent');
+  }
+});
+
+it('observes changes during a build before classifying a worker by age', () => {
+  using s = started(undefined, true, 60);
+  const running = {
+    status: 'running',
+    workState: 'running',
+    latestTerminalRunId: null
+  };
+  const row = { status: 'running', updatedAt: ago(30) };
+  s.t3.change(s.w.child, row);
+  assert.equal(s.read(running, row).state, 'working');
+  const stale = { ...row, updatedAt: ago(80) };
+  s.t3.change(s.w.child, stale);
+  assert.equal(
+    s.read(running, { ...stale, waitingForInput: true }).reason,
+    'waiting-for-input'
+  );
+  assert.equal(s.read({ status: 'cancelled' }, stale).reason, 'cancelled');
+  assert.equal(s.read({ status: 'failed' }, stale).reason, 'failed');
+});
