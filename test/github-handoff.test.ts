@@ -2,18 +2,75 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, test, type TestContext } from 'node:test';
+import { after, before, describe, test, type TestContext } from 'node:test';
 import { finish } from './fixtures/finish.ts';
 import { ROOT, sandbox } from './helpers.ts';
 
-function handoff(t: TestContext, serial = false) {
+interface State {
+  issue: any;
+  comments: any[];
+  events: any[];
+  calls?: string[][];
+  actor?: number;
+  partial?: boolean;
+}
+
+const lock = join(ROOT, 'scripts/worklock.sh');
+const inside = (cwd: string, command: string, ...args: string[]) =>
+  execFileSync(command, args, { cwd, encoding: 'utf8' }).trim();
+
+// GitHub as files in the repository, one JSON line per resource. Reads use only the shell
+// itself, because a recovery makes dozens of them.
+const GH = String.raw`#!/bin/sh
+set -eu
+[ "$1 $2 $3" = 'api --hostname github.com' ]
+shift 3
+url=$1
+shift
+op=GET
+if [ "$#" -ge 2 ] && [ "$1" = -X ]; then op=$2; shift 2; fi
+printf '%s %s\n' "$op" "$url" >> calls
+show() { IFS= read -r row < "$1"; printf '%s\n' "$row"; }
+issue=repos/o/r/issues/42
+[ "$fault" != "before$op" ] || exit 1
+case "$op $url" in
+  'GET user') show user ;;
+  'GET repos/o/r') echo '{"id":9,"full_name":"o/r","html_url":"https://github.com/o/r"}' ;;
+  "GET $issue") show issue ;;
+  "GET $issue/events") [ "$1" = --paginate ]; show events ;;
+  'GET repos/o/r/issues/comments/'*)
+    jq -e --arg url "$url" '.[] | select("repos/o/r/issues/comments/\(.id)"==$url)' comments ;;
+  "GET $issue/comments")
+    [ "$1" = --paginate ]
+    echo '[{"id":11,"user":{"id":4},"issue_url":"https://api.github.com/repos/o/r/issues/42","body":"other"}]'
+    [ "$(show partial)" = false ]
+    show comments ;;
+  "POST $issue/comments")
+    [ "$1" = -f ]
+    jq -c --arg field "$2" --slurpfile issue issue '. += [{id:(12+length),user:{id:5},issue_url:$issue[0].url,
+      created_at:"2026-01-03T11:02:00Z",body:($field|ltrimstr("body="))}]' comments > next
+    mv next comments
+    [ "$fault" != afterPOST ]
+    jq '.[-1]' comments ;;
+  "PATCH $issue")
+    [ "$1 $2" = '--input -' ]
+    jq -c --slurpfile patch /dev/stdin '. += ($patch[0]
+      | .labels |= map({name:.}) | .assignees |= map({login:.}))' issue > next
+    mv next issue
+    [ "$fault" != afterPATCH ]
+    show issue ;;
+  *) exit 2 ;;
+esac
+`;
+
+/** The pushed branch, both locks and the shipped recipe. Every case works on its own copy. */
+function prepare() {
   const box = sandbox(null);
-  t.after(box.cleanup);
   const cwd = box.repo;
-  const git = (...args: string[]) =>
-    execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   const commit = (n: number) =>
-    git(
+    inside(
+      cwd,
+      'git',
       '-c',
       'user.name=A',
       '-c',
@@ -25,37 +82,83 @@ function handoff(t: TestContext, serial = false) {
     );
   commit(1);
   commit(42);
-  const head = git('rev-parse', 'HEAD');
+  const head = inside(cwd, 'git', 'rev-parse', 'HEAD');
   commit(420);
-  git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
-  const lock = join(ROOT, 'scripts/worklock.sh');
-  const worklock = (...args: string[]) =>
-    execFileSync('sh', [lock, ...args], { cwd, encoding: 'utf8' }).trim();
-  const owner = worklock('id');
-  const treeRun = serial ? worklock('id') : owner;
-  worklock('acquire', 'tree', treeRun, '42');
-  worklock('acquire', 'implement:42', owner, '42');
+  const tip = inside(cwd, 'git', 'rev-parse', 'HEAD');
+  inside(cwd, 'git', 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  const owner = inside(cwd, 'sh', lock, 'id');
+  for (const name of ['tree', 'implement:42'])
+    inside(cwd, 'sh', lock, 'acquire', name, owner, '42');
+  writeFileSync(join(cwd, 'gh'), GH, { mode: 0o755 });
+  // In a serial drain the tree belongs to the drain, not to the worker.
+  const serial = sandbox(null, box);
+  const drain = inside(cwd, 'sh', lock, 'id');
+  inside(serial.repo, 'sh', lock, 'release', 'tree', owner);
+  inside(serial.repo, 'sh', lock, 'acquire', 'tree', drain, '42');
+  const forge = readFileSync(join(ROOT, 'scripts/forge-block.md'), 'utf8');
+  const [actor, guard] = Array.from(
+    forge.matchAll(/^```sh\n([\s\S]*?)^```/gm),
+    (m) => m[1]
+  );
+  const recipe = readFileSync(join(box.skill, 'trackers/github.md'), 'utf8')
+    .split('# handoff:begin\n')[1]
+    ?.split('# handoff:end')[0];
+  const script =
+    actor?.split('bound=$')[0] +
+    '\n' +
+    guard?.split('same_github &&')[0] +
+    "\nbound='" +
+    JSON.stringify({ host: 'github.com', id: 5, login: 'me' }) +
+    "'\n" +
+    (recipe ?? 'exit 99');
+  return { box, serial, head, tip, owner, drain, script };
+}
+
+let prepared: ReturnType<typeof prepare>;
+
+function handoff(t: TestContext, serial = false) {
+  const { head, owner, script } = prepared;
+  const box = sandbox(null, serial ? prepared.serial : prepared.box);
+  t.after(box.cleanup);
+  const cwd = box.repo;
+  const worklock = (...args: string[]) => inside(cwd, 'sh', lock, ...args);
+  const treeRun = serial ? prepared.drain : owner;
   const file = join(cwd, 'handoff');
   const brief = join(cwd, 'verified-body');
   writeFileSync(brief, 'approved');
   const body =
     'Head ' + head + '\nRevision 2026-01-02\nDecided 2026-01-02: Keep defaults';
   writeFileSync(file, body);
-  const path = join(cwd, 'state');
   const log = join(cwd, 'calls');
-  const save = (data: unknown) => {
-    writeFileSync(path, JSON.stringify(data));
-    writeFileSync(log, '');
+  const save = (state: State) => {
+    const { issue, comments, events, calls = [] } = state;
+    const user = { login: 'me', id: state.actor ?? 5 };
+    const partial = state.partial ?? false;
+    for (const [name, value] of Object.entries({
+      user,
+      issue,
+      comments,
+      events,
+      partial
+    }))
+      writeFileSync(join(cwd, name), JSON.stringify(value) + '\n');
+    writeFileSync(log, calls.map((call) => call.join(' ') + '\n').join(''));
   };
-  const read = () => {
-    const state = JSON.parse(readFileSync(path, 'utf8'));
-    for (const call of readFileSync(log, 'utf8').trim().split('\n'))
-      if (call) state.calls.push(call.split(' '));
-    return state;
-  };
+  const load = (name: string) =>
+    JSON.parse(readFileSync(join(cwd, name), 'utf8'));
+  const read = () => ({
+    issue: load('issue'),
+    comments: load('comments'),
+    events: load('events'),
+    calls: readFileSync(log, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((call) => call.split(' '))
+  });
+  const url = 'https://api.github.com/repos/o/r/issues/42';
   save({
     issue: {
-      url: 'https://api.github.com/repos/o/r/issues/42',
+      url,
       number: 42,
       state: 'open',
       body: 'approved',
@@ -63,7 +166,6 @@ function handoff(t: TestContext, serial = false) {
       assignees: [{ login: 'me' }]
     },
     comments: [],
-    calls: [],
     events: [
       {
         id: 6,
@@ -75,106 +177,101 @@ function handoff(t: TestContext, serial = false) {
       { id: 7, event: 'assigned', assignee: { id: 5, login: 'me' } }
     ]
   });
-  writeFileSync(
-    join(cwd, 'gh'),
-    String.raw`#!/bin/sh
-set -eu
-[ "$1 $2 $3" = 'api --hostname github.com' ]
-shift 3
-url=$1
-shift
-op=GET
-if [ "$#" -ge 2 ] && [ "$1" = -X ]; then op=$2; shift 2; fi
-printf '%s %s\n' "$op" "$url" >> calls
-issue=repos/o/r/issues/42
-[ "$fault" != "before$op" ] || exit 1
-case "$op $url" in
-  'GET user') jq '{login:"me", id:(.actor // 5)}' state ;;
-  'GET repos/o/r') echo '{"id":9,"full_name":"o/r","html_url":"https://github.com/o/r"}' ;;
-  "GET $issue") jq .issue state ;;
-  "GET $issue/events") [ "$1" = --paginate ]; jq .events state ;;
-  'GET repos/o/r/issues/comments/'*)
-    jq -e --arg url "$url" '.comments[] | select("repos/o/r/issues/comments/\(.id)"==$url)' state ;;
-  "GET $issue/comments")
-    [ "$1" = --paginate ]
-    echo '[{"id":11,"user":{"id":4},"issue_url":"https://api.github.com/repos/o/r/issues/42","body":"other"}]'
-    jq -e 'if .partial then error("lost page") else .comments end' state ;;
-  "POST $issue/comments")
-    [ "$1" = -f ]
-    jq --arg field "$2" '.comments += [{id:(12+(.comments|length)),user:{id:5},issue_url:.issue.url,
-      created_at:"2026-01-03T11:02:00Z",body:($field|ltrimstr("body="))}]' state > next
-    mv next state
-    [ "$fault" != afterPOST ]
-    jq '.comments[-1]' state ;;
-  "PATCH $issue")
-    [ "$1 $2" = '--input -' ]
-    jq --slurpfile patch /dev/stdin '.issue += ($patch[0]
-      | .labels |= map({name:.}) | .assignees |= map({login:.}))' state > next
-    mv next state
-    [ "$fault" != afterPATCH ]
-    jq .issue state ;;
-  *) exit 2 ;;
-esac
-`,
-    { mode: 0o755 }
-  );
-  const forge = readFileSync(join(ROOT, 'scripts/forge-block.md'), 'utf8');
-  const [actor, guard] = Array.from(
-    forge.matchAll(/^```sh\n([\s\S]*?)^```/gm),
-    (m) => m[1]
-  );
-  const recipe = readFileSync(join(box.skill, 'trackers/github.md'), 'utf8')
-    .split('# handoff:begin\n')[1]
-    ?.split('# handoff:end')[0];
   const run = (fault = '', extra = {}) =>
-    finish(
-      'sh',
-      [
-        '-c',
-        actor?.split('bound=$')[0] +
-          '\n' +
-          guard?.split('same_github &&')[0] +
-          "\nbound='" +
-          JSON.stringify({ host: 'github.com', id: 5, login: 'me' }) +
-          "'\n" +
-          (recipe ?? 'exit 99')
-      ],
-      {
-        cwd,
-        env: {
-          ...process.env,
-          PATH: cwd + ':' + process.env.PATH,
-          host: 'github.com',
+    finish('sh', ['-c', script], {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: cwd + ':' + process.env.PATH,
+        host: 'github.com',
+        repository: 'o/r',
+        destination: JSON.stringify({
+          id: 9,
           repository: 'o/r',
-          destination: JSON.stringify({
-            id: 9,
-            repository: 'o/r',
-            webUrl: 'https://github.com/o/r'
-          }),
-          approved: 'yes',
-          branch: 'dev',
-          n: '42',
-          head,
-          file,
-          brief,
-          assignment: '7',
-          claim: '6',
-          owner,
-          treeRun,
-          lock,
-          lifecycle: JSON.stringify(['implementing', 'review', 'blocked']),
-          doing: 'implementing',
-          waiting: 'review',
-          loop: join(ROOT, 'scripts/work-loop.sh'),
-          fault,
-          ...extra
-        }
+          webUrl: 'https://github.com/o/r'
+        }),
+        approved: 'yes',
+        branch: 'dev',
+        n: '42',
+        head,
+        file,
+        brief,
+        assignment: '7',
+        claim: '6',
+        owner,
+        treeRun,
+        lock,
+        lifecycle: JSON.stringify(['implementing', 'review', 'blocked']),
+        doing: 'implementing',
+        waiting: 'review',
+        loop: join(ROOT, 'scripts/work-loop.sh'),
+        fault,
+        ...extra
       }
-    );
-  return { run, read, save, body, worklock, treeRun, owner, head, file, brief };
+    });
+  // What a lost reply leaves behind. The interruption cases check it against a real run.
+  const posted = {
+    id: 12,
+    user: { id: 5 },
+    issue_url: url,
+    created_at: '2026-01-03T11:02:00Z',
+    body
+  };
+  return {
+    run,
+    read,
+    save,
+    body,
+    posted,
+    worklock,
+    treeRun,
+    owner,
+    head,
+    file,
+    brief
+  };
 }
 
+/** A later round on the same head: the earlier handoff, its verdict and a new note. */
+function confirming(t: TestContext) {
+  const made = handoff(t);
+  const { read, body, posted, head, file, brief } = made;
+  const state: State = read();
+  state.issue.body += '\nDecided 2026-01-03: No migration.';
+  writeFileSync(brief, state.issue.body);
+  const earlier = { ...posted, id: 8, created_at: '2026-01-02T18:00:00Z' };
+  const verdict = {
+    ...earlier,
+    id: 9,
+    created_at: '2026-01-03T10:00:00Z',
+    body: 'Changes requested on ' + head
+  };
+  const confirmation =
+    'Confirming the earlier handoff #8\n' +
+    body.replace('Revision 2026-01-02', 'Revision 2026-01-03') +
+    '\nDecided 2026-01-03: No migration. This head keeps the old format.';
+  writeFileSync(file, confirmation);
+  return { ...made, state, earlier, verdict, confirmation };
+}
+
+const stopped = (
+  result: Awaited<ReturnType<typeof finish>>,
+  { calls }: { calls: string[][] }
+) => {
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /unresolved/);
+  assert.ok(calls.every(([op]) => op === 'GET'));
+};
+
 describe('interrupted shared branch', { concurrency: 4 }, () => {
+  before(() => {
+    prepared = prepare();
+  });
+  after(() => {
+    prepared.box.cleanup();
+    prepared.serial.cleanup();
+  });
+
   for (const [fault, description] of [
     ['beforePOST', 'the comment fails to land'],
     ['afterPOST', 'the comment reply is lost'],
@@ -182,7 +279,7 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
     ['afterPATCH', 'the transition reply is lost']
   ] as const)
     test('handoff resumes after ' + description, async (t) => {
-      const { run, read, save, body } = handoff(t, fault === 'afterPOST');
+      const { run, read, save, posted } = handoff(t, fault === 'afterPOST');
       const first = await run(fault);
       assert.match(first.stderr, /unresolved/);
       const state = read();
@@ -191,10 +288,7 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
         state.issue.labels[0].name,
         fault === 'afterPATCH' ? 'review' : 'implementing'
       );
-      assert.equal(
-        state.comments[0]?.body,
-        fault === 'beforePOST' ? undefined : body
-      );
+      assert.deepEqual(state.comments, fault === 'beforePOST' ? [] : [posted]);
       if (fault.endsWith('PATCH'))
         assert.match(first.stdout, /handoff confirmed/);
       state.issue.labels.push({ name: 'other' }, { name: 'ai: hold' });
@@ -208,15 +302,12 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
         { name: 'ai: hold' }
       ]);
       assert.deepEqual(read().issue.assignees, [{ login: 'other' }]);
-      assert.deepEqual(
-        read().comments.map((c: { body: string }) => c.body),
-        [body]
-      );
+      assert.deepEqual(read().comments, [posted]);
       assert.equal((await run()).status, 0);
       assert.deepEqual(
         read()
-          .calls.map(([op]: string[]) => op)
-          .filter((op: string) => op !== 'GET'),
+          .calls.map(([op]) => op)
+          .filter((op) => op !== 'GET'),
         [
           ...(fault === 'beforePOST' ? ['POST'] : []),
           'POST',
@@ -226,52 +317,92 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
       );
     });
 
-  test('ambiguous or incomplete reads, lost authority and unverified edits stop handoff', async (t) => {
-    const { run, read, save } = handoff(t);
-    await run('afterPOST');
-    const state = read();
-    const comment = state.comments[0];
-    for (const change of [
-      { comments: [comment, { ...comment, id: 13 }] },
-      { partial: true, comments: [] },
-      { actor: 6 },
-      {
-        events: [{ ...state.events[0], created_at: undefined }, state.events[1]]
-      },
-      { issue: { ...state.issue, state: 'closed' } },
-      {
-        events: [
-          ...state.events,
-          { id: 20, event: 'labeled', label: { name: 'implementing' } }
-        ]
-      },
-      { issue: { ...state.issue, body: 'Decided: stop' } },
-      {
-        comments: [
-          {
-            ...comment,
-            issue_url: 'https://api.github.com/repos/o/r/issues/99'
-          }
-        ]
-      }
-    ]) {
-      save({ ...state, ...change, calls: [] });
-      const result = await run();
-      assert.match(result.stderr, /unresolved/);
-      assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
-    }
-    save({ ...state, calls: [] });
-    for (const extra of [
-      { approved: 'no' },
-      { owner: 'lost' },
-      { head: '0'.repeat(40) }
-    ])
-      assert.match((await run('', extra)).stderr, /unresolved/);
-    assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
+  const drifts: Record<string, (state: State) => Partial<State>> = {
+    'two matching comments': ({ comments: [note] }) => ({
+      comments: [note, { ...note, id: 13 }]
+    }),
+    'a lost comment page': () => ({ partial: true, comments: [] }),
+    'another account': () => ({ actor: 6 }),
+    'a claim without a time': ({ events: [claim, assigned] }) => ({
+      events: [{ ...claim, created_at: undefined }, assigned]
+    }),
+    'a claim by another account': ({ events: [claim, assigned] }) => ({
+      events: [{ ...claim, actor: { id: 6 } }, assigned]
+    }),
+    'a newer claim': ({ events }) => ({
+      events: [
+        ...events,
+        {
+          id: 20,
+          created_at: '2026-01-03T12:00:00Z',
+          actor: { id: 5 },
+          event: 'labeled',
+          label: { name: 'implementing' }
+        }
+      ]
+    }),
+    'a closed issue': ({ issue }) => ({ issue: { ...issue, state: 'closed' } }),
+    'an unverified decision': ({ issue }) => ({
+      issue: { ...issue, body: 'Decided: stop' }
+    }),
+    'a conflicting lifecycle label': ({ issue }) => ({
+      issue: { ...issue, labels: [...issue.labels, { name: 'Blocked' }] }
+    }),
+    'an incomplete lease cleanup': ({ issue }) => ({
+      issue: { ...issue, labels: [{ name: 'review' }] }
+    }),
+    'a comment of another issue': ({ comments: [note] }) => ({
+      comments: [
+        {
+          ...note,
+          issue_url: 'https://api.github.com/repos/o/r/issues/99'
+        }
+      ]
+    }),
+    'a corrected handoff': ({ comments: [note] }) => ({
+      comments: [
+        {
+          ...note,
+          body: note.body + '\nCorrection',
+          updated_at: '2026-01-03T11:03:00Z'
+        }
+      ]
+    }),
+    'a withdrawn handoff': ({ comments: [note] }) => ({
+      comments: [
+        { ...note, body: 'Withdrawn', updated_at: '2026-01-03T11:03:00Z' }
+      ]
+    })
+  };
+  for (const [drift, change] of Object.entries(drifts))
+    test('recovery stops on ' + drift, async (t) => {
+      const { run, read, save, posted } = handoff(t);
+      const state = { ...read(), comments: [posted] };
+      save({ ...state, ...change(state) });
+      stopped(await run(), read());
+    });
+
+  for (const [lost, extra] of Object.entries({
+    approval: { approved: 'no' },
+    'issue lock': { owner: 'lost' }
+  }))
+    test('recovery stops without the verified ' + lost, async (t) => {
+      const { run, read, save, posted } = handoff(t);
+      save({ ...read(), comments: [posted] });
+      stopped(await run('', extra), read());
+    });
+
+  test('recovery stops on a handoff that names the branch tip', async (t) => {
+    const { run, read, save, posted, head, file } = handoff(t);
+    const tip = prepared.tip;
+    const body = posted.body.replace(head, tip);
+    writeFileSync(file, body);
+    save({ ...read(), comments: [{ ...posted, body }] });
+    stopped(await run('', { head: tip }), read());
   });
 
-  test('serial drain recovery stops if either lock is missing or replaced', async (t) => {
-    const { run, read, worklock, treeRun, owner } = handoff(t, true);
+  test('serial drain recovery stops on omitted or swapped owners', async (t) => {
+    const { run, read, treeRun, owner } = handoff(t, true);
     assert.notEqual(treeRun, owner);
     for (const extra of [
       { treeRun: '' },
@@ -279,21 +410,17 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
       { treeRun: owner },
       { owner: treeRun }
     ])
-      assert.match((await run('', extra)).stderr, /unresolved/);
-    for (const [name, holder] of [
-      ['tree', treeRun],
-      ['implement:42', owner]
-    ] as const) {
-      worklock('release', name, holder);
-      assert.match((await run()).stderr, /unresolved/);
-      const other = worklock('id');
-      worklock('acquire', name, other, '42');
-      assert.match((await run()).stderr, /unresolved/);
-      worklock('release', name, other);
-      worklock('acquire', name, holder, '42');
-    }
-    assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
+      stopped(await run('', extra), read());
   });
+
+  for (const name of ['tree', 'implement:42'])
+    test(`serial drain recovery stops if ${name} is missing or replaced`, async (t) => {
+      const { run, read, worklock, treeRun, owner } = handoff(t, true);
+      worklock('release', name, name === 'tree' ? treeRun : owner);
+      stopped(await run(), read());
+      worklock('acquire', name, worklock('id'), '42');
+      stopped(await run(), read());
+    });
 
   test('verified post-push edits survive recovery with the original brief record', async (t) => {
     const { run, read, save, body, brief } = handoff(t);
@@ -319,7 +446,7 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
     assert.deepEqual(read().issue.labels, [{ name: 'review' }]);
     assert.deepEqual(read().comments, posted.comments);
     assert.deepEqual(
-      read().calls.filter(([op]: string[]) => op !== 'GET'),
+      read().calls.filter(([op]) => op !== 'GET'),
       [
         ['POST', 'repos/o/r/issues/42/comments'],
         ['PATCH', 'repos/o/r/issues/42']
@@ -327,60 +454,9 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
     );
   });
 
-  test('a lost reply cannot hide incomplete lease cleanup', async (t) => {
-    const { run, read, save } = handoff(t);
-    await run('afterPATCH');
-    const state = read();
-    state.issue.assignees = [{ login: 'me' }];
-    save({ ...state, calls: [] });
-    const result = await run();
-    assert.match(result.stderr, /unresolved/);
-    assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
-  });
-
-  test('a conflicting lifecycle or a different claim actor stops the transition', async (t) => {
-    const { run, read, save } = handoff(t);
-    await run('afterPOST');
-    const state = read();
-    for (const change of [
-      {
-        issue: {
-          ...state.issue,
-          labels: [...state.issue.labels, { name: 'Blocked' }]
-        }
-      },
-      { events: [{ ...state.events[0], actor: { id: 6 } }, state.events[1]] }
-    ]) {
-      save({ ...state, ...change, calls: [] });
-      const result = await run();
-      assert.match(result.stderr, /unresolved/);
-      assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
-    }
-  });
-
   test('a confirmation recovers its own note after an earlier handoff and verdict on the same head', async (t) => {
-    const { run, read, save, body, head, file, brief } = handoff(t);
-    const state = read();
-    state.issue.body += '\nDecided 2026-01-03: No migration.';
-    writeFileSync(brief, state.issue.body);
-    const earlier = {
-      id: 8,
-      issue_url: state.issue.url,
-      user: { id: 5 },
-      created_at: '2026-01-02T18:00:00Z',
-      body
-    };
-    const verdict = {
-      ...earlier,
-      id: 9,
-      created_at: '2026-01-03T10:00:00Z',
-      body: 'Changes requested on ' + head
-    };
-    const confirmation =
-      'Confirming the earlier handoff #8\n' +
-      body.replace('Revision 2026-01-02', 'Revision 2026-01-03') +
-      '\nDecided 2026-01-03: No migration. This head keeps the old format.';
-    writeFileSync(file, confirmation);
+    const { run, read, save, state, earlier, verdict, confirmation } =
+      confirming(t);
     save({ ...state, comments: [earlier, verdict] });
     const first = await run('afterPOST');
     assert.match(first.stderr, /unresolved/);
@@ -394,62 +470,60 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
     assert.deepEqual(read().comments, posted.comments);
     assert.deepEqual(read().issue.labels, [{ name: 'review' }]);
     assert.deepEqual(
-      read().calls.filter(([op]: string[]) => op !== 'GET'),
+      read().calls.filter(([op]) => op !== 'GET'),
       [
         ['POST', 'repos/o/r/issues/42/comments'],
         ['PATCH', 'repos/o/r/issues/42']
       ]
     );
+  });
 
+  test('a confirmation follows a verdict by another account', async (t) => {
+    const { run, read, save, state, earlier, verdict, confirmation } =
+      confirming(t);
     save({ ...state, comments: [earlier, { ...verdict, user: { id: 4 } }] });
     const direct = await run();
     assert.equal(direct.status, 0, direct.stderr);
     assert.deepEqual(
       read().comments.map((c: { body: string }) => c.body),
-      [body, verdict.body, confirmation]
+      [earlier.body, verdict.body, confirmation]
     );
-
-    for (const competing of [
-      { ...earlier, created_at: undefined },
-      { ...earlier, created_at: 'unknown' },
-      { ...earlier, created_at: state.events[0].created_at },
-      { ...earlier, created_at: '2026-01-03T11:01:00Z' },
-      { ...posted.comments[2], id: 13 }
-    ]) {
-      save({ ...posted, calls: [], comments: [competing, posted.comments[2]] });
-      assert.match((await run()).stderr, /unresolved/);
-      assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
-    }
   });
 
-  test('an edited handoff for this head is not evidence of absence', async (t) => {
-    const { run, read, save } = handoff(t);
-    await run('afterPOST');
-    const state = read();
-    const posted = state.comments[0];
-    for (const body of [posted.body + '\nCorrection', 'Withdrawn']) {
-      const edited = { ...posted, body, updated_at: '2026-01-03T11:03:00Z' };
-      save({ ...state, comments: [edited], calls: [] });
-      const result = await run();
-      assert.match(result.stderr, /unresolved/);
-      assert.ok(read().calls.every(([op]: string[]) => op === 'GET'));
-    }
+  for (const [rival, change] of Object.entries({
+    'without a time': { created_at: undefined },
+    'with an unreadable time': { created_at: 'unknown' },
+    'from the moment of the claim': { created_at: '2026-01-03T11:00:00Z' },
+    'from this round': { created_at: '2026-01-03T11:01:00Z' }
+  }))
+    test('a confirmation stops on a competing note ' + rival, async (t) => {
+      const { run, read, save, state, earlier, posted, confirmation } =
+        confirming(t);
+      const own = { ...posted, body: confirmation };
+      save({ ...state, comments: [{ ...earlier, ...change }, own] });
+      stopped(await run(), read());
+    });
+
+  test('a confirmation stops on its own duplicate', async (t) => {
+    const { run, read, save, state, posted, confirmation } = confirming(t);
+    const own = { ...posted, body: confirmation };
+    save({ ...state, comments: [{ ...own, id: 13 }, own] });
+    stopped(await run(), read());
   });
 
   test('returned ID takes precedence and a later reassignment survives', async (t) => {
-    const { run, read, save } = handoff(t);
-    await run('beforePATCH');
+    const { run, read, save, posted } = handoff(t);
     const state = read();
     state.events.push(
       { id: 8, event: 'unassigned', assignee: { id: 5, login: 'me' } },
       { id: 9, event: 'assigned', assignee: { id: 5, login: 'me' } }
     );
-    save({ ...state, partial: true, calls: [] });
+    save({ ...state, comments: [posted], partial: true });
     const result = await run('', { id: '12' });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(read().issue.assignees, [{ login: 'me' }]);
     assert.deepEqual(
-      read().calls.filter(([, url]: string[]) => url?.includes('/comments')),
+      read().calls.filter(([, url]) => url?.includes('/comments')),
       [['GET', 'repos/o/r/issues/comments/12']]
     );
   });
