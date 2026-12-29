@@ -26,6 +26,7 @@ import {
   ROOT,
   checkoutRuntime,
   copyStandalone,
+  forgeIdentity,
   readWithMode
 } from './helpers.ts';
 
@@ -222,6 +223,80 @@ describe('external project location', () => {
       });
       assert.equal(existsSync(join(p.source, '.agents')), false);
     }
+  });
+  it('never replaces an unconfigured private issue store with the origin tracker', () => {
+    using p = fixture();
+    p.git(p.source, 'remote', 'set-url', 'origin', 'git@github.com:o/app.git');
+    writeFileSync(
+      join(p.source, '.tituskirch-skills.json'),
+      '{"pr":{"base":"dev"},"triageInbox":{"comment":true}}'
+    );
+    p.git(p.source, 'add', '.');
+    p.git(p.source, 'commit', '-qm', 'config');
+    const bin = join(p.home, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/bin/sh\n${forgeIdentity('github', ['github.com/o/app'])}\nexit 1\n`,
+      { mode: 0o755 }
+    );
+    writeFileSync(join(bin, 'glab'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const run = (name: string, script: string, extra = {}) => {
+      const skill = join(ROOT, 'skills', name);
+      const text = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+      const snippet = (marker: string) =>
+        text.slice(
+          text.indexOf(`# ${marker}:begin`),
+          text.indexOf(`# ${marker}:end`)
+        );
+      const r = spawnSync(
+        'sh',
+        [
+          '-c',
+          `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
+${script.replace(/<(.+)>/, (_, marker: string) => snippet(marker))}`
+        ],
+        {
+          cwd: p.source,
+          encoding: 'utf8',
+          env: {
+            ...p.env,
+            ...checkoutRuntime(skill),
+            ...extra,
+            PATH: `${bin}:${p.env.PATH}`,
+            skill
+          }
+        }
+      );
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    const selected = (extra = {}) => [
+      run(
+        'work/triage-inbox',
+        'sh "$skill/templates/work-loop.sh" mappings resolved | jq -r .tracker',
+        extra
+      ),
+      run('repo/review-external-pr', '<review-target>\necho "$tracker"', extra),
+      run(
+        'work/triage-inbox',
+        `<post-approval>
+destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
+post_approval "$skill" "$resolved" HEAD "$destination"`,
+        extra
+      )
+    ];
+    assert.deepEqual(selected(), ['github', 'github', 'true']);
+    p.files();
+    const bound = p.choose({ config: null, issues: p.issues });
+    assert.deepEqual(
+      selected({
+        TITUSKIRCH_PROJECT_TOOL: tool,
+        TITUSKIRCH_PROJECT_STATE: bound.state,
+        TITUSKIRCH_PROJECT_BINDING: bound.id
+      }),
+      ['null', 'off', 'false']
+    );
   });
   it('accepts explicit custom locations including .skills and requires them for bare clones', () => {
     using p = fixture(true);

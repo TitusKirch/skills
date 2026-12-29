@@ -48,7 +48,7 @@
     },
     "repo/modernize-pr": {
       "skillMd": 7115,
-      "markdown": 13491
+      "markdown": 13588
     },
     "repo/optimize": {
       "skillMd": 4853,
@@ -80,7 +80,7 @@
     },
     "repo/review-external-pr": {
       "skillMd": 5115,
-      "markdown": 40847
+      "markdown": 41184
     },
     "repo/sync-manifest-links": {
       "skillMd": 3470,
@@ -116,43 +116,43 @@
     },
     "work/decide": {
       "skillMd": 8550,
-      "markdown": 19550
+      "markdown": 19583
     },
     "work/handoff": {
       "skillMd": 10493,
       "markdown": 30514
     },
     "work/implement-issue": {
-      "skillMd": 17894,
-      "markdown": 190876
+      "skillMd": 17889,
+      "markdown": 191044
     },
     "work/implement-issue-queue": {
-      "skillMd": 15881,
-      "markdown": 16332
+      "skillMd": 15880,
+      "markdown": 16331
     },
     "work/issue": {
-      "skillMd": 7809,
-      "markdown": 53114
+      "skillMd": 7857,
+      "markdown": 53200
     },
     "work/refine-issue": {
       "skillMd": 16550,
-      "markdown": 100438
+      "markdown": 100511
     },
     "work/refine-issue-queue": {
-      "skillMd": 19056,
-      "markdown": 19449
+      "skillMd": 18514,
+      "markdown": 18907
     },
     "work/report-loop": {
       "skillMd": 5422,
-      "markdown": 49267
+      "markdown": 49182
     },
     "work/review-issue": {
-      "skillMd": 16032,
-      "markdown": 107112
+      "skillMd": 16060,
+      "markdown": 107140
     },
     "work/review-issue-queue": {
-      "skillMd": 14604,
-      "markdown": 15009
+      "skillMd": 14632,
+      "markdown": 15037
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -160,7 +160,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 7772,
-      "markdown": 42419
+      "markdown": 42460
     },
     "work/supervise-workspace": {
       "skillMd": 1988,
@@ -172,7 +172,7 @@
     },
     "work/triage-inbox": {
       "skillMd": 8647,
-      "markdown": 61499
+      "markdown": 61630
     },
     "docs/build-brand": {
       "skillMd": 1190,

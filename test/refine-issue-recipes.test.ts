@@ -201,7 +201,6 @@ describe('refinement queue dispatch preflight', () => {
     launchAttendance = unattended,
     operation = '',
     profile?: string,
-    native = '',
     replacement = ''
   ) =>
     spawnSync(
@@ -225,7 +224,6 @@ printf 'start %s\\n' "$mode"`,
         env: {
           ...process.env,
           skill: queue,
-          native_tracker: native,
           replacement,
           XDG_CONFIG_HOME: join(dirname(cwd), 'config'),
           GIT_CONFIG_GLOBAL: '/dev/null',
@@ -334,58 +332,84 @@ refine_preflight "$context" "$1" ''`,
     }
   });
 
-  it('pins an explicit native tracker to proposals when no tracker is configured', () => {
-    const choose = (
-      cwd: string,
-      scope: string,
-      provider = 'github',
-      next = ''
-    ) => dispatch(cwd, scope, '0', '0', '', undefined, provider, next);
-    for (const [provider, config] of [
+  it('takes the verified origin without a configured tracker and keeps opt-outs', () => {
+    const cases = [
       ['github', undefined],
-      ['github', {}],
-      ['gitlab', { language: 'de', pr: { base: 'dev' } }]
-    ] as const) {
+      ['gitlab', { language: 'de', pr: { base: 'main' } }],
+      ['github', { work: { refine: { replaceBody: true } } }]
+    ] as const;
+    for (const [provider, config] of cases) {
       const r = repo(config ?? {});
       if (!config) {
         git(r.main, 'rm', '.tituskirch-skills.json');
         r.commit(r.main, 'chore: use defaults');
+        git(r.main, 'push', '-q', 'origin', 'main');
       }
-      git(
-        r.main,
-        'remote',
-        'set-url',
-        'origin',
-        `git@${provider}.com:octo/project.git`
+      const url = `git@${provider}.com:octo/project.git`;
+      git(r.main, 'remote', 'set-url', 'origin', url);
+      const mapped = run(r.main, ['mappings', 'resolved']);
+      assert.equal(mapped.status, 0, mapped.stderr);
+      const { tracker, origin } = JSON.parse(mapped.stdout);
+      assert.equal(tracker, provider);
+      assert.equal(origin.repository, 'octo/project');
+      // The default selects a tracker. Only a pushed grant publishes.
+      const grants = config !== undefined && 'work' in config;
+      assert.equal(
+        dispatch(r.main, 'auto').stdout,
+        grants ? 'start publish\n' : 'start proposal\n'
       );
-      assert.notEqual(dispatch(r.main, 'proposal').status, 0);
-      for (const scope of ['proposal', 'auto']) {
-        const selected = choose(r.main, scope, provider);
-        assert.equal(selected.status, 0, selected.stderr);
-        assert.equal(selected.stdout, 'start proposal\n');
-      }
-      assert.notEqual(choose(r.main, 'required', provider).status, 0);
-      assert.notEqual(choose(r.main, 'proposal', 'local').status, 0);
-      const drift = choose(
+      assert.equal(dispatch(r.main, 'required').status === 0, grants);
+      const moved = 'git@github.com:octo/other.git';
+      const drift = dispatch(
         r.main,
         'proposal',
-        provider,
-        'git@github.com:octo/other.git'
+        '0',
+        '0',
+        '',
+        undefined,
+        moved
       );
       assert.notEqual(drift.status, 0);
       assert.equal(drift.stdout, '');
     }
-    for (const settings of [local, { work: false }, { issue: false }]) {
+    for (const [settings, url, want, unread] of [
+      [local, 'git@github.com:octo/project.git', 'local', false],
+      [{ work: false }, 'git@github.com:octo/project.git', 'github', false],
+      [{ issue: false }, 'git@github.com:octo/project.git', null, false],
+      [{}, 'git@github.com:octo/unknown.git', null, true]
+    ] as const) {
       const r = repo(settings);
-      git(
-        r.main,
-        'remote',
-        'set-url',
-        'origin',
-        'git@github.com:octo/project.git'
-      );
-      assert.notEqual(choose(r.main, 'proposal').status, 0);
+      git(r.main, 'remote', 'set-url', 'origin', url);
+      const mapped = run(r.main, ['mappings', 'resolved']);
+      assert.equal(mapped.status, 0, mapped.stderr);
+      const found = JSON.parse(mapped.stdout);
+      assert.equal(found.tracker, want);
+      assert.equal(found.origin?.id !== undefined, want === 'github');
+      assert.equal(/no tracker is configured/.test(mapped.stderr), unread);
+      if (want !== 'local')
+        assert.notEqual(dispatch(r.main, 'proposal').status, 0);
     }
+  });
+
+  it('refuses a default destination after the pushed policy turns intake off', () => {
+    const grants = { work: { refine: { replaceBody: true } } };
+    const r = repo(grants);
+    git(r.main, 'checkout', '-q', '-b', 'side');
+    git(r.main, 'push', '-q', '-u', 'origin', 'side');
+    r.write(r.main, { ...grants, issue: false });
+    r.commit(r.main, 'chore: turn intake off');
+    git(r.main, 'push', '-q');
+    git(r.main, 'reset', '-q', '--hard', 'HEAD~1');
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      'git@github.com:octo/project.git'
+    );
+    const result = run(r.main, ['grant', 'replace']);
+    assert.equal(result.stdout, 'false\n', result.stderr);
+    assert.match(result.stderr, /names another destination/);
   });
 
   it('respects a linked caller refusing the main store append grant', () => {

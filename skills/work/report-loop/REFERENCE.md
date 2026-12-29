@@ -8,7 +8,7 @@
 
 Bind native reads with `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}`. Use the verified identity for counts, drill-downs and permission reads.
 
-[Resolve config](#reading-the-config) and stop on `work: false`. Use `sh "$skill/templates/work-loop.sh" mappings resolved` for the tracker, enabled lifecycle labels and Linear or local settings. Prefer `work.tracker` over `issue.tracker`. If neither is set, take the provider of one verified origin (`--forge --remote origin`). Ask on ambiguity or report the gap unattended. Keep `pr.base` for request binding, root language for the report and the governing pushed `trustedBots` for authority.
+[Resolve config](#reading-the-config) and stop on `work: false`. Use `sh "$skill/templates/work-loop.sh" mappings resolved` for the tracker, enabled lifecycle labels and Linear or local settings. An unset tracker resolves to the verified origin. On `null` ask, or report the gap unattended. Keep `pr.base` for request binding, root language for the report and the governing pushed `trustedBots` for authority.
 
 For hosted timelines take only string values in `.labels` after dropping `repo`, `hold` and `needsTriage`. Report states by key. A disabled label has no events to count. Use documented fallbacks or show the metric as unrecorded. Local state events remain distinct from hosted labels. Flag migration holds and gaps across mapping changes. Never guess historical spellings or repair labels. Show current `work.cap` and `taskAllowance` from `task limits` separately from historical rounds. Flag unreadable limits.
 
