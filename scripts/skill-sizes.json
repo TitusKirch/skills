@@ -8,7 +8,7 @@
     "decision-block.md": 8882,
     "docs-url-block.md": 976,
     "forge-block.md": 5023,
-    "journey-block.md": 1487,
+    "journey-block.md": 1687,
     "outcome-block.md": 1438,
     "plan-block.md": 1329,
     "records-block.md": 6476,
@@ -27,8 +27,8 @@
       "markdown": 29247
     },
     "repo/create-verification-skill": {
-      "skillMd": 2046,
-      "markdown": 3506
+      "skillMd": 1886,
+      "markdown": 3383
     },
     "repo/explain-why": {
       "skillMd": 3507,
@@ -39,8 +39,8 @@
       "markdown": 48249
     },
     "repo/maintain-verification-skill": {
-      "skillMd": 2706,
-      "markdown": 3187
+      "skillMd": 2714,
+      "markdown": 3009
     },
     "repo/merge-deps": {
       "skillMd": 15340,
@@ -103,8 +103,8 @@
       "markdown": 107057
     },
     "repo/verify-behavior": {
-      "skillMd": 2666,
-      "markdown": 3521
+      "skillMd": 2493,
+      "markdown": 3219
     },
     "repo/write-devcontainer": {
       "skillMd": 15536,
