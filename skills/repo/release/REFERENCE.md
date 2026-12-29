@@ -243,7 +243,7 @@ Show proof and exact head. After explicit confirmation recheck identity, protect
 
 ### Pending checks
 
-For either PR save `end` at watch start. Use `release.timeout` in seconds and set `deadline` to any earlier operator or saved limit (epoch seconds). Bound reads too. Never extend for progress, reruns or resume. Poll even without events. If timely wake is unsupported set `wake=no` and disclose the manual check time and inspection path before handing off.
+For either PR use `release.timeout` in seconds and set `deadline` to any earlier operator limit (epoch seconds). Bound reads too. Never extend for progress, reruns or resume. Poll even without events. If timely wake is unsupported set `wake=no` and before handoff disclose the manual check time, inspection path and latest JSON rows. To resume that PR put the rows in `previous` as quoted data. They carry deadline and progress.
 
 Build `check_snapshot` afresh on each wake or event with paginated `gh api --hostname "$host"` repository reads and `gh pr view --repo "$qualified"`. Keep evidence IDs or links.
 
@@ -253,15 +253,14 @@ Build `check_snapshot` afresh on each wake or event with paginated `gh api --hos
 - In `current` add candidate `sha` and conclusion or status as `state` to each matching result. Only live queued or running work is `pending`, including unregistered jobs proven pending by an active attempt. For Actions record `key` as [workflow, trigger, run ID, attempt, job ID] and `latest` from revalidation. Discard superseded rows.
 - Record each job’s `phase` (queued or running). Even without logs, use job and step metadata for queue entry `queued`, execution start `started` and the array of step or job completion times `completed` (epoch seconds, [] for none). Derive `expected` seconds separately for queue and execution from distinct comparable attempts of that workflow, trigger and job. Cite them in `source`. Use null for unknowns and explain gaps.
 
-At each poll identify any missing timing, history or step data. Report suspected stalls immediately with job, SHA, run, attempt, elapsed and expected time, source, last progress and time, and next inspection. Repetition or missing logs alone prove nothing. Stop on blockers, readiness gaps, unreadable evidence or timeout. Report the last observations and how to inspect the current attempt. Observation grants no write authority.
+At each poll name missing timing, history or step data. Report suspected stalls immediately with job, SHA, run, attempt, elapsed and expected time, source, last progress and time, and next inspection. Repetition or missing logs alone prove nothing. Stop on blockers, readiness gaps, unreadable evidence or timeout. Report the last observations and how to inspect the current attempt. Observation grants no write authority.
 
 ```bash
 # promotion-readiness:begin
 wait_checks() (
-previous=[]
+previous=$(printf '%s\n' "${previous:-}" | jq -sc --argjson a "$assessed" 'flatten|map(select(.pr==$a.number))') || exit 1
 decision=checks
-end=$(($(date +%s) + timeout))
-[ "${deadline:-$end}" -ge "$end" ] || end=$deadline
+end=$(jq -en --argjson p "$previous" "[\$p[].end,$(($(date +%s) + timeout)),${deadline:-empty}]|min|numbers") || exit 1
 while :; do
   [ "$(date +%s)" -lt "$end" ] || { echo "$1 timed out: $decision" >&2; exit 1; }
   snapshot=$(check_snapshot "$1") || { echo "unreadable $1 checks" >&2; exit 1; }
@@ -291,16 +290,17 @@ while :; do
       | if $blocked != [] then result("blocked"; $blocked | join(", "))
         elif $missing != [] then result("insufficient"; $missing | join(", "))
         elif $pending != [] then $pending | map(
-          . as $j | (if .phase == "queued" then .queued elif .phase == "running" then .started else null end) as $start
-          | (if .phase == "running" then (.completed + [$start]|max) else $start end) as $last
+          . as $j | (if .phase == "queued" then [.queued,[]] elif .phase == "running" then [.started,.completed] else [] end) as [$start,$done]
+          | (if .key and $start and $done then $done+[$start]|sort else [] end) as $t
+          | $t[-1] as $last
           | (if $start then $now-$start else null end) as $elapsed
-          | ([$previous[] | select(.key == $j.key and .progress != "unknown")] | first) as $old
-          | {name,sha,key,expected,source,phase,last:$last,elapsed:$elapsed,next:([$now+20,$end]|min),
-             progress:(if (.key and $start and .expected and .source and (.completed or .phase == "queued"))|not
-                       then "unknown"
-                       elif $old and $last > $old.last then "advancing"
-                       elif $old.phase == .phase and $old.last == $last and $elapsed > .expected then "suspected stall"
-                       else .phase end)})
+          | ([$previous[] | select($j.key and .key == $j.key and .sha == $j.sha)][0].last) as $old
+          | {pr:$assessed.number,name,sha,key,expected,source,phase,last:([$last,$old]|max),$elapsed,next:([$now+20,$end]|min),$end,
+            progress:(if ($last and .expected and .source|not) or $last < $old then "unknown"
+            elif $old and $last > $old then "advancing"
+            elif $old and $elapsed > .expected and
+              $now-$last > ([2*([range(1;$t|length) as $i|$t[$i]-$t[$i-1]]|max//0),.expected]|min) then "suspected stall"
+            else .phase end)})
         elif $kind == "release" then result("eligible"; "checks complete")
         elif $s.summary == "CLEAN" then result("eligible"; "current evidence complete")
         elif $s.summary == "UNSTABLE" and ($s.summaryCause | type == "string" and length > 0) then
@@ -321,7 +321,7 @@ while :; do
   if [ "${wake:-yes}" = yes ] && sleep "$((left < 20 ? left : 20))"; then
     continue
   fi
-  printf '%s\n' "$previous" | jq -r '.[] | "No automatic alert. Manual check at \(.next) UTC epoch: refresh PR and inspect " +
+  printf '%s\n' "$previous" | jq -r '.[] | "No automatic alert. Manual check at \(.next) UTC epoch with these rows as `previous`: refresh PR and inspect " +
     (if .key then "actions/runs/\(.key[2])/attempts/\(.key[3])/jobs" else .name end)' >&2
   exit 1
 done
