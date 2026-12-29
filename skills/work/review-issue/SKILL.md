@@ -115,9 +115,10 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 ### 6. Review — adversarially
 
 1. **Verify the approved outcome** against the bound diff, applicable rules, supported callers and independent evidence. Accept equivalent implementation choices that satisfy the contract.
-2. **Recheck open blockers and newly affected callers** on this SHA, including unchanged consumers. [Test suspected regressions](REFERENCE.md#testing-a-suspected-regression) and report defects anywhere in the scoped work.
-3. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
-4. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
+2. **Trace affected tracker and config values** from a supported input through parsing, normalization and error handling to the decision they drive. Name the component that guarantees the internal form and what its callers can rely on. Report raw values that bypass it and helpers that disagree about one input under [What blocks](REFERENCE.md#what-blocks). Separate malformed input, valid absence and authority changed after a valid parse. Checks at a new trust boundary or of current authority before a write are required. Repetition alone proves no defect.
+3. **Recheck open blockers and newly affected callers** on this SHA, including unchanged consumers. [Test suspected regressions](REFERENCE.md#testing-a-suspected-regression) and report defects anywhere in the scoped work.
+4. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
+5. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
 
 ### 7. Verdict — one label move + a comment
 
@@ -151,8 +152,8 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 **Outside private review the comment goes where `work.feedback` says**, the label always onto the issue ([feedback recipes](REFERENCE.md#feedback-recipes)). It carries:
 
 - **the full SHA it judged**, and **the gate it rests on** — the full gate or the tier by name, and why — on an accept too;
-- **the findings record** directly under the opening line, in the same write, one entry per finding and an empty list where there is none ([format](REFERENCE.md#the-findings-record));
-- **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
+- **the [findings record](REFERENCE.md#the-findings-record)** directly under the opening line in the same write, empty without findings;
+- **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them);
 - **criterion dispositions, evidence and gaps** on the reviewed SHA, including supported regressions;
 - **follow-up dispositions** with current-head evidence and, if broadened, the reason ([how](REFERENCE.md#follow-up-reviews));
 - on `changes-requested`, the [effective hint mode](REFERENCE.md#during-a-round--duringround) once above the round's hints.

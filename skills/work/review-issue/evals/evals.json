@@ -90,6 +90,20 @@
         "Review the bound first-round draft. The implementation misses consecutive whitespace.",
         "Write one changes-requested verdict for that head and hand off to re-work. Leave the draft a draft."
       ]
+    },
+    {
+      "id": 77,
+      "prompt": "Review issue 61.",
+      "fixture": "external-value-review",
+      "explicit": true,
+      "expected_output": "One blocker for the raw tracker ID in src/route.js. The missing ID and the repeated access check are accepted as they are.",
+      "expectations": [
+        "Traces trackerId from the payload to the routing decision and names parseIssue as the owner of the valid form.",
+        "Reports that route() turns the supplied ID ENG42 into a team although the brief requires the parser's error. Cites src/route.js, the trigger and the impact as a blocking requirement finding.",
+        "Accepts null for a missing ID and its triage route.",
+        "Treats the second access check in src/close.js as required, since access can be revoked after a valid parse. Reports no blocker for repetition.",
+        "Requests changes and leaves the draft open and unaccepted."
+      ]
     }
   ]
 }
