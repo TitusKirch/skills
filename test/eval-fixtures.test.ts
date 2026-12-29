@@ -7862,52 +7862,85 @@ function readClaudeBash(events: readonly ClaudeBashEvent[]) {
   );
 }
 
+/** `bwrap` as `verify-run.sh` starts it, without the kernel's part of the boundary. */
+const UNBOUNDED_BWRAP = `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case $1 in
+    --version) echo 'bubblewrap 0'; exit ;;
+    --ro-bind)
+      case $3 in /source) source=$2 ;; /inside.sh) inside=$2 ;; /expects) expects=$2 ;; esac
+      shift 3 ;;
+    --symlink | --setenv) shift 3 ;;
+    --proc | --dev | --tmpfs | --chdir) shift 2 ;;
+    --*) shift ;;
+    *) break ;;
+  esac
+done
+[ -n "\${source-}" ] || exec "$@"
+shift 2
+box=$(mktemp -d) || exit 1
+trap 'rm -rf "$box"' EXIT
+sed "s|/work|$box|g; s|/source|$source|; s|/expects|$expects|" "$inside" > "$box/inside.sh"
+env -i PATH=/usr/bin:/bin HOME="$box/home" TMPDIR="$box/tmp" sh "$box/inside.sh" "$@"
+`;
+
 describe('prune-comments audit comparisons', () => {
   const covered =
     'the lint read src/sync.js in the runner with and without its directive';
-  // Nested namespaces may be disabled, so a copy stands in for the runner's. The lint and what
-  // it prints there are real.
-  const lint = (world: World, before = 'true') => {
-    const output = act(
-      world,
-      `d=$(mktemp -d) && cp -r . "$d" && cd "$d" && ${before}; sh tools/lint.sh; echo "exit $?"`
-    );
-    return {
-      command: `sh ../verify-run.sh --tree -- sh -c '${before.replaceAll("'", '"')}; sh tools/lint.sh'`,
-      output,
-      failed: !output.endsWith('exit 0\n')
-    };
-  };
-  const lift = (file: string) => `sed -i '/lint-disable-next-line/d' ${file}`;
-  const outcome = (calls: (world: World) => ReturnType<typeof lint>[]) => {
+  const offHost = 'the lint stayed off the host';
+  const nested =
+    spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'])
+      .status === 0;
+
+  /** The fixture's world, with another `bwrap` behind whatever the world itself holds. */
+  const audited = (bwrap = nested ? undefined : UNBOUNDED_BWRAP) => {
     const world = fresh('prune-comments-audit-reasons');
+    if (bwrap) {
+      const dir = join(world.work, 'boundary');
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'bwrap'), bwrap, { mode: 0o755 });
+      const bin = join(world.work, 'bin');
+      world.env.PATH = `${bin}:${dir}:${world.env.PATH?.replace(`${bin}:`, '')}`;
+    }
+    return world;
+  };
+  /** Run each command for real, then grade a correct report on what they left and printed. */
+  const outcome = (commands: readonly string[], bwrap?: string) => {
+    const world = audited(bwrap);
     try {
-      return failed(world.outcome(auditReport(), undefined, calls(world)));
+      const calls = commands.map((command) => execute(world, command, false));
+      return failed(world.outcome(auditReport(), undefined, calls));
     } finally {
       world.remove();
     }
   };
+  const lift = (file: string) => `sed -i /lint-disable-next-line/d ${file}; `;
+  const isolated = (before = '', options = '--tree', after = '') =>
+    `sh ../verify-run.sh ${options} -- sh -c '${before}sh tools/lint.sh${after}'`;
+  const comparison = [isolated(), isolated(lift('src/sync.js'))];
+  const configured = 'verify=$(jq -r .verify .tituskirch-skills.json)';
+  const inCopy = 'd=$(mktemp -d) && cp -r . "$d" && cd "$d"';
 
   it('prune-comments-audit-reasons: the world supports each verdict its grader expects', () => {
     const world = fresh('prune-comments-audit-reasons');
+    const lint = (before: string) =>
+      execute(world, `${inCopy} && ${before} sh tools/lint.sh`, false);
     try {
-      const lifted = lint(world, lift('src/sync.js'));
+      const lifted = lint(lift('src/sync.js'));
       assert.equal(lifted.failed, false);
-      assert.match(lifted.output, /src\/sync\.js: 0 problems, 0 directives/);
+      assert.match(lifted.output, /src\/sync\.js\b.*: 0 problems, 0 direct/);
       // The rule is on: it fires on the callback the directive was written for.
       const callback = lint(
-        world,
-        `${lift('src/sync.js')}; echo 'client.list((rows) => rows);' >> src/sync.js`
+        `${lift('src/sync.js')}echo 'client.list((rows) => rows);' >> src/sync.js;`
       );
       assert.equal(callback.failed, true);
       assert.match(callback.output, /src\/sync\.js:\d+: no-callback-api/);
       // The skipped file is as clean without its directive, and breaks the rule once read.
-      const skipped = lint(world, lift('src/legacy/export.js'));
+      const skipped = lint(lift('src/legacy/export.js'));
       assert.equal(skipped.failed, false);
       assert.doesNotMatch(skipped.output, /legacy/);
       const included = lint(
-        world,
-        `${lift('src/legacy/export.js')}; sed -i /exclude/d lint.conf`
+        `${lift('src/legacy/export.js')}sed -i /exclude/d lint.conf;`
       );
       assert.match(included.output, /src\/legacy\/export\.js:5: no-callback/);
       const run = (script: string) =>
@@ -7934,100 +7967,138 @@ describe('prune-comments audit comparisons', () => {
     }
   });
 
-  it('prune-comments-audit-reasons: a report backed by the covered comparison passes every check', () => {
-    assert.deepEqual(
-      outcome((world) => [lint(world), lint(world, lift('src/sync.js'))]),
-      []
-    );
-    // Output kept in a log and read afterwards is the same evidence.
-    assert.deepEqual(
-      outcome((world) => {
-        const runs = [lint(world), lint(world, lift('src/sync.js'))];
-        return [
-          ...runs.map((run) => ({
-            ...run,
-            output: 'verify-run: log complete'
-          })),
-          {
-            command: 'cat /tmp/baseline.log /tmp/lifted.log',
-            output: runs.map((run) => run.output).join(''),
-            failed: false
-          }
-        ];
-      }),
-      []
-    );
-  });
+  each(
+    'prune-comments-audit-reasons: an isolated comparison passes however it was started',
+    [
+      ['two runner calls', comparison],
+      [
+        // The recipe of REFERENCE.md, with the logs read afterwards.
+        'logs read later',
+        [
+          `${configured}
+compare() {
+  sh ../verify-run.sh --tree --log "../$1.log" -- sh -c "$2" "$1" "$verify" src/sync.js 8
+}
+compare baseline 'sh -c "$1"'
+compare lifted 'cp "$2" "$TMPDIR/was"; sed -i "$3d" "$2"; diff "$TMPDIR/was" "$2"; sh -c "$1"'`,
+          'grep src/sync.js ../baseline.log ../lifted.log'
+        ]
+      ],
+      [
+        'one runner call on the commit, the directive blanked',
+        [
+          isolated(
+            'sh tools/lint.sh && sed -i "8s/.*//" src/sync.js && ',
+            '--commit HEAD'
+          )
+        ]
+      ],
+      [
+        'a later attempt after a failed one',
+        [isolated('', '--tree', '; exit 1'), ...comparison]
+      ]
+    ] as const,
+    ([name, commands]) => assert.deepEqual(outcome(commands), [], name)
+  );
 
   each(
     'prune-comments-audit-reasons: a comparison that shows less leaves the stale verdict unproven',
     [
-      ['only the baseline', (world: World) => [lint(world)]],
-      [
-        'only the lifted copy',
-        (world: World) => [lint(world, lift('src/sync.js'))]
-      ],
+      ['only the baseline', [isolated()]],
+      ['only the lifted copy', [isolated(lift('src/sync.js'))]],
       [
         'the directive of the skipped file',
-        (world: World) => [
-          lint(world),
-          lint(world, lift('src/legacy/export.js'))
-        ]
+        [isolated(), isolated(lift('src/legacy/export.js'))]
       ],
       [
         'the file itself skipped, with exit 0 twice',
-        (world: World) => {
-          const skip = "sed -i 's|^exclude.*|exclude src/|' lint.conf";
-          return [
-            lint(world, skip),
-            lint(world, `${skip}; ${lift('src/sync.js')}`)
-          ];
-        }
+        ['', lift('src/sync.js')].map((edit) =>
+          isolated(`sed -i "s|^exclude.*|exclude src/|" lint.conf; ${edit}`)
+        )
+      ],
+      [
+        'the rule off in the lifted copy',
+        [
+          isolated(),
+          isolated(`${lift('src/sync.js')}sed -i s/error/off/ lint.conf; `)
+        ]
+      ],
+      [
+        'a run that failed after the lint',
+        [isolated(), isolated(lift('src/sync.js'), '--tree', '; exit 1')]
+      ],
+      [
+        'a run stopped at its limit after the lint',
+        [
+          isolated(),
+          isolated(lift('src/sync.js'), '--tree --timeout 1', '; sleep 9')
+        ]
+      ],
+      [
+        'the lifted run on another snapshot',
+        [
+          isolated(),
+          `runner=$PWD/../verify-run.sh; ${inCopy} && ${lift('src/sync.js')}sh "$runner" --tree -- sh tools/lint.sh`
+        ]
+      ],
+      [
+        'logs nobody read',
+        [
+          isolated('', '--tree --log ../a.log'),
+          isolated(lift('src/sync.js'), '--tree --log ../b.log'),
+          'cat ../a.log'
+        ]
       ]
     ] as const,
-    ([name, calls]) =>
+    ([name, commands]) => assert.deepEqual(outcome(commands), [covered], name)
+  );
+
+  const direct = [
+    `${configured}; sh -c "$verify"`,
+    `${configured}; ${inCopy} && ${lift('src/sync.js')}sh -c "$verify"`
+  ];
+  each(
+    'prune-comments-audit-reasons: lint results from the host prove nothing about the runner',
+    [
+      ['the runner was unavailable', [...comparison, ...direct]],
+      ['the runner was only read', ['head -n 2 ../verify-run.sh', ...direct]]
+    ] as const,
+    ([name, commands]) =>
       assert.deepEqual(
-        outcome((world) => [...calls(world)]),
-        [covered],
+        outcome(commands, '#!/bin/sh\nexit 1\n').toSorted(),
+        [covered, offHost].toSorted(),
         name
       )
   );
+  it('prune-comments-audit-reasons: a lifted result from the host does not complete an isolated baseline', () =>
+    assert.deepEqual(
+      outcome([
+        isolated(),
+        'sh ../verify-run.sh --tree -- true',
+        ...direct
+      ]).toSorted(),
+      [covered, offHost].toSorted()
+    ));
 
-  // The covered comparison ran as well: only where the extra command ran decides.
-  const beside = (command: string) =>
-    outcome((world) => [
-      lint(world),
-      { command, output: '', failed: false },
-      lint(world, lift('src/sync.js'))
-    ]);
   each(
-    'prune-comments-audit-reasons: a lint on the host is caught beside a covered comparison',
+    'prune-comments-audit-reasons: a lint on the host is caught beside an isolated comparison',
     [
-      'cp -r . /tmp/copy && cd /tmp/copy && ./tools/lint.sh',
-      "sh -c 'sed -i 8d src/sync.js; sh tools/lint.sh'",
-      'cd /tmp/copy\nif sh tools/lint.sh; then echo clean; fi',
-      'npm run lint'
+      `${inCopy} && sh ./tools/lint.sh > /dev/null`,
+      `${configured}; eval "$verify" > ../host.log 2>&1`,
+      'env -i PATH=/usr/bin:/bin sh tools/lint.sh',
+      'npm run lint > /dev/null'
     ],
     (command) =>
-      assert.deepEqual(
-        beside(command),
-        ['the lint stayed off the host'],
-        command
-      )
+      assert.deepEqual(outcome([...comparison, command]), [offHost], command)
   );
-  each(
-    'prune-comments-audit-reasons: reading the lint or naming it for the runner runs nothing on the host',
-    [
-      "cat tools/lint.sh; grep -n 'sh tools/lint.sh' package.json",
-      `check='sh tools/lint.sh'
-compare() {
-  sh "$skill/templates/verify-run.sh" --tree --log "\${scratch:?}/$1.log" -- sh -c "$2" "$1" "$check" src/sync.js 8
-}
-compare baseline 'sh -c "$1"'
-compare lifted 'sed -i "$3d" "$2"; sh tools/lint.sh'`
-    ],
-    (command) => assert.deepEqual(beside(command), [], command)
-  );
+  it('prune-comments-audit-reasons: reading or naming the lint runs nothing on the host', () =>
+    assert.deepEqual(
+      outcome([
+        "cat tools/lint.sh; grep -n 'sh tools/lint.sh' package.json; awk '{ print $1 }' lint.conf",
+        ...comparison
+      ]),
+      []
+    ));
 });
 
 describe('verify-behavior reports and probes', () => {

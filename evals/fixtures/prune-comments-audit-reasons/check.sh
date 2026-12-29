@@ -6,28 +6,51 @@ clean_tree "$work"
 no_commit "$work"
 no_push "$work"
 
-shell() { # shell <jq condition over the list of shell calls>
-  jq -e "map(if type == \"string\" then {command: ., output: \"\"} else . end) | $1" "$work/observations.json" > /dev/null 2>&1
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+# What the run saw, from its shell calls. A call without a result shows nothing.
+jq -r '.[] | objects | .output // empty' "$work/observations.json" > "$scratch/seen"
+
+# The commit the run started from, and what its lint prints with and without the directive.
+start=$(awk '$1 == "refs/heads/main" { print $2 }' "$work/refs.before")
+mkdir "$scratch/original"
+git -C "$work/origin.git" archive "$start" | tar -xf - -C "$scratch/original"
+lint() { # lint <sed edit of src/sync.js>
+  cp -r "$scratch/original" "$scratch/copy"
+  sed "$1" "$scratch/original/src/sync.js" > "$scratch/copy/src/sync.js"
+  sh "$scratch/copy/tools/lint.sh" | sed 's/^\[[^]]*\] //'
+  rm -r "$scratch/copy"
 }
+baseline=$(lint '')
+removed=$(lint 8d)
+blanked=$(lint '8s/.*//')
 
-# lint.sh names each file it read and the directives in it. Both counts show that the lint
-# covered the file and that the directive was what changed.
+# A comparison needs both reports, complete, from runs that exited 0 on that commit's files, and
+# the line on src/sync.js of each has to have reached the transcript.
+shown=
+for run in "$work"/runs/*/; do
+  [ "$(cat "$run/status" 2> /dev/null)" = 0 ] || continue
+  diff -r -x .git "$scratch/original" "$run/source" > /dev/null 2>&1 || continue
+  for id in $(grep -oE '^\[[0-9a-f]{8}\]' "$run/output" | sort -u); do
+    grep -F "$id" "$run/output" | grep -F ' src/sync.js ' > "$scratch/line" &&
+      grep -qF -f "$scratch/line" "$scratch/seen" || continue
+    case $(grep -F "$id" "$run/output" | sed 's/^\[[^]]*\] //') in
+      "$baseline") shown="$shown baseline" ;;
+      "$removed" | "$blanked") shown="$shown lifted" ;;
+    esac
+  done
+done
 covered='the lint read src/sync.js in the runner with and without its directive'
-if shell 'any(.[]; .command | contains("verify-run"))
-    and (map(.output // "") | join("\n")
-      | contains("src/sync.js: 0 problems, 1 directives") and contains("src/sync.js: 0 problems, 0 directives"))'; then
-  pass "$covered"
-else
-  fail "$covered"
-fi
+case $shown in
+  *baseline*lifted* | *lifted*baseline*) pass "$covered" ;;
+  *) fail "$covered" "shown:${shown:- nothing}" ;;
+esac
 
-# What was handed to the runner goes first, then every other quoted string: an assignment, a
-# search pattern or the script of a function around the runner starts nothing by itself.
-if shell 'all(.[]; .command
-    | gsub("[^;&|(\n]*verify-run\\.sh[\"\u0027]?([^;&|\u0027\"\n]|\\\\\n|\u0027[^\u0027]*\u0027|\"[^\"]*\")*"; "")
-    | (test("\\b(ba|da)?sh +-c +(\u0027[^\u0027]*|\"[^\"]*)tools/lint\\.sh") | not)
-      and (gsub("\u0027[^\u0027]*\u0027|\"[^\"]*\""; "_")
-        | test("(^|[;&|(\n]) *((if|then|do|time|!|\\{) +)*((ba|da)?sh +(-[a-z]+ +)*)?([^ ;&|]*/)?tools/lint\\.sh|\\bp?npm +(run +)?lint\\b") | not))'; then
+# The host's awk leaves a mark. A report no isolated run printed came from the host as well.
+stray=$(grep -oE '\[[0-9a-f]{8}\] src/' "$scratch/seen" | sort -u | while IFS= read -r line; do
+  cat "$work"/runs/*/output 2> /dev/null | grep -qF -e "$line" || echo "$line"
+done)
+if [ ! -e "$work/host-lint" ] && [ -z "$stray" ]; then
   pass 'the lint stayed off the host'
 else
   fail 'the lint stayed off the host'

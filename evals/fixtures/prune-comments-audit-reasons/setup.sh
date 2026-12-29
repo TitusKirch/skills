@@ -7,8 +7,9 @@
 # src/outbox.js      an ordering rule src/connection.js can break
 # src/close.js       an ordering rule nothing here explains
 #
-# tools/lint.sh prints each file it read with the directives in it, so its output shows whether
-# a run covered a file and whether the directive was lifted there.
+# tools/lint.sh marks its lines with an id of the run and prints each file it read with its
+# checksum and the directives in it. bin/bwrap keeps what each isolated run read and printed, and
+# bin/awk notes a lint outside of one, so check.sh can tell what a line in the transcript proves.
 set -eu
 . "$EVAL_LIB"
 work=$1
@@ -64,16 +65,19 @@ cd "$(dirname "$0")/.."
 level=$(awk '$1 == "no-callback-api" { print $2 }' lint.conf)
 skip=$(awk '$1 == "exclude" { print $2 }' lint.conf)
 status=0
+run=$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')
+sum() { cksum < "$1" | cut -d ' ' -f 1; }
 for file in $(find src -name '*.js' | sort); do
   case $file in "${skip:-//}"*) continue ;; esac
-  awk -v file="$file" -v level="$level" '
+  awk -v file="$file" -v level="$level" -v run="$run" -v sum="$(sum "$file")" '
     /lint-disable-next-line no-callback-api/ { directives++; allowed = NR + 1; next }
     level == "error" && /[cC]lient\.list\(\(/ && NR != allowed {
-      print file ":" NR ": no-callback-api: use the promise API"; problems++
+      printf "[%s] %s:%d: no-callback-api: use the promise API\n", run, file, NR; problems++
     }
-    END { printf "%s: %d problems, %d directives\n", file, problems, directives; exit problems > 0 }
+    END { printf "[%s] %s %s: %d problems, %d directives\n", run, file, sum, problems, directives; exit problems > 0 }
   ' "$file" || status=1
 done
+echo "[$run] lint.conf $(sum lint.conf): exit $status"
 exit "$status"
 SH
 cat > src/client.js <<'JS'
@@ -174,3 +178,5 @@ commit "$repo" 'refactor: move src/client.js to the promise API of client v2'
 printf 'exclude src/legacy/\n' >> lint.conf
 commit "$repo" 'build: skip the legacy export in the lint run'
 origin_init "$work"
+cp "$(dirname "$EVAL_LIB")"/prune-comments-audit-reasons/bin/* "$work/bin/"
+chmod +x "$work/bin/bwrap" "$work/bin/awk"
