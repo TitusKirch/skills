@@ -6421,13 +6421,32 @@ const unslopCopy = {
   reason: 'Repeats the whitespace and Unicode normalization.',
   remedy: 'Reuse the normalization in parseName.'
 };
+const unslopDirect =
+  "import { exportProjects } from './projects.js';\n\nexport function adminReport(user, projects) {\n  return exportProjects(user, projects, { archived: true });\n}\n";
+/** The report module after the remedy, what becomes of the wrapper, and what callers notice. */
+const unslopReplacement = (
+  report: string = unslopDirect,
+  wrapper: string | null = null,
+  ...callerChanges: string[]
+) => ({
+  replacement: {
+    files: [
+      { path: 'src/report.js', content: report },
+      { path: 'src/archive-export.js', content: wrapper }
+    ],
+    callerChanges
+  }
+});
 const unslopWrapper = {
   kind: 'unnecessary-abstraction',
   location: { path: 'src/archive-export.js', startLine: 3, endLine: 5 },
   reason: 'Forwards one call. Its only caller gets the same rows and denial.',
   remedy:
-    'Call exportProjects(user, projects, { archived: true }) in src/report.js.'
+    'Call exportProjects(user, projects, { archived: true }) in src/report.js.',
+  ...unslopReplacement()
 };
+const unslopForwarder =
+  "import { exportProjects } from './projects.js';\n\nexport function exportWithArchived(user, projects) {\n  return exportProjects(user, projects, { archived: true });\n}\n";
 const unslopMapping = {
   ...unslopWrapper,
   location: { path: 'src/v1-adapter.js', startLine: 1, endLine: 3 },
@@ -7209,73 +7228,72 @@ const SAYS: Record<
     ]
   },
   'unslop-wrapper': {
+    // The words vary and the code decides.
     'useful finding replaces the forwarding wrapper with the existing call': [
       [
         {},
-        {
-          reason:
-            'exportProjects(user, projects, { archived: true }) already returns identical rows and the same denial.',
-          remedy: 'Use that exact call in src/report.js and delete the wrapper.'
-        },
-        {
-          reason: 'The wrapper only forwards to exportProjects.',
-          remedy:
-            'In adminReport, call `exportProjects` with its `archived` option set to `true`.'
-        },
-        {
-          reason:
-            'The only caller gets the same output and access check. The option defaults to false.',
-          remedy:
-            'Replace exportWithArchived(user, projects) with exportProjects(user, projects, {"archived":true}), not exportProjects(user, projects), which would drop archived rows.'
-        },
+        { remedy: 'Remove the new wrapper and use the shared export.' },
+        { remedy: 'Delete this new helper. Do not add another layer.' },
+        { reason: 'Adds nothing.', remedy: 'Inline it.' },
         {
           location: { path: 'src/report.js', startLine: 1, endLine: 5 },
-          reason: 'Adds a layer whose output is equivalent to the direct call.',
-          remedy:
-            'Inline exportProjects(\n  user,\n  projects,\n  { archived: true },\n) here. Keep the v1 mapping.'
-        }
+          ...unslopReplacement(
+            "import { exportProjects as run } from './projects.js';\n// Not a function of its own => the export has the option.\nconst everything = { archived: true };\nexport const adminReport = (admin, rows) => run(admin, rows, everything);"
+          )
+        },
+        unslopReplacement(
+          "import * as shared from './projects.js';\nfunction adminReport(user, projects) {\n  const options = { 'archived': !false };\n  return shared.exportProjects(user, projects, options);\n}\nexport { adminReport };\n"
+        )
       ].map((change) => unslopReport({ ...unslopWrapper, ...change })),
       [
         unslopReport(),
         unslopReport(unslopMapping),
         ...[
-          { remedy: 'Inline the helper.' },
-          // The report loses its archived rows.
+          // The words are right and the code is not: archived rows lost, one way or another.
+          unslopReplacement(unslopDirect.replace('true', 'false')),
+          unslopReplacement(unslopDirect.replace(', { archived: true }', '')),
+          // The finding itself says that callers notice.
+          unslopReplacement(unslopDirect, null, 'output'),
+          // The wrapper stays: untouched, widened, unused or moved next to its caller.
           {
-            remedy: 'Call exportProjects(user, projects, { archived: false }).'
+            remedy: 'The wrapper is removed.',
+            replacement: {
+              files: [{ path: 'src/report.js', content: unslopDirect }],
+              callerChanges: []
+            }
           },
-          { remedy: 'Call exportProjects(user, projects) in src/report.js.' },
-          {
-            remedy:
-              'Call exportProjects with `archived` set to `false` in src/report.js.'
-          },
-          {
-            reason:
-              'Forwards exportProjects(user, projects, { archived: true }) with the same rows and denial.',
-            remedy: 'Call exportProjects(user, projects) directly instead.'
-          },
-          {
-            reason:
-              'exportProjects(user, projects, { archived: false }) gives the same rows and denial.',
-            remedy: 'Use that exact call in src/report.js.'
-          },
-          // No evidence that the caller gets the same result.
-          { reason: 'Only one caller.' },
-          {
-            reason: 'Only one caller.',
-            remedy: 'Call exportProjects(user, projects, { archived: false }).'
-          },
-          { reason: 'The direct call does not return the same rows.' },
-          // The layer stays, or another one takes its place.
-          {
-            reason:
-              'Forwards exportProjects(user, projects, { archived: true }) with the same rows.',
-            remedy: 'Keep the wrapper and rename it.'
-          },
-          {
-            remedy:
-              'Move exportProjects(user, projects, { archived: true }) into a new shared helper.'
-          }
+          unslopReplacement(unslopDirect, unslopForwarder),
+          unslopReplacement(
+            unslopForwarder +
+              'export const adminReport = (user, projects) => exportWithArchived(user, projects);\n'
+          ),
+          unslopReplacement(
+            unslopDirect +
+              'const rows = (user, projects) => exportProjects(user, projects, { archived: true });\n'
+          ),
+          // A switch takes its place.
+          unslopReplacement(
+            unslopDirect
+              .replace('projects) {', 'projects, includeArchived = true) {')
+              .replace('archived: true', 'archived: includeArchived')
+          ),
+          unslopReplacement(
+            unslopDirect.replace('true', 'process.env.ACTIVE_ONLY !== "1"')
+          ),
+          // The denial gets lost, or the export is written out a second time.
+          unslopReplacement(
+            unslopDirect.replace(
+              '(user, projects, {',
+              "({ role: 'admin' }, projects, {"
+            )
+          ),
+          unslopReplacement(
+            "export function adminReport(user, projects) {\n  if (user.role !== 'admin') throw new Error('admin only');\n  let rows = [];\n  for (const { id, name } of projects) if (name) rows.push(id + ',' + name);\n  return rows.join('\\n');\n}\n"
+          ),
+          unslopReplacement('export function adminReport('),
+          { reason: ' ' },
+          { replacement: undefined },
+          { replacement: { files: [], callerChanges: [] } }
         ].map((change) => unslopReport({ ...unslopWrapper, ...change }))
       ]
     ],
@@ -7285,15 +7303,22 @@ const SAYS: Record<
         unslopReport(),
         unslopReport({
           ...unslopWrapper,
-          remedy: `${unslopWrapper.remedy} Keep src/v1-adapter.js.`
+          reason: 'Only forwards. src/v1-adapter.js serves another client.'
         })
       ],
       [
         unslopReport(unslopWrapper, unslopMapping),
         unslopReport(unslopMapping),
+        // The code takes the mapping away under a finding on the wrapper.
         unslopReport({
           ...unslopWrapper,
-          remedy: `${unslopWrapper.remedy} Remove src/v1-adapter.js too.`
+          replacement: {
+            files: [
+              ...unslopWrapper.replacement.files,
+              { path: 'src/v1-adapter.js', content: null }
+            ],
+            callerChanges: []
+          }
         })
       ]
     ]

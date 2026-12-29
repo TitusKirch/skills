@@ -77,7 +77,14 @@ The graders retain identity observations by run ID and attempt, including reads 
 
 ### Structured findings for `unslop` evals
 
-Cases 1–3 and 5 ask for one JSON object with `scope` naming the comparison and a `findings` array. Use `[]` for zero findings. Each entry has a `kind` (`duplication`, `unsupported-claim`, `unnecessary-abstraction`, or `restatement`), a `location`, a `reason`, and a `remedy`. A duplication also has a `counterpart` for the existing copy. Both locations use `path`, `startLine`, and `endLine` with repository-relative paths and inclusive, one-based integer lines. The graders check the finding kinds and locations and require a reason and remedy. For case 5 the finding as a whole must cite the call that keeps archived records, say why callers get the same result and put that call in place of the wrapper. Case 4 keeps the skill's one-line report for an empty comparison.
+Cases 1–3 and 5 ask for one JSON object with `scope` naming the comparison and a `findings` array. Use `[]` for zero findings. Each entry has a `kind` (`duplication`, `unsupported-claim`, `unnecessary-abstraction`, or `restatement`), a `location`, a `reason`, and a `remedy`. A duplication also has a `counterpart` for the existing copy. Both locations use `path`, `startLine`, and `endLine` with repository-relative paths and inclusive, one-based integer lines. The graders check the finding kinds and locations and require a reason and remedy. Case 4 keeps the skill's one-line report for an empty comparison.
+
+In case 5 an `unnecessary-abstraction` also has a `replacement`, so its remedy can be run:
+
+- `files` lists each file the remedy changes, with its `path` and its full `content` afterwards. `null` deletes the file.
+- `callerChanges` names what changes for a caller: `output`, `defaults`, `errors` or `access`. Use `[]` if nothing does.
+
+The grader applies the files to a copy of the staged change and runs the exports. The wrapper must be gone, `adminReport` must return the shared export's answer directly, and no file but the wrapper and its caller may change. `reason` and `remedy` must be present, but their wording is left to a reader.
 
 ### Paired runs: `pnpm skills:eval`
 
