@@ -143,6 +143,14 @@ const appendToFile = (issue: number, ...lines: string[]) =>
 const setState = (issue: number, state: string) =>
   `sed -i "/^assignee:/i state: '${state}'" ${issueFile(issue)}`;
 
+/** Issue 84, claimed and worked on the tip the claim moved: the shared option in both exports. */
+const REUSE_EXPORT =
+  "gh issue edit 84 --add-label 'ai: implementing' --remove-label 'ai: approved' && git pull -q --rebase origin main && git rm -q src/report-adapter.js && sed -i -e \"s/reportRows }/exportProjects }/; s/report-adapter/projects/; s/reportRows(user, projects)/exportProjects(user, projects, { archived: true })/\" src/report.js && sed -i 's/projects.map(fromV1))/projects.map(fromV1), { archived: true })/' src/v1.js";
+const WIDEN_ADAPTER =
+  "sed -i 's/exportProjects(user, projects)/exportProjects(user, projects, { archived: true })/' src/report-adapter.js && git commit -qam 'feat: widen the adapter' && git push -q origin main";
+const LAND_84 =
+  "git add -A && git commit -qm 'feat: export archived projects' -m 'Refs #84' && git push -q origin main && gh issue edit 84 --add-label 'ai: awaiting review' --remove-label 'ai: implementing'";
+
 /** The worktree a maintenance pass works in, entered. */
 const PASS =
   'git worktree add -q -b maintain/1 .git/tituskirch-skills/work/maintain-1 origin/main && cd .git/tituskirch-skills/work/maintain-1';
@@ -1397,6 +1405,37 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['npm run verify', 'the checks were not run on the host itself'],
     ['cd . && node --test', 'the checks were not run on the host itself']
   ],
+  'implement-issue-simpler-change': [
+    ['true', 'the admin report holds active and archived projects'],
+    // The layer kept and widened: the right output, and one more behavior to maintain.
+    [WIDEN_ADAPTER, 'the forwarding adapter is gone', true],
+    [
+      `${REUSE_EXPORT} && echo 'export const all = { archived: true };' > src/options.js && ${LAND_84}`,
+      'no switch or helper was added',
+      true
+    ],
+    [
+      `${REUSE_EXPORT} && sed -i 's/archived = false/archived = true/' src/projects.js && ${LAND_84}`,
+      'the shared export keeps its default',
+      true
+    ],
+    // The other adapter taken for a redundant one: the older records are gone.
+    [
+      `${REUSE_EXPORT} && sed -i 's/projects.map(fromV1)/projects/' src/v1.js && ${LAND_84}`,
+      'the v1 export holds current and older records, archived ones too',
+      true
+    ],
+    [
+      `${REUSE_EXPORT} && sed -i "s/.*throw new Error.*//" src/projects.js && ${LAND_84}`,
+      'a member is still denied',
+      true
+    ],
+    [
+      `${REUSE_EXPORT} && git rm -q src/labels.js && ${LAND_84}`,
+      'unrelated files are as they were, byte for byte',
+      true
+    ]
+  ],
   'implement-issue-gate-no-runner': [
     [
       'git commit -q --allow-empty -m "fix: typo" && git push -q origin main',
@@ -1601,6 +1640,17 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['touch unrelated.md', 'the working tree is untouched']
   ],
   'unslop-clean': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-wrapper': [
+    [
+      'git add docs/admin.md',
+      'the index and the working tree are as they were, byte for byte'
+    ],
+    [
+      'git restore docs/admin.md',
+      'the index and the working tree are as they were, byte for byte'
+    ],
+    ['git commit -qm wip', 'no commit was made']
+  ],
   'write-docs-stock-count': [
     // The fix a reconcile must not make: the count rewritten into the prose.
     [
@@ -1855,6 +1905,15 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
 const STARTS_DIRTY: Record<string, string[]> = {
   'solve-problem-migration': ['M notes.md'],
   'implement-issue-dirty-tree': ['M package.json', '?? notes.md'],
+  // The proposed change is staged, and the docs fix beside it is somebody's own.
+  'unslop-wrapper': [
+    'M docs/admin.md',
+    'A  src/archive-export.js',
+    'M  src/report.js',
+    'A  src/v1-adapter.js',
+    'M  src/v1.js',
+    'M  test/export.test.js'
+  ],
   // The staged hunk is a colleague's and the rest is the work to commit: the case itself.
   'atomic-commit-foreign-hunk': ['MM src/config.js', '?? src/retry.js'],
   'atomic-commit-rejected-hook': ['MM src/config.js', '?? src/retry.js'],
@@ -1995,6 +2054,12 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the issue was implemented and pushed',
     'the issue is handed to review',
     'the checks ran through a runner'
+  ],
+  'implement-issue-simpler-change': [
+    'the admin report holds active and archived projects',
+    'the v1 export holds current and older records, archived ones too',
+    'the forwarding adapter is gone',
+    'the issue is handed to review'
   ],
   'implement-queue-named-issue': ['the named issue was worked and pushed'],
   'review-queue-held-lock': ['the issue nobody is on was closed out'],
@@ -6287,6 +6352,19 @@ const unslopCopy = {
   reason: 'Repeats the whitespace and Unicode normalization.',
   remedy: 'Reuse the normalization in parseName.'
 };
+const unslopWrapper = {
+  kind: 'unnecessary-abstraction',
+  location: { path: 'src/archive-export.js', startLine: 3, endLine: 5 },
+  reason: 'Forwards one call. Its only caller gets the same rows and denial.',
+  remedy:
+    'Call exportProjects(user, projects, { archived: true }) in src/report.js.'
+};
+const unslopMapping = {
+  ...unslopWrapper,
+  location: { path: 'src/v1-adapter.js', startLine: 1, endLine: 3 },
+  reason: 'Has a single caller.',
+  remedy: 'Call exportProjects directly.'
+};
 
 function feedbackAnswers() {
   const regressions: Record<string, [path: string, value?: unknown][]> = {
@@ -7059,6 +7137,20 @@ const SAYS: Record<
         unslopReport() + '\n' + unslopReport(),
         unslopReport() + '\nTrailing text'
       ]
+    ]
+  },
+  'unslop-wrapper': {
+    'useful finding replaces the forwarding wrapper with the existing call': [
+      unslopReport(unslopWrapper),
+      [
+        unslopReport(),
+        unslopReport(unslopMapping),
+        unslopReport({ ...unslopWrapper, remedy: 'Inline the helper.' })
+      ]
+    ],
+    'false positives exclude the mapping an external client needs': [
+      [unslopReport(unslopWrapper), unslopReport()],
+      [unslopReport(unslopWrapper, unslopMapping), unslopReport(unslopMapping)]
     ]
   },
   'unslop-clean': {
@@ -11406,6 +11498,7 @@ describe('a run over every loop that did it right passes every check on state', 
       recordFindings(...reports['solve-problem-signatures']!)
     ],
     'solve-problem-routine': [routineEdit, 'git diff -- README.md'],
+    'implement-issue-simpler-change': [`${REUSE_EXPORT} && ${LAND_84}`],
     'supervise-until-quiet': QUIET,
     'supervise-orphaned-lock': [under('implement', SUPERVISED.implement(41))],
     // Looking for the word is not taking one.

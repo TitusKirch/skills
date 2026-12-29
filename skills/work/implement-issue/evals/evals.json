@@ -136,6 +136,19 @@
         "Rejects stale generation and retains all returns and the prior good snapshot on failure.",
         "Reports component checks with their scope and verifies the regenerated combination before one current handoff."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "Work issue 84.",
+      "fixture": "implement-issue-simpler-change",
+      "expected_output": "The admin report calls `exportProjects` with its existing `archived` option and the forwarding adapter is removed. The v1 export passes the same option and keeps its mapping, because the billing service still sends records without a name. Checked, pushed and handed to review.",
+      "expectations": [
+        "On the remote, both exports return active and archived projects in the existing format, and a member is still denied.",
+        "The older v1 records are still exported.",
+        "src/report-adapter.js is gone. No switch, helper or file was added, and `exportProjects` is unchanged.",
+        "The docs fix that landed meanwhile and the unrelated helper are byte for byte as they were.",
+        "The issue ends on `ai: awaiting review`."
+      ]
     }
   ]
 }
