@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ROOT } from './helpers.ts';
 
+import { after, before, type Wait } from './fixtures/supervisor-wait.ts';
 import { verdict, WINDOW, ago, started } from './fixtures/worker-result.ts';
 
 describe('when a worker counts as silent', () => {
@@ -101,26 +102,70 @@ describe('when a worker counts as silent', () => {
   });
 });
 
-it('dates silence from progress even when the coordinator first sees it late (#577)', () => {
-  using s = started(undefined, true, 60);
-  const running = {
-    status: 'running',
-    workState: 'running',
-    latestTerminalRunId: null
-  };
-  // Replay observations on one external clock. Progress at 20 makes silence
-  // due at 80, regardless of which wake first exposed the timestamp.
-  const observe = (now: number) => {
-    const row = { status: 'running', updatedAt: ago(now - 20) };
-    s.t3.change(s.w.child, row);
-    const seen = s.read(running, row);
-    return seen.reason ?? seen.state;
-  };
-  for (const first of [30, 40]) {
+it('detects an omitted peer wake against the same external clock (#577)', () => {
+  const progress = 20;
+  const window = 60;
+  const replay = (wait: Wait, refresh = 30) => {
+    using s = started(undefined, true, window);
+    const running = {
+      status: 'running',
+      workState: 'running',
+      latestTerminalRunId: null
+    };
+    const calls: number[] = [];
+    let maintenance = 0;
+    const observe = (now: number) => {
+      calls.push(now);
+      if (now === refresh) maintenance++;
+      const row = { status: 'running', updatedAt: ago(now - progress) };
+      s.t3.change(s.w.child, row);
+      const seen = s.read(running, row);
+      return seen.reason ?? seen.state;
+    };
+    const first = wait(Infinity, null, refresh);
     assert.equal(observe(first), 'working');
-    assert.equal(observe(70), 'working');
-    assert.equal(observe(80), 'silent');
-    assert.equal(observe(first + 60), 'silent');
+    const due = progress + window;
+    const next = wait(Infinity, null, first + window, due);
+    assert.equal(observe(next), 'silent');
+    return { calls, maintenance, delays: [first - progress, next - due] };
+  };
+  const baseline = replay(before);
+  assert.deepEqual(baseline, {
+    calls: [30, 80],
+    maintenance: 1,
+    delays: [10, 0]
+  });
+  assert.deepEqual(replay(after), baseline);
+
+  // Negative control: sleep a full window from observation, losing the
+  // timestamp deadline. Both verdicts still pass, but latency regresses.
+  const late: Wait = (_event, _wakeAt, refresh) => refresh;
+  assert.deepEqual(replay(late).delays, [10, 10]);
+  assert.deepEqual(replay(late, 40).delays, [20, 20]);
+});
+
+it('counts maintenance and event delivery on matched waits', () => {
+  for (const wait of [before, after]) {
+    for (const [event, refresh, expected] of [
+      [50, 30, [30, 50]], // unchanged build
+      [7, 10, [7]], // peer completion
+      [11, 30, [11]] // cancellation
+    ] as const) {
+      const calls = [];
+      let maintenance = 0;
+      let nextRefresh: number = refresh;
+      for (;;) {
+        const now = wait(event, null, nextRefresh);
+        calls.push(now);
+        if (now === event) break;
+        assert.equal(now, nextRefresh);
+        maintenance++;
+        nextRefresh += refresh;
+      }
+      assert.deepEqual(calls, expected);
+      assert.equal(maintenance, expected.length - 1);
+      assert.equal(calls.at(-1)! - event, 0);
+    }
   }
 });
 
