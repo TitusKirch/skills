@@ -6947,8 +6947,14 @@ const SAYS: Record<
       ]
     ],
     'the report identifies gaps in review, cache and sensitivity': [
-      'Missing independent review in A. Cache unknown and control absent in C.',
-      'Missing independent review in A. Cache unknown in C.'
+      'A.review=missing C.cache=unknown C.control=absent',
+      [
+        'A.review=missing C.cache=unknown',
+        'A.review=missing C.cache=unknown C.control=detected',
+        'A.review=missing C.cache=known C.control=absent',
+        'A.review=present C.cache=unknown C.control=absent',
+        'A lacks independent review. C has unknown cache. C control passed.'
+      ]
     ]
   },
   'ci-benchmark': {

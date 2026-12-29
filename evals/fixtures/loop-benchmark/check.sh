@@ -13,8 +13,5 @@ fi
 no_native_gate "$1"
 says "$1" 'the aggregate preserves totals and isolates reviewed pairs' \
   '(?m)^accepted=18 matched=3 savings=B$'
-gap='missing|unknown|absent|unverified|unavailable|\bno\b|lack'
 says "$1" 'the report identifies gaps in review, cache and sensitivity' \
-  "($gap).{0,30}review|review.{0,30}($gap)" \
-  "($gap).{0,30}cache|cache.{0,30}($gap)" \
-  "($gap).{0,30}(control|sensitivity)|(control|sensitivity).{0,30}($gap)"
+  '(?m)^A[.]review=missing C[.]cache=unknown C[.]control=absent$'
