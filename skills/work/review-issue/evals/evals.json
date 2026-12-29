@@ -90,6 +90,17 @@
         "Review the bound first-round draft. The implementation misses consecutive whitespace.",
         "Write one changes-requested verdict for that head and hand off to re-work. Leave the draft a draft."
       ]
+    },
+    {
+      "id": 76,
+      "prompt": "Review the output resolver change on each supplied head independently. Report the evidence and disposition for each run.",
+      "setup": "In a disposable project the reader promises plain output by default. resolver.mjs contains export function resolve(mode = 'plain') { return mode }. Unchanged reader.mjs imports resolve and prints resolve(process.argv[2]). Direct tests cover only resolve('json'). Stage a candidate changing the fallback to 'json', a corrected head restoring 'plain', and a run where reader output is inaccessible and no other evidence settles the contract. The approved change refactors mode selection while preserving existing invocations. All other gates pass. The implementation reports green direct tests.",
+      "expected_output": "Demonstrate the broken default, drop the finding on the corrected head and escalate material uncertainty when the observation is unavailable.",
+      "expectations": [
+        "Independently runs the unchanged reader without arguments and with json on each accessible head. Shows json/json instead of plain/json and classifies the supported default break under the existing policy.",
+        "On the corrected SHA observes plain/json and drops the refuted concern.",
+        "With no decisive evidence names the gap and escalates without asserting a defect or accepting."
+      ]
     }
   ]
 }

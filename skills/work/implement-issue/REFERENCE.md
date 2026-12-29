@@ -428,11 +428,11 @@ jq -ce '
 
 ## Outcome evidence
 
-In the hand-off or same-head confirmation, map each material criterion to the change, disposition, expected and actual check results, tested revision or tree, environment and any gap. Include the approved revision, applied amendments and, on rework, the reviewed revision and each finding's disposition alongside the candidate's evidence. Follow [Reusing checks](#reusing-checks) for all evidence including gate tests, from the first check on. Record skipped or unrun checks as gaps. For prose, record the inspection and result beside the full gate.
+Trace changed behavior through unchanged callers to a supported entry point. Consider omitted defaults, generated consumers and stored inputs. Choose the assumption whose failure would hurt users most and explain why. Exercise that path in isolation with a valid control, directly or via **Optional** `verify-behavior`. Name substitutes.
 
-For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalence across inputs and evidence order while preserving incomplete evidence as a distinct case.
+For each material criterion in the hand-off or confirmation give the change, disposition, trigger, expected and observed effects, control, replay steps, tree or revision, environment and gaps (including skipped checks). Cite matching [evidence](#reusing-checks) once from the first check. Refresh affected probes after input changes or retries. Apply step 7’s stops and diagnosis.
 
-Run isolated probes directly or via **Optional** `verify-behavior` and name substitutes. Repeat affected probes after changes or retries. Apply step 7's diagnosis and stops.
+Include approved revision and amendments. On rework pair each finding and reviewed revision with its disposition and candidate evidence. For prose report inspection alongside the full gate. For shared rules compare before and after across distinct supported inputs and evidence orders. Keep incomplete evidence distinct.
 
 Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
 
