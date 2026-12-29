@@ -76,13 +76,11 @@ Announce the ordered queue and effective ceilings, then drain without fresh conf
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
 
-Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's COORDINATION using this queue's `templates/work-loop.sh`, stage `review` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Relay confirmed verdicts promptly.
+Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `review`, drain `$run`. Preserve scope, counters, ten-start default and stricter limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
 
-Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
+Reconcile across both queues. Check grants, effort, spend and isolated capacity. Only atomic `task admit` → `admitted` or `task reserve` → `reserved` permits one start. Follow **Start, accept, wait, read** with fresh attempt IDs. On uncertainty retain charges, locks and work. Require every exit proof before settlement and new authorized evidence for retries.
 
-Start with **Start, accept, wait, read** there and a fresh attempt ID. On uncertainty hold that item and retain charges, locks and work. Reconcile before `task finish` with every member's finished-task or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
-
-On continuation, dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock. Use normal admission. The worker rechecks under its issue lock.
+Relay confirmed verdicts promptly. On continuation dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock and again by the worker under its issue lock.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 

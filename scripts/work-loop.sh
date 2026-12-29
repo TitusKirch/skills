@@ -2276,12 +2276,12 @@ work-loop.sh task
   drain TASK STAGE DRAIN [SCOPE_JSON]
   admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON RESERVATION_JSON]
   reserve TASK ID RESERVATION_JSON
+  throttle TASK [RETRY_EPOCH|clear]
   finish TASK ID [OUTCOME [issue-local]] [MEMBER_PROOFS_JSON]
   reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
   resolve-merge TASK SUBMISSION refused|queued|merged
 
-Start once on admitted (admit) or reserved (reserve, reserve-merge).
-Reconcile outstanding with its original ID. See Rolling admission.
+Start once on admitted or reserved. Reconcile outstanding by ID. See Rolling admission.
 HELP
     exit
   fi
@@ -2326,11 +2326,17 @@ STAGES = {
     "implement": "work", "review": "work", "refine": "work",
     "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
 }
-STOP_OUTCOMES = {"noStart", "error", "gateUnavailable"}
+STOPS = {"noStart", "error", "gateUnavailable"}
+QUEUES = ("implement", "review")
+
+
+def require(valid, message):
+    if not valid:
+        raise ValueError(message)
 
 
 def minimum(*values):
-    return min((value for value in values if value is not None), default=None)
+    return min((v for v in values if v is not None), default=None)
 
 
 def balance(limit, used):
@@ -2342,35 +2348,27 @@ def all_rows(record):
 
 
 def report(record):
-    admissions = list(all_rows(record).values())
-    operations = list(record["merges"].values())
-    count = len(record["admissions"])
+    rows = all_rows(record).values()
     limits = record["limits"]
-    allowance = minimum(limits["taskAllowance"], record["request"])
+    used = len(record["admissions"])
+    request = record["request"]
+    allowance = minimum(limits["taskAllowance"], request)
     stages = {}
     for stage, key in STAGES.items():
-        limit = limits[key] if stage != "mergeDeps" else None
-        used = sum(row["stage"] == stage for row in admissions)
-        stages[stage] = {"limit": limit, "used": used, "remaining": balance(limit, used),
-                         "drainLimit": minimum(10, limit) if stage != "mergeDeps" else None}
-    consumed = [row for row in operations if row["state"] in ("queued", "merged")]
-    uncertain = [row for row in operations if row["state"] == "reserved"]
-    return {
-        "limits": limits, "requestLimit": record["request"], "allowance": allowance,
-        "used": count, "remaining": balance(allowance, count), "stages": stages,
-        "outstanding": [row for row in admissions if not row["finished"]],
-        "merges": {"limit": limits["mergeDeps"], "used": len(consumed),
-                   "remaining": balance(limits["mergeDeps"], len(consumed) + len(uncertain)),
-                   "uncertain": uncertain,
-                   "queued": [row for row in consumed if row["state"] == "queued"]},
-    }
-
-
-def words(raw):
-    value = json.loads(raw)
-    if not isinstance(value, list) or not all(map(word, value)):
-        raise ValueError("expected a JSON array of nonempty strings")
-    return value
+        limit = None if stage == "mergeDeps" else limits[key]
+        n = sum(r["stage"] == stage for r in rows)
+        stages[stage] = dict(limit=limit, used=n, remaining=balance(limit, n),
+                             drainLimit=None if stage == "mergeDeps" else minimum(10, limit))
+    merges = record["merges"].values()
+    uncertain = [r for r in merges if r["state"] == "reserved"]
+    queued = [r for r in merges if r["state"] == "queued"]
+    n = len(queued) + sum(r["state"] == "merged" for r in merges)
+    limit = limits["mergeDeps"]
+    return dict(limits=limits, requestLimit=request, allowance=allowance, used=used,
+                remaining=balance(allowance, used), stages=stages,
+                outstanding=[r for r in rows if not r["finished"]],
+                merges=dict(limit=limit, used=n, remaining=balance(limit, n + len(uncertain)),
+                            uncertain=uncertain, queued=queued))
 
 
 def drain_rows(record, stage, drain):
@@ -2378,12 +2376,16 @@ def drain_rows(record, stage, drain):
 
 
 def stopping_attempt(rows):
-    return next((row for row in rows if row.get("outcome") in STOP_OUTCOMES
-                 and not row.get("issueLocal")), None)
+    return next((r for r in rows if r.get("outcome") in STOPS and not r.get("issueLocal")), None)
 
 
 def word(v):
     return isinstance(v, str) and v.strip()
+
+
+def words(values):
+    require(isinstance(values, list) and all(map(word, values)), "expected nonempty strings")
+    return values
 
 
 def count(v):
@@ -2398,34 +2400,57 @@ def group(row):
     return len(row.get("workers", [])) or row.get("slots", 1)
 
 
-def pressure(run, row, active, now):
-    if not count(run.get("deadline")) or not count(now):
-        raise ValueError("need a finite deadline")
-    if now >= run["deadline"]:
-        return "deadline reached", "reconcile before a new drain", None
+def pressure(run, row, active, now, cap=None):
     wake = run["deadline"]
+    require(count(wake) and count(now), "invalid deadline")
+    if now >= wake:
+        return "deadline reached", "reconcile before a new drain", None
     if run.get("reconciled") is not True:
         return "occupancy unconfirmed", "reconcile starts and leases", wake
+    queue = run.get("queue") in QUEUES
+    pause = queue and run.get("throttle")
+    since = pause["retryAt"] if pause else 0
+    if pause:
+        if pause["manual"]:
+            return "provider throttled", "explicit clearance", wake
+        if now < since:
+            return "provider throttled", "retry time", min(wake, since)
+        if active or pause.get("probe") or group(row) != 1:
+            return "provider recovery", "successful probe from idle", wake
+    occupied = sum(group(r) for r in active if "checks" not in r)
+    if queue and "slotLimit" in run:
+        limit = run["slotLimit"]
+        require(count(limit), "invalid slot limit")
+        if occupied + group(row) > limit:
+            return f"slot limit {occupied}/{limit}", "free slot or new limit", wake
     blocked, unknown = [], []
-    for key in ("cpu", "memory", "disk", "provider"):
+    for key in "cpu", "memory", "disk", "provider":
         need = row.get("needs", {}).get(key)
-        if amount(need) and need == 0:
+        if amount(need) and need == 0 and not (queue and key == "provider"):
             continue
         pool = row.get("pools", {}).get(key)
         signal = run.get("telemetry", {}).get(key, {})
         if pool is not None:
-            if not word(pool):
-                raise ValueError("invalid pool")
+            require(word(pool), "invalid pool")
             signal = signal.get(pool, {})
         peers = [r.get("needs", {}).get(key) for r in active
                  if not pool or r.get("pools", {}).get(key) in (None, pool)]
         available = signal.get("available")
-        if not (amount(available) and count(signal.get("observedAt")) and count(signal.get("expiresAt"))
-                and signal["observedAt"] <= now < signal["expiresAt"]):
+        start, end = signal.get("observedAt"), signal.get("expiresAt")
+        fallback = queue and key == "provider" and available == "unreported"
+        if not (count(start) and count(end) and since <= start <= now < end and (amount(available) or fallback)):
             unknown.append(key)
             continue
-        # Fresh evidence is due once this one expires.
-        wake = min(wake, signal["expiresAt"])
+        wake = min(wake, end)
+        if fallback:
+            limit = minimum(2, cap)
+            if "retryAt" in signal or any(r.get("state") == "unresolved" for r in active):
+                return "provider or ownership uncertain", "reconcile", wake
+            if occupied + group(row) > limit:
+                return f"provider fallback {occupied}/{limit}", "worker settlement", wake
+            if not (amount(need) and need == 1 and all(map(amount, peers))):
+                unknown.append(key)
+            continue
         known = sum(v for v in peers if amount(v))
         if known >= available or amount(need) and known + need > available:
             blocked.append(key)
@@ -2436,7 +2461,7 @@ def pressure(run, row, active, now):
             unknown.append(key)
     if blocked:
         return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake
-    if unknown and (active or group(row) > 1):
+    if unknown and (active or group(row) > 1 or pause):
         return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
 
 
@@ -2444,35 +2469,35 @@ def preview(run):
     candidates, attempts, scope = run["candidates"], run["attempts"], run["scope"]
     now = run["now"]
     active = [r for r in attempts if r["state"] in ("starting", "live", "unresolved")]
-    if (not count(run["cap"]) or not count(now) or not count(run["deadline"])
-        or "mode" in run or "concurrency" in run
-        or not isinstance(candidates, list) or not isinstance(attempts, list)
-        or scope is not None and (not isinstance(scope, list) or not all(map(word, scope)))
-        or any(len({r["ref"] for r in rows}) != len(rows) for rows in (active, candidates))
-        or any(not word(r["ref"]) or not count(group(r)) or group(r) not in (1, 2)
-               or not isinstance(r.get("mutex", []), list) or not all(map(word, r.get("mutex", [])))
-               for r in attempts + candidates)
-        or any(r["state"] not in ("ended", "noStart") and r not in active
-               or "priorDrain" in r and (r["priorDrain"] is not True or r not in active) for r in attempts)):
-        raise ValueError("invalid admission snapshot")
+    require(count(run["cap"]) and count(now) and count(run["deadline"])
+            and not {"mode", "concurrency"} & run.keys()
+            and isinstance(candidates, list) and isinstance(attempts, list), "invalid snapshot")
+    if scope is not None:
+        words(scope)
+    for rows in active, candidates:
+        require(len({r["ref"] for r in rows}) == len(rows), "duplicate ref")
+    for r in attempts + candidates:
+        require(word(r["ref"]) and count(group(r)) and group(r) in (1, 2), "invalid worker")
+        r["mutex"] = set(words(r.get("mutex", [])))
+    for r in attempts:
+        require((r in active or r["state"] in ("ended", "noStart")) and
+                ("priorDrain" not in r or r["priorDrain"] is True and r in active), "invalid attempt")
     reserved = sum(not r.get("priorDrain") for r in attempts)
     stop = run.get("stopped", next(("launch failed for " + r["ref"] for r in attempts if r["state"] == "noStart"), None))
-    if stop is not None and not word(stop):
-        raise ValueError("invalid stop")
+    require(stop is None or word(stop), "invalid stop")
     start = slots = None
     waiting = []
     wakes = []
     for row in candidates:
         ref = row["ref"]
-        mutex = next((r["ref"] for r in active if set(row.get("mutex", [])).intersection(r.get("mutex", []))), None)
+        mutex = next((r["ref"] for r in active if r["mutex"] & row["mutex"]), None)
         if scope is not None and ref not in scope:
             reason, until = "outside this drain", "a new authorized drain"
         elif any(r["ref"] == ref for r in active):
             reason, until = "worker already owns " + ref, "worker completion and retry checks"
         elif row.get("wait") is not None:
             reason, until = row["wait"]["reason"], row["wait"]["until"]
-            if not word(reason) or not word(until):
-                raise ValueError("invalid wait")
+            require(word(reason) and word(until), "invalid wait")
         elif scope is not None and any(r["ref"] == ref and r["state"] == "ended" for r in attempts):
             reason, until = "already attempted in this drain", "a new authorized drain"
         elif stop:
@@ -2491,198 +2516,175 @@ def preview(run):
             if wake:
                 wakes.append(wake)
         waiting.append(dict(ref=ref, reason=reason, until=until))
-    if now >= run["deadline"]:
-        wakes.clear()
-    if wakes:
-        wakes.append(run["deadline"])
-        if count(run.get("wakeAt")) and run["wakeAt"] > now:
-            wakes.append(run["wakeAt"])
+    alarm = run.get("wakeAt")
+    if wakes and count(alarm) and alarm > now:
+        wakes.append(alarm)
     return dict(start=start, slots=slots, waiting=waiting, wakeAt=minimum(*wakes),
                 action="start" if start else "wait" if wakes or active else "finish")
 
 
-def identifiers(row):
+def members(row):
     return row.get("workers", row.get("checks", []))
 
 
-def reserve(conn, record, row, request):
-    kind = "checks" if "checks" in request else "workers"
-    ids = request[kind]
+def throttle(conn):
+    row = conn.execute("SELECT retry, manual, probe FROM throttle").fetchone()
+    return row and dict(retryAt=row[0], manual=bool(row[1]), probe=row[2])
+
+
+def reserve(conn, record, row, req):
     stage = row["stage"]
-    if (("checks" in request and ("workers" in request or stage != "check"))
-        or not isinstance(ids, list) or not 1 <= len(ids) <= 1 + (stage in ("refine", "aux"))
-        or not all(map(word, ids)) or len(set(ids)) != len(ids)
-        or any(k in request for k in ("slots", "mode", "concurrency"))):
-        raise ValueError("invalid reservation")
-    row[kind] = ids
-    for key in ("needs", "pools"):
-        values = request.get(key, {})
-        if not isinstance(values, dict) or key == "pools" and not all(map(word, values.values())):
-            raise ValueError("invalid resource data")
-        row[key] = values
-    history = [r for r in all_rows(record).values()
-               if (r["stage"], r["item"]) == (stage, row["item"])]
-    if history and history[-1].get("outcome") in STOP_OUTCOMES:
-        retry = request.get("retry", {})
-        evidence = retry.get("evidence")
-        if (retry.get("id") != history[-1]["id"] or retry.get("authorized") is not True
-            or not word(evidence) or any(r.get("progress") == evidence or
-                any(p["proof"] == evidence for p in r.get("settlements", [])) for r in history)):
-            return {"state": "retryDenied"}
-        row["progress"] = evidence
-    elif "retry" in request:
-        return {"state": "retryDenied"}
+    kind = "checks" if stage == "check" else "workers"
+    ids = row[kind] = words(req[kind])
+    extra = {"slots", "mode", "concurrency", "workers", "checks"} - {kind}
+    require(1 <= len(ids) <= (2 if stage in ("refine", "aux") else 1)
+            and len(ids) == len(set(ids)) and extra.isdisjoint(req),
+            "invalid reservation")
+    for key in "needs", "pools":
+        row[key] = req.get(key, {})
+        require(isinstance(row[key], dict), "invalid resource data")
+    require(all(map(word, row["pools"].values())), "invalid pool")
+    history = [r for r in all_rows(record).values() if (r["stage"], r["item"]) == (stage, row["item"])]
+    if history and history[-1].get("outcome") in STOPS:
+        retry = req.get("retry", {})
+        proof = retry.get("evidence")
+        if (retry.get("id") != history[-1]["id"] or retry.get("authorized") is not True or not word(proof)
+            or any(r.get("progress") == proof or any(p["proof"] == proof for p in r.get("settlements", []))
+                   for r in history)):
+            return dict(state="retryDenied")
+        row["progress"] = proof
+    elif "retry" in req:
+        return dict(state="retryDenied")
     active = []
-    # The write transaction spans the clone, including other tasks and linked trees.
     for raw, in conn.execute("SELECT record FROM tasks"):
         peer = json.loads(raw)
-        if peer["version"] != 1:
-            raise ValueError("unknown task version")
+        require(peer["version"] == 1, "unknown task version")
         for prior in all_rows(peer).values():
-            if set(ids).intersection(identifiers(prior)):
-                raise ValueError("member ID already reserved")
-            if prior["finished"] or STAGES.get(prior["stage"]) in ("triageInbox", "mergeDeps"):
+            require(set(ids).isdisjoint(members(prior)), "member ID already reserved")
+            if prior["finished"] or prior["stage"] in ("triageInbox", "mergeDeps"):
                 continue
             if row["item"] == prior["item"]:
-                return {"state": "outstanding", "admission": prior}
+                return dict(state="outstanding", admission=prior)
             if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
-                return {"state": "mutex", "admission": prior}
+                return dict(state="mutex", admission=prior)
             active.append(prior)
-    wait = pressure(request, row, active, int(time.time()))
+    require(req.get("queue", stage) == stage, "queue mismatch")
+    req["throttle"] = throttle(conn)
+    wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
     if wait:
-        reason, until, wake = wait
-        return dict(state="capacity", reason=reason, until=until, wakeAt=wake)
-    ledger = record["admissions"] if stage in STAGES else record.setdefault("reservations", {})
-    ledger[row["id"]] = row
-    return {"state": "admitted" if stage in STAGES else "reserved", "admission": row}
-
-
-def auxiliary(conn, record, args):
-    ident, raw = args
-    request = json.loads(raw)
-    item = request["item"]
-    if not word(item):
-        raise ValueError("missing operation key")
-    stage = "check" if "checks" in request else "aux"
-    prior = all_rows(record).get(ident)
-    if prior:
-        if (prior["stage"], prior["item"], identifiers(prior)) != (stage, item, identifiers(request)):
-            raise ValueError("reservation ID already bound")
-        return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
-    return reserve(conn, record, dict(id=ident, stage=stage, item=item, finished=False,
-                                      mutex=words(json.dumps(request.get("mutex", [])))), request)
+        return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
+    work = stage in STAGES
+    if req.get("queue") in QUEUES and req["throttle"]:
+        conn.execute("UPDATE throttle SET probe=?", ids)
+    record.setdefault("admissions" if work else "reservations", {})[row["id"]] = row
+    return dict(state="admitted" if work else "reserved", admission=row)
 
 
 def bounded_drain(record, args):
     stage, drain = args[:2]
-    if STAGES.get(stage) != "work":
-        raise ValueError("stage does not support a bounded drain")
+    require(STAGES[stage] == "work", "not a work drain")
     drains = record.setdefault("drains", {}).setdefault(stage, {})
     rows = drain_rows(record, stage, drain)
-    binding = drains.get(drain)
     if len(args) == 3:
-        scope = words(args[2])
-        if len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\s]+:[^\s]+", item) for item in scope):
-            raise ValueError("bounded drain requires unique qualified items")
-        requested = {"scope": scope}
-        if binding is None and not rows:
-            drains[drain] = binding = requested
-        elif binding != requested:
-            raise ValueError("cannot change or retrofit a drain binding")
-    if binding is None:
-        raise ValueError("missing bounded drain; reconcile before dispatch")
-    attempted = {row["item"] for row in rows}
-    return {**binding, "stage": stage, "id": drain, "attempts": rows,
-            "stopped": stopping_attempt(rows),
-            "remainingItems": [item for item in binding["scope"] if item not in attempted]}
+        scope = words(json.loads(args[2]))
+        require(len(scope) == len(set(scope)) and all(re.fullmatch(r"[^:\s]+:\S+", i) for i in scope),
+                "bounded drain requires unique qualified items")
+        if not rows:
+            drains.setdefault(drain, dict(scope=scope))
+        require(drains.get(drain) == dict(scope=scope), "cannot rebind a drain")
+    binding = drains[drain]
+    attempted = {r["item"] for r in rows}
+    return dict(binding, stage=stage, id=drain, attempts=rows, stopped=stopping_attempt(rows),
+                remainingItems=[i for i in binding["scope"] if i not in attempted])
 
 
-def admit(conn, record, status, args, disabled):
-    ident, stage, item, revision, drain = args[:5]
-    stage_key = STAGES.get(stage)
-    if stage_key is None:
-        raise ValueError("unknown admission stage")
-    binding = record.get("drains", {}).get(stage, {}).get(drain)
-    work = stage_key == "work"
-    if len(args) != (7 if work else 5):
-        raise ValueError("work requires mutexes and a resource reservation")
-    request = json.loads(args[6]) if work else None
-    admissions = record["admissions"]
+def admit(conn, record, args, disabled):
+    ident = args[0]
     prior = all_rows(record).get(ident)
+    aux = len(args) == 2
+    req = {} if len(args) == 5 else json.loads(args[-1])
+    if aux:
+        item = req["item"]
+        require(word(item), "missing operation key")
+        stage = "check" if "checks" in req else "aux"
+    else:
+        stage, item, revision, drain = args[1:5]
+        key = STAGES[stage]
+        work = key == "work"
+        require(len(args) == (7 if work else 5), "wrong admission arguments")
+        binding = record.get("drains", {}).get(stage, {}).get(drain)
+        if prior:
+            require(prior["revision"] == revision and (prior["drain"] == drain or
+                    binding is None and prior.get("mutex") is None), "revision or drain mismatch")
     if prior:
-        same_drain = "drain" in prior and (binding is None and prior.get("mutex") is None or prior["drain"] == drain)
-        if not same_drain or (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
-            raise ValueError("admission ID has a different binding")
-        if work and prior.get("workers") != request.get("workers"):
-            raise ValueError("worker ID binding changed")
-        return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
-    if stage_key in disabled:
-        return {"state": "disabled", "stage": stage}
-    if binding and "concurrency" in binding:
-        raise ValueError("reconcile the legacy drain before starting a new one")
-    if binding is not None and item not in binding["scope"]:
-        return {"state": "outsideScope"}
-    for row in status["outstanding"]:
-        if (row["stage"], row["item"]) == (stage, item):
-            return {"state": "outstanding", "admission": row}
+        require((prior["stage"], prior["item"], members(prior)) == (stage, item, members(req)), "ID already bound")
+        return dict(state="finished" if prior["finished"] else "outstanding", admission=prior)
+    row = dict(id=ident, stage=stage, item=item, finished=False)
+    if aux:
+        row["mutex"] = words(req.get("mutex", []))
+        return reserve(conn, record, row, req)
+    if key in disabled:
+        return dict(state="disabled", stage=stage)
+    if binding is not None:
+        require("concurrency" not in binding, "reconcile legacy drain")
+        if item not in binding["scope"]:
+            return dict(state="outsideScope")
+    status = report(record)
+    for r in status["outstanding"]:
+        if (r["stage"], r["item"]) == (stage, item):
+            return dict(state="outstanding", admission=r)
     scope = status["stages"][stage]
     if status["remaining"] == 0:
         limit = "request" if record["request"] == status["allowance"] else "taskAllowance"
-        return {"state": "exhausted", "limit": limit}
+        return dict(state="exhausted", limit=limit)
     if scope["remaining"] == 0:
-        return {"state": "exhausted", "limit": stage_key + ".cap"}
+        return dict(state="exhausted", limit=key + ".cap")
     rows = drain_rows(record, stage, drain)
-    drain_limit = scope["drainLimit"]
-    if binding is None and drain_limit is not None and len(rows) >= drain_limit:
-        return {"state": "drainLimit", "limit": drain_limit}
-    admission = {"id": ident, "stage": stage, "item": item, "revision": revision,
-                 "drain": drain, "finished": False}
-    if binding is not None and any(row["item"] == item for row in rows):
-        return {"state": "attempted"}
+    limit = scope["drainLimit"]
+    if binding is None and limit and len(rows) >= limit:
+        return dict(state="drainLimit", limit=limit)
+    if binding and any(r["item"] == item for r in rows):
+        return dict(state="attempted")
+    row.update(revision=revision, drain=drain)
     if work:
         stop = stopping_attempt(rows)
         if stop:
-            return {"state": "stopped", "admission": stop}
-        admission["mutex"] = words(args[5])
-        return reserve(conn, record, admission, request)
-    admissions[ident] = admission
-    return {"state": "admitted", "admission": admission}
+            return dict(state="stopped", admission=stop)
+        row["mutex"] = words(json.loads(args[5]))
+        return reserve(conn, record, row, req)
+    record["admissions"][ident] = row
+    return dict(state="admitted", admission=row)
 
 
 def finish(record, args):
     row = all_rows(record)[args[0]]
-    binding = record.get("drains", {}).get(row["stage"], {}).get(row.get("drain"))
-    workers = identifiers(row)
-    if workers:
-        proof = json.loads(args.pop()) if len(args) > 1 else None
-        if (not isinstance(proof, list) or len(proof) != len(workers)
-            or {entry["id"] for entry in proof} != set(workers)
-            or any(entry["state"] not in ("ended", "noStart")
-                   or not isinstance(entry["proof"], str) or not entry["proof"].strip()
-                   for entry in proof)):
-            raise ValueError("incomplete worker proofs")
-        if not row["finished"]:
-            row["settlements"] = proof
-        elif row["settlements"] != proof:
-            raise ValueError("cannot replace member evidence")
-    if binding is not None or "needs" in row:
-        outcomes = STOP_OUTCOMES | {"complete", "skipped", "preview", "awaitingReview", "changesRequested",
+    stage = row["stage"]
+    bound = row.get("drain") in record.get("drains", {}).get(stage, {})
+    ids = members(row)
+    proof = json.loads(args.pop()) if ids and len(args) > 1 else []
+    if ids:
+        require(isinstance(proof, list) and len(proof) == len(ids) and {p["id"] for p in proof} == set(ids)
+                and all(p["state"] in ("ended", "noStart") and word(p["proof"]) for p in proof),
+                "incomplete worker proofs")
+        require(row.setdefault("settlements", proof) == proof, "member evidence changed")
+    if bound or "needs" in row:
+        outcomes = STOPS | {"complete", "skipped", "preview", "awaitingReview", "changesRequested",
             "approved", "blocked", "escalated", "accepted", "recommendReady", "awaitingAnswers",
             "awaitingWrite", "notWorthWorking"}
-        if (len(args) not in (2, 3) or args[1] not in outcomes or workers and args[1] not in STOP_OUTCOMES
-            and any(p["state"] == "noStart" for p in proof)):
-            raise ValueError("need a confirmed outcome consistent with all proofs")
-        issue_local = len(args) == 3
-        if issue_local and (not binding or row["stage"] != "refine" or args[1:] != ["error", "issue-local"]):
-            raise ValueError("issue-local requires a bounded refinement error")
-        if row["finished"] and (row["outcome"], row.get("issueLocal", False)) != (args[1], issue_local):
-            raise ValueError("cannot replace the recorded result")
+        require(len(args) in (2, 3) and args[1] in outcomes and
+                (args[1] in STOPS or all(p["state"] == "ended" for p in proof)), "invalid outcome")
+        local = len(args) == 3
+        require(not local or bound and stage == "refine" and args[1:] == ["error", "issue-local"],
+                "invalid issue-local error")
+        require(not row["finished"] or (row["outcome"], row.get("issueLocal", False)) == (args[1], local),
+                "result changed")
         row["outcome"] = args[1]
-        if issue_local:
+        if local:
             row["issueLocal"] = True
-    elif len(args) != 1:
-        raise ValueError("outcome argument requires a bounded admission")
+    else:
+        require(len(args) == 1, "unexpected outcome")
     row["finished"] = True
+    return row
 
 
 def reserve_merge(record, status, args, disabled):
@@ -2725,14 +2727,12 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,), "finish": (1, 2, 3, 4),
-             "reserve-merge": (3,), "resolve-merge": (2,)}
-    if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
-        raise ValueError("invalid task command (see task help)")
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,),
+             "finish": (1, 2, 3, 4), "reserve-merge": (3,), "resolve-merge": (2,), "throttle": (0, 1)}
+    require(task and all(args) and len(args) in sizes[action], "see task help")
     request = None
     if action in ("begin", "continue") and args:
-        if not re.fullmatch(r"[0-9]+", args[0]):
-            raise ValueError("request limit must be a nonnegative integer")
+        require(re.fullmatch(r"[0-9]+", args[0]), "invalid request limit")
         request = int(args[0])
     disabled = config.pop("disabled")
     config["mergeDeps"] = config["mergeDeps"] or 5
@@ -2742,18 +2742,18 @@ def run(directory, config, target, action, task, args):
     mode = "rwc" if action == "begin" else "rw"
     db = (folder / "task-allowance.sqlite3").as_uri()
     with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
-        conn.execute("BEGIN IMMEDIATE")
+        execute = conn.execute
+        execute("BEGIN IMMEDIATE")
+        execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT)")
         if action == "begin":
-            conn.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
-            record = {"version": 1, "limits": config, "request": request, "admissions": {}, "merges": {}}
-            conn.execute("INSERT INTO tasks VALUES (?, ?)", (task, json.dumps(record)))
+            execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
+            record = dict(version=1, limits=config, request=request, admissions={}, merges={})
+            execute("INSERT INTO tasks VALUES (?,?)", (task, json.dumps(record)))
         else:
-            row = conn.execute("SELECT record FROM tasks WHERE id = ?", (task,)).fetchone()
-            if row is None:
-                raise ValueError("unknown task; reconcile its record before continuing")
+            row = execute("SELECT record FROM tasks WHERE id=?", (task,)).fetchone()
+            require(row, "unknown task")
             record = json.loads(row[0])
-            if record["version"] != 1:
-                raise ValueError("unsupported task record version")
+            require(record["version"] == 1, "unsupported task version")
             for key, limit in config.items():
                 record["limits"][key] = minimum(record["limits"][key], limit)
             record["request"] = minimum(record["request"], request)
@@ -2761,12 +2761,22 @@ def run(directory, config, target, action, task, args):
         result = {}
         if action == "drain":
             result = {"drain": bounded_drain(record, args)}
-        elif action == "admit":
-            result = admit(conn, record, report(record), args, disabled)
-        elif action == "reserve":
-            result = auxiliary(conn, record, args)
+        elif action in ("admit", "reserve"):
+            result = admit(conn, record, args, disabled)
         elif action == "finish":
-            finish(record, args)
+            done = finish(record, args)
+            if done["stage"] in QUEUES and done.get("workers"):
+                success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested")
+                sql = "DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
+                execute(sql + " WHERE probe=?", members(done))
+        elif action == "throttle":
+            prior = throttle(conn) or dict(retryAt=0, manual=False)
+            clear = args == ["clear"]
+            retry = int(time.time()) if clear or not args else int(args[0])
+            require(count(retry) and (not clear or prior["manual"]), "invalid throttle update")
+            execute("DELETE FROM throttle")
+            execute("INSERT INTO throttle VALUES (?,?,NULL)",
+                    (max(retry, prior["retryAt"]), not args or prior["manual"] and not clear))
         elif action == "reserve-merge":
             if "mergeDeps" in target["disabled"]:
                 raise ValueError("merge submissions are disabled on the governing target")
@@ -2774,8 +2784,8 @@ def run(directory, config, target, action, task, args):
             result = reserve_merge(record, report(record), args, disabled)
         elif action == "resolve-merge":
             resolve_merge(record, args)
-        result = {"task": task, **report(record), **result}
-        conn.execute("UPDATE tasks SET record = ? WHERE id = ?", (json.dumps(record), task))
+        result = dict(report(record), task=task, throttle=throttle(conn), **result)
+        execute("UPDATE tasks SET record=? WHERE id=?", (json.dumps(record), task))
     print(json.dumps(result))
 
 
@@ -2783,9 +2793,8 @@ try:
     if sys.argv[4:] == ["preview"] and not sys.argv[1]:
         print(json.dumps(preview(json.load(open(3)))))
         sys.exit()
-    if len(sys.argv) < 6:
-        raise ValueError("task action and ID are required (see task help)")
-    run(sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6:])
+    _, path, config, target, action, task, *args = sys.argv
+    run(path, json.loads(config), json.loads(target), action, task, args)
 except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
     print(f"task allowance: {error}", file=sys.stderr)
     sys.exit(1)

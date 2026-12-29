@@ -13,7 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
-import { checkoutRuntime, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  checkoutRuntime,
+  copyStandalone,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
 
@@ -844,6 +849,261 @@ test('scoped exhaustion preserves other stages and report-only assessments count
       }),
       ''
     );
+  });
+});
+
+function queued(
+  taskName: string,
+  id: string,
+  stage: string,
+  item = id,
+  options = {}
+) {
+  const request = reservation([id]);
+  return [
+    'admit',
+    taskName,
+    id,
+    stage,
+    `local:${item}`,
+    'rev',
+    stage,
+    '[]',
+    JSON.stringify({
+      ...request,
+      queue: stage,
+      telemetry: {
+        ...request.telemetry,
+        provider: { ...request.telemetry.provider, available: 'unreported' }
+      },
+      ...options
+    })
+  ];
+}
+
+test('linked queues race for one unreported slot across tasks and resume without double charging', async () => {
+  await inClone(async (dir) => {
+    writeFileSync(join(dir, '.tituskirch-skills.json'), '{}');
+    commitConfig(dir);
+    const linked = join(dir, 'linked');
+    execFileSync('git', ['worktree', 'add', '--detach', linked], {
+      cwd: dir,
+      stdio: 'ignore'
+    });
+    const installed = join(scratch, 'review');
+    copyStandalone('work/review-issue-queue', installed);
+    for (const name of ['old', 'impl', 'rev']) readTask(dir, 'begin', name);
+    const first = queued('old', 'a', 'implement');
+    first[7] = '["docs"]';
+    assert.equal(readTask(dir, ...first).state, 'admitted');
+    const conflict = queued('impl', 'conflict', 'implement');
+    conflict[7] = first[7];
+    assert.equal(readTask(linked, ...conflict).state, 'mutex');
+    assert.equal(
+      readTask(dir, ...queued('rev', 'r', 'review', 'a')).state,
+      'outstanding'
+    );
+    const requests = [
+      queued('impl', 'b', 'implement'),
+      queued('rev', 'c', 'review')
+    ];
+    const results = await Promise.all(
+      requests.map(async (args, i) => {
+        const helper = i ? join(installed, 'templates/work-loop.sh') : script;
+        const result = await promisify(execFile)(
+          'sh',
+          [helper, 'task', ...args],
+          { cwd: i ? linked : dir }
+        );
+        return JSON.parse(result.stdout);
+      })
+    );
+    assert.deepEqual(results.map((r) => r.state).sort(), [
+      'admitted',
+      'capacity'
+    ]);
+    for (const [i, result] of results.entries()) {
+      const won = result.state === 'admitted';
+      const resumed = readTask(linked, 'continue', result.task);
+      assert.equal(resumed.used, won ? 1 : 0);
+      assert.equal(resumed.outstanding.length, resumed.used);
+      assert.equal(
+        readTask(dir, ...requests[i]!).state,
+        won ? 'outstanding' : 'capacity'
+      );
+    }
+    assert.notEqual(
+      task(linked, 'finish', 'old', 'a', 'awaitingReview', '[]').status,
+      0
+    );
+    const reviewA = queued('rev', 'review-a', 'review', 'a');
+    assert.equal(readTask(dir, ...reviewA).state, 'outstanding');
+    assert.equal(
+      readTask(linked, 'finish', 'old', 'a', 'awaitingReview', proof('a')).used,
+      1
+    );
+    assert.equal(readTask(dir, ...reviewA).state, 'admitted');
+    const total = ['impl', 'rev', 'old'].map(
+      (name) => readTask(linked, 'continue', name).used
+    );
+    assert.equal(total[0] + total[1] + total[2], 3);
+  });
+});
+
+test('a configured lower cap also limits overlap between queues', async () => {
+  await inClone((dir) => {
+    writeFileSync(join(dir, '.tituskirch-skills.json'), '{"work":{"cap":1}}');
+    commitConfig(dir);
+    readTask(dir, 'begin', 't');
+    assert.equal(
+      readTask(dir, ...queued('t', 'a', 'implement')).state,
+      'admitted'
+    );
+    const other = queued('t', 'b', 'review');
+    assert.equal(readTask(dir, ...other).state, 'capacity');
+    assert.equal(readTask(dir, 'continue', 't').used, 1);
+    readTask(dir, 'finish', 't', 'a', 'complete', proof('a'));
+    assert.equal(readTask(dir, ...other).state, 'admitted');
+  });
+});
+
+test('preview and reservation honor the same pressure, authorization and explicit limits', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const active = readTask(dir, ...queued('t', 'a', 'implement')).admission;
+    const { telemetry, needs } = reservation(['b']);
+    const provider = { ...telemetry.provider, available: 'unreported' };
+    const memory = { ...telemetry.memory, available: 1 };
+    const attempt = {
+      ...active,
+      ref: active.item,
+      state: 'starting',
+      priorDrain: true
+    };
+    for (const [options, fits] of [
+      [{ telemetry: { ...telemetry, provider, memory } }, false],
+      [{ telemetry: { ...telemetry, provider: undefined } }, false],
+      [
+        {
+          telemetry: { ...telemetry, provider: { ...provider, expiresAt: 0 } }
+        },
+        false
+      ],
+      [
+        {
+          telemetry: { ...telemetry, provider: { ...provider, available: 0 } }
+        },
+        false
+      ],
+      [{ needs: { ...needs, disk: undefined } }, false],
+      [{ slotLimit: 1 }, false],
+      [{ reconciled: false }, false],
+      [{ queue: undefined }, false],
+      [{}, true]
+    ] as const) {
+      const request = queued('t', 'b', 'review', 'b', options);
+      const snapshot = JSON.parse(request[8]!);
+      const preview = JSON.parse(
+        execFileSync('sh', [script, 'admit'], {
+          cwd: dir,
+          encoding: 'utf8',
+          input: JSON.stringify({
+            ...snapshot,
+            cap: 3,
+            scope: null,
+            now: Math.floor(Date.now() / 1000),
+            candidates: [{ ref: 'local:b', needs: snapshot.needs }],
+            attempts: [attempt]
+          })
+        })
+      );
+      assert.equal(preview.start, fits ? 'local:b' : null);
+      const result = readTask(dir, ...request);
+      assert.equal(result.state, fits ? 'admitted' : 'capacity');
+      assert.equal(result.used, fits ? 2 : 1);
+      if (!fits) assert.equal(result.reason, preview.waiting[0].reason);
+    }
+    readTask(dir, 'finish', 't', 'b', 'accepted', proof('b'));
+    readTask(dir, 'finish', 't', 'a', 'awaitingReview', proof('a'));
+    const denied = queued('t', 'c', 'implement', 'c', {
+      slotLimit: 0,
+      telemetry: {}
+    });
+    assert.equal(readTask(dir, ...denied).state, 'capacity');
+  });
+});
+
+test('a provider refusal survives restart and only the current successful probe restores overlap', async () => {
+  const helper = join(ROOT, 'skills/work/implement-issue-queue');
+  await inClone((dir) => {
+    const installed = (...args: string[]) =>
+      JSON.parse(
+        execFileSync(
+          'sh',
+          [join(helper, 'templates/work-loop.sh'), 'task', ...args],
+          {
+            cwd: dir,
+            env: { ...process.env, ...checkoutRuntime(helper) },
+            encoding: 'utf8'
+          }
+        )
+      );
+    for (const name of ['old', 'new']) readTask(dir, 'begin', name);
+    const start = (id: string) => installed(...queued('new', id, 'implement'));
+    const other = (id: string) => readTask(dir, ...queued('old', id, 'review'));
+    const finish = (id: string) =>
+      readTask(dir, 'finish', 'new', id, 'complete', proof(id));
+    const retry = Math.floor(Date.now() / 1000) - 1;
+    readTask(dir, 'throttle', 'old', String(retry));
+    assert.equal(installed('continue', 'new').throttle.retryAt, retry);
+    const stale = reservation(['stale']);
+    const refused = installed(
+      ...queued('new', 'stale', 'implement', 'stale', {
+        telemetry: {
+          ...stale.telemetry,
+          memory: { ...stale.telemetry.memory, observedAt: retry - 1 }
+        }
+      })
+    );
+    assert.equal(refused.state, 'capacity');
+    assert.equal(start('first').state, 'admitted');
+    assert.equal(other('waiting').state, 'capacity');
+    readTask(dir, 'throttle', 'old');
+    finish('first');
+    assert.equal(installed('continue', 'new').throttle.manual, true);
+    assert.equal(start('second').state, 'capacity');
+    installed('throttle', 'new', 'clear');
+    assert.equal(start('second').state, 'admitted');
+    assert.equal(other('waiting').state, 'capacity');
+    finish('second');
+    assert.equal(other('waiting').state, 'admitted');
+    assert.equal(start('third').state, 'admitted');
+    assert.equal(installed('continue', 'new').used, 3);
+    const future = Math.floor(Date.now() / 1000) + 30;
+    installed('throttle', 'new', String(future));
+    readTask(dir, 'finish', 'old', 'waiting', 'accepted', proof('waiting'));
+    finish('third');
+    assert.equal(other('paused').wakeAt, future);
+    assert.equal(installed('continue', 'new').throttle.retryAt, future);
+    assert.notEqual(task(dir, 'throttle', 'new', 'clear').status, 0);
+    assert.equal(other('paused').wakeAt, future);
+  });
+});
+
+test('a failed probe releases its slot but cannot clear the provider hold', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    readTask(dir, 'throttle', 't', '1');
+    const launch = queued('t', 'one', 'review');
+    assert.equal(readTask(dir, ...launch).state, 'admitted');
+    const result = readTask(dir, 'finish', 't', 'one', 'error', proof('one'));
+    assert.equal(result.used, 1);
+    assert.deepEqual(result.outstanding, []);
+    assert.equal(result.throttle.manual, true);
+    const next = queued('t', 'two', 'implement');
+    assert.equal(readTask(dir, ...next).state, 'capacity');
+    readTask(dir, 'throttle', 't', 'clear');
+    assert.equal(readTask(dir, ...next).state, 'admitted');
   });
 });
 
