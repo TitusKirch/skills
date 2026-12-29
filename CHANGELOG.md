@@ -1,5 +1,11 @@
 # Changelog
 
+# 0.49.0 (2026-12-29)
+
+## Features
+
+- **catch-up:** add skill (#899, [e89257d](https://github.com/tituskirch/skills/commit/e89257d4faee6ac0ece2922b92d72b8dca7c5e8d))
+
 # 0.48.0 (2026-12-28)
 
 ## Features
