@@ -72,3 +72,82 @@ fi
 ````
 
 Nonzero → stop before advancing. Preserve landed work, report the discrepancy and follow the existing recovery rules. Reconcile leaves the lease untouched. A read before replacement narrows the race but cannot make the write conditional.
+
+## Shared-branch handoff
+
+For steps 7–8 with both labels enabled, verify the comment and transition separately. Before each pass fetch the shared `branch`, repeat forge, authority, hold and lease checks and confirm the same approved revision. On body drift stop and apply [post-push rules](../REFERENCE.md#after-the-push-or-on-a-confirmation). Leave the original brief record intact for review.
+
+Use the original forge bindings, `actor` and `same_github` from [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Set `lifecycle` to a JSON array of enabled lifecycle labels (exclude independent markers). Keep the original account, issue number `n`, body `brief`, issue `head` and exact handoff `file` (without final newline). Set `owner` to the worker run, `lock` to worklock.sh, `claim` to the implementing label event ID, `loop` to work-loop.sh, `doing` and `waiting` to resolved labels and `assignment` to the proven lease addition event ID or empty. Keep a returned comment `id`, otherwise leave it empty. Run in a fresh shell with these inputs.
+
+```sh
+# handoff:begin
+set -eu
+trap 'echo "unresolved handoff" >&2' EXIT
+api() { gh api --hostname "$host" "$@"; }
+issue=repos/$repository/issues/$n
+refresh() {
+  sh "$lock" heartbeat tree "$owner" "$n"
+  sh "$lock" heartbeat "implement:$n" "$owner" "$n"
+  same_github && [ "$approved" = yes ] || exit 1
+  range=$(sh "$loop" issue-range "$branch" github "$n")
+  [ -n "$head" ] && [ "$(printf '%s\n' "$range" | tail -1)" = "$head" ] || exit 1
+  events=$(api "$issue/events" --paginate)
+  printf '%s\n' "$events" | jq -es --arg c "$claim" --arg d "$doing" --argjson a "$bound" '
+    length>0 and all(type=="array") and
+    (add | map(select(.event=="labeled" and (.label.name|ascii_downcase)==($d|ascii_downcase)))
+      | last | .actor.id==$a.id and (.id|tostring)==$c)' >/dev/null
+  live=$(api "$issue")
+  state=$(printf '%s\n' "$live" | jq -er --argjson labels "$lifecycle" --arg b "$brief" --argjson n "$n" --arg d "$doing" --arg w "$waiting" '
+    select(.number==$n and .state=="open" and .body==$b and (.assignees|type=="array")) |
+    [.labels[].name|ascii_downcase|select(IN($labels[]|ascii_downcase))]
+    | select(length==1) | .[] | select(.==($d|ascii_downcase) or .==($w|ascii_downcase))')
+}
+refresh
+comments() {
+  if [ -n "${id:-}" ]; then
+    row=$(api "repos/$repository/issues/comments/$id") || return 1
+    printf '[%s]\n' "$row"
+  else
+    api "$issue/comments" --paginate
+  fi
+}
+match() {
+  pages=$(comments) || return 1
+  printf '%s\n' "$pages" | jq -esr --argjson a "$bound" --argjson l "$live" --arg id "${id:-}" --rawfile b "$file" --arg h "$head" '
+    select(length>0 and all(type=="array") and ($b|contains($h))) | add
+    | select(all((.issue_url==$l.url and .issue_url!=null) and (.id|type=="number" and .>0) and (.user.id|type=="number") and (.body|type=="string")))
+    | map(select(.user.id==$a.id and (.body|contains($h))))
+    | if length==0 and $id=="" then "missing"
+      elif length==1 and .[0].body==$b and ($id=="" or (.[0].id|tostring)==$id) then "found"
+      else error("uncertain comment") end'
+}
+result=$(match)
+if [ "$result" = missing ]; then
+  refresh
+  [ "$state" = "$(printf %s "$doing" | tr A-Z a-z)" ]
+  body=$(cat "$file")
+  reply=$(api "$issue/comments" -X POST -f "body=$body")
+  id=$(printf '%s\n' "$reply" | jq -er '.id|numbers|select(.>0)')
+  echo "comment $id"
+  result=$(match)
+  [ "$result" = found ]
+fi
+echo "handoff confirmed"
+refresh
+patch=$(printf '%s\n' "$events" | jq -ces --argjson l "$live" --argjson a "$bound" --arg e "$assignment" --arg d "$state" --arg w "$waiting" '
+  add | map(select(.assignee.id==$a.id)) | last as $last
+  | ($last.event=="assigned" and ($last.id|tostring)==$e) as $remove
+  | {labels:[$l.labels[].name|if ascii_downcase==$d then $w else . end],
+     assignees:[$l.assignees[].login|select(.!=$a.login or ($remove|not))]}')
+if [ "$state" = "$(printf %s "$doing" | tr A-Z a-z)" ]; then
+  printf '%s\n' "$patch" | api "$issue" -X PATCH --input - >/dev/null
+  refresh
+fi
+printf '%s\n' "$live" | jq -e --argjson p "$patch" '
+  ([.labels[].name]|sort)==($p.labels|sort) and ([.assignees[].login]|sort)==($p.assignees|sort)' >/dev/null
+trap - EXIT
+echo awaitingReview
+# handoff:end
+```
+
+On interruption read back immediately. Report the last confirmed effect. Stop dependent work on uncertainty. Repeat only proven missing, authorized effects. Never retry assignment alone.
