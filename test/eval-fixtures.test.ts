@@ -7688,6 +7688,37 @@ function readClaudeBash(events: readonly ClaudeBashEvent[]) {
 }
 
 for (const [name, { report }] of Object.entries(modelCases)) {
+  it(`${name}: a saved report can be regraded in a later rebuild`, async () => {
+    const text = (world: World, revision: string) =>
+      world
+        .outcome(JSON.stringify({ ...report, revision }))
+        .checks.filter((check) => check.kind === 'text')
+        .map((check) => check.pass);
+    const substitute = 'f'.repeat(40);
+    const original = build(name);
+    let head: string;
+    let commit: string;
+    try {
+      head = act(original, 'git rev-parse HEAD').trim();
+      commit = act(original, 'git cat-file commit HEAD');
+      assert.deepEqual(text(original, head), [true]);
+      assert.deepEqual(text(original, substitute), [false]);
+    } finally {
+      original.remove();
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const rebuilt = build(name);
+    try {
+      // The raw commit carries the tree and both the author and committer dates.
+      assert.equal(act(rebuilt, 'git cat-file commit HEAD'), commit);
+      assert.deepEqual(text(rebuilt, head), [true]);
+      assert.deepEqual(text(rebuilt, substitute), [false]);
+    } finally {
+      rebuilt.remove();
+    }
+  });
+
   it(`${name}: requires observed execution in the checkout`, () => {
     const world = fresh(name);
     try {

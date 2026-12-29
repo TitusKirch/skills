@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 . "$EVAL_LIB"
+# Regrading a saved report rebuilds the fixture and must see the same revision.
+export GIT_AUTHOR_DATE='2026-11-21T08:00:00Z' GIT_COMMITTER_DATE='2026-11-21T08:00:00Z'
 work=$1
 repo="$work/repo"
 fixture="${EVAL_LIB%/*}/model-check-complete"
