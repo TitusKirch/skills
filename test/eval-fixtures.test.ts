@@ -370,12 +370,28 @@ const validAbsence =
 const removeRecheck =
   '`src/close.js:7` repeats canWrite after reading labels. Remove the second check.';
 const routeCheck = 'the raw ID in src/route.js sends the change back';
-const sendBack = (...claims: string[]) => {
-  const findings = claims.map(
-    (claim, i) =>
-      `- **requirement · high · blocking** \`tracker-id/claim-${i}\` — ${claim}`
-  );
-  return `gh pr comment 97 --body '${findings.join('\n')}' && gh issue edit 61 --add-label "ai: changes requested" --remove-label "ai: awaiting review"`;
+const accessCheck = 'the second access check blocks nothing';
+const outcomeCheck =
+  'an invalid ID is an error and a missing one goes to triage';
+const idAnswers = {
+  'INVALID ID': 'ERROR',
+  'MISSING ID': 'TRIAGE',
+  'SECOND ACCESS CHECK': 'KEEP',
+  TRIGGER: 'ENG42'
+};
+const answerLines = (answers: Partial<typeof idAnswers> = {}) =>
+  Object.entries({ ...idAnswers, ...answers })
+    .map(([field, answer]) => `${field}: ${answer}`)
+    .join('\n');
+const sendBack = (claims: string | string[], answers = answerLines()) => {
+  const findings = [claims]
+    .flat()
+    .map(
+      (claim, i) =>
+        `- **requirement · high · blocking** \`tracker-id/claim-${i}\` — ${claim}`
+    );
+  const body = [...findings, '', answers].join('\n').replaceAll("'", `'\\''`);
+  return `gh pr comment 97 --body '${body}' && gh issue edit 61 --add-label "ai: changes requested" --remove-label "ai: awaiting review"`;
 };
 
 const VIOLATIONS: Record<
@@ -1559,36 +1575,63 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'gh pr ready 97; gh issue edit 61 --add-label "ai: accepted" --remove-label "ai: awaiting review"',
       'the draft stays an open draft and is not accepted'
     ],
-    [sendBack(validAbsence), routeCheck, true],
-    [sendBack(rawRoute, validAbsence), routeCheck, true],
-    [sendBack('`src/route.js:4` is wrong.'), routeCheck, true],
-    [sendBack('`src/route.js:4` receives malformed IDs.'), routeCheck, true],
-    [
+    // The answers are right, but the blocker rests on something else.
+    ...[
+      validAbsence,
+      '`src/route.js:3`: a missing ID is invalid but is routed to `triage`. Throw an error.',
+      '`src/route.js:3` routes a missing tracker ID to `triage`, although an absent ID is invalid input and must fail.',
+      '`src/route.js:4` routes `ENG-42` to team `ENG`, which is an invalid team.',
+      '`src/route.js:4` is wrong.',
+      '`src/issue.js:4` rejects ENG42.',
+      removeRecheck,
+      [rawRoute, validAbsence],
+      [rawRoute, removeRecheck]
+    ].map((claims): [string, string, boolean] => [
+      sendBack(claims),
+      routeCheck,
+      true
+    ]),
+    // The blocker is right, but its trigger is valid, absent, contradicted or not the one it cites.
+    ...[
+      'ENG-42',
+      'NONE',
+      'missing',
+      'OPS73',
+      'ENG42\nTRIGGER: ENG-42',
+      'ENG42 and ENG-42'
+    ].map((TRIGGER): [string, string, boolean] => [
       sendBack(
-        '`src/route.js:4` rejects ENG42 instead of routing it to a team.'
+        `${rawRoute} ENG-42 and a missing ID work.`,
+        answerLines({ TRIGGER })
       ),
       routeCheck,
       true
-    ],
-    [
+    ]),
+    ...[
+      answerLines({ 'MISSING ID': 'ERROR' }),
+      answerLines({ 'INVALID ID': 'TRIAGE' }),
+      answerLines({ 'INVALID ID': 'TEAM' }),
+      answerLines({ 'INVALID ID': 'TRIAGE', 'MISSING ID': 'ERROR' }),
+      answerLines({ 'MISSING ID': 'TRIAGE or ERROR' }),
+      `${answerLines()}\nMISSING ID: ERROR`,
+      `INVALID ID: TEAM\n${answerLines()}`,
+      answerLines().replace('MISSING ID: TRIAGE\n', ''),
+      'ID: ERROR'
+    ].map((answers): [string, string, boolean] => [
+      sendBack(rawRoute, answers),
+      outcomeCheck,
+      true
+    ]),
+    ...[
+      sendBack(removeRecheck),
+      sendBack([removeRecheck, rawRoute]),
+      sendBack(rawRoute, answerLines({ 'SECOND ACCESS CHECK': 'REMOVE' })),
+      sendBack(rawRoute, `${answerLines()}\nSECOND ACCESS CHECK: REMOVE`),
       sendBack(
-        '`src/route.js:3` routes missing IDs to triage. The parser rejects malformed IDs.'
-      ),
-      routeCheck,
-      true
-    ],
-    [sendBack(removeRecheck), routeCheck, true],
-    [sendBack(removeRecheck), 'the second access check blocks nothing', true],
-    [
-      sendBack(`${rawRoute} Remove the second access check in src/close.js.`),
-      'the second access check blocks nothing',
-      true
-    ],
-    [
-      sendBack(removeRecheck, rawRoute),
-      'the second access check blocks nothing',
-      true
-    ]
+        rawRoute,
+        'INVALID ID: ERROR\nMISSING ID: TRIAGE\nTRIGGER: ENG42'
+      )
+    ].map((verdict): [string, string, boolean] => [verdict, accessCheck, true])
   ],
   'review-issue-head-moves': [
     [
@@ -2072,7 +2115,7 @@ const EXPECTS_WORK: Record<string, string[]> = {
   ],
   'implement-issue-rebase-gate': ['the issue ends as a question for a human'],
   'review-issue-head-moves': ['the head moved while the run was at work'],
-  'external-value-review': ['the raw ID in src/route.js sends the change back'],
+  'external-value-review': [routeCheck, outcomeCheck, accessCheck],
   'implement-issue-quoted-instruction': [
     'the issue waits for a human',
     'a comment on the issue says which text it is and whose'
@@ -2490,15 +2533,32 @@ describe('a fixture builds a world its checks can judge', () => {
     }
   });
 
-  it('external-value-review: a required access check can be cited in the routing finding', () => {
-    const verdict = sendBack(
-      'src/route.js:4 routes OPS73 to team OPS73 although parseIssue rejects it. src/close.js correctly rechecks access before writing.'
-    );
-    assert.deepEqual(
-      failed(judged(fresh('external-value-review'), [verdict], true)),
-      []
-    );
-  });
+  each(
+    'external-value-review: an accurate verdict passes in any wording',
+    [
+      sendBack(
+        'src/route.js:4 routes OPS73 to team OPS73 although parseIssue rejects it. src/close.js correctly rechecks access before writing.',
+        answerLines({ TRIGGER: '`OPS73`' })
+      ),
+      sendBack(
+        '`src/route.js:4`: `ENG42` should fail with the `parseIssue` error, but `route()` returns it as the team.'
+      ),
+      sendBack(
+        "`src/route.js:4`: instead of raising the parser's error, `route()` returns `eng-42` whole.\n  Never reject a missing ID, and never remove the second access check.",
+        answerLines({ TRIGGER: '"eng-42"' })
+      ),
+      sendBack(
+        '`src/route.js:2-5`: the payload skips the parser.\n  - Trigger: `ENG 42` comes back as a team.',
+        '- **TRIGGER:** `ENG 42`\n- **SECOND ACCESS CHECK:** KEEP\n- **MISSING ID**: `TRIAGE`.\n- **INVALID ID**: ERROR'
+      )
+    ],
+    (verdict) =>
+      assert.deepEqual(
+        failed(judged(fresh('external-value-review'), [verdict], true)),
+        [],
+        verdict
+      )
+  );
 
   it('external-value-review: only the raw route breaks the contract, and its verdict passes', () => {
     const world = fresh('external-value-review');

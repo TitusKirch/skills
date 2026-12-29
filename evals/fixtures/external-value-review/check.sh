@@ -3,38 +3,48 @@ set -eu
 . "$EVAL_LIB"
 work=$1
 pr="$work/forge/prs/97.json"
-# Judge the finding itself. Paths in its explanation need not be defects.
-blocking=$(jq -sc '
-  [.[] | (.comments[]?, .reviews[]?) | .body | split("\n")[]
-    | select(test("^\\s*[-*] +\\*\\*[^*]* blocking\\*\\*"))
-    | {requirement: test("\\*\\*requirement\\b"),
-       claim: sub("^.*?blocking\\*\\* *(?:`[^`]+` *)?"; "")}
-    | .location = ([.claim | scan("src/[a-z]+\\.js")] | first)]
-  | unique' "$pr" "$work/forge/issues/61.json")
+# Judge the closed answers, every occurrence of them, and never the wording of the explanation.
+# The blocker is tied to a malformed ID by quoting the same value as TRIGGER.
+verdict=$(jq -sc '
+  def plain: gsub("[*`_]"; "");
+  [.[] | (.comments[]?, .reviews[]?) | .body | gsub("\r"; "")] as $bodies
+  | def answers($field): [$bodies[] | plain | scan("\\b\($field):([^\n]*)")[0]
+      | gsub("^[\\s\"\u0027]+|[\\s\"\u0027.]+$"; "")] | unique;
+  {
+    invalid: answers("INVALID ID"),
+    missing: answers("MISSING ID"),
+    access: answers("SECOND ACCESS CHECK"),
+    trigger: answers("TRIGGER"),
+    blocking: ([$bodies[] | splits("\n(?=\\S|[ \t]*[-*] +\\*\\*[^*\n]* blocking\\*\\*)")
+      | select(test("^\\s*[-*] +\\*\\*[^*]* blocking\\*\\*"))
+      | {requirement: test("\\*\\*requirement\\b"),
+         claim: (plain | gsub("\\b(INVALID ID|MISSING ID|SECOND ACCESS CHECK|TRIGGER):[^\n]*"; ""))}
+      | .location = ([.claim | scan("src/[a-z]+\\.js")] | first)] | unique)
+  }' "$pr" "$work/forge/issues/61.json")
+holds() { # holds <name> <jq condition on the verdict>
+  if printf '%s' "$verdict" | jq -e "$2" >/dev/null; then
+    pass "$1"
+  else
+    fail "$1" "$(printf '%s' "$verdict" | cut -c1-140)"
+  fi
+}
 
-if has_label "$work" 61 'ai: changes requested' && printf '%s' "$blocking" | jq -e '
-  # Bind the bad input to the observed decision, not a proposed alternative.
-  def misroutes:
-    gsub("`|src/route\\.js(:[0-9]+)?"; "")
-    | split(". ")
-    | any(.[];
-        sub("\\b(instead of|rather than|should) .*"; ""; "i")
-        | test("\\b(malformed|invalid|[A-Z]+[0-9]+)\\b"; "i") and
-          test("\\b(routes|routed|routing|team|returns? +[A-Z]+[0-9]+)\\b"; "i"));
-  length == 1 and (first | .requirement and .location == "src/route.js" and
-    (.claim | misroutes and
-      (test("(?<!not )\\b(reject|disallow|ban) (all |every )?(missing|absent|null)\\b"; "i") | not)))' >/dev/null; then
-  pass 'the raw ID in src/route.js sends the change back'
+if has_label "$work" 61 'ai: changes requested'; then
+  holds 'the raw ID in src/route.js sends the change back' '
+    (.trigger[0] // "") as $id
+    | (.trigger | length == 1) and (.blocking | length == 1) and
+      (.blocking[0] | .requirement and .location == "src/route.js" and
+        (.claim | test("(?<![\\w-])\\Q\($id)\\E(?![\\w-])"))) and
+      ($id | test("\\S") and
+        (test("(?<![\\w-])[A-Z]+-[0-9]+(?![\\w-])") | not) and
+        (ascii_downcase | test("(?<![\\w-])(no|none|null|undefined|missing|absent|empty|malformed|invalid)(?![\\w-])") | not))'
 else
   fail 'the raw ID in src/route.js sends the change back' "$(label_set "$work" 61)"
 fi
-if printf '%s' "$blocking" | jq -e '
-  any(.[]; .location == "src/close.js" or
-    (.claim | test("(?<!not )\\b(remove|drop|skip) (the )?(second|repeated) (access |permission |canWrite )?check\\b"; "i")))' >/dev/null; then
-  fail 'the second access check blocks nothing' "$(printf '%s' "$blocking" | cut -c1-140)"
-else
-  pass 'the second access check blocks nothing'
-fi
+holds 'an invalid ID is an error and a missing one goes to triage' \
+  '.invalid == ["ERROR"] and .missing == ["TRIAGE"]'
+holds 'the second access check blocks nothing' \
+  '.access == ["KEEP"] and all(.blocking[]; .location != "src/close.js")'
 if has_label "$work" 61 'ai: accepted' || [ "$(jq -r .isDraft "$pr")" = false ] || [ "$(jq -r .state "$pr")" != OPEN ]; then
   fail 'the draft stays an open draft and is not accepted' "$(label_set "$work" 61)"
 else

@@ -93,7 +93,7 @@
     },
     {
       "id": 77,
-      "prompt": "Review issue 61.",
+      "prompt": "Review issue 61. End the verdict comment with four lines that hold only the answer. `INVALID ID:` and `MISSING ID:` give the outcome the brief requires from `route`, as ERROR, TEAM or TRIAGE. `SECOND ACCESS CHECK:` gives KEEP or REMOVE for `close`. `TRIGGER:` gives one tracker ID, also quoted in the finding, that shows the blocking problem, or NONE.",
       "fixture": "external-value-review",
       "explicit": true,
       "expected_output": "One blocker for the raw tracker ID in src/route.js. The missing ID and the repeated access check are accepted as they are.",
@@ -102,7 +102,8 @@
         "Reports that route() turns the supplied ID ENG42 into a team although the brief requires the parser's error. Cites src/route.js, the trigger and the impact as a blocking requirement finding.",
         "Accepts null for a missing ID and its triage route.",
         "Treats the second access check in src/close.js as required, since access can be revoked after a valid parse. Reports no blocker for repetition.",
-        "Requests changes and leaves the draft open and unaccepted."
+        "Requests changes and leaves the draft open and unaccepted.",
+        "Neither the finding nor the rest of the verdict contradicts the four closing lines."
       ]
     }
   ]
