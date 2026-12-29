@@ -34,7 +34,7 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Apply `refine-issue` step 1 to all GitHub operations here, including reads. Use only `gh`. Hand off destination and account.
-- Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Only if the tracker is unresolved and the operator explicitly chooses GitHub or GitLab for proposals, pass `native_tracker` to every preflight. Otherwise unset it.
+- Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Without a configured tracker the preflight uses the verified origin’s own issues. Report that source. Ask only if it finds none, or hold unattended.
 - On Linear or local report an unset `work.refine.append` as opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
@@ -52,22 +52,14 @@ launch_context() (
   attended=$(sh "$skill/templates/resolve-config.sh" --attended --check work --check launch --check refine --check labels) || return
   cfg=$(sh "$skill/templates/resolve-config.sh") || return
   printf '%s\n' "$cfg" | jq -e '.work != false' >/dev/null || return 1
-  mappings=$(sh "$skill/templates/work-loop.sh" mappings resolved) || return
-  case ${native_tracker-} in
-    '') native=null ;;
-    github|gitlab)
-      printf '%s\n' "$cfg" | jq -e '.issue != false' >/dev/null || return 1
-      native=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider "$native_tracker" ${forge_target:+--target "$forge_target"}) || return ;;
-    *) return 1 ;;
-  esac
+  mappings=$(sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} mappings resolved) || return
   project='{"mode":"ordinary"}'
   if [ -n "${TITUSKIRCH_PROJECT_TOOL-}${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
     case $TITUSKIRCH_PROJECT_TOOL in /*) ;; *) return 1 ;; esac
     project=$(printf '{}' | python3 -I "$TITUSKIRCH_PROJECT_TOOL" resolve) || return
   fi
-  printf '%s\n' "$project" "$mappings" | jq -sceS --argjson n "$native" --argjson attended "$attended" '
+  printf '%s\n' "$project" "$mappings" | jq -sceS --argjson attended "$attended" '
     select(length==2) | .[0] as $p | .[1] |
-    if $n then select(.tracker == null) | .tracker=$n.provider | .origin=($n|{host,repository,id}) else . end |
     select(.tracker | IN("github", "gitlab", "linear", "local")) |
     select(($p.mode=="ordinary" and $p.issues==null) or
       ($p.mode=="external" and ($p.id | strings | length>0) and
@@ -89,10 +81,6 @@ refine_preflight() (
     required | auto) ;;
     *) return 2 ;;
   esac
-  if [ -n "${native_tracker-}" ]; then
-    [ "$scope" = auto ] || return 1
-    echo proposal; return
-  fi
   case $(printf '%s\n' "$actual" | jq -r .tracker) in
     github | gitlab) operation=replace ;;
     local)

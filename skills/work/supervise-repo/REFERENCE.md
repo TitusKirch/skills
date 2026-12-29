@@ -7,7 +7,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
-Apply [participation](SKILL.md#1-settle-what-takes-part). Parts default on. Use `work.tracker` then `issue.tracker` and canonical labels with opt-outs. Respect Linear mappings. Report in the configured language and reply in the conversation language.
+Apply [participation](SKILL.md#1-settle-what-takes-part). Parts default on. Take the tracker from `sh "$skill/templates/work-loop.sh" mappings resolved` and use canonical labels with opt-outs. Respect Linear mappings. Report in the configured language and reply in the conversation language.
 
 - Recheck resolver holds by action (`--check work --check labels` for queues, plus `--check review` or `--check refine` as applicable, `--check launch` for delegation, `--check maintenance` for upkeep and `--check write` before writes).
 - A committed schedule enables all applicable steps (`true`) or individual steps marked `true`. Intervals are 7 days for dependencies and 30 otherwise.

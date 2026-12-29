@@ -12,7 +12,7 @@ lifecycle=$(printf '%s' "$mapping" | jq -c '[.labels | del(.needsTriage,.hold,.r
 # inbox-config:end
 ```
 
-Use `work.tracker` then `issue.tracker`. Disabling work leaves triage independent. If neither names a tracker, use the provider of one verified origin (`--forge --remote origin`). Show the source. Ask on ambiguity or hold unattended. Resolve retired mappings and active leases before relying on lifecycle filters.
+Use this tracker, also with work disabled. An unset one resolves to the verified origin and adds `origin`. Show the source. When empty (`issue: false`, a private store or no verified origin) ask, or hold unattended. Resolve retired mappings and active leases before relying on lifecycle filters.
 
 ### Posting approval
 
@@ -80,12 +80,15 @@ can_post() (
         $w.linear.team // $i.linear.team, $w.labels.repo]
         | select((.[2] | strings | length > 0) and (.[3] == false or (.[3] | strings | length > 0)))
       elif $t == "local" then [$t, $w.local.dir // $i.local.dir // ".agents/issues"]
-      elif $t == null then ["native"]
+      elif $t == null and .issue != false then ["native"]
       elif ($t == "github" or $t == "gitlab") then [$t] else empty end;
     select(length == 3 and all(.[]; (.triageInbox // {}).comment == true))
     | map(scope) | select(length == 3 and (unique | length) == 1) | .[0][0]') || exit 1
   case $on in
-    native) on=$(printf '%s' "${4-}" | jq -er '.provider | select(.=="github" or .=="gitlab")') || exit 1 ;;
+    native)
+      project=$(sh "$resolver" --project) &&
+        printf '%s' "$project" | jq -e '.issues == null' >/dev/null || exit 1
+      on=$(printf '%s' "${4-}" | jq -er '.provider | select(.=="github" or .=="gitlab")') || exit 1 ;;
   esac
   case $on in
     github|gitlab)

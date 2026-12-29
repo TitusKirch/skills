@@ -37,7 +37,7 @@ catalog. An absent optional default leaves its mechanic off. Missing required or
 resources, ambiguous mappings and incomplete reads stop the affected operation. Preserve the last
 confirmed state and read back any uncertain write before recovery.
 
-- `issue.tracker` also selects work unless `work.tracker` overrides it. See [Branch strategy](#branch-strategy) for `work.branch` and `pr.base`, [Cap and concurrency](COORDINATION.md#cap-and-concurrency) for `work.cap` and [Queue state](COORDINATION.md#queue-state) for waits.
+- `issue.tracker` also selects work unless `work.tracker` overrides it. With neither, `mappings resolved` selects the verified origin’s own issues and adds `origin`. Report that source. On `null` ask, or hold unattended. See [Branch strategy](#branch-strategy) for `work.branch` and `pr.base`, [Cap and concurrency](COORDINATION.md#cap-and-concurrency) for `work.cap` and [Queue state](COORDINATION.md#queue-state) for waits.
 - `work.feedback` follows [the branch strategy](#feedback-destination). The integrations for
   [merge conflicts](#rebase-conflicts) and [diagnosis](#diagnosis-discipline) default to enabled.
   The heartbeat window is 14400 seconds. The root `language` covers shared output.
@@ -1102,7 +1102,7 @@ Use [artifact binding](#binding-the-pushed-artifact). On **Linear**, first bind 
 
 No own setup flow: `work` uses the `issue` skill's config and cache and only adds the `work.*` keys. The lifecycle labels must already **exist** on the tracker; the agent creates none. On `local` there is nothing to create.
 
-**When `issue` is `false`**, nothing is inherited from it. A repo that enables `work` must then set `work.tracker` itself, on Linear also `work.linear.team`, and `work.linear.workspace` wherever more than one workspace is in reach, and on `local` `work.local.dir` unless it is `.agents/issues`. The work run fills the cache itself. `work.tracker` absent → stop and report, never guess.
+**When `issue` is `false`**, nothing is inherited from it. A repo that enables `work` must then set `work.tracker` itself, on Linear also `work.linear.team`, and `work.linear.workspace` wherever more than one workspace is in reach, and on `local` `work.local.dir` unless it is `.agents/issues`. The work run fills the cache itself. `work.tracker` absent → stop and report. The origin default stays off here.
 
 <skills-decision>
 

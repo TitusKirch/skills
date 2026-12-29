@@ -47,7 +47,7 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 1. Load config & resolve tracker
 
-Use the established checkout. For a named repo without one, [discover it](REFERENCE.md#checkout-discovery). [Resolve](REFERENCE.md#reading-the-config) via [the resolver](templates/resolve-config.sh) before defaults. Confirm availability and authentication for `work.tracker`, then `issue.tracker` as fallback. Follow the [reading map](REFERENCE.md#reading-this-file) and [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe.
+Use the established checkout. For a named repo without one, [discover it](REFERENCE.md#checkout-discovery). [Resolve](REFERENCE.md#reading-the-config) via [the resolver](templates/resolve-config.sh) before defaults. Confirm availability and authentication for the [resolved tracker](REFERENCE.md#config). Follow the [reading map](REFERENCE.md#reading-this-file) and [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe.
 
 - **Private tracker** — [Private delivery](trackers/local.md#private-delivery) overrides ordinary approval, state, branch, commit, feedback, handoff and recovery instructions throughout. Require `check` even on explicit requests. No issue references in source or publication.
 - Direct runs follow the [CI opt-in notice](REFERENCE.md#ci-opt-in-notice).

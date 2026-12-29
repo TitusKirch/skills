@@ -36,7 +36,7 @@ Follow [Reading the config](REFERENCE.md#reading-the-config) before any action. 
 
 ### 2. Determine the tracker
 
-Use `issue.tracker`. Without it use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team. For local follow [binding and authority](trackers/local.md) before any lookup or action, including approvals. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch on failure.
+Use `issue.tracker`. Without it ask if `--project` names private `issues`, else use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team. For local follow [binding and authority](trackers/local.md) before any lookup or action, including approvals. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch on failure.
 
 Read the selected [tracker recipe](#reference) and [catalog cache](REFERENCE.md#catalog-cache) after binding the destination. Report cache age and refresh on `--refresh`.
 

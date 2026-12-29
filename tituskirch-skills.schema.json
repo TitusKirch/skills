@@ -993,7 +993,7 @@
         "tracker": {
           "type": "string",
           "enum": ["github", "gitlab", "linear", "local"],
-          "description": "Set the queue tracker when it differs from issue.tracker or issue intake is disabled or unconfigured. Native tracker destinations must match the verified repository."
+          "description": "Set the queue tracker when it differs from issue.tracker or issue intake is disabled. With neither set, the queue uses the issues of the verified GitHub or GitLab origin. Native tracker destinations must match the verified repository."
         },
         "cap": {
           "type": "integer",
