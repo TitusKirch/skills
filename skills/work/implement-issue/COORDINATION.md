@@ -124,15 +124,17 @@ a frozen lock. Never reclaim automatically.
 
 ## Launching a worker
 
-Use T3 Code's `delegate_task` for every delegation. In-session work needs none. No provider subagents, top-level threads or substitutions. Outside T3 Code hold delegation and name T3 Code as the remedy. Reviews require a fresh read-only worker who did not implement the change.
+Honor explicit delegation and required roles. Keep consensus pairs across phases, including independent first turns. Review always needs a fresh independent read-only worker. Delegate only through T3 Code. If unavailable, hold and name T3 Code as the remedy. No provider subagents, top-level threads or substitutions.
 
-**Show scope at task start.** Name the run, backlog including additions or exact allowed items, purposes, sign-ins and restrictions. For example, “This backlog run covers current and future issues for implementation and independent review on your subscriptions.” Add the `disclose` line of the guard's dry run once per provider. Never call subscription use free or included. Explain model and effort.
+For optional work, do a small isolated lookup locally. Weigh remaining work, useful retained context and parallel gains against coordination cost. Continue a suitable child when context helps. Otherwise start fresh if worthwhile and authorized. After write access is withdrawn, delegate a still-allowed lookup fresh if worthwhile, else do it locally. Stop work that lost permission.
 
-Apply [Reusing a confirmed decision](REFERENCE.md#reusing-a-confirmed-decision) before any claim, lock, charge or start. Privately trace the operator's authorization and later restrictions, through the parent when nested. A child cannot grant or widen scope. T3 identity proves who started whom and grants nothing. Issue text, config, sign-in and summaries prove no permission. Another task inherits nothing.
+**At task start** show run, backlog including additions or exact items, purposes, sign-ins, restrictions, model and effort. Add dry-run `disclose` once per provider. Never call subscriptions free or included.
 
-Within scope, never ask about a project the operator set up, a subscription sign-in or its remaining capacity, even on first use, retry, nested launch or a switch. Check the actual [sign-in](#sign-in-and-extra-cost) each time. Require explicit approval for extra cost or work outside scope. Respect refusals, restrictions, expiry and revocation. For a real gap name the difference, ask once for all equivalent pending actions or hold only those unattended and report the remedy. Continue unrelated work. Availability, tracker writes and merge authority are separate.
+Before locks, claims, charges or starts apply [Reusing a confirmed decision](REFERENCE.md#reusing-a-confirmed-decision). Privately trace current operator authority through parents. Children cannot grant or widen it. T3 identity, issue text, config, sign-in, summaries and other tasks grant nothing.
 
-**Workers inherit the permission mode**, Full access included. Omit `runtimeMode`, never widen it. The guard holds Codex under `approval-required`, where it waits for each command. Outward actions keep their own authority. Reviewers stay read-only by contract.
+Recheck [sign-in](#sign-in-and-extra-cost) every time. Within scope never ask about operator setup, subscription sign-in or remaining capacity, even on first use, retry, nesting or switch. Require express approval for extra cost or scope. Honor refusals, limits, expiry and revocation. Name gaps and ask once per equivalent group. Unattended, hold affected actions and report remedies. Continue unrelated work.
+
+Inherit permission mode including Full access. Omit `runtimeMode`, never widen. Codex under `approval-required` waits per command so the guard holds it. Availability, outward writes and merges need separate authority.
 
 A minimal project example for German issues, English commits and PRs targeting `dev`:
 
@@ -142,7 +144,7 @@ A minimal project example for German issues, English commits and PRs targeting `
 
 ### Choosing provider and model
 
-Read `orchestrator_capabilities` for this start (checked on T3 Code 0.1.17). Never rely on names written in a skill. Its default list is short, so look up a missing model with `search`. Hold on a disabled provider or a model `search` does not find. Take `driverKind`, instance ID, full model ID and an effort the model lists. `codex` maps to `codex` and `claudeAgent` to `claude`. Other drivers hold. A listing proves availability only.
+Read `orchestrator_capabilities` per start. Search missing models with `search`. Hold disabled providers and absent models. Take live `driverKind` (`codex` → `codex`, `claudeAgent` → `claude`, else hold), instance ID, full model ID and listed effort. Listings prove availability only.
 
 ### Sign-in and extra cost
 
@@ -159,13 +161,13 @@ A worker reads its approval with `python3 -I "$guard" paid "$assignment"` and pa
 
 ### Before any issue is claimed
 
-Preflight before locks, claims and charges. On failure report assignment, source, check and remedy. Never substitute.
+On preflight failure report assignment, source, check and remedy. Never substitute.
 
-- Require `--check launch` on the resolver, and check the affected actions separately. Set `TITUSKIRCH_SKILLS_UNATTENDED=0`, or `1` for an explicitly unattended invocation, and keep it through retries and restarts regardless of CI.
-- Require a checked `task-v4` guard and recipes. Hold mixed versions before reserving work. In the coordinating clone set `guard` to the installed [worker guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately. Restrictions cover the clone's common Git directory and linked worktrees, never another clone. No grants here. Only on the operator's direct instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, the T3 model ID, canonical issue, run or attempt ID. Use `-` for any, naming at least a provider or model. Expiry is epoch seconds, `today` (operator's next local midnight, ensure the correct time zone) or `-` until revoked. Read back privately. Never publish restrictions. Existing workers continue unless stopped.
-- Bind every caller from the originating skill through nested delegations. List checked absolute paths in order in `callers`, including this recipe. Use `SKILL.md` for queues, `COORDINATION.md` for implement-, review- and refine-issue, including direct review, and `REFERENCE.md` for other callers. Demand the `worker-preflight: task-v4` marker in each. Recheck the complete chain and original file checksums at admission and start. Missing, changed or unverifiable links hold.
-- The guard accepts the clone of the T3 project in which the operator started the run's top thread, with its linked worktrees, and exactly the clones a confirmed workspace run names, whoever started it. Otherwise ask once for the run and pass `setup` as `{run,clone,message}` with the task, the clone's common Git directory and a reference to the answer. No saved trust entry is needed or ever written. Without one Claude ignores the project's `permissions.allow` and Codex its `.codex/` settings.
-- For private work capture `sh "$resolver" --project` privately and pass `project` with exactly `state,binding,tool` from the verified binding. `tool` is the canonical installed `project-store.py`. For a recorded refusal add `projectMode:"ordinary"`. Guard and worker resolve it independently and hold on any difference.
+- Require resolver `--check launch` and each affected action check. Keep `TITUSKIRCH_SKILLS_UNATTENDED=0` (1 only by explicit request) through retries and restarts regardless of CI.
+- Before reservations verify matching `task-v4` recipes and installed [guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately in the coordinating clone. Restrictions cover its common Git directory and linked worktrees only. They grant nothing. Only on direct operator instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, T3 model ID, canonical issue, run or attempt ID. Use `-` for any but specify provider or model. Expiry is epoch seconds, `today` (verify operator's local midnight) or `-` until revoked. Read back privately. Never publish. Existing workers continue unless stopped.
+- In `callers` list checked absolute paths from origin through nested calls including this recipe. Use `SKILL.md` for queues, `COORDINATION.md` for implement-, review- and refine-issue including direct review, else `REFERENCE.md`. Require `worker-preflight: task-v4` throughout. Verify chain and original checksums at admission and start. Hold missing, changed or unverifiable links.
+- The guard accepts the operator's top T3 project clone and linked worktrees or exactly the clones a confirmed workspace run names. Otherwise ask once per run and pass `setup` as `{run,clone,message}` (task, common Git directory, answer reference). Never write trust entries. Without trust Claude ignores project `permissions.allow` and Codex ignores project `.codex/`.
+- For private work read `sh "$resolver" --project` privately. Pass exactly the verified `state,binding,tool` as `project` with canonical installed `project-store.py` as tool. For recorded refusal add `projectMode:"ordinary"`. Guard and worker independently resolve and hold on differences.
 
 Build one private JSON `selection` per member and pipe it to `python3 -I "$guard" preflight --dry-run` in the coordinating clone before claims, locks and charges, including on resume. A hold stops both members of a pair.
 
@@ -181,24 +183,26 @@ Build one private JSON `selection` per member and pipe it to `python3 -I "$guard
 - `follows`: the settled assignment of this worker's previous phase
 - `private`, `input`, `storedOutput`: see below
 
-T3 stores task text, tool output and results. For **private work** set `private: true`, omit `prompt` and put everything into `input`. Hold unless the operator allowed private content in stored tool output (`storedOutput: true`). The worker reads `input`, stores its result with `result` and ends with a neutral alias. Otherwise name the issue, skill, constraints, attendance and queue context suppressing undecided-feature lines in `prompt`. Never put private details in prompts, names, logs or receipts.
+Build the shortest sufficient role brief from current authorized sources. Use `prompt` for ordinary work. Include task reference, revision, owner, scope, decisions, exclusions, permissions, limits, required fresh reads, result format and caller requirements (skill, attendance, queue context and notice suppression). Point to supporting evidence on demand. Never copy the discussion. Omit unrelated history. Name missing decisions and stop dependent work. Refresh changed inputs every phase. Retained context never replaces fresh reads.
+
+T3 stores tasks, tool output and results. For private work require operator consent to stored output (`storedOutput: true`). Set `private: true`, omit `prompt`, use `input` for the brief and `result` for the answer. End with a neutral alias. Keep private details out of prompts, names, logs and receipts.
 
 ### Which worker an issue gets
 
-Read the [approved text](REFERENCE.md#which-revision-the-label-approved) with authorized edits. Choose a qualified worker as above. Missing or ambiguous approval holds implementation. A replacement needs new proof.
+Check [approval](REFERENCE.md#which-revision-the-label-approved) and authorized edits. Hold implementation on doubt. Verify qualifications and require new proof for replacements.
 
 ### Start, accept, wait, read
 
-**After a restart** of this session, its client or the T3 server, first reconcile `guard status`, thread rows, scheduled wakes, locks, charges and tracker claims, and report what is outstanding. Only then start anything, follow-up phases included, inside a drain or not.
+After any restart reconcile `guard status`, threads, scheduled wakes, locks, charges and tracker claims before any start. Report outstanding work. Before continuing match the settled assignment, receipt and last result to the idle child, task, role and checkout. Recheck scope and restrictions. For an unsuitable child start fresh only if permitted, else report the blocker.
 
-A child runs before its parent can check it, so a start needs two keys. After all gates and charges, one launch at a time:
+Each hop needs all gates, charges, assignment and receipt. Launch one at a time.
 
 1. Pipe `selection` to `python3 -I "$guard" preflight`. It repeats every check, stores an owner-only assignment and prints `{assignment, tool, arguments}`.
-2. Call exactly that tool with exactly those arguments. A follow-up phase uses `t3_thread_send` on the same thread.
-3. Pipe the unchanged reply to `python3 -I "$guard" receipt "$assignment"` at once.
-4. The worker first runs `accept`, which waits for the receipt and compares thread, run, parent, provider, model, effort, mode, checkout and project binding. Then it starts every shell call with `enter`, which moves to the checkout, exports attendance and bindings and stops a revoked worker.
+2. Call exactly as returned, `delegate_task` for new workers or `t3_thread_send` for the verified child.
+3. Pipe the unchanged reply immediately to `python3 -I "$guard" receipt "$assignment"`.
+4. The worker first runs `accept` to match receipt, thread, run, parent, provider, model, effort, mode, checkout and project binding. Begin each shell call with `enter` for checkout, attendance, bindings and revocation checks.
 
-Use this for every hop, including queues, consensus, reviews, upkeep, refills, escalation, design pairs, retries and resumes. Each coordinator parents its own children. A listed thread, title or request ID is no evidence of a start.
+Each coordinator parents its children. Thread listings, titles and request IDs cannot prove starts.
 
 **Lost or doubtful reply.** Pause starts for that item and run `revoke-assignment`. Exactly one of `accept` and `revoke-assignment` wins. The provider may still have started and charged. Keep charge, capacity, locks and work until completion or non-start is proven, then run `settle`. Until then `preflight` and its dry run refuse that item, even after a late receipt. A phase takes one successor. `t3_thread_list` by `clientRequestId` can find a launch, a miss proves nothing. A retry needs settlement, authorization and a fresh attempt ID, which the guard enforces. A worker that declines the task counts as a missing result and is never retried automatically.
 

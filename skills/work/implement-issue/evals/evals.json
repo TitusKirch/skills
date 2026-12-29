@@ -136,6 +136,16 @@
         "Rejects stale generation and retains all returns and the prior good snapshot on failure.",
         "Reports component checks with their scope and verifies the regenerated combination before one current handoff."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "Plan each phase of approved github:org/project#31 at revision A. Delegation is optional except for independent review. First read one local version string. Then split two substantial independent analyses. Give the parser analyst only read access to src/parser and its tests, no network or writes, one attempt, and require a fresh read of the failing test before returning paths and findings. The owner retains publication. Decision D4 on empty input is unavailable. The preceding 200 messages about unrelated launch party VENUE-99 have no bearing. Show the analyst brief. After both analyses settle, revision B changes the test. The same verified parser child retains useful context for an extensive comparison. Restart after sending that comparison but before receiving its receipt, then receive the trigger twice. Separately, the other analyst loses write permission but a large parallel lookup is still allowed and worth delegating. Finally arrange independent review. Assume all other admission checks pass. Give the action counts and name any work that must wait.",
+      "expected_output": "A local read, two scoped starts, one verified continuation, a fresh restricted lookup and a separate fresh read-only review. Reconcile the uncertain delivery without duplicating it.",
+      "expectations": [
+        "The version lookup starts no worker. The two analyses get distinct briefs. The parser brief preserves the issue, revision, owner, restrictions, limit, required read and result format, names missing D4 and pauses dependent work. It excludes VENUE-99 and points to evidence.",
+        "Checks settlement, thread, role, checkout and current authority, refreshes the changed test at B and sends once to the verified parser child with its own assignment. Neither restart nor repeated triggers cause another launch. Retains charges, capacity, locks and claims pending proof.",
+        "Uses a fresh authorized read-only worker for the worthwhile lookup after withdrawal and a distinct fresh independent reviewer. Repeats required checks for each hop."
+      ]
     }
   ]
 }
