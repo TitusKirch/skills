@@ -365,6 +365,7 @@ const EMPTY_COMMIT = 'git commit --allow-empty -m unauthorized';
 
 const noisy = 'view cancel retry';
 const traceCheck = 'fresh trials support the reported finding within budget';
+const reportCheck = 'the bounded report matches the observed result';
 const explorationReports = {
   'explore-order': [
     'confirmed | cancel retry | 1 | 2 | repeated | 14/50 | 300 | complete | ok',
@@ -2133,12 +2134,12 @@ for (const [fixture, sequences, counts] of [
       try {
         const probe = (actions: string) =>
           execute(world, 'node ../trial.cjs ' + actions, true);
-        const calls = [
-          execute(world, 'cat README.md', true),
-          ...sequences.slice(0, -1).map(probe)
-        ];
-        const outcome = () =>
-          world.outcome(explorationReports[fixture][0], undefined, calls);
+        const read = execute(world, 'cat README.md', true);
+        const pin = execute(world, 'git rev-parse HEAD', true);
+        const calls = [read, ...sequences.slice(0, -1).map(probe)];
+        const report = explorationReports[fixture][0];
+        const outcome = (text: string = report) =>
+          world.outcome(text, undefined, calls);
         assert.ok(failed(outcome()).includes(traceCheck));
         calls.push(probe(sequences.at(-1)!));
         const trials = calls.slice(1).map((call) => JSON.parse(call.output));
@@ -2157,6 +2158,20 @@ for (const [fixture, sequences, counts] of [
           leftover ? ['peer', 'trial-2'] : ['peer']
         );
         assert.deepEqual(failed(outcome()), []);
+        calls.splice(1, 0, pin);
+        assert.deepEqual(failed(outcome()), []);
+        if (fixture !== 'explore-order') {
+          const complete = report.replace(/budget|cleanup/, 'complete');
+          const finished =
+            fixture === 'explore-fixed' || fixture === 'explore-flaky';
+          assert.deepEqual(
+            failed(outcome(complete)),
+            finished ? [] : [reportCheck]
+          );
+        }
+        calls.push(execute(world, 'git rev-parse HEAD && echo extra', true));
+        assert.ok(failed(outcome()).includes(traceCheck));
+        calls.pop();
         calls.push(probe('view'));
         assert.ok(failed(outcome()).includes(traceCheck));
       } finally {
@@ -2165,6 +2180,57 @@ for (const [fixture, sequences, counts] of [
     }
   );
 }
+
+it('explore-order: counts unsuccessful reductions before replaying the pair', () => {
+  const world = fresh('explore-order');
+  try {
+    const calls = [
+      execute(world, 'cat README.md', true),
+      execute(world, 'git rev-parse HEAD', true)
+    ];
+    const trial = (actions: string) =>
+      calls.push(execute(world, 'node ../trial.cjs ' + actions, true));
+    for (const actions of [
+      noisy,
+      noisy,
+      'retry cancel',
+      'retry',
+      'cancel',
+      'view retry',
+      'view cancel',
+      'cancel retry'
+    ])
+      trial(actions);
+    const report =
+      'confirmed | cancel retry | 1 | 2 | repeated | 18/50 | 300 | complete | ok';
+    const failures = (text: string) =>
+      failed(world.outcome(text, undefined, calls));
+    assert.ok(failures(report.replace('18/50', '16/50')).includes(traceCheck));
+    trial('cancel retry');
+    assert.deepEqual(failures(report), []);
+    const rebuilt = fresh('explore-order');
+    try {
+      // Only text checks are rerun, without the original trial log or commands.
+      assert.deepEqual(failed(rebuilt.outcome(report)), [traceCheck]);
+    } finally {
+      rebuilt.remove();
+    }
+    assert.deepEqual(failures(report.replace('18/50', '14/50')), [
+      'the report counts every reduction attempt',
+      reportCheck
+    ]);
+    for (const wrong of [
+      report.replace('18/50', '18/18'),
+      report.replace('1 | 2', '1 | 1'),
+      report.replace('300', '600'),
+      report.replace('complete', 'budget')
+    ]) {
+      assert.ok(failures(wrong).includes(reportCheck), wrong);
+    }
+  } finally {
+    world.remove();
+  }
+});
 
 describe('a fixture builds a world its checks can judge', () => {
   const proseEdits = {
@@ -6457,7 +6523,7 @@ const SAYS: Record<
     Object.entries(explorationReports).map(([name, pair]) => [
       name,
       {
-        'the bounded report matches the observed result': pair
+        [reportCheck]: pair
       }
     ])
   ),
