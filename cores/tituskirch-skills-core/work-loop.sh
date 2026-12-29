@@ -341,6 +341,17 @@ active_tracker() {
     (.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
 }
 
+# Sets $tracker: configured, else the verified origin's provider. Empty on an opt-out or private store.
+select_tracker() {
+  tracker=$(active_tracker) || return 1
+  [ -z "$tracker" ] || return 0
+  printf '%s' "$resolved" | jq -e '.work != false and .issue != false' >/dev/null || return 0
+  selected=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || return 1
+  printf '%s' "$selected" | jq -e '.issues == null' >/dev/null || return 0
+  if forge_context ''; then tracker=$forge
+  else echo "work-loop: no tracker is configured or verified from origin" >&2; fi
+}
+
 tracker_context() {
   configured_tracker=$(active_tracker) || return 1
   if [ -n "$configured_tracker" ] && [ "$configured_tracker" != "$1" ]; then
@@ -383,9 +394,8 @@ on_published_branch() {
 }
 
 # gitlab-rows:begin
-# Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host where
-# glab is not to pick it. Page by page up to the empty list behind the last one: `--paginate`
-# exits 0 over a page that came back blank, and the rest then passes for the whole list.
+# Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host.
+# Page by page up to an empty list: `--paginate` exits 0 over a blank page.
 gitlab_rows() {
   [ -n "${2-}" ] || return 1
   all= page=0
@@ -3602,9 +3612,8 @@ ci)
     head=
     [ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
       head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
-    # The pipeline GitLab shows for the merge request, which is a branch's or a schedule's where the
-    # merge request has none, and only where it ran on the head itself. A merged result's ran on a
-    # commit of its own, which does not say which head it merged.
+    # GitLab may show a branch or schedule pipeline here. Count only a merge request's own, run on
+    # the head itself. A merged result's commit does not say which head it merged.
     ci=
     [ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
       (if $expected == "" then "none" else "missing" end) as $silent
@@ -3616,7 +3625,7 @@ ci)
         elif .status == "skipped" then $silent
         elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
         else "unreadable" end') || ci=
-    # Marking ready normally starts no new pipeline, so the draft's counts, and the caller is told its age.
+    # Marking ready starts no pipeline. The draft's counts, reported with its age.
     created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
     pipeline_sha=$(printf '%s' "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
     if [ -n "$pipeline_sha" ] && [ "$pipeline_sha" = "$sha" ]; then
@@ -3644,8 +3653,7 @@ ci)
   sha=$(pr_head) || sha=
   head=
   [ -z "$sha" ] || head=$(gh api "repos/$repo/commits/$sha" --hostname "$host" --jq '.commit.committer.date // empty') || head=
-  # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
-  # gh says on stderr only. Anything else that is no list is a failed read.
+  # Routine statuses: 8 is pending, 1 a failure or no check at all (stderr only).
   log=$(mktemp) || exit 1
   check_status=0
   checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,link,startedAt 2>"$log") || check_status=$?
@@ -3653,9 +3661,8 @@ ci)
   case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
   [ -n "$checks" ] || sh "$forge_resolver" --gh-error <"$log" >&2
   rm -f "$log"
-  # The rows that concern this pull request, each with its run id. A run for another event on the
-  # same commit — a push run, a schedule — is another context and says nothing about it. A row
-  # with no event is a status or an app check, which has no run. What is no list leaves `rows` empty.
+  # This pull request's rows with run ids. Runs for other events on the commit do not count.
+  # A row without an event is a status or app check and has no run. No list leaves `rows` empty.
   rows=$(printf '%s' "$checks" | jq -sc '
     if length != 1 or (.[0] | type) != "array" or any(.[0][];
        type != "object" or (.bucket | IN("pass", "fail", "pending", "skipping", "cancel") | not))
@@ -3678,10 +3685,9 @@ ci)
     evidence=runs-unchecked
     failures=$(printf '%s' "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
   else
-    # {run id: {created_at, status, conclusion}}, a run that cannot be read left out. A job can
-    # start long after its run, and a re-run keeps the draft state its run was created with, so
-    # only the run's creation says which side of the un-draft a row is on. A job behind `needs`
-    # has no row before its turn, so only the run says that nothing more comes.
+    # {run id: {created_at, status, conclusion}} without unreadable runs. Jobs start late and
+    # re-runs keep their draft state, so only run creation dates a row against the un-draft.
+    # A job behind `needs` has no row yet, so only the run says that nothing more comes.
     runs='{}'
     for id in $(printf '%s' "$rows" | jq -r '[.[].id | values] | unique[]'); do
       run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
@@ -3694,13 +3700,12 @@ ci)
 # review-ci:begin
 printf '%s' "$rows" | jq -c --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
   ($expected | split("\n") | map(select(length > 0))) as $want
-  # A workflow that skipped work may be gated on the draft state: whatever its run from before
-  # the un-draft passed, it may have passed over that. Any skip tells, since gh shows only the
-  # newest row of a name.
+  # A workflow with any skip may be gated on the draft state, so its earlier run proves nothing.
+  # gh shows only the newest row of a name.
   | map(select(.bucket == "skipping")) as $skips
   | map(.run = if .id == null then {} else $runs[.id] end) as $rows   # null: not readable
   | ($rows | map(select(
-      # `skipping` is a job declining to answer, never an answer. Its run may still give one.
+      # `skipping` is never an answer. Its run may still give one.
       (.bucket != "skipping" or (.id != null and .run.status != "completed"))
       and (.id == null or .run == null or $flip == ""
         or .run.created_at >= $flip                                # this round’s own run
@@ -3752,17 +3757,17 @@ same_target() {
   [ -z "$base" ] || git rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null || return 1
   printf '%s\n%s\n' "$held" "$resolved" | jq -es --arg base "$base" '
     def destination: (.work.tracker? // .issue.tracker?) as $tracker
-      | [$tracker] + (if $tracker == "linear" then [
+      | [$tracker // (.issue != false)] + (if $tracker == "linear" then [
         .work.linear.workspace? // (.issue // {}).linear.workspace,
         .work.linear.team? // (.issue // {}).linear.team, .work.labels.repo?]
         elif $tracker == "local" then [
           .work.local.dir? // (.issue // {}).local.dir // ".agents/issues", .pr.base? // $base]
         else [] end);
     (.[0] | destination) == (.[1] | destination)' >/dev/null || return 1
-  forgewriter=$(active_tracker) || return 1
-  case $forgewriter in
+  select_tracker || return 1
+  case $tracker in
     github|gitlab)
-      tracker_context "$forgewriter" &&
+      tracker_context "$tracker" &&
         heads=$(origin_heads) &&
         on_published_branch "$revision" &&
         verify_origin --revision "$revision" --committed-only ;;
@@ -3898,7 +3903,7 @@ duplicate() {
 found=$(holding) || exit 1
 case $(printf '%s\n' "$found" | jq -s length) in
 0) ;;
-# "checked" is a hint that came back after a human marked it done, which the verdict reports.
+# "checked" is a hint that came back after a human marked it done.
 1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
 *) duplicate ;;
 esac
@@ -3907,8 +3912,7 @@ url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
 [ "$url" = "$web_url/issues/$c#issuecomment-$mine" ] || exit 1
 item=$(collection) || exit 1
-# A concurrent review may have added the same id meanwhile. A second look that failed, or that
-# does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
+# Look again for a concurrent duplicate. A look without this run's own comment settles nothing.
 found=$(holding) || exit 1
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
@@ -3930,13 +3934,16 @@ mappings)
     0:) jq -nc "$work_rules"'{states: states, markers: markers, optional: optional, priority: ladder}' ;;
     1:resolved)
       config --check labels
-      printf '%s' "$resolved" | jq -c "$work_rules"'
-        . as $c | (settings.tracker // .issue.tracker? // null) as $tracker
+      target_proof=
+      select_tracker || exit 1
+      printf '%s' "$resolved" | jq -c --arg t "$tracker" --argjson origin "${target_proof:-null}" "$work_rules"'
+        . as $c | ($t | if . == "" then null else . end) as $tracker
         | {tracker: $tracker, labels: ((states + markers) | with_entries(.key as $k
           | .value = (if $tracker == "local" and $k == "reviewing" then false else ($c | mapping($k)) end))), priority: ladder}
         + ($c | if $tracker == "linear" then {linear: ((.issue.linear? // {}) * (settings.linear // {}))}
           elif $tracker == "local" then {local: {dir: (settings.local.dir // (.issue // {}).local.dir // ".agents/issues")}}
-          else {} end)'
+          else {} end)
+        + ($origin | if . then {origin: {host, repository, id}} else {} end)'
       ;;
     *) usage ;;
   esac
@@ -3985,7 +3992,7 @@ grant)
   }
   resolver=$(dirname "$0")/resolve-config.sh
   # Include only the settings that select the active tracker's destination.
-  dest='(.work.tracker? // .issue.tracker?) as $t | {tracker: $t}
+  dest='(.work.tracker? // .issue.tracker?) as $t | {tracker: ($t // (.issue != false))}
     + if $t == "local" then {dir: (.work.local.dir // (.issue // {}).local.dir // ".agents/issues")}
       elif $t == "linear" then {workspace: (.work.linear.workspace // (.issue // {}).linear.workspace),
         team: (.work.linear.team // (.issue // {}).linear.team), repo: .work.labels.repo}
@@ -3996,7 +4003,8 @@ grant)
   if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
     refuse "the work skills are off"
   fi
-  tracker=$(printf '%s' "$working" | jq -r '.work.tracker? // .issue.tracker? // empty') || unread "the tracker"
+  resolved=$working
+  select_tracker || unread "the tracker"
   case $tracker in github | gitlab)
     if printf '%s' "$working" | jq -e '.work | objects | .refine | objects | .append == true' >/dev/null; then
       append_ineffective=1

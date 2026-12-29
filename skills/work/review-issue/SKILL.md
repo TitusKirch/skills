@@ -54,7 +54,7 @@ Stop there. Report state, proof, open steps and owners.
 
 2. **Keep review independent.** If this session implemented or pushed its commits, apply **Task effort** before passing only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes.
 3. Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels --check review`. Stop on mismatch or a migration hold (**Launching a worker** in `implement-issue`'s COORDINATION).
-4. **Resolve config** with the [resolver](templates/resolve-config.sh) under that binding. Use `work.tracker`, then `issue.tracker`. Reuse the `issue` catalog cache.
+4. **Resolve config** with the [resolver](templates/resolve-config.sh) under that binding. Use the tracker **Config** in `implement-issue`'s REFERENCE resolves. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** and the [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe. Use [`templates/work-loop.sh`](templates/work-loop.sh) for fixed procedures.
 
 **Private tracker** — [Private review](trackers/local.md#private-review) overrides ordinary scope proof, artifact queries, rounds, feedback, verdict writes and recovery throughout. Require authenticated linkage. Keep readiness and gate checks.
