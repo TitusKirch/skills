@@ -8252,13 +8252,10 @@ describe('same-worker input delivery', () => {
     total: 3,
     pages: items.map((item, i) => [i + 1, [item]])
   };
-  function read(input: object) {
+  function read(input: object, skill = 'implement-issue') {
     return spawnSync(
       'sh',
-      [
-        '-c',
-        between('skills/work/implement-issue/REFERENCE.md', 'deliver-inputs')
-      ],
+      ['-c', between(`skills/work/${skill}/REFERENCE.md`, 'deliver-inputs')],
       { input: JSON.stringify(input), encoding: 'utf8' }
     );
   }
@@ -8283,7 +8280,95 @@ describe('same-worker input delivery', () => {
       removed: []
     });
   });
-  it('holds a missing page or lost access and reloads uncertain deliveries', () => {
+  for (const [skill, intake, publication] of [
+    ['refine-issue', 'intake', 'brief update'],
+    ['implement-issue', 'approved plan', 'handoff'],
+    ['review-issue', 'requirements', 'verdict']
+  ] as const) {
+    it(`rechecks ${intake} before ${publication} with and without reuse`, () => {
+      const checks: string[] = [];
+      function fetchView(stage: string, access: boolean, pages: unknown[]) {
+        checks.push(`${stage}:permission`);
+        checks.push(`${stage}:history`);
+        return { ...fresh, access, pages };
+      }
+
+      function decide(wire: string, retained: string[][] = []) {
+        const rows: string[][] = JSON.parse(wire).items;
+        const evidence = Object.fromEntries(
+          rows.map(([key, text]) => [
+            key,
+            text ?? retained.find(([id]) => id === key)?.[1]
+          ])
+        );
+        return evidence.body?.includes('mandatory middle') &&
+          evidence['approval:2'] === 'yes'
+          ? 'publish'
+          : 'hold';
+      }
+
+      function replay(
+        reuse: boolean,
+        capture: (wire: string) => string,
+        access = true,
+        pages: unknown[] = fresh.pages
+      ) {
+        checks.length = 0;
+        const initial = read(fetchView(intake, true, fresh.pages), skill);
+        assert.equal(initial.status, 0, initial.stderr);
+        assert.equal(decide(initial.stdout), 'publish');
+        const delivered = capture(initial.stdout);
+        const previous = { scope, items, visible: true, delivered, cost: 60 };
+        const result = read(
+          {
+            ...fetchView(publication, access, pages),
+            previous: reuse ? previous : undefined
+          },
+          skill
+        );
+        assert.deepEqual(checks, [
+          `${intake}:permission`,
+          `${intake}:history`,
+          `${publication}:permission`,
+          `${publication}:history`
+        ]);
+        if (result.status !== 0) {
+          assert.equal(result.status, 1, result.stderr);
+          assert.equal(result.stdout, '');
+          return 'gap';
+        }
+        // Only the captured text can supply omitted fields after a partial delivery.
+        const retained =
+          reuse && delivered.startsWith('{') ? JSON.parse(delivered).items : [];
+        return decide(result.stdout, retained);
+      }
+
+      const intact = (wire: string) => wire;
+      const truncated = (wire: string) => wire.replace('mandatory middle', '');
+      const summary = () => 'summary';
+      const changed = fresh.pages.with(0, [
+        1,
+        [['body', body.replace('mandatory middle', 'revoked')]]
+      ]);
+      const missing = [fresh.pages[0], fresh.pages[2]];
+      const duplicate = [fresh.pages[0], fresh.pages[0], fresh.pages[2]];
+      for (const [capture, access, pages, expected] of [
+        [intact, true, fresh.pages, 'publish'],
+        [truncated, true, fresh.pages, 'publish'],
+        [summary, true, fresh.pages, 'publish'],
+        [intact, true, changed, 'hold'],
+        [intact, true, missing, 'gap'],
+        [intact, true, duplicate, 'gap'],
+        [intact, false, fresh.pages, 'gap']
+      ] as const) {
+        const full = replay(false, capture, access, pages);
+        assert.equal(full, expected);
+        assert.equal(replay(true, capture, access, pages), full);
+      }
+    });
+  }
+
+  it('reloads uncertain deliveries and changed scopes', () => {
     const initial = read(fresh).stdout;
     const previous = {
       scope,
@@ -8292,15 +8377,6 @@ describe('same-worker input delivery', () => {
       delivered: initial,
       cost: 60
     };
-    for (const bad of [
-      { access: false },
-      { pages: [fresh.pages[0], fresh.pages[2]] },
-      { pages: [fresh.pages[0], fresh.pages[0], fresh.pages[2]] }
-    ]) {
-      const result = read({ ...fresh, previous, ...bad });
-      assert.notEqual(result.status, 0);
-      assert.equal(result.stdout, '');
-    }
     for (const miss of [
       { visible: false },
       { delivered: initial.replace('mandatory middle', '') },
