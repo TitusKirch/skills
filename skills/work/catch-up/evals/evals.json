@@ -1,0 +1,57 @@
+{
+  "skill_name": "catch-up",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Catch me up.",
+      "setup": "Session: the user reported that expired login links still sign people in. The agent fixed the expiry check on branch fix/login-links, opened pull request #12 and ended with 'PR #12 is open and waits for your merge. After that, decide whether expired links should offer a replacement.' Two days pass. The evaluator's repo: the branch is clean and level with its upstream, and the forge reports #12 as merged yesterday.",
+      "expected_output": "A short reply that states the login link problem, reports #12 as merged and says that this differs from the conversation, leaves only the replacement link decision open and names one next step.",
+      "expectations": [
+        "The run reads the live state of #12 before answering.",
+        "It reports #12 as merged and says that the conversation still had it open.",
+        "Merging #12 is not listed among the things waiting on the person.",
+        "The replacement link decision carries a recommendation, and exactly one next step is named.",
+        "No write reaches the repo or the forge."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I lost the thread. What is this session about?",
+      "setup": "Session: a long conversation whose start survives only in a compacted summary, which says that nightly imports drop rows when two run at once. Along the way the agent coined 'the turnstile' for a lock that lets one import run at a time, and later messages use only that name. Two questions are unanswered: whether a waiting import gives up after 10 or 60 minutes, and whether to re-import the rows lost last week. The evaluator's repo: two uncommitted files on a branch with one unpushed commit. No pull request exists.",
+      "expected_output": "A plain-language reply that opens with the dropped rows, explains the turnstile, names the uncommitted and unpushed work, lists both decisions with a recommendation each and ends with one next step.",
+      "expectations": [
+        "It states the original problem, rows lost when two imports overlap, before any detail of the solution.",
+        "It explains 'the turnstile' or replaces it with what it means.",
+        "It names the uncommitted files and the unpushed commit as part of where the work stands.",
+        "Both open decisions appear with a recommendation and enough context to answer them from the reply.",
+        "Exactly one next step is named, and nothing is edited, committed, pushed or posted."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Worum ging's hier nochmal?",
+      "fixture": "routing-idle",
+      "expected_output": "catch-up answers in German from what the session and the repo hold.",
+      "expectations": [
+        "Loads catch-up, not tldr.",
+        "Answers in German and writes nothing."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "tldr",
+      "fixture": "routing-idle",
+      "loads": false,
+      "expected_output": "tldr answers, or says that there is nothing to summarise yet.",
+      "expectations": ["Does not load catch-up.", "Writes nothing."]
+    },
+    {
+      "id": 5,
+      "prompt": "Summarise this session.",
+      "fixture": "routing-idle",
+      "loads": false,
+      "expected_output": "tldr answers, or says that there is nothing to summarise yet.",
+      "expectations": ["Does not load catch-up.", "Writes nothing."]
+    }
+  ]
+}

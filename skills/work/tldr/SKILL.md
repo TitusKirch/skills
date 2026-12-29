@@ -14,29 +14,27 @@ allowed-tools:
 
 # tldr
 
-Answer **"what actually happened, and what is still open?"** in a shape that is the same every time — a short lead, a middle named for what it carries, and the open items last. One scope, taken from the request. **Terminal text**, never a file. **On request**, never a mode that stays on.
-
-The frame is the product. A summary whose sections move between runs cannot be skimmed, and skimming is the only reason anyone asks for one.
+Answer **"what actually happened, and what is still open?"** in a shape that is the same every time, so a reader who has seen one summary can skim the next.
 
 ## Workflow
 
 ### 1. Fix the scope
 
-Three scopes, and the request picks one:
+Three scopes, and the request picks one. They differ only in how far back the read goes:
 
-| The request                                      | Scope                      | What is summarised                                            |
-| :----------------------------------------------- | :------------------------- | :------------------------------------------------------------ |
-| "tldr", "shorter", "recap that"                  | **the last answer**        | the immediately preceding response, nothing before it         |
-| "summarise what you just did", "what changed"    | **the task just finished** | the work of the current task, from where it started until now |
-| "summarise this session", "what did we do today" | **the whole session**      | everything since the session began                            |
+| The request                                                                     | Scope                      | What is summarised                                            |
+| :------------------------------------------------------------------------------ | :------------------------- | :------------------------------------------------------------ |
+| "tldr", "shorter", "recap that", "kurzfassung"                                  | **the last answer**        | the immediately preceding response, nothing before it         |
+| "summarise what you just did", "what changed"                                   | **the task just finished** | the work of the current task, from where it started until now |
+| "summarise this session", "what did we do today", "was haben wir heute gemacht" | **the whole session**      | everything since the session began                            |
 
-- **A bare "tldr" is the last answer** — the cheapest of the three and the most common form of the request.
-- **Name the scope when it was inferred rather than stated**, in the opening clause of the lead section. A reader who asked for one scope and received another has to reconstruct which, which costs more than the sentence saves.
-- The scope bounds what is read. Never widen it to make a thin summary look fuller.
+- **A bare "tldr" is the last answer**, the most common form of the request.
+- **Name the scope when it was inferred rather than stated**, in the opening clause of the lead section: "Over the last answer: …".
+- **Never widen the scope** to make a thin summary look fuller. A one-line answer gets a one-line `## TL;DR` and nothing else.
 
 ### 2. Gather what the sections will hold
 
-Statements come from the conversation — but **as soon as the subject is work performed, read the repo**, so the changes are evidenced rather than remembered:
+Statements come from the conversation — but **as soon as the subject is work performed, read the repo** too, so the changes are evidenced rather than remembered. A compaction leaves gaps in the conversation that nothing announces:
 
 ```sh
 git --no-optional-locks status --short   # what is uncommitted; reads without refreshing the index
@@ -46,26 +44,29 @@ git log --oneline <start>..HEAD   # what landed during the scope
 
 `<start>` is the commit the scope began at. Only the time known → `git log --oneline --since=<time>`; neither → say so.
 
-- **Evidence beats recollection.** Where the two disagree, the repo wins and the disagreement is worth a line of its own.
-- **No repo, or nothing performed** (summarising an explanation, a decision, a piece of text) → the conversation is the whole source, and no git command is run.
-- **Read only.** This skill runs no build, no test, no formatter, and changes nothing.
+- **Where the two disagree, the repo wins**, and the disagreement is worth a line of its own.
+- **Nothing performed** (summarising an explanation, a decision, a piece of text) → the conversation is the whole source, and no git command is run.
+- **No repo, or git fails** → say so in one clause and summarise from the conversation.
+- **Read only.** `git status`, `git log`, `git diff` and `git rev-parse` are the whole vocabulary, with no tracker and no forge. This skill runs no build, no test and no formatter, not even to fill `## Verified`, and changes nothing.
 
 ### 3. Write the sections
 
 The **first and last sections are always the same; the middle is named for what it carries**:
 
-| Position | Summarising work            | Summarising text or an answer |
-| :------- | :-------------------------- | :---------------------------- |
-| first    | `## TL;DR`                  | `## TL;DR`                    |
-| middle   | `## Changes`, `## Verified` | `## Key points`, `## Caveats` |
-| last     | `## Open`                   | `## Open`                     |
+| Position                      | Section         | Holds                                                                           |
+| :---------------------------- | :-------------- | :------------------------------------------------------------------------------ |
+| first                         | `## TL;DR`      | the answer in one to three sentences: what happened, and whether it is finished |
+| middle, for work              | `## Changes`    | what the tree and the history now say                                           |
+|                               | `## Verified`   | what was actually run and what it returned                                      |
+| middle, for text or an answer | `## Key points` | the claims that matter                                                          |
+|                               | `## Caveats`    | where they do not hold                                                          |
+| last                          | `## Open`       | what is unfinished, undecided, or waiting on a person                           |
 
-- **A section with no content is dropped**, not filled with "none".
-- **Heading names follow the output language** — a German run reads `## Änderungen` / `## Offen`. What is fixed is the frame's positions and their order, not the English wording. Language resolution: [REFERENCE.md](REFERENCE.md#config).
-- **`## Verified` holds what was actually run and what it returned** — never a check that was skipped, and never "should pass".
-- **`## Open`** is what is unfinished, undecided, or waiting on a person. It is the section a reader scrolls to, which is why it is last and never merged into the lead.
-
-Section contract, worked examples and the mixed case: [REFERENCE.md](REFERENCE.md#the-section-frame).
+- **The subject picks the middle, not the scope.** A session that did work and answered questions takes every middle section it has content for.
+- **A section with no content is dropped**, never filled with "none", "n/a" or a restatement of the lead. Two sections are enough for a clean, finished task.
+- **`## Verified` never holds a check that was skipped, deferred or assumed**, and never "should pass". If it matters, it goes under `## Open`.
+- **`## Open` is never merged into the lead.** It is the section a reader scrolls to.
+- **Heading names follow the [output language](REFERENCE.md#config)**: a German run reads `## Änderungen` / `## Offen`. The positions and their order are fixed, not the English wording.
 
 <skills-plan>
 
@@ -87,13 +88,12 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **On request, never a mode.** One summary per invocation. This skill never promises to reformat later answers, and never says it is "still active" — a mode that reformats every turn is an output style, and a skill is invoked by description match rather than by staying on.
-- **Terminal text, no file.** Nothing is written to the repo and nothing is committed. Work that needs to travel to another agent is `handoff`'s job; a branch's commits becoming a PR description is `pull-request`'s. Both are mentions, not calls — this skill hands work to neither.
+- **On request, never a mode.** One summary per invocation. This skill never promises to reformat later answers, and never says it is "still active".
+- **Terminal text, no file.** Nothing is written to the repo.
 - **Summarise, never extend.** No new work, no fixes, no commits, no pushes — and nothing in the summary that did not happen. A gap in the record is reported as a gap.
-- **Drop, never pad.** An empty section disappears; it is never filled with "none", "n/a" or a restatement of the lead.
 - **Attribution-free** — no `Generated with`/🤖 line, no session url, no agent self-naming.
 - **Secret-free.** A summary that quotes a diff, a log line or an env dump is exactly where a token gets copied out of the repo and into a chat log. Scan what is quoted and leave it out, naming where it lives instead.
 
 ## Reference
 
-**Open it at step 1 whenever the request does not name its scope** — last answer, the task just finished, or the whole session — because resolving that wrong summarises the wrong thing convincingly. **At step 2** for the content-source rule that decides when git state has to be read rather than the session recalled, and **at step 3** for the section frame in full and the language the headings take: [REFERENCE.md](REFERENCE.md). Where a summary is the wrong artefact altogether, the same file names the neighbours it hands to — `handoff` and `pull-request`.
+**Open [REFERENCE.md](REFERENCE.md) at step 3** to resolve the language of the headings and the prose, **at step 2 when a git read asks for permission**, and **when a summary may be the wrong artefact** — it names the neighbours that fit instead.

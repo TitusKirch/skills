@@ -353,7 +353,7 @@ const CATEGORIES: Record<Category, { title: string; description: string }> = {
   work: {
     title: 'Tracked work',
     description:
-      'Issues, the two AI work loops (implement and review), handing work between sessions, and summarising one.'
+      'Issues, the two AI work loops (implement and review), handing work between sessions, and summarising or catching up on one.'
   },
   docs: {
     title: 'Docs & READMEs',

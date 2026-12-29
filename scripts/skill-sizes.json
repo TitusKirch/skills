@@ -110,6 +110,10 @@
       "skillMd": 15536,
       "markdown": 52967
     },
+    "work/catch-up": {
+      "skillMd": 4495,
+      "markdown": 4495
+    },
     "work/decide": {
       "skillMd": 8550,
       "markdown": 19550
@@ -163,8 +167,8 @@
       "markdown": 14089
     },
     "work/tldr": {
-      "skillMd": 6603,
-      "markdown": 18540
+      "skillMd": 6638,
+      "markdown": 11444
     },
     "work/triage-inbox": {
       "skillMd": 8647,

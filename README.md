@@ -67,10 +67,11 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 
 ### Tracked work
 
-Issues, the two AI work loops (implement and review), handing work between sessions, and summarising one.
+Issues, the two AI work loops (implement and review), handing work between sessions, and summarising or catching up on one.
 
 | Skill                                                                 | Description                                                                                                                                               |
 | :-------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`catch-up`](skills/work/catch-up/SKILL.md)                           | Tells you what a session you lost track of is about, where it stands, what waits on you and what to do next.                                              |
 | [`decide`](skills/work/decide/SKILL.md)                               | Asks named decisions in dependency order while letting independent work continue.                                                                         |
 | [`handoff`](skills/work/handoff/SKILL.md)                             | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
 | [`implement-issue`](skills/work/implement-issue/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
