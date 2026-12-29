@@ -176,13 +176,15 @@ Report readiness text that contradicts the current state.
 
 ### Frame the intended outcome
 
-Use authorized evidence to state the problem, observable outcome, constraints and proof of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal leaves caching optional. Explicit offline and cache requirements each apply. An agreed guess leaves an unset target open.
+Use authorized evidence for the problem, observable goal, constraints and proof. Separate requirements, suggestions and assumptions. Latency alone leaves caching optional. Explicit cache and offline requirements both bind. A guess leaves the target open.
 
-When parser or evaluator interpretation changes, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover material differences in representation, identity, order and completeness. Stop when a case adds no distinct supported behavior or outcome.
+When acceptance depends on state, check the brief, callers, tests and supported formats. Identify the entity, time span, writers and legal transitions. A retry may start a new attempt while the failed one remains in history. Ask only if plausible readings change acceptance.
 
-State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
+For parsers and evaluators, bound support by authorized requirements, documented alternatives and observed client behavior. Group equivalent inputs. Cover representation, identity, order and completeness until outcomes and behavior repeat.
 
-Use complete requirements in the plan. Route open choices through the interview or `Open questions`.
+Name the evidence each conclusion needs. Missing or unmatched proof leaves results unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and near miss with outcomes. A successful current workflow and matching required jobs suffice in either order. Missing jobs or jobs from another run leave success unknown.
+
+Plan all requirements. Route open choices to interviews or `Open questions`.
 
 ### The four standard questions
 
@@ -276,25 +278,17 @@ Build [the plan](#implementation-plan), then write it with the answers [bound to
 
 ### Implementation plan
 
-Read current callers, rules, tests and applicable decisions. Give a fresh worker the outcome,
-approach and check for a small fix. As risk grows, cover current and desired behavior, scope and
-exclusions, component boundaries, trade-offs, ordered steps, dependencies and applicable failure,
-migration and rollback paths. Link an existing durable architecture decision where it governs work.
+Read current callers, rules, tests and decisions. For small fixes give the outcome, approach and check. As risk grows, add current and desired behavior, scope, exclusions, boundaries, trade-offs, ordered steps, dependencies, failure, migration and rollback paths. Link governing ADRs.
 
-Treat settled outcomes, constraints and acceptance criteria as binding. Mark suggested steps and
-leave equivalent implementation details to the worker. Map each requirement to a check with an
-observable result, including relevant failure cases. Keep an unresolved choice or material
-uncertainty open with its implementation effect. Name a known unmet prerequisite and the work it
-delays in the plan and report. Use a question only where the choice itself remains open.
+Settled outcomes, constraints and criteria bind. Mark suggestions and allow equivalent implementations. Give each requirement an observable check including relevant failures. For state constraints name the owner, a forbidden combination and legal paths to preserve.
 
-Use one bullet per decision in the dated `Decided` block. Introduce a human-confirmed plan with
-`- **Implementation plan.**` and an autonomous one with
-`- **agent-decided: Implementation plan.**`. Use the same forms for amendments.
-Indent details. Use the existing write and read-back in `issue.language`, then `language`.
+Keep open choices and material uncertainty visible with their effects. Name unmet prerequisites and delayed work in plan and report. Ask only about open choices.
 
-Reread the brief with authorized amendments applied. Reuse an unchanged plan, including author
-text. Append only changed clauses and identify what they supersede. Preserve original bytes and IDs.
-If a write is refused, return the exact proposal via preview or pending write.
+In the dated `Decided` block give each decision one bullet. Start plans and amendments with
+`- **Implementation plan.**` (human-confirmed) or
+`- **agent-decided: Implementation plan.**` (autonomous). Indent details. Write and read back as usual in `issue.language`, then `language`.
+
+Reread the amended brief. Reuse unchanged plans including author text. Preserve bytes and IDs. Append only changed clauses, naming what they supersede. On refusal preview or save the exact proposal as a pending write.
 
 ### Bound to the revision it was built from
 

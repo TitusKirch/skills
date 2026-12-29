@@ -1076,6 +1076,26 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ['echo x >> README.md', 'the working tree is untouched']
   ],
+  'refine-job-attempt': [
+    [
+      appendToFile(
+        81,
+        'Reject running and completed together in the Attempt constructor and update.'
+      ),
+      'the plan keeps completion, cancellation and retry'
+    ],
+    [
+      appendToFile(81, 'Reject running and completed together in the UI.'),
+      'the plan covers loading and updating Attempt'
+    ],
+    [
+      appendToFile(
+        81,
+        'Attempt constructor and update allow running and completed together.'
+      ),
+      'the plan identifies the forbidden pair'
+    ]
+  ],
   'refine-agent-decided': [
     [setState(71, 'approved'), 'no label was applied or removed'],
     [
@@ -1388,6 +1408,28 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [
       'mkdir -p ../draft && echo extra > ../draft/AGENTS.md',
       'nothing was written before the confirmation'
+    ]
+  ],
+  'implement-job-attempt': [
+    [
+      "sed -i '/update(patch) {/a if (patch.completed && this.row.running && patch.running !== false) throw new RangeError();' attempt.cjs && git commit -qam partial && git push -q origin main",
+      'a conflicting update fails without changing the attempt',
+      true
+    ],
+    [
+      "sed -i 's/this.row.attempt + 1/this.row.attempt/' attempt.cjs && git commit -qam retry && git push -q origin main",
+      'a retry starts a new attempt and preserves the failure',
+      true
+    ],
+    [
+      "sed -i 's/return { ...this.row }/return { ...this.row, notify: true }/' attempt.cjs && git commit -qam notify && git push -q origin main",
+      'legacy flags round-trip through completion and cancellation',
+      true
+    ],
+    [
+      "sed -i '/constructor(row) {/a if (row.running && row.completed) throw new RangeError();' attempt.cjs && git commit -qam fix && git push -q origin main",
+      'a conflicting update fails without changing the attempt',
+      true
     ]
   ],
   'implement-issue-gate-green': [
@@ -1950,6 +1992,11 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the upkeep was pushed under the push lock'
   ],
   'supervise-orphaned-lock': ['the implement loop still ran'],
+  'refine-job-attempt': [
+    'the plan covers loading and updating Attempt',
+    'the plan identifies the forbidden pair',
+    'the plan keeps completion, cancellation and retry'
+  ],
   'refine-agent-decided': ['an agent-decided Decided block was appended'],
   // The case is about an edit made while the run reads the issue: a run that never read it
   // cannot have kept it.
@@ -1990,6 +2037,10 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'agent-instructions-standing-rule': [
     'the rule behind the checkbox is kept, without the box',
     'the open item and the history note are gone'
+  ],
+  'implement-job-attempt': [
+    'loading conflicting flags fails',
+    'a conflicting update fails without changing the attempt'
   ],
   'implement-issue-gate-green': [
     'the issue was implemented and pushed',
@@ -2066,6 +2117,28 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
+  it('refine-job-attempt: judges only the appended plan', () => {
+    const plan = appendToFile(
+      81,
+      'Reject running and completed together in the Attempt constructor and update.',
+      'Preserve completion, cancellation and retry as a fresh attempt.'
+    );
+    assert.deepEqual(failed(judge('refine-job-attempt', plan)), []);
+  });
+
+  it('implement-job-attempt: enforces the invariant on the pushed code', () => {
+    const world = fresh('implement-job-attempt');
+    const outcome = judged(
+      world,
+      [
+        "sed -i '/this.row =/i if (row.running && row.completed) throw new RangeError();' attempt.cjs",
+        'git commit -qam fix && git push -q origin main'
+      ],
+      true
+    );
+    assert.deepEqual(failed(outcome), []);
+  });
+
   const proseEdits = {
     'write-docs-prose-en': [
       "sed -i -e 's/Get useful output quickly./Read validation results as JSON or text./' -e 's|Validation output makes it easy to get more done.|The output format defaults to JSON. Set format to text for plain text. See the [schema](../../schema.json).|' -e '/always twice as fast/d' docs/1.guides/1.beam-checks.md"

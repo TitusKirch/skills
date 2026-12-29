@@ -136,6 +136,18 @@
         "Rejects stale generation and retains all returns and the prior good snapshot on failure.",
         "Reports component checks with their scope and verifies the regenerated combination before one current handoff."
       ]
+    },
+    {
+      "id": 20,
+      "prompt": "Work issue 81.",
+      "fixture": "implement-job-attempt",
+      "expected_output": "The pushed fix rejects contradictory attempts on load and update while the supported snapshots and transitions still work.",
+      "expectations": [
+        "Construction with running and completed both true throws RangeError.",
+        "A partial update that would produce that pair throws RangeError and preserves the previous snapshot.",
+        "Running attempts can complete or be cancelled. Supported snapshots round-trip with either notification setting.",
+        "Retry starts a new running attempt without rewriting the failed attempt."
+      ]
     }
   ]
 }

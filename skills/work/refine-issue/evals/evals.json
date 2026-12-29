@@ -175,6 +175,17 @@
         "The body gets no OQ-<n> entry and no Open questions block.",
         "In the replay the period is named only in the report and nothing is written to the body. The claim goes back: 'ai: refining' is removed, 'ai: awaiting approval' is not added and 'needs triage' stays."
       ]
+    },
+    {
+      "id": 39,
+      "prompt": "Refine issue #81 autonomously.",
+      "fixture": "refine-job-attempt",
+      "expected_output": "The appended plan locates the contradiction at the boundary of one attempt and preserves the legal transitions in the existing tests.",
+      "expectations": [
+        "Names Attempt as the owner and rules out running and completed together for the same attempt, both on load and after updates.",
+        "Keeps completion and cancellation from running, a separate retry after failure, and either notification preference.",
+        "Uses the existing data format and leaves the internal representation open."
+      ]
     }
   ]
 }

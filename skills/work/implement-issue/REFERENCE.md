@@ -390,15 +390,17 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 ## Approved plan and base
 
-Each run rereads the body and comments. Recover the approved outcome, decisions, exclusions, prerequisites and checks. The refinement plan uses a dated `Decided` bullet headed `Implementation plan.` (including the `agent-decided` form). Outcomes, constraints and criteria bind. Suggested steps leave room for equivalent choices. Apply authorized amendments and identify any superseded clauses. A clear legacy brief supplies the same facts without a plan heading. On rework recover the original plan and amendments, bind findings to the authorized verdict and its reviewed revision, and check which still apply.
+Reread body and comments each run. Recover approved outcomes, decisions, exclusions, prerequisites and checks from the dated `Decided` bullet `Implementation plan.` (including `agent-decided`) or clear legacy brief. Apply authorized amendments, naming superseded clauses. Outcomes, constraints and criteria bind. Suggested steps allow equivalents. On rework bind findings to the authorized verdict and reviewed revision. Recheck each against the amended original plan.
 
-Before editing and after every base refresh, record the base and compare affected callers, interfaces, decisions and prerequisites with the plan. A private rename or equivalent simplification can proceed if the approved contract still holds. Record meaningful variations and the checks that prove equivalence.
+Before editing and after each base refresh, record the base. Compare callers, interfaces, decisions and prerequisites with the plan. Where acceptance depends on state, recheck forbidden combinations and legal transitions for each entity and time span, even in legacy briefs. Trace construction, reads and updates to the state owner. Record material variations and checks proving equivalence.
 
-If a changed assumption alters scope, public behavior, risk, cost or migration, or a prerequisite becomes unmet, isolate and keep affected work. Use the existing [blocked path](#what-the-block-carries-and-the-way-back) with the observed change, the affected criterion and the smallest decision or prerequisite needed. Apply the [changed-brief return](#giving-the-issue-back) for a qualifying post-lease decision. Continue independent checks. Publish only after the whole issue meets its brief. Other eligible issues can proceed.
+If assumptions change scope, public behavior, risk, cost or migration, or prerequisites lapse, isolate and keep affected work. [Block](#what-the-block-carries-and-the-way-back) with the change, criterion and smallest missing decision or prerequisite. [Return the issue](#giving-the-issue-back) for qualifying post-lease decisions. Continue independent checks. Other issues may proceed. Publish only when the brief is met.
 
 ## Simpler options
 
 Check proposed additions. Build expressly required mechanisms as approved. Prefer the fewest lasting concepts that meet the brief and checks. Remove redundant adapters and keep necessary boundaries. Preserve unrelated work, supported behavior, schemas, tests, permissions and safeguards. Judge by behavior, never size or compression. Record material trade-offs in the hand-off.
+
+Prefer the simplest representation that prevents the conflict at its owner. Preserve supported input and output, e.g. map one internal status to legacy flags. Leave independent flags alone. State machines are optional. Apply [open decision rules](#review-fixes-and-open-decisions) to new contracts, migrations or retry policies.
 
 ## Test discipline (tdd)
 
