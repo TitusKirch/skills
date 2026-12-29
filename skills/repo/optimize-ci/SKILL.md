@@ -27,7 +27,7 @@ Sample comparable successes and log failures and cancellations. Trace dependenci
 
 ## 3. Experiment within budget
 
-1. Select the current bottleneck. Write a prediction and the observation that would falsify it. Change one factor where practical and label confounded results.
+1. Predict how the bottleneck should change and what would disprove it. Test against a plausible rival with step timings or counters. Isolate one factor where feasible. Repeats measure variation. If confounded, report the difference, cause unknown and missing comparison.
 2. Choose techniques and worker counts from the measurements. Remove redundant invocations, safely share builds, isolate costly fixtures, overlap independent jobs, balance shards by duration or reduce restore overhead where justified. Check contention and summed job minutes against capacity.
 3. Keep the local gate and run [isolated verification](REFERENCE.md#running-the-repos-checks). Benchmark on the actual provider when authorized. Log each attempt with the format in [REFERENCE.md](REFERENCE.md). Investigate failures and undo only your own regressions.
 4. Recompute the critical path after each experiment. A green run above target is still a miss. Continue while a feasible experiment remains within scope and budget.
@@ -39,4 +39,4 @@ Sample comparable successes and log failures and cancellations. Trace dependenci
 
 ## 5. Report the result
 
-Use the [final report format](REFERENCE.md#final-report). **Target met** requires repeated evidence under agreed conditions. **Ruled out under a constraint** requires a proven bound. **Inconclusive or blocked** gives the best verified result and the experiment, access or capacity still needed.
+Use the [final report format](REFERENCE.md#final-report). **Target met** requires repeated evidence under agreed conditions. Show baseline and candidate samples, units, spread and target verdict. Even when the target is met, withhold rollout if the gain falls within noise or spread is unknown. **Ruled out under a constraint** requires a proven bound. **Inconclusive or blocked** gives the best verified result and the experiment, access or capacity still needed.

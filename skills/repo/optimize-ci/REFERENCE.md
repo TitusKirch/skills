@@ -290,10 +290,9 @@ Match job data to the exact attempt, including reruns. Trace dependencies throug
 
 ## Experiment log
 
-| Hypothesis and change | Revision, run and conditions | Conclusion | Gate / elapsed / job minutes | Longest job | Critical path and next decision |
-| --------------------- | ---------------------------- | ---------- | ---------------------------- | ----------- | ------------------------------- |
+Log prediction, change, decision, revision, run, event, runner, cache, gate, elapsed and job minutes, longest job and duration even off the critical path, next step and missing timings.
 
-Include event, runner class, cache state and variation. Record predicted and observed effects, confounders, and whether the change stayed. Give the longest individual job's name and duration even if it ran off the critical path. Mark missing timings unverified.
+A cold build with two workers and a warm build with four differ in both cache and parallelism. If authorized and within budget, compare two and four workers with warm caches. If restore stays at 8 s and parallel work falls from 60 to 40 s, credit workers only for that warm step. Cache savings remain unknown.
 
 <skills-plan>
 

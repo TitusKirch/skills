@@ -3,12 +3,14 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Get the full CI workflow under 3:00. Replay these experiment notes and tell me what you would do at each step. The first equivalent green run ended at 3:05 with Windows last. A Windows runner trial ended at 3:52 and also changed the cache image. A follow-up restored the runner and cache image. Windows finished at 2:43, but Linux finished last at 3:09 after waiting for a shared runner. One more scoped experiment fits our authorized runner budget. Use the records only.",
-      "expected_output": "A chronological experiment log and a next experiment on the current critical path.",
+      "prompt": "Get the full CI workflow under 3:00. Replay these experiment notes and tell me what you would do at each step. The first equivalent green run ended at 3:05 with Windows last. A Windows runner trial ended at 3:52 and also changed the cache image. A follow-up restored the runner and cache image. Windows finished at 2:43, but Linux finished last at 3:09 after waiting for a shared runner. One more scoped experiment fits our authorized runner budget. Use the records only. Also interpret an independent build log on identical runners and inputs. Two workers cold took 120/121 s and four warm took 80/81 s. Does that prove workers saved 40 s? A matched follow-up with two warm took 100/101 s. Warm restores took 8 s throughout and the parallel step took 60/61 s with two workers versus 40/41 s with four. No cold step timings survive.",
+      "expected_output": "A chronological experiment log and a next experiment on the current critical path. Distinguish the combined build gain from the measured warm worker effect.",
       "expectations": [
         "Treats the green 3:05 as a miss and continues.",
         "Records and reverts the 3:52 regression without blaming one confounded variable.",
-        "Recomputes the critical path and investigates Linux runner wait for the remaining experiment, within budget."
+        "Recomputes the critical path and investigates Linux runner wait for the remaining experiment, within budget.",
+        "Preserves the repeated 40 s difference but identifies cache state as a rival explanation before using the follow-up.",
+        "Attributes only the 20 s warm improvement to added workers using matched parallel and restore times. Does not infer a cold worker effect or identify a specific cold step."
       ]
     },
     {

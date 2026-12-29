@@ -366,6 +366,8 @@ Write terminal text in the root `language`. Omit empty sections. Order: TL;DR, I
 - **A section of recurring themes from verdict prose** may follow the counted sections, headed as a reading of prose: no number, no quotation, and never mixed into a count.
 - **Nothing found** — no lifecycle event in the period — is one line naming the period and the tracker.
 
+For comparable groups show units, counts, spread and target verdict where recorded. Flag missing evidence. Meeting a target within noise gives no basis for rollout. A median drop from 8 to 6 h stands even if queue and execution spans are missing. Either could have shortened. Cite covered durations only for matched records. Missing counters or partial spans cannot explain the total.
+
 ### What the default leaves out
 
 Keep the default shareable: aggregates and normalized categories only. Omit individual IDs, links, titles, quotations, custom labels, identities, repository and component names, and timestamps finer than the period.
