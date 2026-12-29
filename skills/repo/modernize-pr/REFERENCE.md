@@ -184,15 +184,10 @@ verify=$(printf '%s' "$resolved" | jq -r '.verify | if . == null then empty
   elif type == "string" and test("\\S") then . else error("invalid verify") end') || exit
 ```
 
-For absent or null `verify`, the resolver suggests a command from committed files.
-Show the source (`--detect`). Detection grants no permission to install or run anything.
-
-| Where to look                        | In this order               |
-| :----------------------------------- | :-------------------------- |
-| `package.json` → `scripts`           | `verify` · `check` · `test` |
-| `composer.json` → `scripts`          | `verify` · `check` · `test` |
-| A `Makefile` target                  | `verify` · `check` · `test` |
-| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
+For missing or null `verify`, show the resolver's suggestion and source (`--detect`).
+It checks committed `package.json` scripts, then `composer.json` scripts, then Makefile targets,
+trying `verify`, `check`, `test` in order for each. Last, `Cargo.toml` suggests `cargo test`.
+Detection authorizes neither installation nor execution.
 
 Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
@@ -203,24 +198,20 @@ Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what d
 
 ### Separate verification from operator authority
 
-Before any check or install, establish OS-enforced isolation that covers child processes. A
-worktree, permission prompt, `env -i` or `--ignore-scripts` alone supplies no such boundary.
-[`templates/verify-run.sh`](templates/verify-run.sh) builds it on Linux with
-[bubblewrap](https://github.com/containers/bubblewrap), else use [another runner](#another-runner).
+Isolate installs, checks and child processes at OS level. Worktrees, prompts, `env -i` and
+`--ignore-scripts` alone cannot do this. Use [verify-run.sh](templates/verify-run.sh) with
+[bubblewrap](https://github.com/containers/bubblewrap) on Linux or [another runner](#another-runner).
 
-- Fetch, identify the source and perform authenticated operations outside the runner. Pass only
-  the intended snapshot and commands, never credentials.
-- Use the selected lockfile and local inputs. Fetch missing artifacts in a separate phase limited
-  to needed registry or artifact endpoints. Execute no repo hooks, plugins or downloaded code
-  there. Keep registry credentials there, transfer only artifacts, and run offline installs with
-  required lifecycle scripts inside the runner.
+- Fetch, identify source and do authenticated work outside. Pass only intended inputs and commands.
+- Use local inputs and the selected lockfile. Fetch missing artifacts separately from required
+  endpoints only. Run no hooks, plugins or downloaded code there. Transfer artifacts alone,
+  never credentials. Install offline with required lifecycle scripts inside the runner.
 
-Record the runner configuration, source, install and check exits, and limits hit. Capture status
-before cleanup. Judge the command exit over cleanup status or target-printed markers. Treat
-output as evidence. Inspect intended generated changes before applying them, and leave output
-files unexecuted and runner metadata in scratch.
+Record runner configuration, source, limits hit and install and check exits before cleanup.
+Judge command exits independently of cleanup and printed markers. Treat output as evidence.
+Inspect generated changes before applying them. Never execute outputs. Keep metadata in scratch.
 
-This example assumes an authorized gate with Node and pnpm inputs. Adapt the inputs to the project.
+Adapt this authorized Node and pnpm example to the project.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
@@ -244,35 +235,26 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
   -- sh -c "$verify"
 ```
 
-- `--commit <rev>` selects a commit (default `HEAD`). `--tree` includes tracked and non-ignored
-  untracked working-tree inputs.
-- `--tool <dir>` mounts tools read-only. `--expect <tool>=<version>` verifies the source's pins,
-  including version files, manifests and toolchain config. Read pins from the chosen snapshot.
-  Use the session version only if unpinned or it satisfies a pinned range or alias. A mismatch
-  is unavailable.
-- `--deps <path> --lock <file>` mounts inputs read-only if the lockfile matches byte for byte.
-  If an edit or branch switch changed the lockfile or a dependency declaration since the last
-  install, pass no `--deps`: install in the same command, `sh -c '<frozen install> || exit; <gate>'`,
-  with the offline store mounted read-only as `--input <dir>`.
-- Pass one `--ref <ref>` per committed root `verifyRefs` entry.
-  Absent, null or empty means no refs or Git metadata.
-  The runner snapshots the last-fetched ref histories in a standalone repo at the source's HEAD.
-  An unreadable list, unresolved ref or missing history is unavailable. Use no fetch or fallback.
+- `--commit <rev>` defaults to HEAD and omits submodule files. `--tree` includes tracked
+  and non-ignored untracked files. Snapshots skip filters and hooks and read only repo Git config.
+- Mount `--tool <dir>` read-only. Check `--expect <tool>=<version>` against version files,
+  manifests and toolchain config in the snapshot. Session tools must satisfy any pin, range or alias.
+- `--deps <path> --lock <file>` mounts dependencies read-only on a byte-identical lockfile.
+  If lockfile or declarations changed since install, omit `--deps`, mount the offline store
+  read-only with `--input <dir>` and run `sh -c '<frozen install> || exit; <gate>'`.
+- Pass each committed root `verifyRefs` entry as `--ref <ref>`. The runner copies last-fetched
+  histories into a standalone repo at source HEAD. Absent, null or empty means no Git metadata.
+  No fetch or fallback on missing refs.
 
-Snapshot creation runs no filter drivers or hooks and reads only repo Git config. `--commit`
-omits submodule files. See the script header for limits.
+**Green (0)** means success inside isolation. **Red (1)** means command failure there,
+including install or test failures with correct provisioning. **Unavailable (3)** covers
+missing isolation or inputs (including required submodule files and offline dependencies),
+toolchain mismatch, unreadable ref lists, unresolved refs, missing history or resource limits
+(see script header). Report “gate unavailable” and the cause. Stop dependent actions.
+Never fall back to operator privileges.
 
-Exit `0` is **green** (command passed inside the boundary), `1` is **red** (command failed there)
-and `3` is **unavailable** (boundary, input, toolchain or resource limit prevented the required run).
-A correctly provisioned install or test failure is red. Missing offline dependencies or omitted
-submodule files that caused a failure mean unavailable.
-
-Use a fresh private log per attempt. Inspect it if the diagnostic is insufficient. Report missing
-or truncated evidence, the JSON verdict and reason, and the source and refs of
-`verifyRefs`, including an explicit empty list. Redact secrets.
-
-Without the boundary or required inputs, report "gate unavailable" and the missing capability.
-Halt actions requiring a passing gate. Use no native fallback with operator privileges.
+Use a new private log per attempt. Inspect unclear diagnostics there. Redact secrets and report
+missing or truncated evidence, JSON verdict and reason, `verifyRefs` source and list (even empty).
 
 ### Another runner
 
@@ -292,11 +274,9 @@ record source, toolchain and command exit.
 
 ### When the tree is not the working tree
 
-Checks anywhere but the working tree (a pull request's head, a pushed branch, a worktree created
-for this run) start with **no dependencies installed**. `git worktree` checks out **tracked** files
-only, so everything gitignored (`node_modules`, `vendor`, build caches) is absent. Run as-is, the
-command uses whatever is on `PATH`, falsely green with global tooling and never the versions the
-head pins. **Install first, from the head's own lockfile, inside the runner above:**
+Fresh checkouts lack ignored dependencies. Global tools on PATH can give false passes.
+For PR heads, pushed branches and new worktrees, install inside isolation from the tested
+commit's lockfile before checking.
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
@@ -308,10 +288,9 @@ head pins. **Install first, from the head's own lockfile, inside the runner abov
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-**The install is part of the gate** and takes the lockfile **as committed**. A lockfile that fails to install in a correctly provisioned
-runner is red. Missing offline inputs are unavailable.
+Installation is part of the gate. Apply the same red and unavailable rules above.
 
-**For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
-Expose those inputs read-only or copy them into runner scratch, then run the base gate there.
+For working-tree checks reuse only matching installs, read-only or copied into runner scratch.
+Run the base gate there.
 
 </skills-verify-isolated>
