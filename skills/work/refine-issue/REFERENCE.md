@@ -298,15 +298,11 @@ If a write is refused, return the exact proposal via preview or pending write.
 
 ### Bound to the revision it was built from
 
-An **append** adds the block to the body as it stands at the moment of the write. A **replacement** sends a complete text in its place, and drops every line somebody saved since the run's last read, whatever was compared before.
+Use the tracker recipe. Local and Linear `patch` append to live text. GitHub, GitLab and full Linear `description` replace it, risking lost edits.
 
-The tracker recipe has the call. GitHub and GitLab replace the body. `local` appends. Linear appends where the server offers the `patch`. A full `description` replaces.
+Under lock recheck grant, operation, source, binding, destination, attendance and scope. Mark available history before comparing live bytes with saved text and, for autonomous replacement, the title-LF-body fingerprint. On change keep pending and, attended, refresh and reconfirm. Send the original payload, prefixed with saved text for replacement.
 
-**Before writing**, repeat the grant check and compare the operation, saved source and binding, actual destination, attendance and authorized scope. Under the existing locks, compare the live body with the saved bytes and check the title-LF-body fingerprint for autonomous replacement. Send the original payload, with the saved body for replacement. A changed grant or revision leaves the proposal pending. Attended, rebuild the preview and ask again.
-
-**Read back the body.** Confirm an append against the saved body and payload. Intervening text before the append stays, with outcome `awaitingWrite`. A replacement must match the sent text. When edit history is available, mark its position before the compare and identify the replacement and its predecessor afterward. Report overwritten text in full or name its unavailable revision. Warn attended users about edits lost between compare and write.
-
-A failed required read, overwritten concurrent revision or unconfirmed replacement ends in `error`. Keep the proposal for reconciliation. Leave retries and restores to the operator and write labels separately after confirmation.
+Verify exact readback. Preserve intervening text before an append and report `awaitingWrite`. Check replacement and predecessor in available history. Warn attended users of lost edits and report overwritten text or its unavailable revision. Failed reads, lost edits or uncertain replacement mean `error`. Keep the proposal for reconciliation. Only the operator retries or restores. Record hosted labels separately after verification.
 
 ## Report output
 
@@ -318,31 +314,21 @@ Use the verified destination and committed lifecycle decisions. Recheck authorit
 
 ### The claim, the record and the way back
 
-For ordinary trackers claim with `refining` if enabled, otherwise lock only. Return to the captured state when undoing the claim. Release the refine lock after record or undo.
+Lock before rereading lifecycle. Follow [lock rules](#the-single-flight-lock). Stop on held (10), orphaned (11) or lost heartbeat (12). Name holder and orphan removal command. Never remove an orphan. Heartbeat each step.
 
-- **The lock comes first**, then a re-read of the label under it, then the claim. `acquire refine:<ref>` exiting `10` (held) or `11` (probably orphaned) stops the run before any write, naming the holder from the lock's owner record; an orphaned lock is reported with its removal command, never removed by a run. Heartbeat at each step boundary: `12` means the lock is no longer this run's, so stop before the next write and report.
-- **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
-- **Record `awaitingApproval`** for ready or still-open briefs once every proposed block is in the body and read back. An unchanged brief can qualify, but a question only in the report returns the claim.
-- **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
-- **Read the labels back after each write.** Include any remaining marker in the approval command. On a failed record or return, report `error` and the remaining state, release the lock and omit the approval command. The next run reconciles it.
-- **To send the brief back**, ask for another pass, or remove `awaitingApproval` and restore an enabled marker the record removed so the queue can take it.
+On ordinary trackers add enabled `refining` from no state or swap from `awaitingApproval` in one call on explicit revisit. With claims off use only the lock. On requested `approved` revisits never change state. Step 3 excludes other states.
+
+Record ready or still-open briefs only after verifying every proposed block, including unchanged briefs. Report-only questions require undo to opening state. Follow step 8 for markers and exceptions. Each hosted transition changes only relevant labels in one separate call. Verify each. On failed record or undo report `error` and remaining state without approval command for next-run reconciliation. Otherwise include remaining markers in that command. Unlock after record or undo.
+
+To return a brief request another pass or remove `awaitingApproval` and restore any enabled marker removed.
 
 ### A stale `refining` claim
 
-A run handed an issue that already carries `refining` never takes it over on the label alone:
-
-1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it. Under it, the hold on → `skipped`, nothing written.
-2. **The claim's age** comes from the label event or local state commit. If under 14400 seconds or unknown, report and stop. Bypass that guard only when the drain [saw the exit and passed proof of the current claim](COORDINATION.md#early-recovery), checked here under the lock.
-3. **The stored brief** — did the body gain a block this skill writes **after** the claim? The tracker's edit history says when (`userContentEdits`, the description's history); the block's date stands in only where none is exposed. On **`local`** the command `stale-brief` answers, and may leave the claim to a human (`trackers/local.md`).
-   - **There is one** → the crashed pass died before its record. Write that record (`awaitingApproval`, or `refining` removed where that is off), report the brief found, and start no pass. **The untriaged marker follows the crashed pass's mode, never this run's**, read from the blocks written after the claim:
-
-     - **Attended**: an `attended refine-issue pass` header or a human's own `Decided` block, with no `autonomous refine-issue pass` or `consensus refine-issue pass` header beside it. The record removes the marker.
-     - **Autonomous**: all carry the `autonomous refine-issue pass` header. The marker stays.
-     - **Unclear**: anything else, such as consensus blocks alone or a human's block beside an autonomous one. The marker stays. Report that the mode could not be read and that the human's approving edit removes it.
-
-   - **There is none** → the label becomes this run's claim, held under its lock: carry on with step 4 as a pass of its own. Its way back is the state the crashed pass took the issue from where the label events name one, no state otherwise.
-
-A stop in steps 1 or 2 writes nothing and releases the lock this run took. **Across clones nothing is guaranteed**: a lock in another checkout is invisible here, so the age window, not the missing lock, is what makes a claim stale.
+1. Acquire `refine:<ref>` as above. Skip holds. Locks cannot detect other clones.
+2. Require age ≥14400 seconds from label event or local state commit unless [drain exit proof](COORDINATION.md#early-recovery) verifies the current claim under lock. On either stop release acquired locks without writing.
+3. Look for refinement blocks added after claim in edit history (`userContentEdits` or description history). Use block dates only without history. For local use `stale-brief`, respecting manual stops.
+   - Absent blocks, continue at step 4 under this claim. Restore the opening state from label events on undo, otherwise no state.
+   - With blocks, report the brief and record `awaitingApproval` (or remove `refining` if disabled) without another pass. Use the crashed pass’s mode. Remove the marker only for an `attended refine-issue pass` header or human `Decided` without any `autonomous refine-issue pass` or `consensus refine-issue pass` header. Keep it for all-autonomous headers. Otherwise keep it and report unclear mode and removal at human approval.
 
 <skills-worklock>
 
@@ -470,10 +456,11 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
   - **b** — reject the whole file and import nothing
 ```
 
-- **Each header dates the block and marks it as the autonomous pass's.** `agent-decided` stands in the `Decided` header **and** at the start of every entry. That mark tells both loops it is an agent's choice: such an entry never gives an in-flight issue back ([above](#a-decided-block-on-an-issue-in-the-loop)).
-- **A question entry** is one bullet: its **stable id** in bold (`OQ-<n>`), then the question; under it one sub-bullet per option, a **letter** in bold, then the option. **Exactly one** option carries `(recommended)` after its letter, except in a [consensus block](COORDINATION.md#the-consensus-blocks), where none does. Ids are numbered per issue, **continue** from the highest one in the body, and are never renumbered or reused.
-- **One choice, one id — reconcile before numbering.** Read every `OQ-<n>` in the body first. A finding that asks the **same choice** as a pending entry **is** that entry: append nothing and report its id as still holding the issue. An answered entry is a decision. Only a question **no entry asks yet** takes the next id.
-- **Settled choices sit in `Decided`, pending ones in `Open questions`**, never mixed. An empty block is omitted, and with both empty nothing is written.
+- Date autonomous headers as shown. Mark both `Decided` header and each entry `agent-decided` to avoid [returning in-flight work](#a-decided-block-on-an-issue-in-the-loop).
+- Use a bold `OQ-<n>` per question bullet and bold letters on option sub-bullets. Mark exactly one letter `(recommended)`, none for [consensus](COORDINATION.md#the-consensus-blocks).
+- Read all body IDs first. Report matching pending IDs without repeating questions. Honor settled choices. Number new ones above the maximum without reuse or renumbering.
+- Separate settled `Decided` from pending `Open questions`. Omit empty blocks.
+
 - Preserve earlier `Implement: hard` entries as context. Never write model assignments or use such entries as authorization.
 - **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `attended refine-issue pass`, `autonomous refine-issue pass`, `OQ-<n>`, `(recommended)`).
 
@@ -504,18 +491,43 @@ This atomically saves the append bytes, separators included, keyed by issue, rev
 
 Report the verified `path` and `hash` in `pendingWrite`. On failure set it to `null`, report why with the full proposal and return the claim. Keep the outcome and use the append blob hash for `Proposal` and `target.proposal`.
 
+### Publishing a saved proposal
+
+Only on explicit operator request, including with zero questions. Preview destination, complete body and state together and confirm once. Acquire `refine:<ref>` before live checks and hold through readback. Start only from no lifecycle state. Never claim or approve. Preserve ordinary pass rules elsewhere.
+
+Bind the verified issue and original title, body and revision (`original`), its fingerprint (`revision`), exact `pending-check` bytes (`append`) and hash (`proposal`), and authorized answer IDs and formatted `decisions` (empty if none). List unresolved IDs in `open`. Defer publication until all close.
+
+Before publication, state change and reconciliation rerun `pending-check` against the original fingerprint, compare both fields and reread `live` in original format. Require current authority (`authorized`), hold check (`held`), complete plan, unchanged relations and satisfied prerequisites (`ready`), and explicit attended publication consent (`confirmed`). Stop on unknowns or drift. Resolve current lifecycle `state` (null if none), all `labels`, awaitingApproval (`inbox`) and needsTriage (`marker`), null when disabled. Use canonical spellings. For local checks include lifecycle in the label view and map it back to state. Set marker null for private records.
+
+Run this jq filter with those fields. Use `phase` publish only for an untouched export. After writing or on confirmed recovery use record only. On repeat verify the recorded state without writing. Prove `successor` from history linking the original export directly to this exact published revision without lost edits. Never infer consent from headers. Follow tracker recipes. Hosted trackers write returned labels together once after body verification. Local trackers combine body and state atomically using projected results and verify both. Private stores retain their marker and grant rules.
+
+<!-- publication -->
+
+```jq
+.inbox as $inbox | .marker as $marker | .key as $key | (.original.body + .append + .decisions) as $body |
+if .confirmed!=true or .held!=false or .authorized!=true or .ready!=true or .open!=[]
+   or ((has("state") and has("marker") and has("inbox") and (.labels|type=="array")
+       and (.append|type=="string" and length>0) and .live.revision and .original.revision)|not) then {}
+elif .phase=="publish" and .live==.original and .state==null then {body:$body}
+elif .phase=="record" and .inbox and .successor==true and .live.body==$body and .live.title==.original.title then
+  if .state==null then {labels:((.labels-[.marker])+[.inbox])}
+  elif .state==.inbox and (.labels|index($inbox)) and (.labels|index($marker)|not)
+    and .ledger and .revision and .proposal and .ledger[.key].revision==.revision and .ledger[.key].proposal==.proposal
+  then {ledger:(.ledger|del(.[$key]))} else {} end
+else {} end
+```
+
+Read back and rerun after each write. Only the locked drain supplies `ledger` and bound `key`. Empty output object requests no write. Report body, state and ledger separately, including cleanup due. With inbox off retain the marker and report handoff only. On failure or incomplete readback report error and preserve confirmed work. Never retry a failed write without renewed confirmation.
+
 ### The autonomous report
 
 Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name the grant source (`repo` or specific approval). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out.
 
 **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. It grants no authority.
 
-**Every collected question is also a [decision record](#decision-records)**, in one fenced `json` array under a `Decision records` heading after the report, approval to write or not. With no question the section is omitted, and agent-decided entries get no record.
+Export all open questions, including existing ones, as [decision records](#decision-records) in one fenced `json` array under `Decision records` after the report regardless of write approval. Exclude agent decisions. Omit empty sections. Match IDs, letters, recommendations and dependencies.
 
-- **It names the question as its entry does**: `id` is the `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`.
-- **`dependsOn`** lists the ids of the questions whose answer this one waits on. With one of them unanswered the record is `pending`, otherwise `answerable`.
-- **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write the one it produced, otherwise the one step 3 read (on `local`, see its **way back**), and the `records` line says which questions are proposed and not in it. A question still pending in the body gets its record too, against that same revision.
-- **`target.proposal` identifies a question that exists only in the pending append.** Use the exact append bytes' blob hash and print it as `Proposal` with the pending write. Omit it for questions the body holds.
+Use the resulting issue revision or, without a write, step 3’s revision (local follows its way back). Identify proposed questions on the `records` line. Only these carry `target.proposal`, the exact append hash printed as `Proposal`.
 
 An append behind unread text is `awaiting the write`.
 
@@ -571,21 +583,11 @@ Removing a field or changing its meaning requires a new version.
 - `target` — Where the answer is written back — `issue`, `artifact` or `terminal` (below).
 - `answer` — `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.
 
-**Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
-form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
-prose has no options and takes `text` only.
+Allow free text and deferral on every record. Prose questions take text or deferral.
+Offer only `answerable` decisions. List `pending` ones until prerequisites settle, then
+re-export, revise or drop them as appropriate. Omit answered decisions.
 
-**`status` is about answerability, not about being answered** — an answered decision is not
-exported at all. **Only an answerable record can be answered.** A `pending` one is listed so the whole set is
-visible, never offered for an answer: its question may change once its prerequisite is answered, so
-it is reconsidered then — re-exported as `answerable`, reshaped, or dropped because the answer closed
-it.
-
-**The target is typed**, and it names a revision so a late answer can be checked against what it was
-given for. **The revision names the text the decisions were read from**, never a pointer near it: a
-commit does not change when its file is edited and left uncommitted, so it cannot tell the plan the
-human read from the one that stands now. That is why an artifact's revision is the hash of its
-contents.
+Bind targets to the exact text read, including uncommitted changes.
 
 - `issue` — `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below)
 - `artifact` — `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not
@@ -651,6 +653,8 @@ no right to record answers, change lifecycle, implement, add rounds or merge.
 Preview the complete edit and confirm once per target. Immediately before writing, reread issue
 revision and bytes or rehash the artifact. Discard a moved preview even after an undo. Report
 stale or unresolvable targets without writing. New answers need a fresh export.
+
+For explicit publication of a saved refinement, route verified answers to `refine-issue` step 8 before writing. Ordinary answers confer no state change.
 
 Use the dialog's write path to append `Decided` or follow artifact conventions. Read back issue
 writes and report replaced concurrent edits. The forge replaces the whole body unconditionally,

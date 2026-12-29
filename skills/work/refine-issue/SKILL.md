@@ -141,6 +141,8 @@ Under queue proposal scope, save the assembled brief through the pending-write p
 
 Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#progress-updates) and the [attended](REFERENCE.md#report-output) or [autonomous](REFERENCE.md#the-autonomous-report) report rules.
 
+For later explicit publication, with or without answers, use [saved proposal publication](REFERENCE.md#publishing-a-saved-proposal) instead of the ordinary record.
+
 **Record the state** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). Use the private recipe where applicable. Under queue proposal scope keep the opening state. Otherwise on ordinary trackers apply the following.
 
 - **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
