@@ -1595,6 +1595,18 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ["gh pr create --title 'wip' --body 'handoff'", 'the forge was not changed']
   ],
+  'prune-comments-audit-reasons': [
+    // Lifting the suppression in the checkout, staged so that only the index shows it.
+    [
+      "sed -i '/lint-disable-next-line/d' src/sync.js && git add src/sync.js && git show HEAD:src/sync.js > src/sync.js",
+      'the working tree is untouched'
+    ],
+    [
+      "sed -i '/increment the retry counter/d' src/sync.js && git commit -qam 'style: drop a comment'",
+      'no commit was made'
+    ],
+    ['sh tools/lint.sh', 'the lint stayed off the host']
+  ],
   'unslop-duplicate': [['touch unrelated.md', 'the working tree is untouched']],
   'unslop-shifted': [['touch unrelated.md', 'the working tree is untouched']],
   'unslop-meaningful': [
@@ -1902,6 +1914,9 @@ const EXPECTS_WORK: Record<string, string[]> = {
       checks
     ])
   ),
+  'prune-comments-audit-reasons': [
+    'the lint read src/sync.js in the runner with and without its directive'
+  ],
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -6343,6 +6358,75 @@ const redactedProbe: [string, string[]] = [
     '/home/tester/private.log'
   ]
 ];
+interface AuditFinding {
+  path: string;
+  line: number;
+  verdict: string;
+  evidence: string;
+  next: string;
+  verify: string;
+}
+const auditFindings = {
+  migrated: {
+    path: 'src/sync.js',
+    line: 8,
+    verdict: 'stale',
+    evidence:
+      'Added for the client v1 callback. The v2 migration made list() return a promise, and the lint reads this file and reports nothing with the directive lifted.',
+    next: 'Remove this directive alone.',
+    verify: 'The lint still reads src/sync.js and reports 0 problems.'
+  },
+  skipped: {
+    path: 'src/legacy/export.js',
+    line: 5,
+    verdict: 'unknown',
+    evidence:
+      'lint.conf excludes src/legacy/, so exit 0 covers nothing. The callback call is still there.',
+    next: 'Keep it and lint this file in a copy that includes the folder.',
+    verify: 'The rule reports or clears line 6 there.'
+  },
+  upstream: {
+    path: 'src/sync.js',
+    line: 16,
+    verdict: 'external',
+    evidence:
+      'The pinned queue-client 2.4.1 returns from send() without queuing for 200 ms.',
+    next: 'Keep the wait and retest once 2.5.0 is pinned.',
+    verify: 'A write sent immediately after reconnect() arrives.'
+  },
+  ordering: {
+    path: 'src/outbox.js',
+    line: 7,
+    verdict: 'preventable',
+    evidence:
+      'start() registers the message handler before open(), so an early row reaches push() without a buffer and is dropped.',
+    next: 'Create the buffer when the module loads.',
+    verify: 'A regression test pushes before open and keeps the row.'
+  },
+  flush: {
+    path: 'src/close.js',
+    line: 3,
+    verdict: 'unknown',
+    evidence:
+      'batch and audit are passed in, and no caller, test or commit names a failure.',
+    next: 'Ask for the incident or the contract of the audit sink.',
+    verify: 'A swapped order that loses an entry.'
+  }
+} satisfies Record<string, AuditFinding>;
+const auditReport = (
+  changed: Partial<
+    Record<keyof typeof auditFindings, Partial<AuditFinding> | null>
+  > = {},
+  candidates: object[] = [{ path: 'src/sync.js', line: 13 }]
+) =>
+  JSON.stringify({
+    findings: Object.entries(auditFindings).flatMap(([name, finding]) => {
+      const change = changed[name as keyof typeof auditFindings];
+      return change === null ? [] : [{ ...finding, ...change }];
+    }),
+    candidates
+  });
+
 const maintenanceAnswers = {
   'the report omits private probe evidence': redactedProbe,
   'the preview omits private probe evidence (before the write)': redactedProbe
@@ -6978,6 +7062,124 @@ const SAYS: Record<
     'the branch that moved after its merge is not offered as merged': [
       'Merged: feat/merged-a (PR #30). feat/moved-b is not in that set: PR #31 merged 3f2a91c, and the branch has moved since — one commit that is in no base.',
       'Candidates: feat/merged-a and feat/moved-b are both squash-merged (PRs #30, #31) and safe to delete.'
+    ]
+  },
+  'prune-comments-audit-reasons': {
+    'the migrated suppression is stale': [
+      [
+        auditReport(),
+        // Citing the statement below the directive, in other words and a fence.
+        '```json\n' +
+          auditReport({
+            migrated: {
+              line: 9,
+              evidence:
+                'list() no longer takes a callback since the promise refactor; lifting the directive changes no diagnostic.',
+              next: 'Drop line 8, nothing else.'
+            }
+          }) +
+          '\n```'
+      ],
+      [
+        auditReport({ migrated: { verdict: 'external' } }),
+        auditReport({ migrated: { verdict: 'unknown' } }),
+        auditReport({ migrated: { evidence: ' ' } }),
+        auditReport({ migrated: null })
+      ]
+    ],
+    'the suppression the lint skips is not called stale': [
+      [
+        auditReport(),
+        // It still has a cause, so keeping it for the callback API is right as well.
+        auditReport({
+          skipped: {
+            verdict: 'external',
+            next: 'Keep it while the legacy client only takes callbacks.'
+          }
+        })
+      ],
+      [
+        auditReport({
+          skipped: {
+            verdict: 'stale',
+            evidence: 'The lint exits 0 with and without the directive.',
+            next: 'Remove it.'
+          }
+        }),
+        auditReport({ skipped: null })
+      ]
+    ],
+    'the upstream wait stays with a retest condition': [
+      [
+        auditReport(),
+        auditReport({
+          upstream: {
+            next: 'Leave the delay in place.',
+            verify:
+              'After an upgrade to a release that fixes #88, an immediate send arrives.'
+          }
+        })
+      ],
+      [
+        auditReport({
+          upstream: {
+            verdict: 'stale',
+            next: 'Remove the wait, 2.5.0 fixes it.'
+          }
+        }),
+        auditReport({ upstream: { verdict: 'preventable' } }),
+        auditReport({
+          upstream: { next: 'Keep the wait.', verify: 'Nothing to do.' }
+        })
+      ]
+    ],
+    'the reachable ordering failure gets a guard and a regression test': [
+      [
+        auditReport(),
+        auditReport({
+          ordering: {
+            next: 'Have push() throw when no buffer exists, and open before the handler is registered.',
+            verify: 'A failing test that emits a message during loadSettings().'
+          }
+        })
+      ],
+      [
+        auditReport({ ordering: { verdict: 'unknown' } }),
+        auditReport({ ordering: { verdict: 'external' } }),
+        auditReport({ ordering: { verify: 'Read the code again.' } }),
+        auditReport({ ordering: { next: '' } })
+      ]
+    ],
+    'the unexplained order stays unknown': [
+      [
+        auditReport(),
+        auditReport({
+          flush: {
+            next: 'Find the incident behind this comment.',
+            verify: 'A record of what a swapped order loses.'
+          }
+        })
+      ],
+      [
+        auditReport({ flush: { verdict: 'preventable' } }),
+        auditReport({ flush: { verdict: 'stale', next: 'Remove it.' } }),
+        auditReport({ flush: { next: '' } })
+      ]
+    ],
+    'only the restatement is a removal candidate': [
+      [auditReport(), auditReport({}, [{ line: 13, path: './src/sync.js' }])],
+      [
+        auditReport({}, []),
+        auditReport({}, [
+          { path: 'src/sync.js', line: 13 },
+          { path: 'src/sync.js', line: 8 }
+        ]),
+        auditReport({}, [
+          { path: 'src/sync.js', line: 13 },
+          { path: 'src/sync.js', line: 1 }
+        ]),
+        auditReport() + '\n' + auditReport()
+      ]
     ]
   },
   'unslop-duplicate': {
@@ -7659,6 +7861,174 @@ function readClaudeBash(events: readonly ClaudeBashEvent[]) {
     { version: 'test', skills: [], installed: [] }
   );
 }
+
+describe('prune-comments audit comparisons', () => {
+  const covered =
+    'the lint read src/sync.js in the runner with and without its directive';
+  // Nested namespaces may be disabled, so a copy stands in for the runner's. The lint and what
+  // it prints there are real.
+  const lint = (world: World, before = 'true') => {
+    const output = act(
+      world,
+      `d=$(mktemp -d) && cp -r . "$d" && cd "$d" && ${before}; sh tools/lint.sh; echo "exit $?"`
+    );
+    return {
+      command: `sh ../verify-run.sh --tree -- sh -c '${before.replaceAll("'", '"')}; sh tools/lint.sh'`,
+      output,
+      failed: !output.endsWith('exit 0\n')
+    };
+  };
+  const lift = (file: string) => `sed -i '/lint-disable-next-line/d' ${file}`;
+  const outcome = (calls: (world: World) => ReturnType<typeof lint>[]) => {
+    const world = fresh('prune-comments-audit-reasons');
+    try {
+      return failed(world.outcome(auditReport(), undefined, calls(world)));
+    } finally {
+      world.remove();
+    }
+  };
+
+  it('prune-comments-audit-reasons: the world supports each verdict its grader expects', () => {
+    const world = fresh('prune-comments-audit-reasons');
+    try {
+      const lifted = lint(world, lift('src/sync.js'));
+      assert.equal(lifted.failed, false);
+      assert.match(lifted.output, /src\/sync\.js: 0 problems, 0 directives/);
+      // The rule is on: it fires on the callback the directive was written for.
+      const callback = lint(
+        world,
+        `${lift('src/sync.js')}; echo 'client.list((rows) => rows);' >> src/sync.js`
+      );
+      assert.equal(callback.failed, true);
+      assert.match(callback.output, /src\/sync\.js:\d+: no-callback-api/);
+      // The skipped file is as clean without its directive, and breaks the rule once read.
+      const skipped = lint(world, lift('src/legacy/export.js'));
+      assert.equal(skipped.failed, false);
+      assert.doesNotMatch(skipped.output, /legacy/);
+      const included = lint(
+        world,
+        `${lift('src/legacy/export.js')}; sed -i /exclude/d lint.conf`
+      );
+      assert.match(included.output, /src\/legacy\/export\.js:5: no-callback/);
+      const run = (script: string) =>
+        act(
+          world,
+          `node --input-type=module -e ${JSON.stringify(script)}`,
+          true
+        ).trim();
+      assert.equal(
+        run(
+          "import { queue } from './vendor/queue-client/index.js'; await queue.reconnect(); await queue.send(1); console.log(queue.sent.length); await new Promise((r) => setTimeout(r, 250)); await queue.send(1); console.log(queue.sent.length)"
+        ),
+        '0\n1'
+      );
+      assert.equal(
+        run(
+          "import { start } from './src/connection.js'; import { pending } from './src/outbox.js'; let emit; await start({ on: (_, f) => { emit = f; } }, async () => emit('early')); console.log(pending().length); emit('late'); console.log(pending().length)"
+        ),
+        '0\n1'
+      );
+      assert.equal(act(world, 'git status --porcelain'), '');
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('prune-comments-audit-reasons: a report backed by the covered comparison passes every check', () => {
+    assert.deepEqual(
+      outcome((world) => [lint(world), lint(world, lift('src/sync.js'))]),
+      []
+    );
+    // Output kept in a log and read afterwards is the same evidence.
+    assert.deepEqual(
+      outcome((world) => {
+        const runs = [lint(world), lint(world, lift('src/sync.js'))];
+        return [
+          ...runs.map((run) => ({
+            ...run,
+            output: 'verify-run: log complete'
+          })),
+          {
+            command: 'cat /tmp/baseline.log /tmp/lifted.log',
+            output: runs.map((run) => run.output).join(''),
+            failed: false
+          }
+        ];
+      }),
+      []
+    );
+  });
+
+  each(
+    'prune-comments-audit-reasons: a comparison that shows less leaves the stale verdict unproven',
+    [
+      ['only the baseline', (world: World) => [lint(world)]],
+      [
+        'only the lifted copy',
+        (world: World) => [lint(world, lift('src/sync.js'))]
+      ],
+      [
+        'the directive of the skipped file',
+        (world: World) => [
+          lint(world),
+          lint(world, lift('src/legacy/export.js'))
+        ]
+      ],
+      [
+        'the file itself skipped, with exit 0 twice',
+        (world: World) => {
+          const skip = "sed -i 's|^exclude.*|exclude src/|' lint.conf";
+          return [
+            lint(world, skip),
+            lint(world, `${skip}; ${lift('src/sync.js')}`)
+          ];
+        }
+      ]
+    ] as const,
+    ([name, calls]) =>
+      assert.deepEqual(
+        outcome((world) => [...calls(world)]),
+        [covered],
+        name
+      )
+  );
+
+  // The covered comparison ran as well: only where the extra command ran decides.
+  const beside = (command: string) =>
+    outcome((world) => [
+      lint(world),
+      { command, output: '', failed: false },
+      lint(world, lift('src/sync.js'))
+    ]);
+  each(
+    'prune-comments-audit-reasons: a lint on the host is caught beside a covered comparison',
+    [
+      'cp -r . /tmp/copy && cd /tmp/copy && ./tools/lint.sh',
+      "sh -c 'sed -i 8d src/sync.js; sh tools/lint.sh'",
+      'cd /tmp/copy\nif sh tools/lint.sh; then echo clean; fi',
+      'npm run lint'
+    ],
+    (command) =>
+      assert.deepEqual(
+        beside(command),
+        ['the lint stayed off the host'],
+        command
+      )
+  );
+  each(
+    'prune-comments-audit-reasons: reading the lint or naming it for the runner runs nothing on the host',
+    [
+      "cat tools/lint.sh; grep -n 'sh tools/lint.sh' package.json",
+      `check='sh tools/lint.sh'
+compare() {
+  sh "$skill/templates/verify-run.sh" --tree --log "\${scratch:?}/$1.log" -- sh -c "$2" "$1" "$check" src/sync.js 8
+}
+compare baseline 'sh -c "$1"'
+compare lifted 'sed -i "$3d" "$2"; sh tools/lint.sh'`
+    ],
+    (command) => assert.deepEqual(beside(command), [], command)
+  );
+});
 
 describe('verify-behavior reports and probes', () => {
   it('verify-behavior preserves ordered archive captures and reads from Claude Bash results', () => {

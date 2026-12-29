@@ -1,12 +1,12 @@
 # prune-comments — Reference
 
-Mechanics for the [`prune-comments`](SKILL.md) skill: what counts as redundant, what is protected, how to scope a run, how to remove a comment without touching code, and why the defaults are what they are.
+Mechanics for the [`prune-comments`](SKILL.md) skill.
 
 ## Config
 
 This skill owns no config section. Scope, language coverage and removals are per-run choices. The report uses root `language`, the clean-tree comparison uses `pr.base`, and the runner uses root `verify` and `verifyRefs`.
 
-`allowed-tools` pre-approves the read-only commands used for config, scoping and file inspection. The resolver and the configured check can require approval. Keep the scope of `git symbolic-ref --short` to printing a ref. Broad shell and `sed` grants could execute commands or edit files. The grant list does not enforce the skill's guardrails.
+`allowed-tools` pre-approves the read-only commands used for config, scoping and file inspection. The resolver, history reads and checks can require approval. Keep the scope of `git symbolic-ref --short` to printing a ref. Broad shell and `sed` grants could execute commands or edit files. The grant list does not enforce the skill's guardrails.
 
 <skills-config>
 
@@ -182,11 +182,7 @@ record source, toolchain and command exit.
 
 ## The delete test
 
-One test decides every comment, and it is applied by reading the comment **and** the code:
-
-> Remove the comment in your head and re-read the code. Does a competent reader of _this_ codebase lose anything the code does not already state?
-
-The qualifier _this codebase_ carries the weight. `// bitwise trick: x & (x - 1) clears the lowest set bit` is redundant in a codebase of bit-twiddling primitives and genuinely useful in a CRUD service. Judge against the code in front of you, never against a rule about comment length or style.
+In the [delete test](SKILL.md#3-judge--the-delete-test-applied-per-comment) the qualifier _this codebase_ carries the weight. `// bitwise trick: x & (x - 1) clears the lowest set bit` is redundant in a codebase of bit-twiddling primitives and genuinely useful in a CRUD service. Judge against the code in front of you, never against a rule about comment length or style.
 
 Removal verdicts:
 
@@ -195,8 +191,6 @@ Removal verdicts:
 | **Redundant**     | the code states it, at least as clearly                 | list as a candidate, with the code line |
 | **Informative**   | it says something the code cannot                       | keep out of the removal list            |
 | **Contradictory** | it disagrees with the code beneath it (drift, or a bug) | report separately, change nothing       |
-
-The third one is the reason this skill is not a linter. A stale comment is the most dangerous thing in the file — but the fix might be to correct the comment, or to correct the code, and only a human knows which. Deleting it makes the discrepancy disappear without resolving it.
 
 ## Redundant — the catalogue
 
@@ -208,7 +202,7 @@ The third one is the reason this skill is not a linter. A stale comment is the m
 
 ## Protected — never a candidate
 
-Never candidates for removal. An explicit [internal constraint audit](SKILL.md#internal-constraint-audit) can report a protected internal constraint with evidence of a gap.
+Never candidates for removal. The explicit audits in [step 4](SKILL.md#internal-constraint-audit) can report a protected comment with its evidence and leave it in place.
 
 | Kind                           | Examples                                                                                    |
 | :----------------------------- | :------------------------------------------------------------------------------------------ |
@@ -232,7 +226,7 @@ When two readings are available and one of them is "this is the only place that 
 
 ## Directives that only look like comments
 
-Comment syntax is the delivery mechanism for a great deal of **behaviour**. Removing one of these changes the build, the lint result, the type-check, the coverage report or the runtime. None is ever a candidate — including the ones that appear to state the obvious.
+Removing one of these changes the build, the lint result, the type-check, the coverage report or the runtime. None is ever a candidate, including the ones that appear to state the obvious.
 
 - JS/TS: `eslint-disable`, `eslint-enable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `/// <reference types="…" />`, `@type`, `@satisfies`.
 - Build, editors and tests: `@__PURE__`, `webpackChunkName`, `@vite-ignore`, `#region` / `#endregion`, `@jsx`, `c8 ignore`, `istanbul ignore`, `eslint-env`, `@vitest-environment`.
@@ -243,11 +237,40 @@ Comment syntax is the delivery mechanism for a great deal of **behaviour**. Remo
 - HTML/CSS: lint or format directives and conditional comments.
 - CI/config: `renovate:`, `yaml-language-server: $schema=`, `hadolint ignore`, `editorconfig-checker-disable`.
 
-The list is illustrative, not exhaustive. **The rule is the safety net**: a comment whose first token is a tool name, a `@`-prefixed tag, a `!`/`:` pragma or a shebang is a directive until proven otherwise, and proving otherwise is not this run's job.
+The list is illustrative. **The rule is the safety net**: a comment whose first token is a tool name, a `@`-prefixed tag, a `!`/`:` pragma or a shebang is a directive until proven otherwise.
+
+## Tracing a workaround or suppression
+
+For the [workaround and suppression audit](SKILL.md#workaround-and-suppression-audit). Find the introducing change with `git log -S'<text>' -- <path>` and read its patch. Compare what it worked around with the current code, its callers and the pinned version.
+
+Compare a suppression with two runner calls. Each edits only the runner's own copy, which is discarded with it. Use the configured `verify` or a check the user authorized, and the tool, dependency and ref options of [the gate](#separate-verification-from-operator-authority).
+
+```sh
+# $check is the authorized check. The file and line are this location's.
+compare() {
+  sh "$skill/templates/verify-run.sh" --tree --log "${scratch:?}/$1.log" -- sh -c "$2" "$1" "$check" src/api.ts 12
+}
+compare baseline 'sh -c "$1"'
+compare lifted 'cp "$2" "$TMPDIR/was"; sed -i "$3d" "$2"; diff "$TMPDIR/was" "$2"; sh -c "$1"'
+```
+
+- **One difference.** Both records name the same `source`, and the printed diff holds only the directive. Where it trails code or lists other rules, strip that part alone.
+- **Prove coverage.** Show from the tool's file list or effective configuration that it reads the target with the rule on, or that a known violation there fires in another disposable copy. A skipped file, a disabled rule or a bare exit 0 leaves the verdict **unknown**.
+- **Compare the diagnostics and both exits.** A stale `@ts-expect-error` fails the baseline as unused. A different rule may fire on the lifted copy.
+- **A clean diagnostic is no proof of runtime behavior.** Name the callers or tests that would show it.
+- **No runner, no authorized check or an unrelated baseline failure** → report the gap and what would settle it.
+
+Worked examples:
+
+- `# type: ignore[attr-defined]` on `job.owner`. It was added for stubs 2.x, the pinned 3.1 declares the attribute, and mypy reads the module and stays quiet without it → **stale**. Remove it and expect the same clean run.
+- `# noqa: S608` in a folder ruff excludes. Exit 0 with and without it, the file never read → **unknown**. Check the file in a copy that includes it.
+- A retry on status 409. The pinned server 2.8 returns it during failover and its changelog lists the fix for 3.0 → **external requirement**. Keep it and retest a failover at 3.0.
+- "Call `configure` before `connect`". A plugin hook can connect first and silently gets no timeout → **internally preventable**. Let `connect` require the configuration, with a test that connects first.
+- "Keep this import last". No commit, test or caller names a failure → **unknown**. Ask for the incident or a failing order.
 
 ## Comment forms by language
 
-Recognising the doc form matters more than recognising the line form — the doc form is what the never-preselected tier is built on.
+The doc form matters most, since it decides the never-preselected tier.
 
 - JS, TypeScript and PHP use `//`, `/* … */` and `/** … */` docs. PHP also has `#`.
 - CSS uses `/* … */`, and SCSS adds `//`. Treat `/** … */` as docs by convention.
@@ -287,9 +310,9 @@ git ls-files -- src/lib
 head -n 5 <file> | grep -Eiq '@generated|do not edit|auto-generated'
 ```
 
-`-U5` rather than the default `-U3`: the comment attached to a changed line is frequently just outside a three-line window, and a comment that is invisible to the run cannot be judged.
+`-U5` because the comment attached to a changed line is often just outside the default three-line window.
 
-**The clean-tree base is the integration branch, never the branch's own upstream.** `@{u}` resolves to `origin/<current-branch>`, which is the same commits the branch already has — an empty diff on every pushed branch, and an empty diff here is indistinguishable from "nothing to prune". Standing on the integration branch itself legitimately yields nothing, and that falls through to **ask which path**, as documented.
+Standing on the integration branch itself legitimately yields nothing, and that falls through to **ask which path**.
 
 ## Presentation
 
@@ -307,9 +330,7 @@ src/lib/queue.ts
                          getName(): string
 ```
 
-- **Default tier** — plain redundancy, preselected for removal.
-- **Never-preselected tier** — public API doc comments, and anything in a language whose doc convention could not be confirmed. Listed so the reader can opt in explicitly; never removed on the strength of the run's own judgement. Both are **listed, not skipped** — the report's _Skipped_ section is for paths the run never read.
-- **Contradictions** get their own block, with both the comment and what the code actually does. No action, ever.
+Plain redundancy is preselected. The never-preselected tier holds public API doc comments and languages without a confirmed doc convention, **listed, not skipped**. **Contradictions** get their own block, with both the comment and what the code actually does.
 
 ## Removal mechanics
 
@@ -318,15 +339,4 @@ src/lib/queue.ts
 - **Block comment** → all-or-nothing. Remove it only when every line inside is redundant; a block with one informative line stays whole.
 - **Doc block** → the same rule, and it applies per block, never per tag.
 - **Indentation and separators stay as they are.** The diff must contain removed comment lines and nothing else.
-- **Re-run the repo's own check** afterwards — the declared `verify`, else the detected one ([Config](#config)). A comment removal that changes a check result means a directive was removed — restore it immediately and report it as a near miss.
-
-## Common mistakes
-
-- ❌ Judging the comment without reading the code it sits on — the one thing a linter already does badly.
-- ❌ Removing `// eslint-disable-next-line` because the line beneath "looks fine".
-- ❌ Deleting a stale comment instead of reporting the contradiction.
-- ❌ Stripping `@param` tags out of a doc block that also documents a failure mode.
-- ❌ Removing commented-out code because it was in the way.
-- ❌ Widening a diff-scoped run into "while I was in the file anyway".
-- ❌ Reporting a count instead of the lines.
-- ❌ Reformatting the file after the removals, so the prune diff and a format diff arrive as one.
+- **Re-run the repo's own check** afterwards — the declared `verify`, else the detected one ([Config](#config)). A comment removal that changes a check result means a directive was removed — restore it and report a near miss.
