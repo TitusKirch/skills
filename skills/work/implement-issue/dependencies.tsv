@@ -41,6 +41,7 @@ candidate	issue
 candidate	maintain-repo
 candidate	maintain-verification-skill
 candidate	merge-deps
+candidate	model-check
 candidate	modernize-pr
 candidate	optimize
 candidate	optimize-ci

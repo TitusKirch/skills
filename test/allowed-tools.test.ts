@@ -562,6 +562,7 @@ const READ_ONLY = [
   'repo/explain-why',
   'repo/maintain-repo',
   'repo/maintain-verification-skill',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/prevent-regressions',
   'repo/release',

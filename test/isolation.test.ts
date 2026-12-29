@@ -306,6 +306,7 @@ const PLAN_CARRIERS = [
   'repo/maintain-repo',
   'repo/maintain-verification-skill',
   'repo/merge-deps',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
@@ -360,6 +361,7 @@ const TLDR_CARRIERS = [
   'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
@@ -948,6 +950,11 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
+  },
+  'repo/model-check': {
+    tier: 'none',
+    reason:
+      'the local project model, implementation and results of its own runs'
   },
   'repo/optimize': {
     tier: 'none',
