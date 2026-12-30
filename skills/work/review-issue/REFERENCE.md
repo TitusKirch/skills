@@ -551,24 +551,26 @@ Recheck readable legacy blocker descriptions. Count an authorized legacy verdict
 
 ## Assessing the approved outcome
 
-Recover the approved body through tracker history and [author authority](#author-authority). Apply authorized amendments to the clauses they supersede. Read dated `Decided` entries headed `Implementation plan.` or `agent-decided: Implementation plan.` Verify shared choices cited by a child plan against their authorized source and revision. Settled outcomes, constraints and criteria bind. Suggested steps allow equivalent designs. A cited open question stays open until a later authorized `Decided` answer settles it. Older briefs supply obligations in approved prose and decisions. A hand-off can point to evidence. Review independently when it is absent.
+Recover approved prose and dated `Decided` plans (`Implementation plan.` including `agent-decided`) via tracker history and [author authority](#author-authority). Check cited shared choices at their authorized revisions. Apply amendments only to superseded clauses. Open questions need later authorized `Decided` answers. Enforce outcomes, constraints and criteria while allowing equivalent steps.
 
-On the bound SHA map each material criterion and applicable repository rule to the diff, affected callers and an independent probe or decisive inspection. In verdict prose give its source, disposition, expected and observed behavior, revision and any gap. Include supported cases beyond the brief's examples. Escalate material uncertainty and keep all required gates.
+On the bound SHA independently probe or inspect each criterion and applicable rule against the diff and supported callers beyond the examples. Give source, disposition, gap and stable locator per criterion. Cite shared records once by claim or include redacted details once in the authorized verdict. Check expected and actual effects, control result, tested revision or fingerprint, environment, inputs and safe replay. Treat inaccessible records as gaps regardless of summary.
+
+At verdict compare original and current code, data, fixtures, dependencies and environment. Link unchanged observations at their original revisions with reasons. Highlight changes. Safely repeat all affected, missing or uncertain probes within authority. Preserve records and clean up only owned resources. Escalate material uncertainty. Keep independent gates and merge-candidate CI.
 
 ## Follow-up reviews
 
-After binding the current issue head, read authorized verdicts across destinations and count equivalent copies once. Start with the newest verdict of any kind on a different head, both full SHAs, their delta and that verdict's blocker ids. Treat an unknown prior head as a comparison gap. A same-head retry keeps the round's obligations and leaves its own report out. [No progress](#no-progress) still uses the previous **blocking** verdict.
+Bind the head. Deduplicate authorized verdicts across destinations. Compare both full SHAs using the newest verdict on another head and its blocker ids. Same-head retries exclude their own report and retain all obligations. [No progress](#no-progress) uses the previous **blocking** verdict.
 
-Focus on the delta only when all four checks hold.
+Limit review to the delta only with all four proofs.
 
-1. Both heads are readable and the prior head is an ancestor. A rewrite invalidates the comparison. Diff the SHAs for a request. On a shared branch use this issue's commits after the prior head.
-2. The scoped base is unchanged. Check the request's base branch and merge base against the prior verdict or forge history and git. On a shared branch check the branch and prior issue range through that head. Other issues' pushes can move the gated tip without changing the base.
-3. The approved brief is unchanged. Compare its authorized requirements and decisions using the brief record and tracker history.
-4. The verdict names the full head and blocker ids and shows coverage of the unchanged scope.
+1. Both heads readable, prior head an ancestor, no rewrite. Diff request SHAs or take this issue's subsequent shared-branch commits.
+2. Same scoped base. Check request base branch and merge base against prior verdict or forge history and Git. For shared branches check branch and prior issue range through that head. Other pushes may move only the gated tip.
+3. Same approved requirements and decisions per brief record and tracker history.
+4. Prior verdict gives full head, blocker ids and coverage of unchanged scope.
 
-If any check fails, including an unavailable old SHA or delta, review the whole issue diff and give the reason in one line. Broaden whenever coverage is uncertain. Unreadable approval, verdict history or count, failed binding and an invalid current range keep their existing stops. Follow the confirmation procedure for confirmations.
+Otherwise or on uncertain coverage review the whole issue diff and say why. Preserve stops for unreadable approval, verdict history or count, failed binding and invalid current range. Follow confirmation rules.
 
-Recheck criteria affected by the delta and all open blockers on the current SHA. Trace newly affected supported callers, including unchanged consumers and moved code. State coverage and gaps. Size the gate by the whole diff and apply the existing CI and head checks.
+Recheck affected criteria and open blockers on the current SHA, tracing unchanged consumers and moved code. Report coverage and gaps. Size the gate by the whole diff and keep CI and head checks.
 
 Every follow-up verdict, including acceptance, gives one prose disposition per prior blocker id with one line of current-head evidence. A late CI result carries forward the dispositions from the timeout verdict on that head.
 

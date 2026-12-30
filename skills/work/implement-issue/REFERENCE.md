@@ -390,11 +390,11 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 ## Approved plan and base
 
-Each run rereads the body and comments. Recover the approved outcome, decisions, exclusions, prerequisites and checks. The refinement plan uses a dated `Decided` bullet headed `Implementation plan.` (including the `agent-decided` form). Outcomes, constraints and criteria bind. Suggested steps leave room for equivalent choices. Apply authorized amendments and identify any superseded clauses. A clear legacy brief supplies the same facts without a plan heading. On rework recover the original plan and amendments, bind findings to the authorized verdict and its reviewed revision, and check which still apply.
+Reread body and comments each run. Recover outcomes, constraints, criteria, decisions, exclusions, prerequisites and checks from dated `Decided` entries headed `Implementation plan.` (including `agent-decided`) or legacy prose. Allow equivalent steps. Identify clauses superseded by authorized amendments. On rework check each finding against its authorized verdict, reviewed revision and current plan.
 
-Before editing and after every base refresh, record the base and compare affected callers, interfaces, decisions and prerequisites with the plan. A private rename or equivalent simplification can proceed if the approved contract still holds. Record meaningful variations and the checks that prove equivalence.
+Before edits and after each base refresh record the base and check callers, interfaces, decisions and prerequisites against the plan. Document material variations and proof of equivalence.
 
-If a changed assumption alters scope, public behavior, risk, cost or migration, or a prerequisite becomes unmet, isolate and keep affected work. Use the existing [blocked path](#what-the-block-carries-and-the-way-back) with the observed change, the affected criterion and the smallest decision or prerequisite needed. Apply the [changed-brief return](#giving-the-issue-back) for a qualifying post-lease decision. Continue independent checks. Publish only after the whole issue meets its brief. Other eligible issues can proceed.
+If assumptions change scope, public behavior, risk, cost or migration, or a prerequisite fails, isolate and retain affected work. [Block](#what-the-block-carries-and-the-way-back) with the change, criterion and smallest missing decision or prerequisite. For qualifying post-lease decisions [return the issue](#giving-the-issue-back). Continue independent checks and other eligible issues. Publish only complete work.
 
 ## Simpler options
 
@@ -428,11 +428,11 @@ jq -ce '
 
 ## Outcome evidence
 
-In the hand-off or same-head confirmation, map each material criterion to the change, disposition, expected and actual check results, tested revision or tree, environment and any gap. Include the approved revision, applied amendments and, on rework, the reviewed revision and each finding's disposition alongside the candidate's evidence. Follow [Reusing checks](#reusing-checks) for all evidence including gate tests, from the first check on. Record skipped or unrun checks as gaps. For prose, record the inspection and result beside the full gate.
+In handoffs and confirmations give the approved revision and amendments. On rework include the reviewed SHA and each finding's disposition. Map each criterion to its change, result, gap and stable evidence locator. Cite shared records once by criterion. Use readable records or include redacted details once at the authorized destination. A private session link or skipped check leaves a gap.
 
-For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalence across inputs and evidence order while preserving incomplete evidence as a distinct case.
+Record expected and observed effects, control and result, tested SHA or fingerprint, environment, inputs and safe replay. For prose give inspection results alongside the gate. For shared rules compare before and after across distinct supported inputs and evidence orders, including valid controls and incomplete evidence.
 
-Run isolated probes directly or via **Optional** `verify-behavior` and name substitutes. Repeat affected probes after changes or retries. Apply step 7's diagnosis and stops.
+Before handoff compare original and current code, data, fixtures, dependencies and environment. Explain unchanged inputs for retained observations. Link those records at their original revisions and highlight fresh findings. Repeat every affected, inaccessible or uncertain probe safely in isolation, directly or via **Optional** `verify-behavior`. Name substitutes. Preserve records and clean up only owned resources. Block material gaps per step 7. Apply [Reusing checks](#reusing-checks) from the first check. Observations never replace required checks.
 
 Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
 
