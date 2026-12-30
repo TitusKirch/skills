@@ -14,7 +14,13 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { instructionMirrors, paths } from '../scripts/gen-skills.ts';
+import {
+  discoverSkills,
+  instructionMirrors,
+  paths
+} from '../scripts/gen-skills.ts';
+import { configConsumers } from '../scripts/shared-config-pilot.ts';
+import { exportSharedGuidance } from '../scripts/shared-guidance.ts';
 import { ROOT, landRegistry, sandbox } from './helpers.ts';
 
 const mirrors = instructionMirrors(paths(ROOT));
@@ -485,4 +491,115 @@ test('bundled resolvers in the shared guidance preview use the implicit scope', 
       assert.equal(config.stdout, 'branch:preview\n');
     });
   }
+});
+
+test('two consumers can reuse a fully delivered plan in the same context', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const read = (skill: string, args: string) => {
+    const command = 'read_guidance plan' + args;
+    const result = runRecipe(box, join(scope, skill), scope, command);
+    assert.equal(result.status, 0, result.stderr);
+    const recipe = readFileSync(
+      join(scope, skill, 'templates/shared-guidance.md')
+    );
+    return {
+      output: result.stdout,
+      bytes:
+        recipe.length +
+        Buffer.byteLength(command + result.stdout + result.stderr)
+    };
+  };
+  const full = read('issue', '');
+  const second = read('write-docs', '');
+  assert.equal(full.output, canonical('plan'));
+  assert.equal(second.output, full.output);
+  const first = read('issue', ' owner project');
+  assert.ok(first.output.startsWith(full.output));
+  const proof = first.output.slice(full.output.length).trim();
+  assert.match(proof, /^[a-f0-9]{64}$/);
+  const repeat = read('write-docs', ' owner project ' + proof);
+  assert.equal(repeat.output, '');
+  t.diagnostic(
+    `Two reads: ${full.bytes + second.bytes} bytes, reuse: ${first.bytes + repeat.bytes} bytes`
+  );
+  assert.ok(first.bytes + repeat.bytes < full.bytes + second.bytes);
+
+  for (const miss of [
+    ' other project ' + proof,
+    ' owner elsewhere ' + proof,
+    ' owner project ' + proof.slice(1),
+    ' owner project heading'
+  ]) {
+    assert.ok(read('write-docs', miss).output.startsWith(full.output));
+  }
+
+  // A fresh worker or compacted session has no directly inspectable proof.
+  const concurrent = runRecipe(
+    box,
+    join(scope, 'write-docs'),
+    scope,
+    'read_guidance plan owner project "$3" > reused & pid=$!\n' +
+      'read_guidance plan owner project && wait "$pid"',
+    proof
+  );
+  assert.equal(concurrent.status, 0, concurrent.stderr);
+  assert.equal(concurrent.stdout, first.output);
+  assert.equal(readFileSync(join(box.repo, 'reused'), 'utf8'), '');
+
+  const failed = runRecipe(
+    box,
+    join(scope, 'issue'),
+    scope,
+    'read_guidance plan owner project >&-'
+  );
+  assert.notEqual(failed.status, 0);
+  assert.equal(read('write-docs', ' owner project').output, first.output);
+
+  const queue = join(scope, 'review-issue-queue');
+  rmSync(join(scope, 'tituskirch-skills-core/guidance/result-review.md'));
+  const claim = (args: string) =>
+    runRecipe(
+      box,
+      queue,
+      scope,
+      'read_guidance plan' + args + ' && touch claimed'
+    );
+  const cold = claim('');
+  const warm = claim(' owner project ' + proof);
+  assert.equal(cold.status, 1);
+  assert.match(cold.stderr, /result-review.*standalone/);
+  assert.equal(warm.status, cold.status);
+  assert.equal(warm.stderr, cold.stderr);
+  assert.ok(!existsSync(join(box.repo, 'claimed')));
+
+  // Replace the installation between runs, keeping its path and heading.
+  const source = paths(ROOT);
+  const consumers = discoverSkills(source).filter(({ name }) =>
+    configConsumers.includes(name)
+  );
+  const revised = {
+    ...source,
+    skills: join(dirname(box.xdg), 'skills'),
+    planBlock: join(dirname(box.xdg), 'plan.md')
+  };
+  const update = (body: string) =>
+    body.replace(full.output, full.output + 'Require a second decision.\n');
+  writeFileSync(
+    revised.planBlock,
+    update(readFileSync(source.planBlock, 'utf8'))
+  );
+  for (const { path } of consumers) {
+    const target = join(revised.skills, path);
+    cpSync(join(source.skills, path), target, { recursive: true });
+    const entry = join(target, 'SKILL.md');
+    writeFileSync(entry, update(readFileSync(entry, 'utf8')));
+  }
+  rmSync(scope, { recursive: true });
+  exportSharedGuidance(revised, consumers, scope);
+  const changed = read('write-docs', ' owner project ' + proof);
+  assert.ok(changed.output.startsWith(update(full.output)));
+  assert.notEqual(changed.output, first.output);
 });

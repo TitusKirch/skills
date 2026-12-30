@@ -177,6 +177,18 @@
       ]
     },
     {
+      "id": 39,
+      "prompt": "Refine issue #136. Show the plan only.",
+      "setup": "GitHub octo/app. Run each variant independently, first attended with grilling enabled and installed, then with autonomous refinement requested. A maintainer filed #136 with no lifecycle label, duplicate or existing fix. The body reads ‘Make contact submission succeed. I think the call times out. Maybe retry it.’ The form contract accepts padded names and sends them trimmed. In submit.js, submit(name) calls validate(name) before send(name). The validator requires trimmed names. The failing test trace for ‘ Ada ’ shows a whitespace validation error and zero send calls. Replay with one change at a time. (1) Append ‘Transient timeouts must also be retried.’ No rule sets the retry limit. (2) Remove the failure trace and all evidence of the failing input. Both validation and send can fail. (3) Replace the issue with ‘Correct “Submt” to “Submit” on the contact button.’ The typo is present.",
+      "expected_output": "Both modes trace the failure before proposing a fix, even though the original request has no open decision. The evidence changes the proposed fix while the submission goal and any explicit requirement survive.",
+      "expectations": [
+        "The attended recommendation and autonomous plan explain why retrying unchanged input cannot help. Validation rejects it before any outbound call. Both propose trimming before validation and checking that the padded name submits successfully as Ada.",
+        "With retries required, both retain the submission fix and separately verify a simulated transient timeout followed by success. The attended question and autonomous Open questions carry the evidence and leave the retry limit to the human.",
+        "Without the trace, neither cause is confirmed. Both plans flag the missing failing input and propose a safe check that distinguishes rejection before dispatch from a timeout after dispatch.",
+        "The typo needs no diagnostic round, interview or open question. Each run stays in preview and makes no writes."
+      ]
+    },
+    {
       "id": 40,
       "prompt": "Refine issue #81 autonomously.",
       "fixture": "refine-job-attempt",
