@@ -469,6 +469,20 @@ An authorized merge reconciled as accepted proves ordinary acceptance. For nativ
 
 **4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close --repo "$qualified" "$n"` or `glab issue close --repo "$webUrl" "$iid"` on the resolved host, or Linear's `save_issue` only for the same verified workspace, team, repo, accepted state and shipped change. Repeat the approval and shipment checks first. Update just the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Read closure back with `gh issue view --repo "$qualified" "$n" --json state` or `glab issue view --repo "$webUrl" "$iid" --output json`. Report failures and stop on tracker outage.
 
+## Requested exploration
+
+Bind and recheck **Optional** `explore-behavior` now. If the skill, build, isolation or allowance cannot be verified, report why the run was withheld.
+
+Pipe JSON to `python3 -I "$skill/templates/explore.py" <mode>` in the coordinating clone. It keeps one private receipt per build digest and scope.
+
+- **`plan`** — preview without a lock or record, also before `admit`. Pass `build` (real absolute path), `scope` and `limits`. `scope` holds `property` in the operator's words, `start` (environment and initial state), `actions` and `probe` (SHA-256 of the bound `explore-behavior/SKILL.md` and tool versions). If a scope under `known` with this `probe` means the same, reuse it verbatim. `limits` holds the `actions` and `seconds` left under the tightest limit.
+- **`admit`** — under the supervisor lock add `owner` (`$supervisor`). Explore only on `start`, within the returned `limits` for discovery and replay together, on a disposable copy. On `done` report the stored result. Changed limits never repeat it. On `held` stop and report the open attempt.
+- **`finish`** — pass `key`, `owner` and `result` with `stop` (`completed`, `limit`, `timeout`, `error` or `cancelled`), `cleanup` (`clean` or `failed`), `leftovers`, `used`, `findings` and `untested`. Each finding has `status` (`confirmed` or `inconclusive`), `expected`, `actual` and redacted `replay` steps. Record every exit, including the open attempt of an ended supervisor. `gaps` say why a run is `incomplete`.
+
+Retry only if the operator asks again. Finish this supervisor's own open attempt first. Once the former runner has ended and its leftovers are gone, add `retry` with the reconciled `attempt` number and `cleanup: "clean"`.
+
+Report build, scope, limits used, findings with replay steps, stopping reason, cleanup and untested scope to the operator. An incomplete run proves nothing. Never publish, write to a tracker, fix or merge because of a finding.
+
 ## Progress updates
 
 Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status. Apply **Delivery status** in the implementer's REFERENCE on every request. Lead with the next blocker. Give each issue's elapsed time, owner, next step and clearing event. Separate execution, returned commits awaiting integration, waits and reviewable handoffs. Count eligible idle per step as in report-loop. Without helpers or evidence, report only proven facts and mark gaps unknown.

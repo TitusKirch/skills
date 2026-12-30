@@ -84,20 +84,20 @@ reject() { fail "$chain" "$1"; }
 physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
 
 schema='
-  function skill(s) {return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
-  function file(s) {return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
+function skill(s){return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
+function file(s){return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
 '
 
 entry_name() {
   awk "$schema"'
-NR==1 {if($0!="---") exit 1; next}
-/^---$/ {closed=1; exit}
-sub(/^name:[[:space:]]+/, "") {
-  sub(/[[:space:]]+$/, "")
-  name=/^".*"$/ ||/^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
-  count++
-   }
-END {if(!closed ||count!=1 ||!skill(name)) exit 1; print name}
+NR==1{if($0!="---") exit 1;next}
+/^---$/{closed=1;exit}
+sub(/^name:[[:space:]]+/,""){
+sub(/[[:space:]]+$/,"")
+name=/^".*"$/ ||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
+count++
+}
+END{if(!closed||count!=1||!skill(name)) exit 1;print name}
   ' "$dir/SKILL.md" 2>/dev/null
 }
 
@@ -128,16 +128,16 @@ record() {
 
 manifest() {
   awk -F '\t' -v name="$1" "$schema"'
-NR==1 {if($0!="skill" FS name) exit 1; print; next}
-seen[$1 FS $2]++ {exit 1}
+NR==1{if($0!="skill" FS name) exit 1;print;next}
+seen[$1 FS $2]++{exit 1}
     $1 ~ /^(required|candidate)$/ && NF == 2 && skill($2) ||
     $1 == "optional" && NF == 4 && $2 ~ /^[A-Za-z][A-Za-z0-9.-]*$/ &&
       skill($3) && $4 ~ /^(sibling|external)$/ ||
-$1=="file" &&NF==2 &&file($2) ||
-$1=="core" &&NF==5 &&skill($2) &&$3~/^[1-9][0-9]*$/ &&
-  ($4=="standalone" &&file($5) ||$4=="shared" &&skill($5)) {print; next}
+$1=="file"&&NF==2&&file($2)||
+$1=="core"&&NF==5&&skill($2)&&$3~/^[1-9][0-9]*$/&&
+($4=="standalone"&&file($5)||$4=="shared"&&skill($5)){print;next}
 {exit 1}
-END {if(!NR) exit 1}
+END{if(!NR) exit 1}
   ' "$dir/dependencies.tsv" 2>/dev/null
 }
 
@@ -167,15 +167,15 @@ capability() (
   fi
   file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
-$1=="#" &&$2=="skill-capability:" &&$3==name {
-  count++
-  if(NF<4) exit 1
-  for(i=4;i<=NF;i++) {
-    if($i!~/^[1-9][0-9]*$/ ||seen[$i]++) exit 1
-    printf " %s", $i
- }
-   }
-END {if(count!=1) exit 1}
+$1=="#"&&$2=="skill-capability:"&&$3==name{
+count++
+if(NF<4) exit 1
+for(i=4;i<=NF;i++){
+if($i!~/^[1-9][0-9]*$/ ||seen[$i]++) exit 1
+printf " %s",$i
+}
+}
+END{if(count!=1) exit 1}
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
@@ -218,20 +218,20 @@ visit() (
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
   entries=$(lines "$rows" | awk -F '\t' '
-$4=="shared" {core[$2]=$5}
-$4=="standalone" {bundled[$2]=$5}
-$1=="file" {files[$2]=1}
-END {
-  split("resolve-config work-loop worklock verify-run",key," ")
-  main=core[key[1]]
-  shared=core[key[2]] core[key[3]] core[key[4]] || main && "templates/resolve-config.sh" in files
-  for (i=1;i<=4;i++) {
-        k = key[i]
-        if (core[k] && core[k] != main) exit 1
-        path = "templates/" k ".sh"
-        print k, path, (path in files), (core[k] && shared), (!shared && bundled[k] == path)
-      }
-    }') || fail "$chain -> resolve-config" 'shared helpers must use the resolver provider'
+$4=="shared"{core[$2]=$5}
+$4=="standalone"{bundled[$2]=$5}
+$1=="file"{files[$2]=1}
+END{
+split("resolve-config work-loop worklock verify-run",key," ")
+main=core[key[1]]
+shared=core[key[2]] core[key[3]] core[key[4]]||main&&"templates/resolve-config.sh" in files
+for(i=1;i<=4;i++){
+k=key[i]
+if(core[k]&&core[k]!=main) exit 1
+path="templates/" k ".sh"
+print k,path,(path in files),(core[k]&&shared),(!shared&&bundled[k]==path)
+}
+}') || fail "$chain -> resolve-config" 'shared helpers must use the resolver provider'
   checker=$dir/templates/check-dependencies.sh
   incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
@@ -321,38 +321,38 @@ optional=
 [ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
 required=$plan
 normalize_plan() {
-  lines "$@" | awk -F '\t' -v mode="$runtime" '
-  ($1=="skill" && $2~/-issue-queue$/) ||
-  ($1=="file" && ($3~/\/worker-guard\.py$/ ||
-    ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
-    marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
-    # Units moved it to COORDINATION.md.
-    moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
-    current=0
-    while ((ok=getline line < $3)>0) {
-      sub(/\r$/, "", line)
-      if(line==marker){current=1;break}
-      if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
-    }
-    close($3)
-    if (ok<0 || (moved ? current : (!current && mode=="current") || (launch && current!=protocol))) {
-      rejected=1
-      print $5 ": incompatible worker guard"
-      exit 1
-    }
-    if (!moved) { launch=1; protocol=current }
-  }
-  $1 == "shared" {
-    if ($2 in provider && provider[$2] != $3) {
-      print chain[$2], "and", $5 ": conflicting bindings for", $2, "interfaces", version[$2], "and", $6
-      exit 1
-    }
-    provider[$2]=$3
-    chain[$2]=$5
-    version[$2]=$6
-  }
-  NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
-  '
+lines "$@" | awk -F '\t' -v mode="$runtime" '
+($1=="skill" && $2~/-issue-queue$/) ||
+($1=="file" && ($3~/\/worker-guard\.py$/ ||
+ ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
+ marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
+ # Units moved it to COORDINATION.md.
+ moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
+ current=0
+ while ((ok=getline line < $3)>0) {
+  sub(/\r$/, "", line)
+  if(line==marker){current=1;break}
+  if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
+ }
+ close($3)
+ if (ok<0 || (moved ? current : (!current && mode=="current") || (launch && current!=protocol))) {
+  rejected=1
+  print $5 ": incompatible worker guard"
+  exit 1
+ }
+ if (!moved) { launch=1; protocol=current }
+}
+$1 == "shared" {
+ if ($2 in provider && provider[$2] != $3) {
+  print chain[$2], "and", $5 ": conflicting bindings for", $2, "interfaces", version[$2], "and", $6
+  exit 1
+ }
+ provider[$2]=$3
+ chain[$2]=$5
+ version[$2]=$6
+}
+NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
+'
 }
 plan=$(normalize_plan "$required" "$extra") ||
   fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
