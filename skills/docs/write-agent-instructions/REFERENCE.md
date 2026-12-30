@@ -34,12 +34,14 @@ Derive these parts of the gate row independently.
 
 ### Enforcement evidence
 
-For broad cuts and reconciliations, trace each relevant rule through its owner and invocation. Cite source, condition, paths, contexts, trigger and failure point in the plan. Keep and flag uncertain or conflicting coverage. Retain rules until fully enforced. Suggest specific tests, types or lints and what they catch only in the report.
+For broad cuts and reconciliations cite each rule's source, owner, invocation, trigger, paths, contexts and failure condition. Reuse effective checks. Flag gaps and conflicts. Keep rules until fully enforced and leave judgment calls in guidance. Suggest tests, types or lint only in the report.
 
-- **Drop the duplicate** requiring `api/generated.ts` to match `api/schema.ts` if the `Makefile` runs `scripts/check-generated.sh` on every `make verify` and drift fails the gate. Keep repair steps and overwrite warnings.
-- **Keep** “Run `make verify` before pushing `dev`.” In `.github/workflows/verify.yml`, `push: dev` runs too late. Suggest a local pre-push check blocking failed verification on `dev`.
-- **Keep** migration naming if only contents are checked. Suggest lint rejecting new `db/migrations/*.sql` without a `YYYYMMDD_` prefix.
-- **Keep** the API owner's decision on breaking changes. A schema diff can flag them but cannot judge acceptability.
+For project boundaries, require a standing rule beyond usage patterns. Prefer one owner or API that prevents bypass. Show which callers fail for what access, the diagnostic naming the supported API and passing cases for the owner and API callers.
+
+- Drop drift rules if `make verify` always runs `scripts/check-generated.sh` and fails on `api/generated.ts` differing from `api/schema.ts`. Keep repairs and overwrite warnings.
+- Keep pre-push verification on `dev`. CI on push runs too late. Suggest a local blocking hook.
+- Content checks miss filenames. Keep naming rules and suggest lint for new `db/migrations/*.sql` missing `YYYYMMDD_`.
+- Schema diffs flag breaking changes. The API owner decides acceptability.
 
 ### Comment policy
 

@@ -955,6 +955,10 @@ const authorityClass: Record<
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
   },
+  'repo/explore-behavior': {
+    tier: 'none',
+    reason: 'local project contracts and measured effects of synthetic actions'
+  },
   'repo/optimize': {
     tier: 'none',
     reason: 'the user’s goal, local workload and measured experiment results'
