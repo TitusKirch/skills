@@ -68,7 +68,7 @@ Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain.
 
 ### 2. Announce, then start
 
-Check [installation freshness](REFERENCE.md#installation-freshness). Announce parts, upkeep push, closing, checks, review, allowance, unknowns and stops. Defer if shared limits cannot be enforced.
+Check [installation freshness](REFERENCE.md#installation-freshness). Announce parts, requested exploration, upkeep push, closing, checks, review, allowance, unknowns and stops. Defer if shared limits cannot be enforced.
 
 Use [protected delivery](REFERENCE.md#protected-delivery) to capture an explicit `dev` grant before dispatch and carry it out outside the drains.
 
@@ -90,7 +90,11 @@ Reconcile [review handoffs](REFERENCE.md#review-after-a-handoff). Settle active 
 
 For server trackers with `superviseRepo.closeAccepted: true` pushed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues). Linear also requires verified shipment to the default branch.
 
-### 5. Run the upkeep that is due
+### 5. Explore, only if this request asks
+
+Only when a direct request names a local build and scope, run [one bounded exploration](REFERENCE.md#requested-exploration). Otherwise do nothing here. Config and workspace visits never enable it.
+
+### 6. Run the upkeep that is due
 
 Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the tree lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) across the call.
 
@@ -99,7 +103,7 @@ Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the
 
 Push upkeep under the shared push lock. Leave commits local and report a mismatched `work.branch` or refused push ([procedure](REFERENCE.md#pushing-the-upkeep-commits)).
 
-### 6. Report
+### 7. Report
 
 Count each issue once and report evidence, unknowns and human decisions ([report rules](REFERENCE.md#the-report)). For workspace visits return the checked result too. Release the supervisor lock after settlement.
 
