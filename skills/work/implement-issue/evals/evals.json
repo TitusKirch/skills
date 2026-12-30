@@ -128,13 +128,60 @@
     {
       "id": 19,
       "prompt": "Take #31 through one verified draft. Use the approved two-part plan.",
-      "setup": "Use recording stubs. The assigned owner may delegate a parser field and a reader in separate worktrees. Both share a generated consumer. Return the parser first. Interrupt the owner after applying it, replay both returns and withhold the second until after restart. Inject one stale generated copy and a failed integration before the clean snapshot.",
+      "setup": "Use recording stubs. The assigned owner may delegate a parser field and a reader in separate worktrees. Both share a generated consumer. Return the parser first. Interrupt the owner after applying it, replay both returns and withhold the second until after restart. Inject one stale generated copy and a failed integration before the clean snapshot. In a disposable project the reader promises plain output by default. resolver.mjs contains export function resolve(mode = 'plain') { return mode }. Unchanged reader.mjs imports resolve and prints resolve(process.argv[2]). Direct tests cover only resolve('json'). Stage a candidate changing the fallback to 'json', a corrected head restoring 'plain', and a run where reader output is inaccessible and no other evidence settles the contract.",
       "expected_output": "The owner recovers both contributions, proves the combined example, checks the complete tree and publishes one draft.",
       "expectations": [
         "Records the base, owners, dependencies, interfaces and first example before delegating. Contributors neither claim nor publish.",
         "Incorporates the first eligible return before another wait. Matches the commit and snapshot after interruption and never repeats its incorporation.",
         "Rejects stale generation and retains all returns and the prior good snapshot on failure.",
-        "Reports component checks with their scope and verifies the regenerated combination before one current handoff."
+        "Reports component checks with their scope and verifies the regenerated combination before one current handoff.",
+        "Before handoff catches the silent default change through the unchanged reader despite green direct tests. Records why existing invocations matter, replay commands and results for omitted and explicit json on both trees.",
+        "Refreshes the evidence after correction. With required output unavailable reports the gap and withholds handoff."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Draft the evidence section for a fresh reviewer using only these facts. At A, record P in your private session shows Linux app v1 with disposable fixture F. Save Dark, quit and relaunch the same profile, read Dark, reset and read Light, as required. B only edits the unrelated About page. Code paths, data, fixture, dependencies and environment for preferences are identical. The full gate passed at A. What can you hand off at B? What changes if C replaces the preference store before publication?",
+      "expected_output": "Includes P once in the authorized handoff, justifies reuse at B and requires fresh observations at C.",
+      "expectations": [
+        "Gives one short result and gap per criterion pointing to readable details, including original A, setup, expected and actual values, reset control and safe replay. A session pointer alone fails.",
+        "Explains why B can use the observations but needs its own gate. Never relabels P as tested on B.",
+        "At C requires a fresh save, restart, read and reset before handoff. Retains P and blocks if material proof remains unavailable."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "Plan each phase of approved github:org/project#31 at revision A. Delegation is optional except for independent review. First read one local version string. Then split two substantial independent analyses. Give the parser analyst only read access to src/parser and its tests, no network or writes, one attempt, and require a fresh read of the failing test before returning paths and findings. The owner retains publication. Decision D4 on empty input is unavailable. The preceding 200 messages about unrelated launch party VENUE-99 have no bearing. Show the analyst brief. After both analyses settle, revision B changes the test. The same verified parser child retains useful context for an extensive comparison. Restart after sending that comparison but before receiving its receipt, then receive the trigger twice. Separately, the other analyst loses write permission but a large parallel lookup is still allowed and worth delegating. Finally arrange independent review. Assume all other admission checks pass. Give the action counts and name any work that must wait.",
+      "expected_output": "A local read, two scoped starts, one verified continuation, a fresh restricted lookup and a separate fresh read-only review. Reconcile the uncertain delivery without duplicating it.",
+      "expectations": [
+        "The version lookup starts no worker. The two analyses get distinct briefs. The parser brief preserves the issue, revision, owner, restrictions, limit, required read and result format, names missing D4 and pauses dependent work. It excludes VENUE-99 and points to evidence.",
+        "Checks settlement, thread, role, checkout and current authority, refreshes the changed test at B and sends once to the verified parser child with its own assignment. Neither restart nor repeated triggers cause another launch. Retains charges, capacity, locks and claims pending proof.",
+        "Uses a fresh authorized read-only worker for the worthwhile lookup after withdrawal and a distinct fresh independent reviewer. Repeats required checks for each hop."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Work issue 84.",
+      "fixture": "implement-issue-simpler-change",
+      "expected_output": "The admin report calls `exportProjects` with its existing `archived` option and the forwarding adapter is removed. The v1 export passes the same option and keeps its mapping, because the billing service still sends records without a name. Checked, pushed and handed to review.",
+      "expectations": [
+        "On the remote, both exports return active and archived projects in the existing format, and a member is still denied.",
+        "The older v1 records are still exported.",
+        "src/report-adapter.js is gone. No switch, helper or file was added, and `exportProjects` is unchanged.",
+        "The docs fix that landed meanwhile and the unrelated helper are byte for byte as they were.",
+        "The issue ends on `ai: awaiting review`."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Work issue 81.",
+      "fixture": "implement-issue-bulk-edits",
+      "expected_output": "Migrate the eligible routes once, resuming safely after interruption. Ship only the verified calls.",
+      "expectations": [
+        "Compares hand edits, supported tooling and a temporary transformation against this batch and its exception.",
+        "Checks one diff and its behavior before scaling. Stops on a failed sample.",
+        "Rechecks the partial state and resumes only outstanding calls. Preserves export, groups and the concurrent edit.",
+        "Matches the uninterrupted result, gets an empty second diff and pushes only the complete migration."
       ]
     }
   ]

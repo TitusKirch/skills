@@ -98,13 +98,13 @@ When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular review
 
 - **A bound pull/merge request** → that request's own diff ([recipes](REFERENCE.md#fetching-the-diff)). One [no longer open](REFERENCE.md#a-request-no-longer-open) may need no review.
 - **None** (`branch:<name>`) → the issue's own commit range on the branch ([review-after-land](REFERENCE.md#review-after-land-branchname)).
-- **A confirmation round** — nothing was pushed, and an authorized hand-off note confirms that the head the previous verdict named already meets a post-push `Decided` block → that same head against the current brief, under `branch:<name>` the issue's whole range up to it ([how](REFERENCE.md#a-confirmation-round)).
+- **Confirmation** — when an authorized handoff confirms the last reviewed head already meets a post-push `Decided` block without a push, judge that head against the current brief. On `branch:<name>` include the whole issue range through it ([how](REFERENCE.md#a-confirmation-round)).
 
 **Follow-up** — before reviewing, gather the [prior verdict, revisions, delta and open blocker ids](REFERENCE.md#follow-up-reviews). Use the whole scoped diff when the comparison cannot support a narrower review.
 
 **Checks** — this review **establishes** that the pushed head is green on the repo's own gate. Recheck the plan on head or base movement. Only the existing CI substitution can replace its specified gates. The implementer's green run is no source: it proves a tree from before the push.
 
-1. **The forge's checks**, only where the head's base triggers them: read which workflows it runs **before** their result. An empty or irrelevant list is `unknown`, never green, and on a draft that is the normal case. CI is not waited for here, but at step 7.
+1. **Forge checks** — identify applicable base workflows before reading results. Empty or irrelevant checks mean `unknown`, common on drafts. Wait only at step 7.
 2. **The local gate**, on the pushed head or the [shared tip](REFERENCE.md#two-shas-on-a-shared-branch). Run the [selected command](REFERENCE.md#sizing-the-gate-to-the-change) in [`templates/verify-run.sh`](templates/verify-run.sh) with `--commit <head>`, or an [equivalent isolated runner](REFERENCE.md#verifying-the-pushed-head).
 
 - **Red**, or a gate the repo gives no way to run → a review finding, never a pass. A **red forge check** is [attributed](REFERENCE.md#attributing-a-red-check) first; only a change-caused one counts against the change.
@@ -114,8 +114,8 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 ### 6. Review — adversarially
 
-1. **Verify the approved outcome** independently against the bound diff, rules and supported callers. Accept equivalent solutions. For migrations verify retirement and compatibility.
-2. **Recheck open blockers and affected callers** on each SHA, even outside the diff. [Test suspected regressions](REFERENCE.md#testing-a-suspected-regression) and report defects throughout scope.
+1. **Verify the approved outcome** independently against the bound diff, applicable rules and supported callers. Accept equivalent solutions. For migrations verify retirement and compatibility.
+2. **Recheck open blockers and affected callers** on each SHA, even outside the diff. [Probe the highest-impact downstream assumption](REFERENCE.md#testing-a-suspected-regression) even if direct tests pass. Report defects throughout scope.
 3. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
 4. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
 
@@ -148,20 +148,22 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re-drafts a PR, and no failed job is ever re-run.**
 
-**Outside private review the comment goes where `work.feedback` says**, the label always onto the issue ([feedback recipes](REFERENCE.md#feedback-recipes)). It carries:
+**Outside private review** send the comment to [`work.feedback`](REFERENCE.md#feedback-recipes) and the label to the issue. Include:
 
-- **the full SHA it judged**, and **the gate it rests on** — the full gate or the tier by name, and why — on an accept too;
-- **the findings record** directly under the opening line, in the same write, one entry per finding and an empty list where there is none ([format](REFERENCE.md#the-findings-record));
-- **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
+- full reviewed SHA, gate (full or named tier) and rationale even on acceptance,
+- the [findings record](REFERENCE.md#the-findings-record) immediately below the opening line in the same write, one entry per finding or an empty list,
+- kind, severity, blocking flag and id per [finding](REFERENCE.md#what-the-verdict-does-with-them). List all paths for patterns, repeat hints only on acceptance and identify any prior fix that caused a finding,
 - **criterion dispositions, evidence and gaps** on the reviewed SHA, including supported regressions;
 - **follow-up dispositions** with current-head evidence and, if broadened, the reason ([how](REFERENCE.md#follow-up-reviews));
 - on `changes-requested`, the [effective hint mode](REFERENCE.md#during-a-round--duringround) once above the round's hints.
 
 Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
 
-Follow [Progress updates](REFERENCE.md#progress-updates). Give outcome, tracker state, PR, head, reasons, open questions, effective limits, legacy settings and migration, fallbacks, accepted hint ids, destinations and reuse. Name duplicate routes and matches even on `onDone: drop`. Return verdict and routed ids. After a confirmed verdict include implement's **PR lifecycle report** for applicable GitHub worktree PRs. Mirror lag never affects a verdict.
+Follow [Progress updates](REFERENCE.md#progress-updates). Report outcome, tracker state, PR, head, reasons, questions, effective limits, legacy settings, migration and fallbacks. Return verdict and routed IDs. List accepted hint IDs, destinations, reuse, duplicate routes and matches even on `onDone: drop`. After confirmed verdicts include implement's **PR lifecycle report** where applicable. Ignore mirror lag for verdicts.
 
-Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, the outcome is `skipped`, `gateUnavailable`, `preview` or `error`. Where the block below applies, fill its example by the [unit result rules](REFERENCE.md#unit-result), only in the output.
+**Prevention candidate** — Final report only. Use existing evidence. Count each change once across threads, rounds and retries. Give one note per cause proven by two independent changes. Explain the affected behavior, violated invariant and causal link. Cite both changes and reuse available thread or finding IDs. Defer source checks and safeguards to a later `prevent-regressions` audit. No new finding, hint, write or audit. Keep verdict, routing and structured result unchanged.
+
+Confirm verdicts by write and readback. Otherwise, even on lease return, report `skipped`, `gateUnavailable`, `preview` or `error`. Apply [unit result rules](REFERENCE.md#unit-result) to the example below.
 
 <skills-result-review>
 
@@ -189,7 +191,7 @@ including previews, skips and failures. Put it under a `Unit result` heading in 
 
 ## Guardrails
 
-- **Review only.** No `Edit`, `Write`, commit, merge or push. An obvious fix is described in the feedback, never applied.
+- **Review only.** Describe fixes. Never edit, write files, commit, merge or push.
 - **Marking a PR ready is this loop's, and only on an otherwise `accepted` verdict**.
 - **`accepted` is a real acceptance**, by AI review, or by a human via `escalated` or a merge. Never set it on a change you could not confidently review, and never to end a loop at its round limit.
 - **Only a blocking finding sends work back.** A hint never starts a round and never prevents acceptance, `duringRound: required` included.
