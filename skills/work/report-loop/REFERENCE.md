@@ -322,31 +322,35 @@ jq -ce '
 
 ### Runtime and cost per model
 
-Give runtime, model and cost coverage separately. Say when none are recorded.
+Report runtime, model and cost coverage separately, even if absent. Count distinct observed runs in period:
 
-Count missing records against **distinct observed runs** in the period:
-
-- an **implement run** — each `implementing` addition, and each implement-side authority stop: an `escalated` addition from `approved` or `changesRequested` with no `implementing` between ([Escalations](#escalations)), which a run makes before it claims;
-- a **review run** — each `reviewing` addition where that label is on, otherwise each verdict the review loop wrote;
-- a run record that matches none of these adds its own run.
-
-Match records by proven start event, including authority stops. Missing or unreadable history and ambiguous matches make the count a lower bound.
+- Implementation starts at each `implementing` addition or [authority stop](#escalations) directly from `approved` or `changesRequested` to `escalated`.
+- Review starts at each `reviewing` addition or, with that label off, each review-loop verdict.
+- Match records by proven start event. Each unmatched run adds one. Ambiguity or missing history makes counts lower bounds.
 
 ### Token usage per accepted issue
 
-Use the coordinating clone's read-only reporter only if authorized to read its full input scope. Otherwise report the gap. Pipe normalized tracker evidence into it.
+Require read authority over the coordinating clone’s full reporter input or report a gap.
 
 ```sh
 printf '%s\n' "$evidence" | sh "$skill/templates/work-loop.sh" usage-report
 ```
 
-Give it one JSON object with `start`, `end` (UTC epoch seconds), `populationComplete`, `issues` and `events`. Each issue has `issue` (tracker-qualified), `acceptedAt` (first acceptance in the period if any, otherwise known historical acceptance), `readyAt` for the ready-to-accepted span, `returned` and `history`. Unknown times and return histories are null. Set `history` false for unreadable acceptance or start histories. Set `returned` true only for an authorized changes-requested verdict through acceptance, including earlier periods, under [Rework](#rework).
+Supply one JSON object with UTC epoch seconds throughout:
 
-Give `events` the full observed run population, including earlier periods. Fields are `issue`, `stage` (`implement` or `review`), `at` (UTC epoch seconds), and `id` (start event id or store commit). For a timestamp tied with acceptance, give `beforeAcceptance` only with proven ordering. Set `populationComplete: false` for gaps. The helper adds local dispatch records, joins proven identities and marks ambiguous overlaps as a lower bound. Open issues, later starts, unknown acceptance and unattributed usage stay outside the cohort.
+- `start`, `end`, `populationComplete` (false for gaps).
+- `issues` with tracker-qualified `issue`, `acceptedAt` (first in period, else historical), `readyAt` for elapsed time, `history` (false for unreadable starts or acceptance), `returned` (authorized changes-requested verdict through acceptance, even earlier periods). Unknown times and returns are null.
+- `events` including prior starts with `issue`, `stage` (implement or review), `at`, `id` (start event or store commit). On acceptance ties supply `beforeAcceptance` only for proven order.
 
-Show all accepted issues and the subset returned at least once. State the scope: implementation and review worker logs through acceptance, including retries and repeat reviews. Separate child threads are outside coverage. Give observed starts, coverage for uncached input, cache-read input, cache writes, output and the complete split, and stage/model totals with unknowns. Give per-metric issue counts included and excluded, medians, distributions as counts, and partial issue sums as lower bounds. Give independent ready-to-accepted elapsed coverage and median. Omit unsupported medians or rates. Report one period with rework evidence. Keep money in the runtime and cost section.
+The helper joins proven local dispatches. Ambiguous overlaps give lower bounds. Exclude open issues, unknown acceptance, later starts and unattributed usage.
 
-Read aggregate records. Use `--drill-down` only on request. Never print worker, native session, account, organisation or machine ids, prompts, transcripts or credentials.
+Report one period for all acceptances and the returned subset. Cover implementation and review workers through acceptance including retries and repeat reviews, excluding separate child threads. Show starts, stage/model totals with unknowns and coverage of uncached input, cache reads, writes, output and complete splits. Per metric show included/excluded issue counts, medians, distributions by count and partial sums as lower bounds. Give ready-to-accepted coverage and median independently. Omit unsupported rates and medians. Keep money under runtime and cost.
+
+Use `--drill-down` only on request. Never print worker, native session, account, organisation or machine ids, prompts, transcripts or credentials.
+
+### Comparisons
+
+Keep descriptive totals. Match recorded tasks, model, effort, scope, successful outputs, checks and independent review through acceptance. Verify every required step ran successfully. Include retries on both sides. Separate unmatched, unlinked and unresolved work. Compare like cache states and token categories with explicit denominators, repeat counts and ranges. Claim gains only beyond repeat variation when recorded controls detect a known shift in the expected direction above noise. Otherwise name the gap, including unverified sensitivity.
 
 ## Coverage
 
