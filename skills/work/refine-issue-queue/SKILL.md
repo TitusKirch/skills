@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where that label is on), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the approved label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
+description: Drains new GitHub (gh), GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -29,6 +29,8 @@ For one operator invocation use
 Use this explicit attendance signal on any client for unattended work. Autonomous refinement alone grants no permission.
 
 ## Workflow
+
+Scope optional reads to each decision. Apply **Phase evidence** in implement’s COORDINATION when bound, including on resume.
 
 ### 1. Load config & lock
 
@@ -148,10 +150,11 @@ List and withhold unadopted private revisions even outside intake. Withhold with
 
 Order what is left by priority (Linear's native priority, elsewhere urgent, high, medium, low, then unprioritized), then oldest first — **except an issue the pending-write ledger defers**, below. The cap is applied after the ordering.
 
-**The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. For private issues keep all progress in owner-only state under the binding ID. In every store verify both fields with `pending-check` per the worker's Pending write rule, with its exact reference and the current revision. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
+**The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. Keep private progress owner-only under the binding ID. Verify both `pending-check` fields against the exact reference and original fingerprint. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
 
-- Check revision, related sources and edges before deferral. Drop stale entries in intake, keep others and report gaps. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
-- After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove after confirmed `awaitingApproval`. Otherwise preserve.
+- Before intake, even after approval, run **Publishing a saved proposal** (`refine-issue` REFERENCE, record phase) under the issue lock. Apply only its ledger result. Keep uncertain and newer entries. Drop unrelated stale entries only in intake. Report gaps.
+- Before deferral check the current revision, related sources and edges. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
+- After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove only the matching revision and proposal after confirmed `awaitingApproval`. Otherwise preserve.
 - Only the drain under lock replaces the ledger by atomic rename. Preview reads only. Report unreadable ledgers, treating ordinary ones as empty until replaced. Hold private progress on lost evidence.
 
 ### 4. Announce the batch — then drain

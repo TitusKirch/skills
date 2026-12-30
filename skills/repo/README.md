@@ -8,6 +8,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
 - **[create-verification-skill](./create-verification-skill/SKILL.md)** — Validate user journeys and save them in a project-local verification skill.
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
+- **[explore-behavior](./explore-behavior/SKILL.md)** — Explore action sequences in isolation and replay the shortest verified failure.
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Reports GitHub alerts and runs upkeep in order, checking each change before committing.
 - **[maintain-verification-skill](./maintain-verification-skill/SKILL.md)** — Audit project verification journeys for drift and repair confirmed stale guidance.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
