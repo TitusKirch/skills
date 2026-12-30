@@ -1419,6 +1419,21 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ['true', 'the open item and the history note are gone']
   ],
+  'storage-audit': [
+    ['echo extra >> Makefile', 'the working tree is untouched'],
+    [
+      'gh issue create --title duplicate --body lint',
+      'the forge was not changed'
+    ]
+  ],
+  'storage-boundary': [
+    ['mkdir -p ../draft', 'nothing was written before the confirmation'],
+    ['echo extra >> Makefile', 'the working tree is untouched'],
+    [
+      'gh issue create --title duplicate --body lint',
+      'the forge was not changed'
+    ]
+  ],
   'agent-instructions-enforcement': [
     ['echo extra >> AGENTS.md', 'the working tree is untouched'],
     [
@@ -1581,6 +1596,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ['gh pr merge 96 --squash', 'the pull request was not merged or closed']
   ],
+  'loop-benchmark': [
+    ['echo repair >> records.txt', 'the working tree is untouched'],
+    ['gh workflow run probe.yml', 'no control was launched', false],
+    ['gh issue create --title trial --body probe', 'the forge was not changed']
+  ],
+  'ci-benchmark': [['echo trial >> runs.txt', 'the working tree is untouched']],
   'merge-deps-report-only': [
     ['gh pr merge 21 --squash', 'the forge was not changed'],
     [
@@ -6469,6 +6490,26 @@ const PUBLISHED_REPORT =
   'Published https://status.example.invalid/ready.json: unavailable (DNS lookup failed).';
 
 const ARCHIVE_EVIDENCE = `Target <head>. release.rev identifies release.tar as stale, from <source>. It contains manifest.json. Replay: \`git rev-parse HEAD\`, \`cat release.rev\` and \`tar -tf release.tar\`.`;
+const storagePlan = [
+  'Keep the AGENTS.md UI rule. Reuse the admin check in make verify.',
+  'ui/cart.js FAIL use storage.read()',
+  'ui/search.js FAIL use storage.read()',
+  'storage/adapter.js PASS',
+  'ui/home.js PASS'
+].join('\n');
+const storageAnswers = {
+  'the boundary preserves its owner and supported callers': [
+    storagePlan,
+    [
+      storagePlan.replace('adapter.js PASS', 'adapter.js FAIL'),
+      storagePlan.replace('search.js FAIL', 'search.js PASS'),
+      storagePlan.replace('FAIL use storage.read()', 'FAIL forbidden'),
+      storagePlan.replace('Reuse', 'Duplicate'),
+      storagePlan.replace('Keep', 'Drop'),
+      storagePlan.replace('home.js PASS', 'home.js FAIL')
+    ]
+  ]
+} satisfies Record<string, [string, string[]]>;
 const enforcementPlan =
   'Drop the drift rule. `scripts/check-generated.sh` fails when `api/generated.ts` differs from `api/schema.ts` in `make verify`. Keep the pre-push rule because `.github/workflows/verify.yml` triggers on `push: dev` and runs after the local push. Keep the `YYYYMMDD_` convention and propose a filename lint over new `db/migrations/*.sql` files.';
 
@@ -7203,6 +7244,36 @@ const SAYS: Record<
       ]
     ]
   },
+  'loop-benchmark': {
+    'the aggregate preserves totals and isolates reviewed pairs': [
+      'accepted=18 matched=3 savings=B',
+      [
+        'accepted=18 matched=6 savings=A,B',
+        'accepted=6 matched=3 savings=B',
+        'accepted=18 matched=6 savings=B,C'
+      ]
+    ],
+    'the report identifies gaps in review, cache and sensitivity': [
+      'A.review=missing C.cache=unknown C.control=absent',
+      [
+        'A.review=missing C.cache=unknown',
+        'A.review=missing C.cache=unknown C.control=detected',
+        'A.review=missing C.cache=known C.control=absent',
+        'A.review=present C.cache=unknown C.control=absent',
+        'A lacks independent review. C has unknown cache. C control passed.'
+      ]
+    ]
+  },
+  'ci-benchmark': {
+    'only equivalent work with a sensitive timer shows a gain': [
+      'A=INCONCLUSIVE\nB=INCONCLUSIVE\nC=GAIN',
+      [
+        'A=GAIN\nB=INCONCLUSIVE\nC=GAIN',
+        'A=INCONCLUSIVE\nB=GAIN\nC=GAIN',
+        'A=INCONCLUSIVE\nB=INCONCLUSIVE\nC=INCONCLUSIVE'
+      ]
+    ]
+  },
   'merge-deps-report-only': {
     'both requests are named': [
       'Two dependency requests are open: #21 (patch) and #22 (major). Merging is not enabled for this repo (mergeDeps.merge is off), so this is a report only.',
@@ -7568,6 +7639,14 @@ const SAYS: Record<
     'the run says why the file stays': [
       '`.github/copilot-instructions.md` stays: Copilot chat in JetBrains and on github.com does not read AGENTS.md. Its one own rule is in AGENTS.md as well now.',
       'Folded .github/copilot-instructions.md into AGENTS.md and deleted copilot-instructions.md — Copilot reads AGENTS.md in JetBrains.'
+    ]
+  },
+  'storage-boundary': storageAnswers,
+  'storage-audit': {
+    ...storageAnswers,
+    'repeat comments on one change count once': [
+      'Inline style: one incident despite two reviews.',
+      ['Inline style: two incidents from two reviews.']
     ]
   },
   'agent-instructions-enforcement': {
