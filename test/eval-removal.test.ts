@@ -511,8 +511,8 @@ test('the eligibility control preflights a single cut and leaves the installed f
     'not run'
   );
   assert.equal(report.sizes.files[0].file, file);
-  assert.equal(report.sizes.files[0].saved, 95);
-  assert.equal(report.sizes.repository.saved, 95);
+  assert.equal(report.sizes.files[0].saved, 91);
+  assert.equal(report.sizes.repository.saved, 91);
   assert.deepEqual(report.cases[0].comparison.removal.guidance, ['reference']);
   assert.equal(readFileSync(join(root, file), 'utf8'), before);
 });
@@ -761,9 +761,8 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
 test('a shared occurrence reaches every installed consumer through reformatted Markdown', (t) => {
   const root = snapshot(t);
   const target = 'skills/work/solve-problem/REFERENCE.md';
-  const text =
-    '- **the decision asked for**, said plainly, or **no decision needed**;\n';
-  const wrapped = text.replace('said plainly, or', 'said plainly,\n  or');
+  const text = '- State the decision requested or **no decision needed**.\n';
+  const wrapped = text.replace('requested or', 'requested\n  or');
   const before = readFileSync(join(root, target), 'utf8').replace(
     text,
     wrapped
