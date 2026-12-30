@@ -130,20 +130,20 @@ reject() { fail "$chain" "$1"; }
 physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
 
 schema='
-  function skill(s) { return s ~ /^[a-z0-9]+(-[a-z0-9]+)*$/ }
-  function file(s) { return s ~ /^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ && s !~ /(^|\/)(\.|\.\.)(\/|$)|\/\// }
+  function skill(s) {return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
+  function file(s) {return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
 '
 
 entry_name() {
   awk "$schema"'
-    NR==1 { if ($0!="---") exit 1; next }
-    /^---$/ { closed=1; exit }
-    sub(/^name:[[:space:]]+/, "") {
-      sub(/[[:space:]]+$/, "")
-      name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
-      count++
-    }
-    END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
+NR==1 {if($0!="---") exit 1; next}
+/^---$/ {closed=1; exit}
+sub(/^name:[[:space:]]+/, "") {
+  sub(/[[:space:]]+$/, "")
+  name=/^".*"$/ ||/^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
+  count++
+   }
+END {if(!closed ||count!=1 ||!skill(name)) exit 1; print name}
   ' "$dir/SKILL.md" 2>/dev/null
 }
 
@@ -177,8 +177,8 @@ record() {
 
 manifest() {
   awk -F '\t' -v name="$1" "$schema"'
-    NR == 1 { if ($0 != "skill" FS name) exit 1; print; next }
-    seen[$1 FS $2]++ { exit 1 }
+NR==1 {if($0!="skill" FS name) exit 1; print; next}
+seen[$1 FS $2]++ {exit 1}
     # region external
     name == "supervise-workspace" && $0 == "required-external" FS "forgemap" { print; next }
     END { if (name == "supervise-workspace" && !seen["required-external" FS "forgemap"]) exit 1 }
@@ -188,11 +188,11 @@ manifest() {
     $1 == "optional" && NF == 4 && $2 ~ /^[A-Za-z][A-Za-z0-9.-]*$/ &&
       skill($3) && $4 ~ /^(sibling|external)$/ ||
     # endregion closure
-    $1 == "file" && NF == 2 && file($2) ||
-    $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
-      ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
-    { exit 1 }
-    END { if (!NR) exit 1 }
+$1=="file" &&NF==2 &&file($2) ||
+$1=="core" &&NF==5 &&skill($2) &&$3~/^[1-9][0-9]*$/ &&
+  ($4=="standalone" &&file($5) ||$4=="shared" &&skill($5)) {print; next}
+{exit 1}
+END {if(!NR) exit 1}
   ' "$dir/dependencies.tsv" 2>/dev/null
 }
 
@@ -229,15 +229,15 @@ capability() (
   # endregion shared-core
   file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
-    $1 == "#" && $2 == "skill-capability:" && $3 == name {
-      count++
-      if (NF < 4) exit 1
-      for (i=4; i<=NF; i++) {
-        if ($i !~ /^[1-9][0-9]*$/ || seen[$i]++) exit 1
-        printf " %s", $i
-      }
-    }
-    END { if (count != 1) exit 1 }
+$1=="#" &&$2=="skill-capability:" &&$3==name {
+  count++
+  if(NF<4) exit 1
+  for(i=4;i<=NF;i++) {
+    if($i!~/^[1-9][0-9]*$/ ||seen[$i]++) exit 1
+    printf " %s", $i
+ }
+   }
+END {if(count!=1) exit 1}
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   # region installer
   if [ "$binding" = inventory ]; then
@@ -335,14 +335,14 @@ visit() (
   declaration=$(payload dependencies.tsv) &&
     rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
   entries=$(lines "$rows" | awk -F '\t' '
-    $4 == "shared" { core[$2] = $5 }
-    $4 == "standalone" { bundled[$2] = $5 }
-    $1 == "file" { files[$2] = 1 }
-    END {
-      split("resolve-config work-loop worklock verify-run", key, " ")
-      main = core[key[1]]
-      shared = core[key[2]] core[key[3]] core[key[4]] || main && "templates/resolve-config.sh" in files
-      for (i=1; i<=4; i++) {
+$4=="shared" {core[$2]=$5}
+$4=="standalone" {bundled[$2]=$5}
+$1=="file" {files[$2]=1}
+END {
+  split("resolve-config work-loop worklock verify-run",key," ")
+  main=core[key[1]]
+  shared=core[key[2]] core[key[3]] core[key[4]] || main && "templates/resolve-config.sh" in files
+  for (i=1;i<=4;i++) {
         k = key[i]
         if (core[k] && core[k] != main) exit 1
         path = "templates/" k ".sh"
@@ -397,8 +397,8 @@ EOF
   [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
 )
 
+# region optional
 optional_branch() (
-  # region optional
   lines "$optional" | LC_ALL=C grep -Eq '^[A-Za-z][A-Za-z0-9.-]*$' ||
     fail "$name" 'optional binding is malformed'
   chain="$name -> $optional"
@@ -431,10 +431,8 @@ EOF
   else
     record skill "$candidate" "$skill_file" "$chain"
   fi
-  exit
-  # endregion optional
-  fail "$name" 'optional binding is undeclared'
 )
+# endregion optional
 
 dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
 # region closure
@@ -467,7 +465,11 @@ full || exit 0
 # region closure
 extra=
 # endregion closure
+# region optional
 [ -z "$optional" ] || extra=$(optional_branch) || exit
+optional=
+# endregion optional
+[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
 # region closure
 required=$plan
 normalize_plan() {
@@ -551,10 +553,9 @@ normalize_plan() {
 plan=$(normalize_plan "$required" "$extra") ||
   fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
 # endregion closure
-if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
+[ -z "$previous" ] || [ "$previous" = "$plan" ] ||
   # region optional
-  [ -n "$optional" ] && [ "$previous" = "$(normalize_plan "$required")" ] ||
+  [ "$previous" = "$(normalize_plan "$required")" ] ||
   # endregion optional
-    fail "$name" 'a validated provider changed during the run'
-fi
+  fail "$name" 'a validated provider changed during the run'
 lines "$plan"

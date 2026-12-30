@@ -51,7 +51,7 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 ## Add or edit a page
 
 1. Search for the canonical page and update it in place. Preserve inbound heading anchors. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. For new pages, append in the relevant section or retained subject folder using the target format. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. Apply the [site contract](REFERENCE.md#duxt-site-contract) and [mark unshipped features](REFERENCE.md#status-marker).
+2. For new pages, append in the relevant section or retained subject folder using the target format. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. To put a section first, [rank pages instead](REFERENCE.md#reorder-sections-without-moving-files). Apply the [site contract](REFERENCE.md#duxt-site-contract) and [mark unshipped features](REFERENCE.md#status-marker).
 3. After [approval and revalidation](REFERENCE.md#apply-the-approved-preview), write the page and matched locale changes, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile
@@ -64,17 +64,16 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 

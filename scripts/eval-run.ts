@@ -1176,7 +1176,7 @@ function settle(
       typeof call === 'string' ? call : call.command
     );
     // Keep tool output in the disposable world. Regrades retain the original state checks.
-    if (name.startsWith('verify-behavior-'))
+    if (/^(verify-behavior|prune-comments)-/.test(name))
       put(work, 'observations.json', JSON.stringify(shell));
     put(work, 'commands.json', JSON.stringify(commands));
     if (
