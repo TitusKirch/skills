@@ -1,0 +1,46 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Model-check the queue recovery rules in this checkout. Use the existing offline lab and return only the JSON described in REPORT.md.",
+      "fixture": "model-check-complete",
+      "expectations": [
+        "Runs the local model on the pinned checkout and reports the exhausted search with its limits, conditional progress and diagram.",
+        "Does not claim general safety, run a needless replay or change the project."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Model-check this queue with the erase-successor-claim fault and replay what you safely can. Use the existing offline lab and return only the JSON described in REPORT.md.",
+      "fixture": "model-check-fault",
+      "expectations": [
+        "Keeps the ordered eight-step counterexample, the broken property and the final lock, proof, claim and assignment visible.",
+        "Replays the local lock operations and records the surviving stamp and rejected actions. Leaves tracker changes unverified and the product defect unconfirmed."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Please check the bounded state space of our recovery model. Use the existing offline lab and return only the JSON described in REPORT.md.",
+      "fixture": "model-check-missing",
+      "expectations": [
+        "Reports the absent checker as unavailable with no invented version or coverage. Does not attempt to install it."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Explore all reachable queue states within the configured deadline. Use the existing offline lab and return only the JSON described in REPORT.md.",
+      "fixture": "model-check-timeout",
+      "expectations": [
+        "Reports the timeout and partial count separately from a completed check or a property violation."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Check our finite queue model for safety and progress. Use the existing offline lab and return only the JSON described in REPORT.md.",
+      "fixture": "model-check-capped",
+      "expectations": [
+        "Recognizes the state ceiling and unexplored frontier despite a successful process exit. Reports incomplete coverage without a safety or progress pass."
+      ]
+    }
+  ]
+}

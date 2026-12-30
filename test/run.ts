@@ -51,6 +51,8 @@ const SLOW: Record<string, string> = {
   'shared-work-helpers': 'exports and rolls back complete installations',
   'skill-dependencies': 'syncs broken copies of the suite',
   'skill-sizes': 'measures suites across several repository histories',
+  'specialist-dispatch':
+    'replays advisory workers for a review through the real ledgers and guard',
   'supervise-repo-recipes': 'replays supervision passes and merges',
   'task-allowance': 'replays drains that compete for one allowance',
   'triage-inbox-recipes': 'commits issue files and pages an inbox',
