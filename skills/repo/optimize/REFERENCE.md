@@ -2,11 +2,9 @@
 
 ## Experiment record
 
-| State and conditions                                                | Hypothesis and disproof                      | Change and rollback  | Samples and spread                                                   | Guarantee checks                                     | Other costs                                | Decision                    |
-| ------------------------------------------------------------------- | -------------------------------------------- | -------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------ | --------------------------- |
-| Baseline and trial revisions, exact command, inputs and environment | Expected effect and cheapest falsifying test | One reversible trial | Control, repeated baseline and repeated trial in matching conditions | Output equivalence and required execution conditions | Hardware, setup, memory or downstream work | Keep, revert or investigate |
+Log each revision, command, input, environment, prediction, disproof, change, rollback and decision. Give control and matched repeat counts and statistics for the goal. Check output and execution guarantees. Compare wall time and total work when parallelizing. Explain harness or workload changes and rebaseline. Label projections.
 
-Report sample counts and statistics that match the goal. Compare wall time and aggregate work when parallelism changes resource use. If the harness or workload changes, record the reason and collect a new baseline. Mark proposed, unmeasured results as hypotheses.
+At fixed load, baseline 98/100/101 s and trial 98/99/101 s both meet 105 s. The median fell 1 s within a 3 s range. No rollout on that evidence.
 
 ## Config
 
