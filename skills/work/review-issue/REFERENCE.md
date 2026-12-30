@@ -589,11 +589,9 @@ Tie each proposed blocker to a missing requirement, an applicable rule or a demo
 
 ### Testing a suspected regression
 
-On the reviewed SHA, trace affected callers and documented entry points, including consumers outside the diff. Name the supported entry point, realistic trigger, expected contract and observed impact. Follow the relevant paths far enough to test the concern.
+Independently trace the change through unchanged callers to supported entry points. Even with green direct tests, probe the assumption with greatest user impact (e.g. omitted defaults, generated consumers or stored inputs). In the verdict tie trigger, contract, observed effect, control and gaps to the reviewed SHA.
 
-Try to disprove it with a focused existing check, safe reproduction inside the review runner, or decisive static evidence. Require evidence before calling it a regression. A directly missing approved requirement or a demonstrable severe defect can be established by inspection. Never reproduce harmful effects.
-
-Drop refuted concerns. State what settled the concern or what evidence is missing in the verdict prose, tied to that SHA. An unavailable or inconclusive probe leaves the concern unresolved. Apply [escalation](#escalation-to-escalated) for material uncertainty. Use the existing runner, lock and head checks in steps 5–7 for probes. The independent gate and [CI attribution](#attributing-a-red-check) still apply.
+Try to refute concerns with focused checks or safe reproductions under steps 5–7’s runner, locks and head checks. Never reproduce harm. Decisive inspection can prove a missing requirement or severe defect. Require proof for regressions. Drop refuted concerns and say why. Missing or inconclusive evidence leaves a gap. [Escalate](#escalation-to-escalated) material uncertainty. Keep the independent gate and [CI attribution](#attributing-a-red-check).
 
 ### Finding fields
 

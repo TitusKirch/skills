@@ -57,7 +57,7 @@ entry_name() {
       sub(/[[:space:]]+$/, "")
       name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
       count++
-    }
+   }
     END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
   ' "$dir/SKILL.md" 2>/dev/null
 }
@@ -113,7 +113,7 @@ capability() (
         if ($i !~ /^[1-9][0-9]*$/ || seen[$i]++) exit 1
         printf " %s", $i
       }
-    }
+   }
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
