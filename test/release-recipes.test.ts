@@ -434,6 +434,18 @@ describe('promotion readiness from recorded GitHub evidence', () => {
   };
   const gate = { name: 'CI / Gate', kind: 'check', app: 42 };
   const green = { ...gate, sha: identity.sha, state: 'success' };
+  const key = ['ci.yml', 'pull_request', 84, 2, 301];
+  const running = {
+    ...green,
+    state: 'pending',
+    key,
+    latest: key,
+    phase: 'running',
+    started: 900,
+    completed: [950, 980],
+    expected: 110,
+    source: 'ci.yml runs 81–83'
+  };
   const evidence = {
     before: identity,
     after: identity,
@@ -442,23 +454,31 @@ describe('promotion readiness from recorded GitHub evidence', () => {
     missing: [] as string[],
     required: [gate],
     additional: [] as (typeof gate)[],
-    current: [green],
+    current: [green] as (typeof green | typeof running)[],
     summaryCause: 'Rollup still includes the superseded CI attempt'
   };
 
-  const assess = (snapshots: Partial<typeof evidence>[], timeout = 45) => {
+  const assess = (
+    snapshots: Partial<typeof evidence>[],
+    timeout = 45,
+    options: Record<string, string> = {},
+    now = 1000
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), 'promotion-evidence-'));
     try {
       writeFileSync(
         join(dir, 'snapshots'),
         snapshots.map((s) => JSON.stringify({ ...evidence, ...s })).join('\n')
       );
-      writeFileSync(join(dir, 'clock'), '1000\n');
+      writeFileSync(join(dir, 'clock'), `${now}\n`);
+      writeFileSync(join(dir, 'writes'), '');
       const out = spawnSync(
         'sh',
         [
           '-c',
-          `promotion_snapshot() {
+          `gh() { echo "$*" >>"$dir/writes"; return 1; }
+check_snapshot() {
+  sleep "\${reading:-0}"
   i=$(cat "$dir/calls" 2>/dev/null || echo 0)
   i=$((i + 1))
   printf '%s\\n' "$i" > "$dir/calls"
@@ -467,6 +487,7 @@ describe('promotion readiness from recorded GitHub evidence', () => {
 date() { cat "$dir/clock"; }
 sleep() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
 ${cut('# promotion-readiness:begin', '# promotion-readiness:end')}
+wait_checks "\${kind:-promotion}" || exit 1
 printf '%s\\n' 'request confirmation'`
         ],
         {
@@ -474,6 +495,7 @@ printf '%s\\n' 'request confirmation'`
           env: {
             ...process.env,
             dir,
+            ...options,
             assessed: JSON.stringify(identity),
             timeout: String(timeout)
           }
@@ -481,7 +503,8 @@ printf '%s\\n' 'request confirmation'`
       );
       return {
         ...out,
-        waited: Number(readFileSync(join(dir, 'clock'), 'utf8')) - 1000
+        writes: readFileSync(join(dir, 'writes'), 'utf8'),
+        waited: Number(readFileSync(join(dir, 'clock'), 'utf8')) - now
       };
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -619,7 +642,7 @@ printf '%s\\n' 'request confirmation'`
     const timeout = assess([snapshot], 5);
     assert.equal(timeout.status, 1);
     assert.equal(
-      timeout.stderr.trim(),
+      timeout.stderr.trim().split('\n').at(-1),
       'promotion timed out: pending\tCodeQL / Analyze'
     );
     assert.equal(timeout.stdout, '');
@@ -681,11 +704,361 @@ printf '%s\\n' 'request confirmation'`
     assert.equal(out.waited, 20);
   });
 
+  const reports = (out: ReturnType<typeof assess>) =>
+    out.stderr
+      .split('\n')
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line));
+
+  it('reports an overdue silent job on a timer before the deadline, even without logs', () => {
+    const job = { ...running, completed: [925, 953, 980], expected: 130 };
+    const out = assess(
+      [
+        { current: [job] },
+        { current: [job] },
+        { current: [{ ...job, completed: [980, 925, 953] }] },
+        {}
+      ],
+      65
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.waited, 60);
+    const rows = reports(out);
+    assert.deepEqual(
+      rows.map((row) => row.progress),
+      ['running', 'running', 'suspected stall']
+    );
+    assert.partialDeepStrictEqual(rows[2], {
+      name: gate.name,
+      sha: identity.sha,
+      key,
+      phase: 'running',
+      elapsed: 140,
+      expected: 130,
+      source: running.source,
+      last: 980,
+      progress: 'suspected stall',
+      next: 1060
+    });
+  });
+
+  it('separates step progress from silence on a sibling despite reordered jobs', () => {
+    const other = [...key.slice(0, -1), 302];
+    const sibling = {
+      ...running,
+      ...codeql,
+      key: other,
+      latest: other,
+      completed: [890, 910]
+    };
+    const out = assess([
+      { additional: [codeql], current: [running, sibling] },
+      {
+        additional: [codeql],
+        current: [sibling, { ...running, completed: [1012, 980, 950] }]
+      },
+      {}
+    ]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.waited, 40);
+    const latest = reports(out).slice(-2);
+    assert.equal(
+      latest.find((row) => row.name === gate.name)?.progress,
+      'advancing'
+    );
+    assert.equal(
+      latest.find((row) => row.name === codeql.name)?.progress,
+      'suspected stall'
+    );
+  });
+
+  it('times the queue separately and leaves missing history or step evidence unknown', () => {
+    const queued = {
+      ...running,
+      phase: 'queued',
+      started: null,
+      queued: 800,
+      completed: [],
+      expected: 210
+    };
+    const out = assess(
+      [
+        { current: [queued] },
+        { current: [queued] },
+        { current: [{ ...running, started: 1030, completed: [] }] },
+        {}
+      ],
+      75
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(
+      reports(out).map((r) => [r.phase, r.elapsed, r.progress]),
+      [
+        ['queued', 200, 'queued'],
+        ['queued', 220, 'suspected stall'],
+        ['running', 10, 'advancing']
+      ]
+    );
+    for (const job of [
+      { ...running, expected: null, source: null },
+      { ...running, completed: null },
+      ...pending.current
+    ]) {
+      const result = assess([{ current: [job] }, { current: [job] }], 25);
+      assert.equal(result.status, 1);
+      assert.equal(result.waited, 25);
+      assert.equal(reports(result).at(-1)?.progress, 'unknown');
+    }
+  });
+
+  it('resets progress on rerun and excludes late events, even an old success', () => {
+    const latest = ['ci.yml', 'pull_request', 84, 3, 399];
+    const successor = { ...running, key: latest, latest };
+    const stale = { ...running, state: 'success', latest };
+    const out = assess(
+      [{ current: [running] }, { current: [stale, successor] }],
+      25
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.waited, 25);
+    assert.deepEqual(
+      reports(out).map((r) => [r.key, r.progress]),
+      [
+        [key, 'running'],
+        [latest, 'running']
+      ]
+    );
+    const raced = assess([{ current: [stale] }]);
+    assert.equal(raced.status, 1);
+    assert.equal(raced.stdout, '');
+    assert.equal(raced.waited, 0);
+  });
+
+  it('keeps the original deadline through progress and a successor, without writing', () => {
+    const latest = ['ci.yml', 'pull_request', 85, 1, 401];
+    const out = assess(
+      [
+        { current: [running] },
+        { current: [{ ...running, completed: [1010] }] },
+        {
+          current: [
+            { ...running, key: latest, latest, started: 1035, completed: [] }
+          ]
+        },
+        {}
+      ],
+      600,
+      { deadline: '1042' }
+    );
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    assert.equal(out.waited, 42);
+    assert.deepEqual(
+      reports(out).map((r) => r.next),
+      [1020, 1040, 1042]
+    );
+    assert.equal(out.writes, '');
+  });
+
+  it('hands off the current attempt and manual check time when the runner cannot wake', () => {
+    const out = assess([{ current: [running] }, {}], 12, { wake: 'no' });
+    assert.equal(out.status, 1);
+    assert.equal(out.waited, 0);
+    assert.equal(out.writes, '');
+    assert.match(out.stderr, /no automatic (wake|alert)/i);
+    assert.match(out.stderr, /manual.*1012/i);
+    assert.match(out.stderr, /actions\/runs\/84\/attempts\/2\/jobs/);
+    assert.equal(reports(out)[0].sha, identity.sha);
+  });
+
+  // Each manual check is its own process. Only the printed rows survive it.
+  const resume = (
+    checks: { at: number; job: object; saved?: string }[],
+    options: Record<string, string> = {}
+  ) => {
+    let previous = '';
+    return checks.map(({ at, job, saved }) => {
+      const out = assess(
+        [{ current: [{ ...running, ...job }] }],
+        600,
+        { wake: 'no', previous: saved ?? previous, ...options },
+        at
+      );
+      const rows = reports(out);
+      if (rows.length) previous = rows.map((r) => JSON.stringify(r)).join('\n');
+      assert.equal(out.writes, '');
+      assert.equal(out.status, 1);
+      return { rows, row: rows[0], stderr: out.stderr };
+    });
+  };
+
+  for (const kind of ['promotion', 'release'])
+    for (const [phase, silent] of [
+      ['running', { started: -3400, completed: [-3200, -3000], expected: 600 }],
+      [
+        'queued',
+        {
+          started: null,
+          queued: -3400,
+          completed: [],
+          expected: 60,
+          phase: 'queued'
+        }
+      ]
+    ] as const)
+      it(`reports a silent ${phase} ${kind} job on a manual recheck within the original deadline`, () => {
+        const checks = resume(
+          [1000, 1020, 1300, 1599, 1600].map((at) => ({ at, job: silent })),
+          { kind }
+        );
+        assert.deepEqual(
+          checks.map(({ row }) => row?.progress),
+          [
+            phase,
+            'suspected stall',
+            'suspected stall',
+            'suspected stall',
+            undefined
+          ]
+        );
+        assert.deepEqual(
+          checks.slice(0, 4).map(({ row }) => row.next),
+          [1020, 1040, 1320, 1600]
+        );
+        assert.match(checks[4]!.stderr, new RegExp(`${kind} timed out`));
+      });
+
+  it('leaves a long quiet step alone while the job is within its expected time', () => {
+    const job = { started: 100, completed: [110, 120], expected: 3000 };
+    const checks = resume([1000, 1500].map((at) => ({ at, job })));
+    assert.deepEqual(
+      checks.map(({ row }) => row.progress),
+      ['running', 'running']
+    );
+  });
+
+  it('separates progress, gaps, reversed reads and supersession across manual rechecks', () => {
+    const slow = { started: 100, completed: [200, 300], expected: 400 };
+    const latest = [...key.slice(0, 3), 3, 399];
+    const checks = resume([
+      { at: 1000, job: slow },
+      { at: 1020, job: { ...slow, completed: [200, 300, 1010] } },
+      { at: 1040, job: { ...slow, completed: null } },
+      { at: 1060, job: { ...slow, expected: null, source: null } },
+      { at: 1080, job: slow },
+      { at: 1500, job: { ...slow, completed: [200, 300, 1010] } },
+      { at: 1520, job: { ...slow, key: latest, latest } },
+      { at: 1540, job: { ...slow, key: latest, latest } }
+    ]);
+    assert.deepEqual(
+      checks.map(({ row }) => [row.progress, row.last]),
+      [
+        ['running', 300],
+        ['advancing', 1010],
+        ['unknown', 1010],
+        ['unknown', 1010],
+        ['unknown', 1010],
+        ['suspected stall', 1010],
+        ['running', 300],
+        ['suspected stall', 300]
+      ]
+    );
+  });
+
+  it('takes no progress or deadline from the rows of another request, and no unreadable ones', () => {
+    const slow = { started: 100, completed: [200, 300], expected: 400 };
+    const [first] = resume([{ at: 1000, job: slow }]);
+    const rows = JSON.stringify(first!.row);
+    const foreign = JSON.stringify({ ...first!.row, pr: 8, end: 1010 });
+    const moved = JSON.stringify({ ...first!.row, sha: 'c'.repeat(40) });
+    const [own, older, other, broken] = resume([
+      { at: 1020, job: slow, saved: rows },
+      { at: 1020, job: slow, saved: moved },
+      { at: 1020, job: slow, saved: foreign },
+      { at: 1020, job: slow, saved: rows.slice(0, -9) }
+    ]);
+    assert.deepEqual(
+      [own!.row.progress, own!.row.end],
+      ['suspected stall', 1600]
+    );
+    // A moved head drops the old progress but gains no time.
+    assert.deepEqual([older!.row.progress, older!.row.end], ['running', 1600]);
+    assert.deepEqual([other!.row.progress, other!.row.end], ['running', 1620]);
+    assert.deepEqual(broken!.rows, []);
+  });
+
+  it('keeps an overdue job with a steady step rhythm off the stall report until it falls silent', () => {
+    const steps = [58, 118, 179, 238, 297, 337, 412, 470, 531, 589];
+    const snapshots = Array.from({ length: 29 }, (_, i) => ({
+      current: [
+        {
+          ...running,
+          started: 1000,
+          expected: 200,
+          completed: steps.filter((t) => t <= 300 + i * 20).map((t) => t + 1000)
+        }
+      ]
+    }));
+    const progress = reports(assess(snapshots, 560, {}, 1300)).map(
+      (r) => r.progress
+    );
+    const quiet = progress.indexOf('suspected stall');
+    assert.ok(progress.slice(0, 16).every((p) => p !== 'suspected stall'));
+    assert.ok(quiet > 0, progress.join());
+    assert.ok(progress.slice(quiet).every((p) => p === 'suspected stall'));
+  });
+
+  it('waits for managed release jobs without relying on a promotion rollup', () => {
+    const release = { summary: 'UNKNOWN' };
+    const out = assess([{ ...release, current: [running] }, release], 60, {
+      kind: 'release'
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.waited, 20);
+    assert.equal(reports(out)[0].name, gate.name);
+    const skipped = assess(
+      [{ ...release, current: [{ ...green, state: 'skipped' }] }],
+      60,
+      { kind: 'release' }
+    );
+    assert.equal(skipped.status, 1);
+    assert.equal(skipped.stdout, '');
+  });
+
+  it('does not infer silence across unreadable steps or a missing execution start', () => {
+    const incomplete = { ...running, completed: null };
+    const observed = { ...running, completed: [] };
+    const out = assess(
+      [{ current: [incomplete] }, { current: [observed] }],
+      25
+    );
+    assert.deepEqual(
+      reports(out).map((r) => r.progress),
+      ['unknown', 'running']
+    );
+    const untimed = {
+      ...observed,
+      started: null,
+      queued: 800,
+      phase: 'running'
+    };
+    const result = assess([{ current: [untimed] }, { current: [untimed] }], 25);
+    assert.equal(reports(result).at(-1)?.elapsed, null);
+    assert.equal(reports(result).at(-1)?.progress, 'unknown');
+  });
+
   it('stops at the deadline with the pending job named', () => {
     const out = assess([pending, pending], 25);
     assert.equal(out.status, 1);
     assert.match(out.stderr, /promotion timed out: pending\s+CI \/ Gate/);
     assert.equal(out.waited, 25);
+  });
+
+  it('refuses a green read that finishes after the deadline', () => {
+    const out = assess([{}], 25, { reading: '30' });
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    assert.match(out.stderr, /promotion timed out/);
   });
 
   it('discards the assessment if the head moves while waiting', () => {
@@ -1884,5 +2257,288 @@ describe('the fetch before a promotion prunes tracking refs and nothing else', (
         assert.equal(git('tag', '--list'), 'local-release');
       }
     );
+  });
+});
+
+describe('the merge question shows the push runs on the release branch', () => {
+  const tip = 'a'.repeat(40);
+  const promoted = 'b'.repeat(40);
+  interface Job {
+    name: string;
+    status: string;
+    conclusion: string | null;
+  }
+  interface Run {
+    id: number;
+    workflow: number;
+    conclusion: string | null;
+    status?: string;
+    event?: string;
+    branch?: string;
+    sha?: string;
+    jobs?: Job[];
+    /** Jobs of an attempt that a rerun replaced: GitHub lists them only when asked for all. */
+    replaced?: Job[];
+  }
+  interface Row {
+    sha: string;
+    runs?: number;
+    unknown?: boolean;
+    run?: number;
+    job?: string | null;
+    state?: string;
+    url?: string;
+  }
+  const done = (name: string, conclusion: string): Job => ({
+    name,
+    status: 'completed',
+    conclusion
+  });
+  const live = (name: string, status = 'in_progress'): Job => ({
+    name,
+    status,
+    conclusion: null
+  });
+  const site = 'https://github.com/example/project/actions/runs';
+
+  /** GitHub's two reads: filtered as asked, two rows a page, each path in `refused` a 403. */
+  const forge = (runs: Run[], refused = '^$') => `#!/usr/bin/env node
+const runs = ${JSON.stringify(runs)};
+const args = process.argv.slice(2);
+const at = args.find((arg) => arg.startsWith('repos/example/project/'));
+const [path, query] = at.slice('repos/example/project/'.length).split('?');
+const asked = new URLSearchParams(query);
+args.forEach((arg, i) => {
+  if (!['-f', '-F'].includes(args[i - 1])) return;
+  if (!args.join(' ').match(/(-X|--method) GET/)) throw new Error('a field without GET posts');
+  asked.set(arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1));
+});
+if (new RegExp(${JSON.stringify(refused)}).test(path)) {
+  console.error('gh: Resource not accessible by integration (HTTP 403)');
+  process.exit(1);
+}
+const pages = (key, rows) => {
+  for (let from = 0; from === 0 || (args.includes('--paginate') && from < rows.length); from += 2)
+    console.log(JSON.stringify({ total_count: rows.length, [key]: rows.slice(from, from + 2) }));
+};
+const url = (run) => '${site}/' + run.id;
+const one = path.match(/^actions\\/runs\\/(\\d+)\\/jobs$/);
+if (one) {
+  const run = runs.find(({ id }) => id === Number(one[1]));
+  const jobs = [...(run.jobs ?? []), ...(asked.get('filter') === 'all' ? run.replaced ?? [] : [])];
+  pages('jobs', jobs.map((job, i) => ({ ...job, html_url: url(run) + '/job/' + (i + 1) })));
+} else if (path === 'actions/runs') {
+  pages('workflow_runs', runs.map((run) => ({
+    id: run.id, name: 'Workflow ' + run.workflow, workflow_id: run.workflow,
+    path: '.github/workflows/' + run.workflow + '.yml', event: run.event ?? 'push',
+    head_branch: run.branch ?? 'main', head_sha: run.sha ?? '${tip}',
+    status: run.status ?? 'completed', conclusion: run.conclusion, html_url: url(run)
+  })).filter((run) => ['event', 'head_sha'].every((key) => !asked.has(key) || asked.get(key) === run[key]) &&
+    (!asked.has('branch') || asked.get('branch') === run.head_branch)));
+} else throw new Error('no route ' + path);
+`;
+
+  /** What a step of the recipe prints, one JSON object a line. */
+  const read = (
+    runs: Run[],
+    {
+      refused,
+      shown = [],
+      step = 'push_runs',
+      after = ''
+    }: {
+      refused?: string;
+      shown?: Row[];
+      step?: string;
+      after?: string;
+    } = {}
+  ) => {
+    const bin = mkdtempSync(join(tmpdir(), 'release-push-runs-'));
+    try {
+      writeFileSync(join(bin, 'gh'), forge(runs, refused), { mode: 0o755 });
+      const out = spawnSync(
+        'sh',
+        ['-c', `${cut('# push-runs:begin', '# push-runs:end')}\n${step}`],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH}`,
+            host: 'github.com',
+            repository: 'example/project',
+            base: 'main',
+            base_sha: tip,
+            promoted: after,
+            shown: shown.map((row) => JSON.stringify(row)).join('\n')
+          }
+        }
+      );
+      assert.equal(out.status, 0, out.stderr);
+      const rows = out.stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Row);
+      return {
+        rows,
+        listed: rows
+          .filter((row) => row.run)
+          .map((row) => [row.run, row.job, row.state, row.url]),
+        said: out.stderr
+      };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  };
+
+  const green: Run = {
+    id: 1,
+    workflow: 10,
+    conclusion: 'success',
+    jobs: [done('Check', 'success')]
+  };
+  const release: Run = {
+    id: 2,
+    workflow: 20,
+    conclusion: 'failure',
+    jobs: [
+      done('release-please', 'success'),
+      done('publish', 'skipped'),
+      done('site', 'failure')
+    ]
+  };
+
+  it('names each failed or unfinished job, past the first page, and no decoy', () => {
+    const { rows, listed } = read([
+      green,
+      { id: 90, workflow: 90, conclusion: 'failure', branch: 'dev' },
+      { id: 91, workflow: 91, conclusion: 'failure', event: 'schedule' },
+      { id: 92, workflow: 92, conclusion: 'failure', sha: promoted },
+      { id: 3, workflow: 30, conclusion: 'neutral' },
+      { id: 4, workflow: 40, conclusion: 'skipped' },
+      release,
+      {
+        id: 5,
+        workflow: 50,
+        status: 'in_progress',
+        conclusion: null,
+        jobs: [done('lint', 'success'), live('pack'), live('e2e', 'queued')]
+      },
+      {
+        id: 6,
+        workflow: 60,
+        conclusion: 'cancelled',
+        jobs: [done('scan', 'cancelled')]
+      }
+    ]);
+    assert.deepEqual(rows[0], { sha: tip, runs: 6 });
+    assert.deepEqual(listed, [
+      [2, 'site', 'failure', `${site}/2/job/3`],
+      [5, 'pack', 'in_progress', `${site}/5/job/2`],
+      [5, 'e2e', 'queued', `${site}/5/job/3`],
+      [6, 'scan', 'cancelled', `${site}/6/job/1`]
+    ]);
+  });
+
+  it('a rerun counts by its latest attempt', () => {
+    const { rows, listed } = read([
+      {
+        ...release,
+        conclusion: 'success',
+        jobs: [done('site', 'success')],
+        replaced: [done('site', 'failure')]
+      },
+      {
+        id: 7,
+        workflow: 70,
+        conclusion: 'failure',
+        jobs: [done('api', 'success'), done('web', 'failure')],
+        replaced: [done('api', 'failure')]
+      }
+    ]);
+    assert.deepEqual(rows[0], { sha: tip, runs: 2 });
+    assert.deepEqual(listed, [[7, 'web', 'failure', `${site}/7/job/2`]]);
+  });
+
+  it('a run without a job to show is linked itself', () => {
+    const { listed } = read([
+      { id: 8, workflow: 80, conclusion: 'startup_failure' },
+      { id: 9, workflow: 81, status: 'queued', conclusion: null },
+      { ...green, id: 11, status: 'in_progress', conclusion: null }
+    ]);
+    assert.deepEqual(listed, [
+      [8, null, 'startup_failure', `${site}/8`],
+      [9, null, 'queued', `${site}/9`],
+      [11, null, 'in_progress', `${site}/11`]
+    ]);
+  });
+
+  it('a promoted commit behind the tip adds the workflows that did not run again', () => {
+    const runs: Run[] = [
+      green,
+      { id: 21, workflow: 10, conclusion: 'failure', sha: promoted },
+      { ...release, sha: promoted }
+    ];
+    const { rows, listed } = read(runs, { after: promoted });
+    assert.deepEqual(
+      rows.filter((row) => !row.run),
+      [
+        { sha: tip, runs: 1 },
+        { sha: promoted, runs: 2 }
+      ]
+    );
+    assert.deepEqual(listed, [[2, 'site', 'failure', `${site}/2/job/3`]]);
+    assert.deepEqual(read(runs).listed, []);
+    assert.equal(read(runs, { after: tip }).rows.length, 1);
+  });
+
+  it('runs that cannot be read are unknown, and no run is no green', () => {
+    const refused = read([release], {
+      refused: '^actions/runs$',
+      after: promoted
+    });
+    assert.deepEqual(refused.rows, [
+      { sha: tip, unknown: true },
+      { sha: promoted, unknown: true }
+    ]);
+    assert.match(refused.said, /HTTP 403/);
+    assert.deepEqual(read([]).rows, [{ sha: tip, runs: 0 }]);
+    // The run is known to have failed even where its jobs are not.
+    const jobless = read([release], { refused: '/jobs$' });
+    assert.deepEqual(jobless.listed, [[2, null, 'failure', `${site}/2`]]);
+    assert.match(jobless.said, /HTTP 403/);
+  });
+
+  it('before the merge only a failure the human has not seen asks again', () => {
+    const running: Run = {
+      ...release,
+      status: 'in_progress',
+      conclusion: null,
+      jobs: [live('site')]
+    };
+    const again = (shown: Run[], now: Run[], refused?: string) =>
+      read(now, {
+        shown: read(shown).rows,
+        refused,
+        step: 'rows=$(push_runs)\nnew_failures'
+      }).listed.map(([run, job, state]) => [run, job, state]);
+    const failure = [[2, 'site', 'failure']];
+    assert.deepEqual(again([green], [green, release]), failure);
+    assert.deepEqual(again([running], [release]), failure);
+    assert.deepEqual(again([], [release]), failure);
+    const second = {
+      ...release,
+      jobs: [done('site', 'failure'), done('publish', 'failure')]
+    };
+    assert.deepEqual(again([release], [second]), [[2, 'publish', 'failure']]);
+    for (const [shown, now, refused] of [
+      [running, running],
+      [release, release],
+      [release, running],
+      [running, green],
+      [release, green],
+      [release, release, '^actions/runs$'],
+      [release, release, '/jobs$']
+    ] as [Run, Run, string?][])
+      assert.deepEqual(again([shown], [now], refused), []);
   });
 });

@@ -61,21 +61,11 @@ Removing a field or changing its meaning requires a new version.
 - `target` — Where the answer is written back — `issue`, `artifact` or `terminal` (below).
 - `answer` — `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.
 
-**Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
-form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
-prose has no options and takes `text` only.
+Allow free text and deferral on every record. Prose questions take text or deferral.
+Offer only `answerable` decisions. List `pending` ones until prerequisites settle, then
+re-export, revise or drop them as appropriate. Omit answered decisions.
 
-**`status` is about answerability, not about being answered** — an answered decision is not
-exported at all. **Only an answerable record can be answered.** A `pending` one is listed so the whole set is
-visible, never offered for an answer: its question may change once its prerequisite is answered, so
-it is reconsidered then — re-exported as `answerable`, reshaped, or dropped because the answer closed
-it.
-
-**The target is typed**, and it names a revision so a late answer can be checked against what it was
-given for. **The revision names the text the decisions were read from**, never a pointer near it: a
-commit does not change when its file is edited and left uncommitted, so it cannot tell the plan the
-human read from the one that stands now. That is why an artifact's revision is the hash of its
-contents.
+Bind targets to the exact text read, including uncommitted changes.
 
 - `issue` — `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below)
 - `artifact` — `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not
@@ -138,10 +128,12 @@ no right to record answers, change lifecycle, implement, add rounds or merge.
 6. **Check the current revision.** Other answers are **stale** on issue revision or artifact
    hash mismatch.
 
-Preview the complete edit and confirm once per target. Immediately before writing, reread issue
-revision and bytes or rehash the artifact. Discard a moved preview even after an undo. Report
-stale or unresolvable targets without writing. New answers need a fresh export.
+On explicit request to publish a saved proposal, pass verified export and answers to `refine-issue` step 3 and stop. If unavailable, report publication pending.
 
-Use the dialog's write path to append `Decided` or follow artifact conventions. Read back issue
-writes and report replaced concurrent edits. The forge replaces the whole body unconditionally,
-so a pre-write read can only narrow the race.
+Ordinary answers leave state unchanged. Preview and confirm the full edit once per target.
+Immediately before writing, reread issue revision and bytes or rehash the artifact. Discard
+moved previews even after undo. Report stale or unresolvable targets without writing.
+New answers need a fresh export.
+
+Append `Decided` via the dialog or follow artifact conventions. Read back issue writes and report
+lost concurrent edits. A final read only narrows the race. Forges replace the entire body.

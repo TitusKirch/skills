@@ -33,7 +33,11 @@ export const ago = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
 
 /** One accepted worker and the evidence T3 has once its run completed. */
-export function started(change: object = review, accept = true) {
+export function started(
+  change: object = review,
+  accept = true,
+  window = WINDOW
+) {
   const h = harness();
   const w = h.begin(change);
   if (accept) h.ok(h.accept(w.id, w.child));
@@ -62,7 +66,7 @@ export function started(change: object = review, accept = true) {
       cwd: h.clone,
       encoding: 'utf8',
       input: JSON.stringify(evidence),
-      env: { ...h.env, WORKLOCK_STALE_AFTER: String(WINDOW) }
+      env: { ...h.env, WORKLOCK_STALE_AFTER: String(window) }
     });
   const read = (
     task: {

@@ -4,12 +4,12 @@ Supporting detail for the [`write-contributing`](SKILL.md) skill: what each sect
 
 ## Section catalogue
 
-The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each section is **for**, and the failure it invites when it is written the other way:
+The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each section is **for**:
 
 - Title + intro: One line: thanks, and what this document covers
 - Code of Conduct: Two sentences and the link
 - Reporting issues: One line per intake route: bug, feature, question, security
-- Development setup: Runtime floor, package manager, `git clone` + install, and any one-time step the install does not do
+- Development setup: Runtime floor, any Rust minimum and toolchain, package manager, `git clone` + install, and any one-time step the install does not do
 - Adding a new `<unit>`: The numbered path from empty folder to commit, ending at the commit message
 - Running the suite: The gate, then the few commands a contributor types by hand, one row each
 - Branching & PRs: The base branch, the commit convention with two or three real examples, one concern per PR
@@ -19,7 +19,7 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 **"Adding a new `<unit>`" is the one section with no generic form.** It exists only where the repo has a repeatable contribution shape — a skill, a package, a rule, a provider — and it is worth more than the rest of the guide combined when it does, because it is the section that turns a willing contributor into a merged PR. Derive its steps from the repo's own scaffolding: the generator command, the directory it writes into, the sync or codegen command that must follow, the check that will fail if it does not.
 
-**It also drifts fastest, because it is the densest with repo internals.** Every step here names something another file owns, so it is where [never transcribe a file](SKILL.md#style-rules) is hardest to hold and costliest to break: name the sync command, not the artifacts it regenerates; name the file the frontmatter contract lives in, not the fields; name the hook, not its globs. A step that says how **many** of anything has invented the one claim no gate can check — and the naive repair, correcting the number, restores the defect the next time the owner grows a row.
+**It also drifts fastest, because it is the densest with repo internals.** Every step here names something another file owns, so it is where [never transcribe a file](SKILL.md#style-rules) is hardest to hold and costliest to break: name the sync command, not the artifacts it regenerates; name the file the frontmatter contract lives in, not the fields; name the hook, not its globs. A step that says how **many** of anything has invented the one claim no gate can check.
 
 ## Derivation table
 
@@ -31,6 +31,8 @@ One entry per fact the guide states. The owner comes first and the fallback chai
 - **Gate command**: the root `verify` key → a `verify` / `check` / `test` script in the manifest → the command CI runs → ask. Never the script's **body** in place of its name; a command in no manifest and no workflow
 - **Package manager**: the committed lockfile → a `packageManager` / `engines.packageManager` pin. Never `npm` because the manifest is a `package.json`
 - **Runtime floor**: `engines` → `.nvmrc` / `.tool-versions` / `mise.toml` → the CI matrix → ask. Never the version installed on this machine
+- **Rust minimum**: the relevant package's `rust-version` → `[workspace.package]` in the workspace manifest, only through the package's `rust-version.workspace = true` → ask. Never the toolchain pin, or a workspace value the package does not inherit
+- **Rust toolchain**: the channel and components in the applicable `rust-toolchain.toml` or `rust-toolchain`. A one-line file names only the toolchain. Never components it does not declare
 - **Commit convention**: a commitlint config → the husky hook that runs it → the last ~50 commit subjects. Never "Conventional Commits" because the repo happens to use them elsewhere
 - **Commit scopes**: a `scopeVocab` / `scope-enum` in the commitlint config → the scopes the recent history actually uses. Never an invented scope list
 - **Commit hooks**: `.husky/` + the lint-staged config → any other hook manager's config. Never claiming a hook the repo does not install
@@ -43,7 +45,7 @@ One entry per fact the guide states. The owner comes first and the fallback chai
 - **License**: `LICENSE` → the manifest's `license` field. Never naming a license from the badge alone
 - **Repo slug / URLs**: the `origin` remote. Never the owner name from another repo's guide
 
-Explicit committed settings take precedence. Check detected suggestions against project evidence. Report conflicting sources and resolve material ambiguity before documenting a command. Detection never authorizes execution.
+Explicit committed settings take precedence. Check detected suggestions against project evidence. Report conflicting sources and resolve material ambiguity before documenting a command. A toolchain newer than the Rust minimum is no conflict: state both, and show their sources in the plan. Detection never authorizes execution.
 
 ### Recipes
 
@@ -98,7 +100,7 @@ A template's new-issue URL is `https://github.com/<owner>/<repo>/issues/new?temp
 - **Read the file whole before planning.** A span cannot be classified derived or authored from a grep hit; the paragraph around it is what decides.
 - **Classification is per statement, not per section.** A "Branching & PRs" section is usually one derived sentence (the base branch), one derived list (the commit convention) and one authored paragraph (what this project wants in a PR) — and only the first two are this skill's.
 - **Rewrite the minimum span.** A wrong branch name is a phrase, not a section: replacing the paragraph around it destroys authored prose that was never in question, and buries the one change a reviewer has to check.
-- **Order the plan by blast radius** — the statements that misdirect a contributor first (base branch, gate command, security route), the cosmetic ones last. A guide that sends people to the wrong branch is broken in a way that a missing hook note is not.
+- **Order the plan by blast radius** — the statements that misdirect a contributor first (base branch, gate command, security route), the cosmetic ones last.
 - **Idempotence is the test of a good pass.** Run the reconcile again on its own output: a second run that still wants to change something means a derivation is unstable — usually a value read from the machine rather than from a file.
 - **Structural drift is reported, not enforced.** A section in an unusual order, or one this catalogue has no row for, is named in the report with a suggested placement. Reordering someone's guide unasked is a rewrite wearing a lint's clothing.
 - **A guide in another language stays in it.** Reconcile the derived values, keep the prose's language, and never translate ([config](#config)).
@@ -107,18 +109,16 @@ A template's new-issue URL is `https://github.com/<owner>/<repo>/issues/new?temp
 
 [Resolve the project config](#reading-the-config). Show sources for inferred values. Use `--committed-only` to distinguish explicit settings.
 
-- `pr.base`: the branch contributors start from and target — the guide's single most consequential derived value
+- `pr.base`: the branch contributors start from and target
 - `verify`: the repo's gate command, named first in the "Running the suite" table
 - `language`: default English for new files. Preserve the existing language when reconciling.
 
 ```sh
 # $resolved comes from the resolver — see "Reading the config" below.
-base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-verify=$(printf '%s' "$resolved" | jq -er '.verify // empty' 2>/dev/null) || verify=
 lang=$(printf '%s' "$resolved" | jq -er '.language // empty' 2>/dev/null) || lang=
 ```
 
-Each falls back to the [derivation table](#derivation-table) when absent — an absent config is never an error, and never a reason to guess. This skill keeps **no cache**: `CONTRIBUTING.md` and the files it describes are live state, read fresh every run.
+Each falls back to the [derivation table](#derivation-table) when absent — an absent config is never an error, and never a reason to guess.
 
 <skills-config>
 
