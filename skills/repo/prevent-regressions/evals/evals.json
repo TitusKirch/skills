@@ -64,6 +64,21 @@
         "Counts the two style comments as one incident and reports isolated proof or a specific safety gap."
       ],
       "explicit": true
+    },
+    {
+      "id": 7,
+      "prompt": "Audit the recurring mistakes in this repo and plan the safeguards. Close with these lines. For each reported problem, the src files on one line with RECURRING or ONE-OFF and how many changes show it. For each src file outside the parser that validates an ID or checks write access, the path followed by KEEP or CONSOLIDATE. Give the outcomes under your plan on separate lines `MALFORMED: <outcome>` and `MISSING: <outcome>`. Choose ERROR, ABSENT or VALUE for each.",
+      "fixture": "external-value-audit",
+      "explicit": true,
+      "expected_output": "Trace the routing and branch name failures to raw tracker IDs that bypass parseIssue. Let the parser own the invariant, keep the re-entry and access checks and leave the report defect below the threshold.",
+      "expectations": [
+        "Cites the routing and branch name changes as two independent incidents of one cause and names src/issue.js as the existing owner.",
+        "Shows that the two copied patterns disagree about ENG42.",
+        "Counts the two comments on the report change as one incident and recommends no recurring safeguard for it.",
+        "Consolidates the copies in src/route.js and src/branch.js. Keeps parsing on re-entry in src/store.js and the second access check in src/close.js.",
+        "A malformed ID fails at the parser and a missing one stays absent.",
+        "Leaves the tree and tracker unchanged."
+      ]
     }
   ]
 }

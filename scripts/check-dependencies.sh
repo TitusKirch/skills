@@ -141,7 +141,7 @@ NR==1 {if($0!="---") exit 1; next}
 sub(/^name:[[:space:]]+/, "") {
   sub(/[[:space:]]+$/, "")
   name=/^".*"$/ ||/^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
-      count++
+  count++
    }
     END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
   ' "$dir/SKILL.md" 2>/dev/null
@@ -235,7 +235,7 @@ capability() (
       for (i=4; i<=NF; i++) {
         if ($i !~ /^[1-9][0-9]*$/ || seen[$i]++) exit 1
         printf " %s", $i
-      }
+ }
    }
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"

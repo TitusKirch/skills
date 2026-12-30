@@ -596,15 +596,15 @@ Use the first applicable kind. The first three always block.
 4. `hardening` — a defect under a hypothetical or unsupported condition, such as an injected fault or future caller, or an edge case without a realistic trigger. Blocks when `blockOn` lists `hardening`.
 5. `style` — taste, naming, wording or formatting with no behavioural consequence. Blocks when `blockOn` lists `style`.
 
-- **`severe` requires a supported entry point, trigger and harmful impact.** Name any requirement it also breaks. Normal shipped workflows are supported, including running a skill as its `SKILL.md` describes. Two supported concurrent runs losing data qualify even if the brief is silent on concurrency.
+- **`severe` requires a supported entry point, trigger and harmful impact.** Name any requirement it also breaks. Shipped workflows are supported, including a skill run as its `SKILL.md` describes. Two such runs losing data concurrently qualify even if the brief omits concurrency.
 - **A realistic trigger** is a named input or setup in ordinary or documented use. Schema validity alone establishes no realistic trigger.
 - **An explicit requirement needs no trigger**, including explicit hardening. The approved brief must name the behaviour or case. A general goal leaves unspecified edge cases subject to the realistic-trigger rule.
 
 ### `work.review.blockOn` adds to the floor
 
-`gate`, `severe` and `requirement` are a **floor** that `blockOn` can neither list nor remove. It accepts `hardening` and `style`, each making that kind block too.
+`gate`, `severe` and `requirement` are a **floor** that `blockOn` can neither list nor remove. Listing `hardening` or `style` makes that kind block too.
 
-It decides **only** whether a finding sends the work back. The [escalation policy](#escalation-to-escalated), the reviewed-head check and the [`Decided` block after the push](#a-decided-block-after-the-push) stay as written.
+It decides **only** whether a finding sends work back. The [escalation policy](#escalation-to-escalated), the reviewed-head check and the [`Decided` block after the push](#a-decided-block-after-the-push) stay as written.
 
 ### What the verdict does with them
 
@@ -612,13 +612,13 @@ It decides **only** whether a finding sends the work back. The [escalation polic
 - **No blocking finding** → a green, sufficiently evidenced change is **`accepted`** when no escalation applies, its hints going where [`work.review.hints`](#where-hints-go) sends them.
 - **A pattern finding names every affected path in the same round**: every file and line where the reviewed tree repeats the mistake.
 - Repeat persisting blockers using their existing ids. List earlier hints again only on acceptance.
-- **A finding a fix caused names the fix as its cause** — the commit, and the change that was broader than its finding needed — and asks for the narrower change, not one more fix on top.
+- **A finding a fix caused names that commit and the change broader than its finding needed.** Ask for the narrower change, not another fix on top.
 
-Each finding is one line in the verdict comment, its three fields first, then its [blocker id](#the-blocker-id) or [hint id](#the-hint-id), as the example below shows.
+Give each finding one verdict line with its three fields, then its [blocker id](#the-blocker-id) or [hint id](#the-hint-id), as shown below.
 
 ### The findings record
 
-**Every verdict carries its findings a second time, as JSON** — `accepted`, `changes-requested`, `escalated` and `blocked` alike. The lines are for people and for both loops; `report-loop` counts from the record and then reads nothing else of the verdict.
+**Every verdict repeats its findings as JSON**, whatever its outcome. People and both loops read the lines. `report-loop` counts from the record alone.
 
 ````markdown
 AI review — changes requested (commit 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21): the export breaks one requirement. Blocking verdicts 1 (uncapped), review 1 of 6.
@@ -652,12 +652,12 @@ Round hints are optional:
 - **hardening · medium · hint** `export/partial-file-on-io-fault` — `src/export.ts:58`: a write interrupted by an injected I/O fault leaves a partial file; no supported path reaches it.
 ````
 
-- **Directly under the opening line, before anything else**: the heading `### Findings record` exactly, then one fenced `json` block. The place is what identifies it, so the opening and its explanation stay on one line.
-- **Each entry holds the finding's fields and none of its text**: `kind`, `severity`, `blocking` (`true`, or `false` for a hint) and `id`, with the values its line has.
-- **It is the complete set.** Every finding the verdict states has one entry, the hints an accept or a CI-timeout escalation lists included; a pattern finding naming several paths is one. State no finding in prose alone. A hint the verdict does not list — `onDone: drop`, a kind routed `false` — has no entry.
-- **No finding is an empty list**, `"findings": []`, never a missing record: a clean accept, a verdict whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push), an escalation for a reason that is no finding.
-- **Written in the same write as its verdict, wherever that goes.** A comment [updated in place](#feedback-recipes) gets its record updated in that same update.
-- **Version 1.** Fields may be added within a version; a field that changes meaning or disappears, or a changed vocabulary, is a new version.
+- **Directly under the opening line**: the exact heading `### Findings record`, then one fenced `json` block. Its place identifies it, so keep the opening and its explanation on one line.
+- **Each entry holds only the fields of its line**: `kind`, `severity`, `blocking` (`false` for a hint) and `id`.
+- **It is complete.** Every stated finding has one entry, including hints listed on an accept or a CI-timeout escalation. A pattern finding naming several paths is one. State no finding in prose alone. Unlisted hints (`onDone: drop`, a kind routed `false`) have no entry.
+- **No finding is an empty list**, `"findings": []`, never a missing record, as on a clean accept, a verdict resting only on a [`Decided` block after the push](#a-decided-block-after-the-push) or an escalation without a finding.
+- **Write it together with its verdict**, wherever that goes, also when [updating a comment in place](#feedback-recipes).
+- **Version 1.** Adding fields keeps the version. Removing or redefining one, or changing the vocabulary, requires a new version.
 
 The [unit result](#unit-result) is a different record and stays in the run's output.
 
@@ -673,7 +673,7 @@ Prefix `work-loop.sh` with `--forge-target HOST/REPO` for an operator selection.
 | `work.review.hints.onDone` (deprecated)      | `list`, `drop`                                                   | `list`     |
 | `work.review.hints.followUp.<k>`             | `list`, `issue`, `{ "collect": <issue> }`, `collect`, or `false` | `list`     |
 
-`<k>` is `hardening` or `style`, the kinds that can be a hint; one that [`blockOn`](#workreviewblockon-adds-to-the-floor) lists blocks instead.
+`<k>` is `hardening` or `style`. A kind [`blockOn`](#workreviewblockon-adds-to-the-floor) lists blocks instead.
 
 An optional product idea alone adds no blocker. Mention it as a nonblocking proposal. If it qualifies for hint routing, use the existing authority and deduplication rules before any follow-up write.
 
@@ -685,15 +685,15 @@ Honor explicit hint modes in the committed project. Setup reports retired person
 
 ### During a round — `duringRound`
 
-What the re-work of a round that a **blocking finding** opened does with the round's hints. The review lists them either way, marked non-blocking, and states the mode once above them:
+How re-work opened by a **blocking finding** treats the round's hints. The review always lists them as non-blocking and states the mode once above them:
 
-- **`optional`** — the implementer may address a hint, with the smallest change that removes it, or leave it.
-- **`required`** — the implementer addresses every hint the round lists, by the same rule.
-- **`ignore`** — the implementer leaves every hint alone.
+- **`optional`** — address a hint with the smallest change that removes it, or leave it.
+- **`required`** — address every listed hint by the same rule.
+- **`ignore`** — leave every hint alone.
 
 ### On acceptance — `onDone`
 
-On the accepted head, list or drop each remaining hint once by id, including earlier rounds.
+List or drop each hint left on the accepted head once by id, including earlier rounds.
 
 - **`list`** — list each once in the verdict and, where present, the bound request's body, with id, kind, severity, location and destination.
 - **`drop`** — list none. The follow-ups below are still made.
@@ -718,7 +718,7 @@ A collection entry is one line: the checkbox, the id, `<kind> · <severity> — 
 - [ ] `export/partial-file-on-io-fault` — hardening · medium — a write interrupted by an injected I/O fault leaves a partial file (`src/export.ts:58`) · from #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21
 ```
 
-A follow-up issue's body opens with the hint's own line, then the same provenance, then `Hint id: <id>` on a line of its own.
+Open a follow-up issue's body with the hint's line, the same provenance and `Hint id: <id>` on its own line.
 
 For a recurring ticked entry, keep it and report recurrence. Read its state through the tracker recipe.
 
@@ -726,7 +726,7 @@ For a recurring ticked entry, keep it and report recurrence. Read its state thro
 
 After an uncertain GitHub write, [reconcile the original attempt](trackers/github.md) before applying ordinary hint-id deduplication. Never treat a hidden collection as grounds to create another.
 
-Reviews of different source issues can route to one destination at once. Neither write may lose another's, or anything a human changed:
+Concurrent reviews can share a destination. No write may lose another's or a human's change:
 
 - Each collection entry gets a separate comment on forge or Linear, or a store-locked line for committed local files. Never delete, close or undo duplicates.
 - Before and after each write read every page of open issues or the whole collection including description and comments. Count each matching checkbox separately, even old or checked entries.
@@ -737,7 +737,7 @@ Reviews of different source issues can route to one destination at once. Neither
 
 **The routing key is the standing approval for exactly the tracker writes it names** ([attended or not](#attended-or-not)), in an unattended run too: `issue` for creating follow-up issues, `{ "collect": <issue> }` for adding to that one issue.
 
-**Committed at `HEAD`, not what the working tree says.** Before a kind's route is used for a write:
+**Read it at committed `HEAD`, never the working tree.** Before writing by a kind's route:
 
 ```sh
 sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-route <kind>
@@ -747,7 +747,7 @@ The route and destination must match committed `HEAD` and the verified approval 
 
 #### The missing collection
 
-**`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
+**There is no collection if `collect` has no id, a value that is no tracker issue id (`#95` or a URL on a forge), or an id of no issue or a closed one.** By [`attended`](#attended-or-not):
 
 - **Attended** — on approval, create the issue and route hints there. Give its id and config line (`"followUp": { "<kind>": { "collect": <id> } }`) to **Optional** `update-tituskirch-skills` or print them for the maintainer to commit.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.

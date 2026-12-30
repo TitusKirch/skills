@@ -115,9 +115,10 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 ### 6. Review — adversarially
 
 1. **Verify the approved outcome** independently against the bound diff, applicable rules and supported callers. Accept equivalent solutions. For migrations verify retirement and compatibility.
-2. **Recheck open blockers and affected callers** on each SHA, even outside the diff. [Probe the highest-impact downstream assumption](REFERENCE.md#testing-a-suspected-regression) even if direct tests pass. Report defects throughout scope.
-3. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
-4. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
+2. **Trace affected tracker and config values** from a supported input through parsing, normalization and error handling to the decision they drive. Name the component that guarantees the internal form and what its callers can rely on. Report raw values that bypass it and helpers that disagree about one input under [What blocks](REFERENCE.md#what-blocks). Separate malformed input, valid absence and authority changed after a valid parse. Checks at a new trust boundary or of current authority before a write are required. Repetition alone proves no defect.
+3. **Recheck open blockers and affected callers** on each SHA, even outside the diff. [Probe the highest-impact downstream assumption](REFERENCE.md#testing-a-suspected-regression) even if direct tests pass. Report defects throughout scope.
+4. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
+5. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
 
 ### 7. Verdict — one label move + a comment
 
@@ -152,7 +153,7 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 
 - full reviewed SHA, gate (full or named tier) and rationale even on acceptance,
 - the [findings record](REFERENCE.md#the-findings-record) immediately below the opening line in the same write, one entry per finding or an empty list,
-- kind, severity, blocking flag and id per [finding](REFERENCE.md#what-the-verdict-does-with-them). List all paths for patterns, repeat hints only on acceptance and identify any prior fix that caused a finding,
+- kind, severity, blocking flag and id per [finding](REFERENCE.md#what-the-verdict-does-with-them) by its round rules. List all paths for patterns, repeat hints only on acceptance and identify any prior fix that caused a finding,
 - **criterion dispositions, evidence and gaps** on the reviewed SHA, including supported regressions;
 - **follow-up dispositions** with current-head evidence and, if broadened, the reason ([how](REFERENCE.md#follow-up-reviews));
 - on `changes-requested`, the [effective hint mode](REFERENCE.md#during-a-round--duringround) once above the round's hints.
