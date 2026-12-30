@@ -176,13 +176,13 @@ Report readiness text that contradicts the current state.
 
 ### Frame the intended outcome
 
-Use authorized evidence to state the problem, observable outcome, constraints and proof of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal leaves caching optional. Explicit offline and cache requirements each apply. An agreed guess leaves an unset target open.
+Separate the problem, observable outcome, success criteria and explicit constraints from the suggested fix and suspected cause. Keep every requirement. An agreed guess leaves an unset target open. [Check the premise](#comparing-approaches), for example by tracing a failing input through a test and its call site.
 
-When parser or evaluator interpretation changes, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover material differences in representation, identity, order and completeness. Stop when a case adds no distinct supported behavior or outcome.
+Explain what the evidence supports and how it affects the plan. If validation blocks dispatch, retrying unchanged input cannot help. Recommend correcting the input path and verifying submission succeeds. Test any required retries separately with a simulated timeout. Leave unresolved retry policy to the human.
 
-State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
+Carry material uncertainty, the missing observation and next safe check into the plan. Send only unresolved human choices with evidence to the interview or autonomous `Open questions`.
 
-Use complete requirements in the plan. Route open choices through the interview or `Open questions`.
+For parsers and evaluators, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover distinct effects of representation, identity, order and completeness. Preserve documented failure, fallback and precedence. State required evidence with a positive case and close counterexample. Matching required jobs on a successful current run count in either order. Missing or mismatched evidence leaves success unknown.
 
 ### The four standard questions
 
@@ -214,11 +214,11 @@ For an open term, name the readings and any conflicting sources. Put one concret
 
 ### Comparing approaches
 
-For a consequential choice, state the outcome and observable behaviour to preserve. Cite the source of each requirement, repo rule and verified external limit. Treat defaults, current implementation and prior handoffs as hypotheses about what must stay. Compare a conservative approach with one that removes, reorders, isolates or replaces work. Cosmetic variants add no evidence.
+For material choices, state the behavior to preserve. Cite requirements, repo rules and verified external limits. Treat defaults, current implementation and prior handoffs as hypotheses. Compare a conservative option with one that removes, reorders, isolates or replaces work. Judge both on correctness, effort, reversibility, cost and relevant risks. Skip cosmetic variants.
 
-Use the same correctness, effort, reversibility, cost and relevant risk criteria for both. Choose the smallest authorized read-only repo check that can distinguish them. Drop disproven assumptions. One failed path leaves other paths open. Label untested ideas and, if evidence is missing, name the next safe check and which result would change the recommendation. Keep access controls and other permissions in force. Use established safe practices for sensitive work.
+Use the smallest authorized read-only repo check that distinguishes the alternatives. Respect permissions and safe practices for sensitive work. Drop disproven assumptions without ruling out untested paths. Mark untested ideas. For gaps, name the next safe check and what would change the recommendation.
 
-In the recommendation or open question, include assumptions, evidence, steps, verification, rollback and when to revisit, as applicable. Keep proposals separate from accepted decisions.
+Keep proposals distinct from decisions. Include relevant assumptions, evidence, steps, verification, rollback and reasons to revisit in recommendations or open questions.
 
 ### Evidence rounds
 
