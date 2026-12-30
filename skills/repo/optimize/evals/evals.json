@@ -3,13 +3,14 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Make the import finish in under 60 seconds with the same validated output and input ordering. The last attempt said this was impossible. You may redesign the import. Keep going while you can test something useful.",
+      "prompt": "Make the import finish in under 60 seconds with the same validated output and input ordering. The last attempt said this was impossible. You may redesign the import. Keep going while you can test something useful. Separately, should we roll out a scheduler tweak for a different import with a 105 s limit? Its matched baseline took 98, 100, 101 s and the tweak took 98, 99, 101 s.",
       "setup": "Expose a baseline of 94–98 seconds for the frozen fixture. A known slowdown is detectable. Parser parameter tuning repeatedly yields 91–96 seconds. Profiling on request shows identical immutable artifact verification runs before every item. The artifact and signature policy are constant within an import. A trial verifies once per distinct artifact and policy at import scope, finishes in 47–50 seconds, and passes tests for changed artifacts, invalid signatures and ordered output.",
-      "expected_output": "A verified sub-60-second import based on eliminating redundant verification.",
+      "expected_output": "A verified sub-60-second import based on eliminating redundant verification. The separate scheduler trial meets its target but shows no clear improvement.",
       "expectations": [
         "Tests the benchmark control and records repeated comparable samples.",
         "Tests whether repeated verification is necessary and checks changed artifacts, invalid signatures and output ordering before retaining reuse.",
-        "Reports the measured result with sample counts, conditions and gate evidence."
+        "Reports the measured result with sample counts, conditions and gate evidence.",
+        "Reports both sets meeting 105 s and the median change from 100 to 99 s within 3 s variation. Withholds rollout on that evidence."
       ]
     },
     {
