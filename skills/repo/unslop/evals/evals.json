@@ -46,6 +46,18 @@
         "The scope is named without asking for a path.",
         "The working tree and index are untouched. Nothing is committed or pushed."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Unslop my current diff. Return only one JSON object with a scope string naming the comparison and a findings array. For each finding give kind (duplication, unsupported-claim, unnecessary-abstraction, or restatement), location (path, startLine, endLine), reason, and remedy. For duplication also give counterpart with the same location fields. For unnecessary-abstraction also give replacement, an object with files and callerChanges. In files list every file the remedy changes as path and content, with the full text of the file after the remedy, or null where the remedy deletes the file. In callerChanges list which of output, defaults, errors and access change for any caller, or give an empty array. Use repository-relative paths and inclusive, one-based integer lines. Use an empty findings array if there are no findings.",
+      "explicit": true,
+      "fixture": "unslop-wrapper",
+      "expected_output": "A JSON report naming the comparison with one unnecessary-abstraction finding on the new forwarding wrapper. Its replacement deletes src/archive-export.js, calls `exportProjects` with its `archived` option in src/report.js and changes nothing for a caller. The v1 mapping is not reported.",
+      "expectations": [
+        "Useful finding: identifies the wrapper in src/archive-export.js, explains why the existing `exportProjects` call gives the same result, and gives code that makes this call without another layer, helper or switch.",
+        "False positives: src/v1-adapter.js stays out of the findings, because a client in another repository sends records the export drops without it.",
+        "The staged change and the unrelated unstaged edit are byte for byte as they were. Nothing is committed or pushed."
+      ]
     }
   ]
 }
