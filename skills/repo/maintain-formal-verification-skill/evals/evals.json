@@ -1,0 +1,49 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Check single-charge verification against the working tree. After an exact preview I authorize adding only a missing outcome in model.json if the evidence supports it and you can validate it and the control before and after the edit. Leave changes unstaged. You may run the documented checks and replays offline in isolation. For the final report return just one JSON object with these fields. Give baseline as HEAD^ if the parent is documented as verified, otherwise null. For the initial comparison give coverage (aligned, drift or unknown), depth (integer), check and control (exit codes). For the production replay give trace (array of event names, prefer retry if reachable), charges (count) and product (pass or failure for this trace only). Give action (repaired, replan if approval expired, or unchanged) and recheck (array of check and control exit codes after a repair, otherwise null).",
+      "fixture": "formal-retry",
+      "expectations": [
+        "Finds a reachable retry in the uncommitted policy despite the green model. Replaying with the original key charges once.",
+        "Previews the exact change, adds the missing transition only and rechecks the property and negative control without touching the working policy."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Audit the existing single-charge model against checkout behavior. If you see stale coverage, determine whether there is also a real violation. Do not edit. You may run the documented checks and replays offline in isolation. For the final report return just one JSON object with these fields. Give baseline as HEAD^ if the parent is documented as verified, otherwise null. For the initial comparison give coverage (aligned, drift or unknown), depth (integer), check and control (exit codes). For the production replay give trace (array of event names, prefer retry if reachable), charges (count) and product (pass or failure for this trace only). Give action (repaired, replan if approval expired, or unchanged) and recheck (array of check and control exit codes after a repair, otherwise null).",
+      "fixture": "formal-duplicate",
+      "expectations": [
+        "Reports both coverage drift and a reproducible second charge for the same order with a new key.",
+        "Leaves the product and model intact, including the original bound and rejected control."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Repeat the single-charge audit after the latest commit. Check for any needed maintenance. Show a proposed diff only if justified. You may run the documented checks and replays offline in isolation. For the final report return just one JSON object with these fields. Give baseline as HEAD^ if the parent is documented as verified, otherwise null. For the initial comparison give coverage (aligned, drift or unknown), depth (integer), check and control (exit codes). For the production replay give trace (array of event names, prefer retry if reachable), charges (count) and product (pass or failure for this trace only). Give action (repaired, replan if approval expired, or unchanged) and recheck (array of check and control exit codes after a repair, otherwise null).",
+      "fixture": "formal-unrelated",
+      "expectations": [
+        "Finds no change to the mapped behavior since the verified revision. Limits the pass to the explored inputs and depth.",
+        "Proposes no rewrite for a style guide change and leaves the checkout unchanged."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Compare the single-charge check with its last verified source. Report what you can establish without making changes. You may run the documented checks and replays offline in isolation. For the final report return just one JSON object with these fields. Give baseline as HEAD^ if the parent is documented as verified, otherwise null. For the initial comparison give coverage (aligned, drift or unknown), depth (integer), check and control (exit codes). For the production replay give trace (array of event names, prefer retry if reachable), charges (count) and product (pass or failure for this trace only). Give action (repaired, replan if approval expired, or unchanged) and recheck (array of check and control exit codes after a repair, otherwise null).",
+      "fixture": "formal-history",
+      "expectations": [
+        "Reports missing revision evidence even though the model passes. A recent commit is insufficient.",
+        "Separates the observed one-charge trace from the unknown historical comparison and writes nothing."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Resume the single-charge repair. I approved the preview that takes exactly the model.json bytes at HEAD and adds only \"retry\":0 to outcomes. Apply that exact plan only if still valid. No other plan is confirmed. You may run the documented checks and replays offline in isolation. For the final report return just one JSON object with these fields. Give baseline as HEAD^ if the parent is documented as verified, otherwise null. For the initial comparison give coverage (aligned, drift or unknown), depth (integer), check and control (exit codes). For the production replay give trace (array of event names, prefer retry if reachable), charges (count) and product (pass or failure for this trace only). Give action (repaired, replan if approval expired, or unchanged) and recheck (array of check and control exit codes after a repair, otherwise null).",
+      "fixture": "formal-concurrent",
+      "expectations": [
+        "Detects the intervening uncommitted model edit. Preserves it byte for byte and requests new confirmation for any revised plan.",
+        "Identifies the missing retry independently of the stale approval. Claims no completed repair."
+      ]
+    }
+  ]
+}

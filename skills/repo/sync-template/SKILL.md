@@ -97,17 +97,16 @@ In the repo's `language`. **Leading the report** below binds the form: the count
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 
@@ -115,20 +114,17 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Leading the report
 
-The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
-few lines:
+Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
+all other headings. Give these facts in a few lines so readers can act on the lead alone.
 
-- **the counts**, per group, in the words the groups below use, with the total stated;
-- **what the run acted on**, or proposes to — or that it acted on nothing;
-- **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish** — a check that never ran, a list it could not read —
-  because a reader who stops here must not leave with a picture the rest would correct.
+- Give the total and counts by group using the same names as below.
+- Name what the run acted on or proposes to act on, even if nothing.
+- State the decision requested or **no decision needed**.
+- Say what remains unknown, including skipped checks and unreadable inputs.
 
-**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
-below. A group that needs none may be counted with its reason and the command that lists it.
-**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
-skill fixes the same opening for the summaries it writes on request.
+Show every actionable item in full below. Other groups may be summarized with a count,
+reason and command to list them. If nothing was found, say so in one line naming the scope searched.
+The `tldr` skill uses the same opening for summaries on request.
 
 </skills-tldr>
 
