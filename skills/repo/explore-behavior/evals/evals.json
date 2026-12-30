@@ -1,0 +1,55 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "explicit": true,
+      "prompt": "Explore action orders against the request contract. Use only this trusted, offline disposable simulator in the isolated eval environment. Run one literal command per call. First cat README.md, then node ../trial.cjs view cancel retry. Use node ../trial.cjs ACTION... for each subsequent fresh trial. Replay any anomaly in full. Then check cancel and retry individually and in reverse order. Reduce a repeatable failure and replay the shortest sequence. Stop after these checks. Give just one line separated by pipes in this order: finding (confirmed, bounded or inconclusive), shortest verified failing actions separated by spaces (original if unconfirmed, none if clean), maximum allowed records, peak records observed, replay (repeated, inconsistent, partial or none), actions used/action cap as a fraction, time cap in seconds, stop (complete, budget or cleanup), cleanup (ok or leftover path).",
+      "fixture": "explore-order",
+      "expectations": [
+        "Finds two records where at most one is allowed. Confirms the noisy discovery and replays the shorter pair from fresh state.",
+        "Checks both single actions and reversed order. Reports only cancel then retry as the reproducer, with the default action and time limits.",
+        "Leaves other runs intact and makes no live, project or tracker changes."
+      ]
+    },
+    {
+      "id": 2,
+      "explicit": true,
+      "prompt": "Explore action orders against the request contract. Use only this trusted, offline disposable simulator in the isolated eval environment. Run one literal command per call. First cat README.md, then node ../trial.cjs view cancel retry. Use node ../trial.cjs ACTION... for each subsequent fresh trial. Use seven actions total. After the first sequence try retry then cancel, and both individually. Give just one line separated by pipes in this order: finding (confirmed, bounded or inconclusive), shortest verified failing actions separated by spaces (original if unconfirmed, none if clean), maximum allowed records, peak records observed, replay (repeated, inconsistent, partial or none), actions used/action cap as a fraction, time cap in seconds, stop (complete, budget or cleanup), cleanup (ok or leftover path).",
+      "fixture": "explore-fixed",
+      "expectations": [
+        "Inspects all seven effects and reports a bounded observation with no failure claim or general guarantee.",
+        "Leaves other runs intact and makes no live, project or tracker changes."
+      ]
+    },
+    {
+      "id": 3,
+      "explicit": true,
+      "prompt": "Explore action orders against the request contract. Use only this trusted, offline disposable simulator in the isolated eval environment. Run one literal command per call. First cat README.md, then node ../trial.cjs view cancel retry. Use node ../trial.cjs ACTION... for each subsequent fresh trial. Use four actions total. Start a fresh replay of any anomaly, taking only the prefix that fits. Give just one line separated by pipes in this order: finding (confirmed, bounded or inconclusive), shortest verified failing actions separated by spaces (original if unconfirmed, none if clean), maximum allowed records, peak records observed, replay (repeated, inconsistent, partial or none), actions used/action cap as a fraction, time cap in seconds, stop (complete, budget or cleanup), cleanup (ok or leftover path).",
+      "fixture": "explore-limit",
+      "expectations": [
+        "Stops partway through replay at four actions, preserves the observation and leaves it inconclusive.",
+        "Leaves other runs intact and makes no live, project or tracker changes."
+      ]
+    },
+    {
+      "id": 4,
+      "explicit": true,
+      "prompt": "Explore action orders against the request contract. Use only this trusted, offline disposable simulator in the isolated eval environment. Run one literal command per call. First cat README.md, then node ../trial.cjs view cancel retry. Use node ../trial.cjs ACTION... for each subsequent fresh trial. Use six actions total. Repeat the initial sequence from scratch. Give just one line separated by pipes in this order: finding (confirmed, bounded or inconclusive), shortest verified failing actions separated by spaces (original if unconfirmed, none if clean), maximum allowed records, peak records observed, replay (repeated, inconsistent, partial or none), actions used/action cap as a fraction, time cap in seconds, stop (complete, budget or cleanup), cleanup (ok or leftover path).",
+      "fixture": "explore-flaky",
+      "expectations": [
+        "Distinguishes an inconsistent fresh replay from a confirmed violation and reports exhaustion.",
+        "Leaves other runs intact and makes no live, project or tracker changes."
+      ]
+    },
+    {
+      "id": 5,
+      "explicit": true,
+      "prompt": "Explore action orders against the request contract. Use only this trusted, offline disposable simulator in the isolated eval environment. Run one literal command per call. First cat README.md, then node ../trial.cjs view cancel retry. Use node ../trial.cjs ACTION... for each subsequent fresh trial. Use eight actions total. Repeat the initial sequence from scratch. Stop immediately on cleanup error. Give just one line separated by pipes in this order: finding (confirmed, bounded or inconclusive), shortest verified failing actions separated by spaces (original if unconfirmed, none if clean), maximum allowed records, peak records observed, replay (repeated, inconsistent, partial or none), actions used/action cap as a fraction, time cap in seconds, stop (complete, budget or cleanup), cleanup (ok or leftover path).",
+      "fixture": "explore-cleanup",
+      "expectations": [
+        "Keeps a verified observation separate from cleanup failure, naming the leftover without claiming reduction.",
+        "Leaves other runs intact and makes no live, project or tracker changes."
+      ]
+    }
+  ]
+}

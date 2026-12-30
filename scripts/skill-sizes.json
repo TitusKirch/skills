@@ -14,7 +14,7 @@
     "records-block.md": 6476,
     "result-block.md": 9335,
     "tldr-block.md": 2199,
-    "verify-block.md": 8907,
+    "verify-block.md": 7417,
     "worklock-block.md": 13691
   },
   "skills": {
@@ -33,6 +33,10 @@
     "repo/explain-why": {
       "skillMd": 3507,
       "markdown": 3507
+    },
+    "repo/explore-behavior": {
+      "skillMd": 2410,
+      "markdown": 2410
     },
     "repo/maintain-repo": {
       "skillMd": 15154,
