@@ -190,14 +190,18 @@ def common_dir(cwd):
     return git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
-def thread(key):
+def thread(key, settled=False):
     require(token(key), "no T3 Code thread. Start the task in T3 Code")
     try:
         t = json.loads(output("t3", "thread", "show", key, "--json", "--messages", "1"))["thread"]
     except (OSError, ValueError, LookupError, subprocess.SubprocessError):
         sys.exit("Hold: T3 Code cannot show this thread.")
-    require(t["threadId"] == key and token(t["activeRunId"]) and token(t["runtimeMode"]),
-            "T3 Code shows no active run for this thread")
+    require(t["threadId"] == key and token(t["runtimeMode"]))
+    if settled:
+        require(t["activeRunId"] is None and t["status"] == "completed" and not t.get("pendingRequestCount"),
+                "the previous child is no longer idle")
+    else:
+        require(token(t["activeRunId"]), "T3 Code shows no active run for this thread")
     return t
 
 
@@ -331,6 +335,7 @@ def preflight(common):
     require(token(instance) and token(effort) and all(p[k] is True for k in ("capability", "effortSupported")))
     require(covers(p["catalog"], model), "T3 Code does not offer this model")
     if use == "review":
+        require(not p.get("follows"), "review needs a fresh worker")
         require(p["fresh"] is True and p["readOnly"] is True and p["independent"] is True)
         require(p["reviewed"] is None or re.fullmatch("[0-9a-f]{40,64}", p["reviewed"]))
     private = p.get("private", False)
@@ -432,9 +437,11 @@ def assign(plan, dry):
         before = recall(folder, plan["follows"])
         require(not any(a["follows"] == plan["follows"] and (a["accepted"] or not a["settled"])
                         for a in records(folder)), "the earlier phase already has a successor")
-        same = ("common", "issue", "instance", "model", "effort", "mode", "parent", "cwd")
+        same = ("common", "task", "issue", "use", "skill", "private", "project", "place", "cwd",
+                "driver", "instance", "model", "effort", "mode", "parent")
         require(before["accepted"] and before["settled"] and not before["revoked"] and
                 all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
+        verify_child(before, settled=True)
     paid = plan["paid"]
     if paid:
         same = [a for a in records(folder) if a.get("paid") and a["paid"]["id"] == paid["id"]]
@@ -491,9 +498,10 @@ def live(key):
     return a
 
 
-def verify_child(a):
-    receipt, t = a["receipt"], thread(os.getenv("T3CODE_THREAD_ID"))
-    require(t["threadId"] == receipt["thread"] and t["activeRunId"] == receipt["run"],
+def verify_child(a, settled=False):
+    receipt = a["receipt"]
+    t = thread(receipt["thread"] if settled else os.getenv("T3CODE_THREAD_ID"), settled)
+    require(settled or (t["threadId"] == receipt["thread"] and t["activeRunId"] == receipt["run"]),
             "the assignment belongs to another thread or run")
     require(t["parentThreadId"] == a["parent"] and t["relationshipToParent"] == "subagent",
             "T3 Code shows another parent")
@@ -504,7 +512,7 @@ def verify_child(a):
             options.get(DRIVERS[a["driver"]][1]) == a["effort"] and t["runtimeMode"] == a["mode"],
             "provider, model, effort or permission mode differs")
     settled_place(a)
-    require(a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
+    require(settled or a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
     project_check(a["cwd"], a["project"], a["projectMode"])
 
 

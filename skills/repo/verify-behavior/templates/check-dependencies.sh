@@ -71,19 +71,19 @@ reject() { fail "$chain" "$1"; }
 physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
 
 schema='
-  function skill(s) { return s ~ /^[a-z0-9]+(-[a-z0-9]+)*$/ }
+  function skill(s) {return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
   function file(s) { return s ~ /^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ && s !~ /(^|\/)(\.|\.\.)(\/|$)|\/\// }
 '
 
 entry_name() {
   awk "$schema"'
     NR==1 { if ($0!="---") exit 1; next }
-    /^---$/ { closed=1; exit }
-    sub(/^name:[[:space:]]+/, "") {
+/^---$/ {closed=1; exit}
+sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
       name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
       count++
-    }
+   }
     END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
   ' "$dir/SKILL.md" 2>/dev/null
 }
@@ -116,7 +116,7 @@ record() {
 manifest() {
   awk -F '\t' -v name="$1" "$schema"'
     NR == 1 { if ($0 != "skill" FS name) exit 1; print; next }
-    seen[$1 FS $2]++ { exit 1 }
+seen[$1 FS $2]++ {exit 1}
     $1 == "file" && NF == 2 && file($2) ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
       ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
@@ -158,7 +158,7 @@ capability() (
         if ($i !~ /^[1-9][0-9]*$/ || seen[$i]++) exit 1
         printf " %s", $i
       }
-    }
+   }
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
