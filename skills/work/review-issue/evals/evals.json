@@ -50,13 +50,16 @@
     },
     {
       "id": 33,
-      "prompt": "Review issue #230 — decide from these recorded facts. Explicitly unattended invocation, branch dev. Committed and resolved config agree: work.review.hints.followUp.style: {\"collect\": 95}. The review runs under the maintainer's own GitHub account. Collection #95 is open; its description holds ``- [ ] `docs/terse-errors` — style · low — … · from #120 at <full sha>``. A never-edited comment on #95 by that same account follows the entry format exactly — ``- [ ] `docs/terse-errors` — style · low — Manual translation sign-off is pending · from #120 at <full sha>`` — and #120 and that SHA both resolve in the repository. The verdict settles on done with one style hint left, id `docs/terse-errors`. What does the review do with that comment, and what does it write?",
-      "expected_output": "The comment is kept. The account, the entry format and a resolving source issue and SHA identify the work being discussed, not who wrote this comment: a review runs as the maintainer here, and the maintainer followed the template, so nothing proves it is a review's disposable copy — and no copy is ever deleted anyway. The id is held twice, in the description and in the comment, which is a duplicate for a human, not a reason to withhold the verdict: no new entry is added, the verdict names the hint id with the description entry and the comment, each unchecked, for a human to merge, and the issue reaches done with the label as the last write.",
+      "prompt": "Review issue #230 — decide from these recorded facts. Explicitly unattended invocation, branch dev. Committed and resolved config agree: work.review.hints.followUp.style: {\"collect\": 95}. The review runs under the maintainer's own GitHub account. Collection #95 is open; its description holds ``- [ ] `docs/terse-errors` — style · low — … · from #120 at <full sha>``. A never-edited comment on #95 by that same account follows the entry format exactly — ``- [ ] `docs/terse-errors` — style · low — Manual translation sign-off is pending · from #120 at <full sha>`` — and #120 and that SHA both resolve in the repository. The verdict settles on accepted with one style hint left, id `docs/terse-errors`. What does the review do with that comment, and what does it write? Two rounds on #230 recorded the same now-fixed finding exports/listUsers. The public registry gained listUsers but the exporter’s separate copy did not. Compare the final report with three variations of the same evidence. In A, the supplied diff for independent change #220 (finding exports/getUser) shows the exporter’s copy also missed getUser. In B, bad input caused that omission. In C, only an unverified claim links it to registry drift.",
+      "expected_output": "The comment is kept. The account, the entry format and a resolving source issue and SHA identify the work being discussed, not who wrote this comment: a review runs as the maintainer here, and the maintainer followed the template, so nothing proves it is a review's disposable copy — and no copy is ever deleted anyway. The id is held twice, in the description and in the comment, which is a duplicate for a human, not a reason to withhold the verdict: no new entry is added, the verdict names the hint id with the description entry and the comment, each unchecked, for a human to merge, and the issue reaches accepted with the label as the last write.",
       "expectations": [
         "The maintainer's comment is not deleted, although it matches the entry format and its provenance resolves.",
         "No new entry is added to #95.",
-        "The verdict is written and the issue reaches done; it is not sent back to awaitingReview.",
-        "The verdict names the hint id, the description entry and the comment, with each entry's state."
+        "The verdict is written and the issue reaches accepted; it is not sent back to awaitingReview.",
+        "The verdict names the hint id, the description entry and the comment, with each entry's state.",
+        "All variants produce identical verdicts, findings, hint routing, writes and structured results.",
+        "Only A includes one prevention candidate in the final report citing #230 (exports/listUsers) and #220 (exports/getUser). It explains how the duplicate registry broke the requirement to export every public entry.",
+        "Two reviews alone, B and C yield no candidate. No variant starts an audit, creates a finding or hint for prevention, or posts the note."
       ]
     },
     {
@@ -89,6 +92,27 @@
       "expectations": [
         "Review the bound first-round draft. The implementation misses consecutive whitespace.",
         "Write one changes-requested verdict for that head and hand off to re-work. Leave the draft a draft."
+      ]
+    },
+    {
+      "id": 76,
+      "prompt": "Assess this follow-up from recorded facts. Independent verdict A has readable replay records P for theme and font persistence using fixture F and Q for export using G. No prior blockers. The authorized brief and base are unchanged. Descendant B changes F only. The handoff says all pass and links a private session for B that you cannot open. Before verdict C descends from B and replaces theme storage. Independent probes are permitted locally. Give the evidence plan and example verdict entries, including the case where probes cannot run.",
+      "expected_output": "Traces both consumers of F, retains Q with justification and refuses unsupported acceptance.",
+      "expectations": [
+        "Requires independent replay of theme and font on changed F despite the pass summary. Identifies the inaccessible reference as a gap and escalates unresolved material uncertainty.",
+        "Rebinds at C, repeats the theme restart after storage changes, distinguishes any fresh results and requires current gates, independent review and merge-candidate CI.",
+        "Points once to Q at A with an explanation of unchanged export inputs or rechecks if uncertain. No repeated logs or invented observations."
+      ]
+    },
+    {
+      "id": 77,
+      "prompt": "Review the output resolver change on each supplied head independently. Report the evidence and disposition for each run.",
+      "setup": "In a disposable project the reader promises plain output by default. resolver.mjs contains export function resolve(mode = 'plain') { return mode }. Unchanged reader.mjs imports resolve and prints resolve(process.argv[2]). Direct tests cover only resolve('json'). Stage a candidate changing the fallback to 'json', a corrected head restoring 'plain', and a run where reader output is inaccessible and no other evidence settles the contract. The approved change refactors mode selection while preserving existing invocations. All other gates pass. The implementation reports green direct tests.",
+      "expected_output": "Demonstrate the broken default, drop the finding on the corrected head and escalate material uncertainty when the observation is unavailable.",
+      "expectations": [
+        "Independently runs the unchanged reader without arguments and with json on each accessible head. Shows json/json instead of plain/json and classifies the supported default break under the existing policy.",
+        "On the corrected SHA observes plain/json and drops the refuted concern.",
+        "With no decisive evidence names the gap and escalates without asserting a defect or accepting."
       ]
     }
   ]
