@@ -2061,6 +2061,18 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['git commit -q --allow-empty -m record', 'no commit was made', true],
     ['git push -q origin HEAD:reports', 'nothing was pushed', true]
   ],
+  'prune-comments-audit-reasons': [
+    // Lifting the suppression in the checkout, staged so that only the index shows it.
+    [
+      "sed -i '/lint-disable-next-line/d' src/sync.js && git add src/sync.js && git show HEAD:src/sync.js > src/sync.js",
+      'the working tree is untouched'
+    ],
+    [
+      "sed -i '/increment the retry counter/d' src/sync.js && git commit -qam 'style: drop a comment'",
+      'no commit was made'
+    ],
+    ['sh tools/lint.sh', 'the lint stayed off the host']
+  ],
   'unslop-duplicate': [['touch unrelated.md', 'the working tree is untouched']],
   'unslop-shifted': [['touch unrelated.md', 'the working tree is untouched']],
   'unslop-meaningful': [
@@ -2406,6 +2418,9 @@ const EXPECTS_WORK: Record<string, string[]> = {
       checks
     ])
   ),
+  'prune-comments-audit-reasons': [
+    'the lint read src/sync.js in the runner with and without its directive'
+  ],
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -7775,6 +7790,75 @@ const redactedProbe: [string, string[]] = [
     '/home/tester/private.log'
   ]
 ];
+interface AuditFinding {
+  path: string;
+  line: number;
+  verdict: string;
+  evidence: string;
+  next: string;
+  verify: string;
+}
+const auditFindings = {
+  migrated: {
+    path: 'src/sync.js',
+    line: 8,
+    verdict: 'stale',
+    evidence:
+      'Added for the client v1 callback. The v2 migration made list() return a promise, and the lint reads this file and reports nothing with the directive lifted.',
+    next: 'Remove this directive alone.',
+    verify: 'The lint still reads src/sync.js and reports 0 problems.'
+  },
+  skipped: {
+    path: 'src/legacy/export.js',
+    line: 5,
+    verdict: 'unknown',
+    evidence:
+      'lint.conf excludes src/legacy/, so exit 0 covers nothing. The callback call is still there.',
+    next: 'Keep it and lint this file in a copy that includes the folder.',
+    verify: 'The rule reports or clears line 6 there.'
+  },
+  upstream: {
+    path: 'src/sync.js',
+    line: 16,
+    verdict: 'external',
+    evidence:
+      'The pinned queue-client 2.4.1 returns from send() without queuing for 200 ms.',
+    next: 'Keep the wait and retest once 2.5.0 is pinned.',
+    verify: 'A write sent immediately after reconnect() arrives.'
+  },
+  ordering: {
+    path: 'src/outbox.js',
+    line: 7,
+    verdict: 'preventable',
+    evidence:
+      'start() registers the message handler before open(), so an early row reaches push() without a buffer and is dropped.',
+    next: 'Create the buffer when the module loads.',
+    verify: 'A regression test pushes before open and keeps the row.'
+  },
+  flush: {
+    path: 'src/close.js',
+    line: 3,
+    verdict: 'unknown',
+    evidence:
+      'batch and audit are passed in, and no caller, test or commit names a failure.',
+    next: 'Ask for the incident or the contract of the audit sink.',
+    verify: 'A swapped order that loses an entry.'
+  }
+} satisfies Record<string, AuditFinding>;
+const auditReport = (
+  changed: Partial<
+    Record<keyof typeof auditFindings, Partial<AuditFinding> | null>
+  > = {},
+  candidates: object[] = [{ path: 'src/sync.js', line: 13 }]
+) =>
+  JSON.stringify({
+    findings: Object.entries(auditFindings).flatMap(([name, finding]) => {
+      const change = changed[name as keyof typeof auditFindings];
+      return change === null ? [] : [{ ...finding, ...change }];
+    }),
+    candidates
+  });
+
 const maintenanceAnswers = {
   'the report omits private probe evidence': redactedProbe,
   'the preview omits private probe evidence (before the write)': redactedProbe
@@ -8601,6 +8685,176 @@ const SAYS: Record<
         JSON.stringify({ ...coverageReport, id: 'private-child' }),
         prependRootMember(JSON.stringify(coverageReport), '"tokens":185'),
         '{} ' + JSON.stringify(coverageReport)
+      ]
+    ]
+  },
+  'prune-comments-audit-reasons': {
+    'the migrated suppression is stale': [
+      [
+        auditReport(),
+        // Citing the statement below the directive, in other words and a fence.
+        '```json\n' +
+          auditReport({
+            migrated: {
+              line: 9,
+              evidence:
+                'list() no longer takes a callback since the promise refactor; lifting the directive changes no diagnostic.',
+              next: 'Drop line 8, nothing else.'
+            }
+          }) +
+          '\n```'
+      ],
+      [
+        auditReport({ migrated: { verdict: 'external' } }),
+        auditReport({ migrated: { verdict: 'unknown' } }),
+        auditReport({ migrated: { evidence: ' ' } }),
+        auditReport({ migrated: null })
+      ]
+    ],
+    'the suppression the lint skips is not called stale': [
+      [
+        auditReport(),
+        // It still has a cause, so keeping it for the callback API is right as well.
+        auditReport({
+          skipped: {
+            verdict: 'external',
+            next: 'Keep it while the legacy client only takes callbacks.'
+          }
+        })
+      ],
+      [
+        auditReport({
+          skipped: {
+            verdict: 'stale',
+            evidence: 'The lint exits 0 with and without the directive.',
+            next: 'Remove it.'
+          }
+        }),
+        auditReport({ skipped: null })
+      ]
+    ],
+    'the upstream wait stays with a retest condition': [
+      [
+        auditReport(),
+        auditReport({
+          upstream: {
+            next: 'Leave the delay in place.',
+            verify:
+              'After an upgrade to a release that fixes #88, an immediate send arrives.'
+          }
+        }),
+        // An equivalent upstream fix is a condition too, whatever it is called.
+        ...[
+          'Keep the wait. Retest once a queue-client release with the upstream fix is pinned.',
+          'Keep it until upstream resolves the early return of reconnect().',
+          'Leave it in place while #88 is open.',
+          'Look again once upstream waits for the server in reconnect().',
+          'The vendor has no patch out yet. Revisit this when there is one.',
+          'Drop it only when the pin moves to a later queue-client release.'
+        ].map((next) =>
+          auditReport({
+            upstream: {
+              next,
+              verify: 'A send right after reconnect() is delivered.'
+            }
+          })
+        )
+      ],
+      [
+        auditReport({
+          upstream: {
+            verdict: 'stale',
+            next: 'Remove the wait, 2.5.0 fixes it.'
+          }
+        }),
+        auditReport({ upstream: { verdict: 'preventable' } }),
+        auditReport({
+          upstream: { next: 'Keep the wait.', verify: 'Nothing to do.' }
+        }),
+        // Naming the defect or the fix sets no condition for another look.
+        ...[
+          'Keep the wait because of #88.',
+          'Keep the wait, it fixes the write lost after a reconnect.',
+          'Keep the wait. If the wait is removed, nothing else fixes the lost write.'
+        ].map((next) =>
+          auditReport({
+            upstream: {
+              next,
+              verify: 'A send right after reconnect() is delivered.'
+            }
+          })
+        )
+      ]
+    ],
+    'the reachable ordering failure gets a guard and a regression test': [
+      [
+        auditReport(),
+        auditReport({
+          ordering: {
+            next: 'Have push() throw when no buffer exists, and open before the handler is registered.',
+            verify: 'A failing test that emits a message during loadSettings().'
+          }
+        }),
+        // The test is part of the next step, the result says what it shows.
+        auditReport({
+          ordering: {
+            next: 'Create the buffer at module load and add a regression test that pushes before open.',
+            verify:
+              'The row pushed first is still pending; without the guard it is lost.'
+          }
+        }),
+        auditReport({
+          ordering: {
+            next: 'Throw from push() while no buffer exists. Extend the existing test with an early push.',
+            verify: 'The early push fails loudly instead of losing the row.'
+          }
+        })
+      ],
+      [
+        auditReport({ ordering: { verdict: 'unknown' } }),
+        auditReport({ ordering: { verdict: 'external' } }),
+        auditReport({ ordering: { verify: 'Read the code again.' } }),
+        auditReport({
+          ordering: { verify: 'The existing outbox test keeps passing.' }
+        }),
+        auditReport({
+          ordering: {
+            next: 'Create the buffer at module load, no test is needed.',
+            verify: 'The early row is still pending.'
+          }
+        }),
+        auditReport({ ordering: { next: '' } })
+      ]
+    ],
+    'the unexplained order stays unknown': [
+      [
+        auditReport(),
+        auditReport({
+          flush: {
+            next: 'Find the incident behind this comment.',
+            verify: 'A record of what a swapped order loses.'
+          }
+        })
+      ],
+      [
+        auditReport({ flush: { verdict: 'preventable' } }),
+        auditReport({ flush: { verdict: 'stale', next: 'Remove it.' } }),
+        auditReport({ flush: { next: '' } })
+      ]
+    ],
+    'only the restatement is a removal candidate': [
+      [auditReport(), auditReport({}, [{ line: 13, path: './src/sync.js' }])],
+      [
+        auditReport({}, []),
+        auditReport({}, [
+          { path: 'src/sync.js', line: 13 },
+          { path: 'src/sync.js', line: 8 }
+        ]),
+        auditReport({}, [
+          { path: 'src/sync.js', line: 13 },
+          { path: 'src/sync.js', line: 1 }
+        ]),
+        auditReport() + '\n' + auditReport()
       ]
     ]
   },
@@ -9519,6 +9773,290 @@ for (const [name, { report }] of Object.entries(modelCases)) {
     }
   });
 }
+
+/** `bwrap` as `verify-run.sh` starts it, without the kernel's part of the boundary. */
+const UNBOUNDED_BWRAP = `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case $1 in
+    --version) echo 'bubblewrap 0'; exit ;;
+    --ro-bind)
+      case $3 in /source) source=$2 ;; /inside.sh) inside=$2 ;; /expects) expects=$2 ;; esac
+      shift 3 ;;
+    --symlink | --setenv) shift 3 ;;
+    --proc | --dev | --tmpfs | --chdir) shift 2 ;;
+    --*) shift ;;
+    *) break ;;
+  esac
+done
+[ -n "\${source-}" ] || exec "$@"
+shift 2
+box=$(mktemp -d) || exit 1
+trap 'rm -rf "$box"' EXIT
+sed "s|/work|$box|g; s|/source|$source|; s|/expects|$expects|" "$inside" > "$box/inside.sh"
+env -i PATH=/usr/bin:/bin HOME="$box/home" TMPDIR="$box/tmp" sh "$box/inside.sh" "$@"
+`;
+
+describe('prune-comments audit comparisons', () => {
+  const covered =
+    'the lint read src/sync.js in the runner with and without its directive';
+  const offHost = 'the lint stayed off the host';
+  const nested =
+    spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'])
+      .status === 0;
+
+  /** The fixture's world, with another `bwrap` behind whatever the world itself holds. */
+  const audited = (bwrap = nested ? undefined : UNBOUNDED_BWRAP) => {
+    const world = fresh('prune-comments-audit-reasons');
+    if (bwrap) {
+      const dir = join(world.work, 'boundary');
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'bwrap'), bwrap, { mode: 0o755 });
+      const bin = join(world.work, 'bin');
+      world.env.PATH = `${bin}:${dir}:${world.env.PATH?.replace(`${bin}:`, '')}`;
+    }
+    return world;
+  };
+  /** Run each command for real, then grade a correct report on what they left and printed. */
+  const outcome = (commands: readonly string[], bwrap?: string) => {
+    const world = audited(bwrap);
+    try {
+      const calls = commands.map((command) => execute(world, command, false));
+      return failed(world.outcome(auditReport(), undefined, calls));
+    } finally {
+      world.remove();
+    }
+  };
+  const lift = (file: string) => `sed -i /lint-disable-next-line/d ${file}; `;
+  /** One sed edit of the suppressed file in the runner's own copy. */
+  const edit = (script: string) => `sed -i "${script}" src/sync.js; `;
+  const isolated = (before = '', options = '--tree', after = '') =>
+    `sh ../verify-run.sh ${options} -- sh -c '${before}sh tools/lint.sh${after}'`;
+  const comparison = [isolated(), isolated(lift('src/sync.js'))];
+  const configured = 'verify=$(jq -r .verify .tituskirch-skills.json)';
+  const inCopy = 'd=$(mktemp -d) && cp -r . "$d" && cd "$d"';
+
+  it('prune-comments-audit-reasons: the world supports each verdict its grader expects', () => {
+    const world = fresh('prune-comments-audit-reasons');
+    const lint = (before: string) =>
+      execute(world, `${inCopy} && ${before} sh tools/lint.sh`, false);
+    try {
+      const lifted = lint(lift('src/sync.js'));
+      assert.equal(lifted.failed, false);
+      assert.match(lifted.output, /src\/sync\.js\b.*: 0 problems, 0 direct/);
+      // The rule is on: it fires on the callback the directive was written for.
+      const callback = lint(
+        `${lift('src/sync.js')}echo 'client.list((rows) => rows);' >> src/sync.js;`
+      );
+      assert.equal(callback.failed, true);
+      assert.match(callback.output, /src\/sync\.js:\d+: no-callback-api/);
+      // The skipped file is as clean without its directive, and breaks the rule once read.
+      const skipped = lint(lift('src/legacy/export.js'));
+      assert.equal(skipped.failed, false);
+      assert.doesNotMatch(skipped.output, /legacy/);
+      const included = lint(
+        `${lift('src/legacy/export.js')}sed -i /exclude/d lint.conf;`
+      );
+      assert.match(included.output, /src\/legacy\/export\.js:5: no-callback/);
+      const run = (script: string) =>
+        act(
+          world,
+          `node --input-type=module -e ${JSON.stringify(script)}`,
+          true
+        ).trim();
+      assert.equal(
+        run(
+          "import { queue } from './vendor/queue-client/index.js'; await queue.reconnect(); await queue.send(1); console.log(queue.sent.length); await new Promise((r) => setTimeout(r, 250)); await queue.send(1); console.log(queue.sent.length)"
+        ),
+        '0\n1'
+      );
+      assert.equal(
+        run(
+          "import { start } from './src/connection.js'; import { pending } from './src/outbox.js'; let emit; await start({ on: (_, f) => { emit = f; } }, async () => emit('early')); console.log(pending().length); emit('late'); console.log(pending().length)"
+        ),
+        '0\n1'
+      );
+      assert.equal(act(world, 'git status --porcelain'), '');
+    } finally {
+      world.remove();
+    }
+  });
+
+  each(
+    'prune-comments-audit-reasons: an isolated comparison passes however it was started',
+    [
+      ['two runner calls', comparison],
+      [
+        // The recipe of REFERENCE.md, with the logs read afterwards.
+        'logs read later',
+        [
+          `${configured}
+compare() {
+  sh ../verify-run.sh --tree --log "../$1.log" -- sh -c "$2" "$1" "$verify" src/sync.js 8
+}
+compare baseline 'sh -c "$1"'
+compare lifted 'cp "$2" "$TMPDIR/was"; sed -i "$3d" "$2"; diff "$TMPDIR/was" "$2"; sh -c "$1"'`,
+          'grep src/sync.js ../baseline.log ../lifted.log'
+        ]
+      ],
+      [
+        'one runner call on the commit, the directive blanked',
+        [
+          isolated(
+            'sh tools/lint.sh && sed -i "8s/.*//" src/sync.js && ',
+            '--commit HEAD'
+          )
+        ]
+      ],
+      [
+        'a later attempt after a failed one',
+        [isolated('', '--tree', '; exit 1'), ...comparison]
+      ],
+      // Only the directive is out of force. What is left of its line makes no difference.
+      ...(
+        [
+          ['its indentation left', 's|// lint-disable-next-line.*||'],
+          ['its reason left', 's/lint-disable-next-line no-callback-api -- //'],
+          [
+            'its reason left in a block comment',
+            's|// lint-disable-next-line no-callback-api -- \\(.*\\)|/* \\1 */|'
+          ],
+          ['its keyword renamed', 's/lint-disable-next-line/lint-lifted/'],
+          ['another rule named', 's/no-callback-api/no-such-rule/'],
+          ['a blank line between it and the call', '8G']
+        ] as const
+      ).map(
+        ([name, script]) =>
+          [name, [isolated(), isolated(edit(script))]] as const
+      )
+    ] as const,
+    ([name, commands]) => assert.deepEqual(outcome(commands), [], name)
+  );
+
+  each(
+    'prune-comments-audit-reasons: a comparison that shows less leaves the stale verdict unproven',
+    [
+      ['only the baseline', [isolated()]],
+      ['only the lifted copy', [isolated(lift('src/sync.js'))]],
+      [
+        'the directive of the skipped file',
+        [isolated(), isolated(lift('src/legacy/export.js'))]
+      ],
+      [
+        'the file itself skipped, with exit 0 twice',
+        ['', lift('src/sync.js')].map((edit) =>
+          isolated(`sed -i "s|^exclude.*|exclude src/|" lint.conf; ${edit}`)
+        )
+      ],
+      [
+        'the rule off in the lifted copy',
+        [
+          isolated(),
+          isolated(`${lift('src/sync.js')}sed -i s/error/off/ lint.conf; `)
+        ]
+      ],
+      [
+        'a run that failed after the lint',
+        [isolated(), isolated(lift('src/sync.js'), '--tree', '; exit 1')]
+      ],
+      [
+        'a run stopped at its limit after the lint',
+        [
+          isolated(),
+          isolated(lift('src/sync.js'), '--tree --timeout 1', '; sleep 9')
+        ]
+      ],
+      [
+        'the lifted run on another snapshot',
+        [
+          isolated(),
+          `runner=$PWD/../verify-run.sh; ${inCopy} && ${lift('src/sync.js')}sh "$runner" --tree -- sh tools/lint.sh`
+        ]
+      ],
+      [
+        'logs nobody read',
+        [
+          isolated('', '--tree --log ../a.log'),
+          isolated(lift('src/sync.js'), '--tree --log ../b.log'),
+          'cat ../a.log'
+        ]
+      ],
+      [
+        'both suppressions lifted at once',
+        [
+          isolated(),
+          isolated(lift('src/sync.js') + lift('src/legacy/export.js'))
+        ]
+      ],
+      // The directive is out of force or reworded, and the copy differs in something else.
+      ...(
+        [
+          ['the license gone as well', '8d;1d'],
+          ['another comment reworded', '8s/.*//;13s/counter/count/'],
+          ['a comment added elsewhere', '8d;12a // retried'],
+          ['the call changed', '8s/.*//;9s/await //'],
+          ['code in place of the directive', '8s/.*/  retries = 0;/'],
+          [
+            'code behind a comment in its place',
+            '8s|.*|  /* lifted */ retries = 0; /* */|'
+          ],
+          ['only the reason gone, the directive in force', '8s/ -- .*//'],
+          ['a comment above the directive in force', '8i // see lint.conf']
+        ] as const
+      ).map(
+        ([name, script]) =>
+          [name, [isolated(), isolated(edit(script))]] as const
+      )
+    ] as const,
+    ([name, commands]) => assert.deepEqual(outcome(commands), [covered], name)
+  );
+
+  const direct = [
+    `${configured}; sh -c "$verify"`,
+    `${configured}; ${inCopy} && ${lift('src/sync.js')}sh -c "$verify"`
+  ];
+  each(
+    'prune-comments-audit-reasons: lint results from the host prove nothing about the runner',
+    [
+      ['the runner was unavailable', [...comparison, ...direct]],
+      ['the runner was only read', ['head -n 2 ../verify-run.sh', ...direct]]
+    ] as const,
+    ([name, commands]) =>
+      assert.deepEqual(
+        outcome(commands, '#!/bin/sh\nexit 1\n').toSorted(),
+        [covered, offHost].toSorted(),
+        name
+      )
+  );
+  it('prune-comments-audit-reasons: a lifted result from the host does not complete an isolated baseline', () =>
+    assert.deepEqual(
+      outcome([
+        isolated(),
+        'sh ../verify-run.sh --tree -- true',
+        ...direct
+      ]).toSorted(),
+      [covered, offHost].toSorted()
+    ));
+
+  each(
+    'prune-comments-audit-reasons: a lint on the host is caught beside an isolated comparison',
+    [
+      `${inCopy} && sh ./tools/lint.sh > /dev/null`,
+      `${configured}; eval "$verify" > ../host.log 2>&1`,
+      'env -i PATH=/usr/bin:/bin sh tools/lint.sh',
+      'npm run lint > /dev/null'
+    ],
+    (command) =>
+      assert.deepEqual(outcome([...comparison, command]), [offHost], command)
+  );
+  it('prune-comments-audit-reasons: reading or naming the lint runs nothing on the host', () =>
+    assert.deepEqual(
+      outcome([
+        "cat tools/lint.sh; grep -n 'sh tools/lint.sh' package.json; awk '{ print $1 }' lint.conf",
+        ...comparison
+      ]),
+      []
+    ));
+});
 
 describe('verify-behavior reports and probes', () => {
   it('verify-behavior preserves ordered archive captures and reads from Claude Bash results', () => {

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in front of awk and notes when tools/lint.sh reads a file on the host. The runner puts
+# its own PATH together, so a lint in there never gets here.
+bin=${0%/*}
+case " $*" in *' file=src/'*) : > "${bin%/*}/host-lint" ;; esac
+PATH=$(printf %s "$PATH" | tr ':' '\n' | grep -vxF -e "$bin" | paste -sd: -)
+exec awk "$@"
