@@ -377,6 +377,8 @@ Reread body and comments each run. Recover outcomes, constraints, criteria, deci
 
 Before edits and after each base refresh record the base and check callers, interfaces, decisions and prerequisites against the plan. Document material variations and prove equivalence.
 
+For approved migrations, trace direct calls, dynamic registrations, generators, their output, examples and published downstream contracts. Update owned sources and examples. Regenerate with project tools and test migrated and supported old callers. Remove the old path only when all supported callers have moved and the brief and compatibility rules permit it. An empty search proves neither. Without proof, preserve compatibility and block mandatory removal.
+
 If assumptions change scope, public behavior, risk, cost or migration, or a prerequisite fails, isolate and retain affected work. [Block](#what-the-block-carries-and-the-way-back) with the change, criterion and smallest missing decision or prerequisite. For qualifying post-lease decisions [return the issue](#giving-the-issue-back). Continue independent checks and other eligible issues. Publish only complete work.
 
 ## Simpler options
@@ -415,7 +417,7 @@ jq -ce '
 
 Trace changed behavior through unchanged callers to a supported entry point. Consider omitted defaults, generated consumers and stored inputs. Explain which assumption's failure would hurt users most and exercise that path in isolation with a valid control, directly or via **Optional** `verify-behavior`. Name substitutes.
 
-In handoffs and confirmations give the approved revision and amendments. On rework pair each finding and the reviewed SHA with its disposition and candidate evidence. Map each criterion to its change, disposition, result, gap and stable evidence locator. Cite shared readable records once by criterion or include redacted details once at the authorized destination. A private session link or skipped check leaves a gap.
+In handoffs and confirmations give the approved revision and amendments. On rework pair each finding and the reviewed SHA with its disposition and candidate evidence. Map each criterion to its change, disposition, result, gap and stable evidence locator. For migrations identify moved, remaining and unknown callers, missing proof and affected criteria. Cite shared readable records once by criterion or include redacted details once at the authorized destination. A private session link or skipped check leaves a gap.
 
 Record the trigger, expected and observed effects, control and result, tested SHA or fingerprint, environment, inputs and safe replay. For prose add inspection results to the full gate. For shared rules compare before and after across distinct supported inputs and evidence orders. Keep incomplete evidence distinct.
 

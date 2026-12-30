@@ -536,9 +536,11 @@ Recheck readable legacy blocker descriptions. Count an authorized legacy verdict
 
 Recover approved prose and dated `Decided` plans (`Implementation plan.` including `agent-decided`) via tracker history and [author authority](#author-authority). Check cited shared choices at their authorized revisions. Apply amendments only to superseded clauses. Open questions need later authorized `Decided` answers. Enforce outcomes, constraints and criteria while allowing equivalent steps.
 
-On the bound SHA independently probe or inspect each criterion and applicable rule against the diff and supported callers beyond the examples. Give source, disposition, gap and stable locator per criterion. Cite shared records once by claim or include redacted details once in the authorized verdict. Check expected and actual effects, control result, tested revision or fingerprint, environment, inputs and safe replay. Treat inaccessible records as gaps regardless of summary.
+On the bound SHA independently probe or inspect each criterion and applicable rule against the diff and supported callers beyond the examples, even without a hand-off. Give source, disposition, gap and stable locator per criterion. Cite shared records once by claim or include redacted details once in the authorized verdict. Check expected and actual effects, control result, tested revision or fingerprint, environment, inputs and safe replay. Treat inaccessible records as gaps regardless of summary.
 
 At verdict compare original and current code, data, fixtures, dependencies and environment. Link unchanged observations at their original revisions with reasons. Highlight changes. Safely repeat all affected, missing or uncertain probes within authority. Preserve records and clean up only owned resources. Escalate material uncertainty. Keep independent gates and merge-candidate CI.
+
+For approved migrations, retrace callers per `implement-issue`'s **Approved plan and base**, including unchanged consumers. Regenerate in isolation and run the output. Test new and supported old clients. Check removal is justified and complete. Name unresolved callers and missing proof. Classify proven breaks as findings.
 
 ## Follow-up reviews
 

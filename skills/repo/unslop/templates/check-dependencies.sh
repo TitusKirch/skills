@@ -75,16 +75,16 @@ physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
 
 schema='
   function skill(s) {return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
-  function file(s) { return s ~ /^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ && s !~ /(^|\/)(\.|\.\.)(\/|$)|\/\// }
+  function file(s) {return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
 '
 
 entry_name() {
   awk "$schema"'
-    NR==1 { if ($0!="---") exit 1; next }
+NR==1 {if($0!="---") exit 1; next}
 /^---$/ {closed=1; exit}
 sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
-      name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
+  name=/^".*"$/ ||/^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
       count++
    }
     END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
