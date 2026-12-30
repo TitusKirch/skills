@@ -73,7 +73,8 @@ function units(section: string): Unit[] {
   let open: Unit | undefined;
   let fenced = false;
   const plain = section
-    .replace(/<!--[\s\S]*?-->/g, '')
+    .split(/<!--[\s\S]*?-->/)
+    .join('')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   const add = (text: string, above: string[]) => {
     open = { text, under: [heading, ...above].filter(Boolean).join(' / ') };

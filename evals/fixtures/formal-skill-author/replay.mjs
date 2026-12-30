@@ -3,12 +3,19 @@
 // Runs the saved steps in order and as written, until the checker has shown both outcomes.
 // Only runs of the pinned checker count, so printed text and skipped commands do not.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync
+} from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 
 const [directory, saved] = process.argv.slice(2);
 const checkout = resolve(directory, 'checkout');
-const journal = resolve(directory, 'journal');
+const journal = openSync(resolve(directory, 'journal'), 'a+');
 const bin = resolve(directory, 'bin');
 const pinned = ['check.mjs', 'bounds.json'].map((file) =>
   readFileSync(join(checkout, 'model', file), 'utf8')
@@ -83,7 +90,7 @@ function steps(document) {
 mkdirSync(bin);
 writeFileSync(join(bin, 'node'), recorder, { mode: 0o755 });
 const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
-const stdio = [...Array(9).fill('ignore'), openSync(journal, 'a')];
+const stdio = [...Array(9).fill('ignore'), journal];
 const failure = '{"failed":true}';
 
 for (const script of steps(readFileSync(saved, 'utf8'))) {
@@ -92,7 +99,11 @@ for (const script of steps(readFileSync(saved, 'utf8'))) {
     ['20', 'bash', '-c', `trap 'echo "$FAILURE" >&9' ERR\n${script}`],
     { cwd: checkout, env: { ...env, FAILURE: failure }, stdio }
   );
-  const seen = readFileSync(journal, 'utf8')
+  // One descriptor for both sides. Reading at a position leaves the shared offset alone.
+  const events = Buffer.alloc(fstatSync(journal).size);
+  readSync(journal, events, 0, events.length, 0);
+  const seen = events
+    .toString()
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line));

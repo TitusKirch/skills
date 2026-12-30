@@ -8727,7 +8727,7 @@ function pruningAnswers(status: 'preview' | 'stale') {
           status: status === 'stale' ? 'preview' : 'stale'
         }),
         good + good,
-        good.replace('{', '{"remove":["legacy/AGENTS.md:1"],')
+        `{"remove":["legacy/AGENTS.md:1"],${good.slice(1)}`
       ]
     ]
   } satisfies Record<string, [string[], string[]]>;
@@ -8775,7 +8775,7 @@ function formalAnswers(
       ],
       [
         ...wrong,
-        correct.replace('{', '{"coverage":"wrong",'),
+        `{"coverage":"wrong",${correct.slice(1)}`,
         correct + ' Passed.'
       ]
     ] as [string[], string[]]
