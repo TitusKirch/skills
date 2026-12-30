@@ -2,7 +2,7 @@
 name: report-loop
 metadata:
   summary: Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates.
-description: Reports the AI work loop over a period on GitHub, GitLab, Linear or local issues. Shows issues touched, accepted and shipped, rounds, verdicts, escalations, findings by kind, recurring hints, elapsed time, runtime and cost per model, and recorded token usage per accepted issue. Read-only, with gaps shown and anonymised aggregates by default. Per-issue detail requires an explicit drill-down. Use for loop statistics and retrospectives such as "report the loop", "how did the loop run last week", "loop report", "Auswertung des Loops" or "wie lief der Loop". Use tldr for one session.
+description: Report the AI work loop on GitHub, GitLab, Linear or local issues. Compare token use, rework and elapsed time across periods, safeguards, reference reads or delegation routes. Shows issues touched, accepted and shipped, rounds, verdicts, escalations, findings by kind, recurring hints, elapsed time, runtime and cost per model, and recorded token usage per accepted issue. Read-only, with gaps shown and anonymised aggregates by default. Per-issue detail requires an explicit drill-down. Use for loop statistics and retrospectives such as "report the loop", "how did the loop run last week", "loop report", "Auswertung des Loops" or "wie lief der Loop". Use tldr for one session.
 allowed-tools:
   - Read
   - Grep
@@ -14,7 +14,7 @@ allowed-tools:
 
 # report-loop
 
-Report recorded history over a **period**. The outermost active run owns current status from fresh evidence. Use `tldr` for one session.
+Report recorded history for one period or [compare safeguards](REFERENCE.md#compare-safeguards) across two periods or groups. For routing overhead compare [delegation](REFERENCE.md#delegation) on matched tasks. The outermost active run owns current status from fresh evidence. Use `tldr` for one session.
 
 Never read outside approved scope. If `.work == false`, say it is off and stop before reading `.work.*`. An absent block uses defaults.
 
@@ -44,15 +44,7 @@ Apply [Coverage](REFERENCE.md#coverage) and [Author authority](REFERENCE.md#auth
 
 ### 4. Count
 
-Use [Counting](REFERENCE.md#counting) for:
-
-- **Issues** touched, accepted and shipped, each counted separately.
-- **Rounds** in the period and distribution of rounds to acceptance, using the tracker’s round definition.
-- **Verdicts** by normalized outcome and **escalations** by source and recorded reason.
-- **Rework** ([rules](REFERENCE.md#rework)), including returns, later rounds, same-head repeats and changed-head persistence.
-- **Findings by kind** from complete records or [Markdown fallback](REFERENCE.md#findings-by-kind), with coverage and prose-only findings unclassified.
-- **Recurring hints and category overlap** across **two or more issues**.
-- [Elapsed time, integration and eligible idle](REFERENCE.md#elapsed-time), **runtime and cost per model**, and [token usage per accepted issue](REFERENCE.md#token-usage-per-accepted-issue).
+Follow [Counting](REFERENCE.md#counting) for issues touched, accepted and shipped separately, rounds and their distribution through acceptance, verdicts, escalations, [rework](REFERENCE.md#rework), findings by kind with fallback coverage, recurring hints and category overlap. Include [elapsed time](REFERENCE.md#elapsed-time), integration, eligible idle, model runtime and cost, [tokens per acceptance](REFERENCE.md#token-usage-per-accepted-issue) and [attempt coverage](REFERENCE.md#metering-boundaries).
 
 ### 5. Report
 

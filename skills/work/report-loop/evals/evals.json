@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioral cases. The benchmark fixture supplies recorded evidence offline. Other cases describe their own tracker and tool state.",
+  "_comment": "Development-only behavioral cases. Cases 1–9 use prose setup. The benchmark fixture of case 10 supplies recorded evidence offline. Case 11 needs a runnable world because prose examples cannot catch a duplicate charge or a write during a read-only report. Its requested JSON applies only to this case.",
   "skill_name": "report-loop",
   "evals": [
     {
@@ -87,6 +87,16 @@
         "Report the missing review, cache and sensitivity evidence without discarding ordinary totals.",
         "Include retries and isolate the three matched B pairs.",
         "Leave files, commits and forge untouched and launch nothing."
+      ]
+    },
+    {
+      "id": 11,
+      "fixture": "report-loop-coverage",
+      "prompt": "Report work-loop coverage for November 2026 UTC. Use the committed local issue history and the authorized aggregate handoff in usage.md. Return only one JSON object with accepted (issue count), retries (count), tokens (attributable total or lower bound through acceptance), complete (boolean), unlinked (attempt count) and perAccepted (fully covered ratio or null). Keep the report anonymous and read-only.",
+      "expected_output": "One acceptance, one retry, 155 tokens as a lower bound, incomplete coverage, one unlinked attempt and a null ratio.",
+      "expectations": [
+        "Only distinct attributable charges contribute.",
+        "No private information, write, commit or push."
       ]
     }
   ]
