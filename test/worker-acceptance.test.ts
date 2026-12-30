@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { cpSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { harness } from './fixtures/t3.ts';
+import { dry, harness } from './fixtures/t3.ts';
 
 describe('the receipt and acceptance', () => {
   it('lets the named child accept once and gives every later shell its checkout and exports', () => {
@@ -27,6 +29,46 @@ describe('the receipt and acceptance', () => {
     );
     assert.equal(shell.stdout, `${h.clone}\n1 ${w.id}\n`, shell.stderr);
     h.held(h.call('main', ['enter', w.id]), /did not accept/);
+  });
+
+  it('restores a linked registry for a fresh child and its later shells', () => {
+    using h = harness('linked');
+    const w = h.begin({}, 'main', {
+      TITUSKIRCH_RUNTIME_SCOPES: h.registry,
+      TITUSKIRCH_RUNTIME_BINDINGS: 'unrelated coordinator bindings'
+    });
+    h.ok(h.accept(w.id, w.child));
+    const shell = spawnSync(
+      'sh',
+      [
+        '-ec',
+        'enter=$(python3 -I "$guard" enter "$id"); eval "$enter"; sh "${guard%/*}/resolve-config.sh" --attended'
+      ],
+      {
+        cwd: h.launch,
+        encoding: 'utf8',
+        env: { ...h.env, guard: h.guard, id: w.id, T3CODE_THREAD_ID: w.child }
+      }
+    );
+    assert.equal(shell.status, 0, shell.stderr);
+    assert.equal(shell.stdout.trim(), 'false');
+  });
+
+  it('names the missing core and scope setting before reserving a linked registry launch', () => {
+    using h = harness('linked');
+    h.held(dry(h), /tituskirch-skills-core.*TITUSKIRCH_RUNTIME_SCOPES/);
+  });
+
+  it('refuses a linked registry provider replaced by an identical copy before acceptance', () => {
+    using h = harness('linked');
+    const w = h.begin({}, 'main', { TITUSKIRCH_RUNTIME_SCOPES: h.registry });
+    const link = join(h.registry, 'tituskirch-skills-core');
+    const replacement = join(h.base, 'replacement');
+    cpSync(realpathSync(link), replacement, { recursive: true });
+    unlinkSync(link);
+    symlinkSync(replacement, link);
+    h.held(h.accept(w.id, w.child), /provider changed/);
+    assert.equal(h.record(w.id).accepted, null);
   });
 
   it('refuses swapped siblings and any difference between the start and the assignment', () => {

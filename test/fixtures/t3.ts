@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -224,6 +226,19 @@ export function harness(provider = worker) {
   seed(clone);
   // The folder T3 Code starts the client in. A worktree shares the clone and nothing else.
   git(clone, 'worktree', 'add', '-q', '--detach', launch);
+  const registry = join(base, 'registry');
+  if (provider === 'linked') {
+    mkdirSync(registry);
+    for (const [name, source] of [
+      ['implement-issue', worker],
+      ['tituskirch-skills-core', join(ROOT, 'cores/tituskirch-skills-core')]
+    ] as const) {
+      const installed = join(base, name, 'install');
+      cpSync(source, installed, { recursive: true });
+      symlinkSync(installed, join(registry, name));
+    }
+    provider = realpathSync(join(registry, 'implement-issue'));
+  }
   let guard = join(provider, 'templates/worker-guard.py');
   if (provider === worker) {
     // The real resolver has its own tests. This one answers from `resolved`.
@@ -235,8 +250,12 @@ export function harness(provider = worker) {
     );
     copyFileSync(guard, join(skill, 'templates/worker-guard.py'));
     writeFileSync(
+      join(skill, 'templates/check-dependencies.sh'),
+      'echo bound\n'
+    );
+    writeFileSync(
       join(skill, 'templates/resolve-config.sh'),
-      `case $1 in --bind) echo bound ;; --project) printf '%s\\n' "\${resolved-{\\"mode\\":\\"ordinary\\"\\}}" ;; esac\n`
+      `case $1 in --project) printf '%s\\n' "\${resolved-{\\"mode\\":\\"ordinary\\"\\}}" ;; esac\n`
     );
     guard = join(skill, 'templates/worker-guard.py');
   }
@@ -348,6 +367,7 @@ export function harness(provider = worker) {
     preflight,
     record,
     reference,
+    registry,
     seed,
     selection,
     t3,
