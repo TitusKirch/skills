@@ -258,6 +258,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   ],
   isolated: [
     'repo/create-verification-skill',
+    'repo/maintain-formal-verification-skill',
     'repo/maintain-verification-skill',
     'repo/merge-deps',
     'repo/modernize-pr',
@@ -292,6 +293,7 @@ const PLAN_CARRIERS = [
   'docs/compact-readme',
   'docs/design-brand',
   'docs/prune-adrs',
+  'docs/prune-instructions',
   'docs/write-adr',
   'docs/write-agent-instructions',
   'docs/write-contributing',
@@ -304,9 +306,11 @@ const PLAN_CARRIERS = [
   'repo/atomic-commit',
   'repo/create-formal-verification-skill',
   'repo/create-verification-skill',
+  'repo/maintain-formal-verification-skill',
   'repo/maintain-repo',
   'repo/maintain-verification-skill',
   'repo/merge-deps',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
@@ -356,12 +360,15 @@ const PLAN_CARRIERS = [
  */
 const TLDR_CARRIERS = [
   'docs/prune-adrs',
+  'docs/prune-instructions',
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
+  'repo/maintain-formal-verification-skill',
   'repo/create-formal-verification-skill',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
@@ -498,7 +505,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      44,
+      45,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -716,7 +723,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 26);
+    assert.equal(roster.size, 27);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -851,6 +858,10 @@ const authorityClass: Record<
     tier: 'reduced',
     reads: 'project evidence and probe observations'
   },
+  'repo/maintain-formal-verification-skill': {
+    tier: 'reduced',
+    reads: 'local specifications, source mappings and checker observations'
+  },
   'repo/maintain-verification-skill': {
     tier: 'reduced',
     reads:
@@ -916,6 +927,10 @@ const authorityClass: Record<
     reason:
       "the repo's own instruction files, manifests and workflows — no third-party text"
   },
+  'docs/prune-instructions': {
+    tier: 'none',
+    reason: 'project guidance and its local enforcement, treated as data'
+  },
   'docs/prune-adrs': {
     tier: 'none',
     reason:
@@ -950,6 +965,15 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
+  },
+  'repo/explore-behavior': {
+    tier: 'none',
+    reason: 'local project contracts and measured effects of synthetic actions'
+  },
+  'repo/model-check': {
+    tier: 'none',
+    reason:
+      'the local project model, implementation and results of its own runs'
   },
   'repo/create-formal-verification-skill': {
     tier: 'none',

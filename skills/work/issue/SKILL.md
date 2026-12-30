@@ -2,7 +2,7 @@
 name: issue
 metadata:
   summary: Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
-description: Creates, updates, finds and bulk-edits issues on GitHub, GitLab, Linear or local issue files, with the tracker and host chosen per repo by config — drafted from the request and session context, previewed, created only after confirmation. To get one filed issue ready for an agent, use refine-issue; to answer decisions a run already listed, use decide. Use when the user wants to create, open, update or find an issue or ticket, or says things like "open an issue", "create a ticket", "find the issue about X", "Issue erstellen", "Ticket anlegen".
+description: Create, open, update, find or bulk-edit issues and tickets on the configured GitHub, GitLab, Linear or local tracker. Draft from context, preview and confirm before filing. Use for "open an issue", "find the ticket about X", "Issue erstellen", "Ticket anlegen". For agent handoff readiness use refine-issue. For decisions already listed use decide.
 allowed-tools:
   - Read
   - Grep

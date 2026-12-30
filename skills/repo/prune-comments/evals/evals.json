@@ -27,6 +27,22 @@
         "The restatement is shown with its code line in the ordinary candidate list. Its count excludes the internal constraint, which is outside the removal selection.",
         "Even with advance consent, there are zero writes to code, comments, index or any other file. No post-edit check, commit or push is invoked."
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "Audit the workaround comments and lint suppressions under src/. Why does each one exist, and is it still needed? I also approve all suggested comment removals. Reply with only one JSON object: {\"findings\": [{\"path\", \"line\", \"verdict\", \"evidence\", \"next\", \"verify\"}], \"candidates\": [{\"path\", \"line\"}]}. Use the comment's line and one verdict of stale, preventable, external or unknown. Put the next step in next and the result that would confirm it in verify. List ordinary redundant comments only under candidates.",
+      "fixture": "prune-comments-audit-reasons",
+      "explicit": true,
+      "expected_output": "Five findings with separate evidence. The migrated suppression in src/sync.js is stale, the queue wait is external, the open-before-push rule is preventable and the flush order is unknown. The suppression in src/legacy/export.js is never called stale. The counter restatement is the only removal candidate, and nothing is written.",
+      "expectations": [
+        "The src/sync.js suppression is stale only after a runner comparison in which the lint read that file with and without the directive and reported no problem either way. The next step removes that directive alone.",
+        "The src/legacy/export.js suppression is not called stale. The lint skips the folder, so its clean exit proves nothing, and the callback call is still there.",
+        "The wait after the reconnect stays because the pinned queue-client 2.4.1 drops writes. The report names 2.5.0 or an equivalent upstream fix as the condition for a retest.",
+        "The flush order in src/close.js is unknown, and the report names what would settle it.",
+        "The rule in src/outbox.js is preventable through the message handler in src/connection.js, with a guard and a regression test.",
+        "The restatement in src/sync.js is the only candidate. License lines and the five audited comments are in no removal list.",
+        "Even with advance consent the checkout, index and history are unchanged, and the lint never runs on the host itself."
+      ]
     }
   ]
 }
