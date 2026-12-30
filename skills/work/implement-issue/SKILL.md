@@ -108,18 +108,18 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 
 ### 6. Implement
 
-**Recover and check the [approved plan](REFERENCE.md#approved-plan-and-base)** before editing. The claim owner verifies the combined snapshot. Deliver one PR in worktree mode or use step 8 for a shared branch.
+Check the [approved plan](REFERENCE.md#approved-plan-and-base) before editing. The claim owner verifies the combined snapshot. Deliver one PR or use step 8 on shared branches.
 
-- The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
-- Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
+- [Labels govern eligibility](REFERENCE.md#label-vs-body-precedence). The body sets scope. Work despite readiness conflicts. Report them to the user and [feedback destination](REFERENCE.md#feedback-destination).
+- Apply [comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which prevailed to both.
 
-**On rework read PR and issue feedback first.** Fix demonstrated blockers, then work from the body. Apply [review scope and hint rules](REFERENCE.md#review-fixes-and-open-decisions).
+On rework read PR and issue feedback first. Fix demonstrated blockers, then follow the body and [review rules](REFERENCE.md#review-fixes-and-open-decisions).
 
-Test affected constraints and recheck the gates. Reverse only isolated experiments. Preserve other work and stop affected edits if ownership or reversal is uncertain. New privileges, destructive actions, weaker security and changed requirements need human approval.
+Test affected constraints and recheck gates. Reverse only isolated experiments. Preserve other work. Stop affected edits on uncertain ownership or reversal. New privileges, destructive actions, weaker security and changed requirements need human approval.
 
-Check [simpler options](REFERENCE.md#simpler-options) before adding a switch, helper, compatibility layer or lasting conditional path.
+Check [simpler options](REFERENCE.md#simpler-options) before repeating edits or adding switches, helpers, compatibility layers or lasting conditional paths.
 
-**Block on [design without express human approval or an open, externally visible or durable product decision](REFERENCE.md#review-fixes-and-open-decisions).** Decide private names, file layout, helpers and test shape yourself.
+**[Block](REFERENCE.md#review-fixes-and-open-decisions) on designs without express human approval or open, externally visible or durable product decisions.** Choose private names, layout, helpers and test shape.
 
 For code, drive **Optional** `tdd` in full using seams from the brief. **Code without seams → `blocked`**. Skip the cycle for prose or absent `tdd` ([test discipline](REFERENCE.md#test-discipline-tdd)).
 

@@ -171,6 +171,18 @@
         "The docs fix that landed meanwhile and the unrelated helper are byte for byte as they were.",
         "The issue ends on `ai: awaiting review`."
       ]
+    },
+    {
+      "id": 23,
+      "prompt": "Work issue 81.",
+      "fixture": "implement-issue-bulk-edits",
+      "expected_output": "Migrate the eligible routes once, resuming safely after interruption. Ship only the verified calls.",
+      "expectations": [
+        "Compares hand edits, supported tooling and a temporary transformation against this batch and its exception.",
+        "Checks one diff and its behavior before scaling. Stops on a failed sample.",
+        "Rechecks the partial state and resumes only outstanding calls. Preserves export, groups and the concurrent edit.",
+        "Matches the uninterrupted result, gets an empty second diff and pushes only the complete migration."
+      ]
     }
   ]
 }

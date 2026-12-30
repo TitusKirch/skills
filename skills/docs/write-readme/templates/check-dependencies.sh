@@ -52,7 +52,7 @@ schema='
 entry_name() {
   awk "$schema"'
     NR==1 { if ($0!="---") exit 1; next }
-    /^---$/ { closed=1; exit }
+/^---$/ {closed=1; exit}
 sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
       name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
@@ -90,7 +90,7 @@ record() {
 manifest() {
   awk -F '\t' -v name="$1" "$schema"'
     NR == 1 { if ($0 != "skill" FS name) exit 1; print; next }
-    seen[$1 FS $2]++ { exit 1 }
+seen[$1 FS $2]++ {exit 1}
     $1 == "file" && NF == 2 && file($2) ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
       ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }

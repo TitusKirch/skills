@@ -137,7 +137,7 @@ schema='
 entry_name() {
   awk "$schema"'
     NR==1 { if ($0!="---") exit 1; next }
-    /^---$/ { closed=1; exit }
+/^---$/ {closed=1; exit}
 sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
       name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
@@ -178,7 +178,7 @@ record() {
 manifest() {
   awk -F '\t' -v name="$1" "$schema"'
     NR == 1 { if ($0 != "skill" FS name) exit 1; print; next }
-    seen[$1 FS $2]++ { exit 1 }
+seen[$1 FS $2]++ {exit 1}
     # region external
     name == "supervise-workspace" && $0 == "required-external" FS "forgemap" { print; next }
     END { if (name == "supervise-workspace" && !seen["required-external" FS "forgemap"]) exit 1 }
