@@ -72,7 +72,7 @@ Promote **one edge per invocation**, the topmost pending edge (nearest the relea
 
 - **release-me** — before touching an edge PR in `"auto"` or `"create"`, verify top-level and per-component `changelog-source`. Only `all` and `nested` preserve the promoted changes. For an incompatible mode, report the file, key, component and mode, then stop. See [the recipe](REFERENCE.md#release-me-and-the-promotion).
 - **bumpthis** — promotion has no changelog pre-check. Report an edge head missing from `integration-branches` in the plan. It affects note grouping.
-- **Promotion gate** — undraft where needed and [assess current evidence](REFERENCE.md#promotion-readiness). Poll only pending work. For failed checks see [Failure follow-up](REFERENCE.md#failure-follow-up). Confirm the eligible head and refresh its proof before the protected, head-guarded merge.
+- **Promotion gate** — undraft if needed. Apply [promotion readiness](REFERENCE.md#promotion-readiness) and [watch pending checks](REFERENCE.md#pending-checks). Confirm the eligible head and refresh proof before the protected merge.
 - **Read back** `MERGED` and the merge commit before continuing. A queue acknowledgement is still pending. Stop on closure without merge or timeout. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
 - **Mark what shipped** when this edge reaches the default branch. Include this bookkeeping in the promotion confirmation. It is [Linear-only and config-gated](REFERENCE.md#marking-shipped). Report any failure without retrying the merge.
 
@@ -86,9 +86,9 @@ Bind the diff and checks to the recorded repository, PR, base/head branches, ful
 
 - **Identity** — exactly one same-repository PR into the release branch. Match the tool’s branch and metadata and verify the opener’s immutable `user.id`.
 - **Scope, bump and changelog** — show each changed path, the released and proposed versions, the evidence for the bump and the corresponding changelog. Use the [tool-specific checks](REFERENCE.md#validation-checklist), including the [offline bumpthis prediction](REFERENCE.md#bumpthis).
-- **Checks** — each workflow expected for a pull request into this base must report green for this head. Push runs, checks that have yet to report and skipped workflows cannot satisfy the gate.
+- **Checks** — [watch pending checks](REFERENCE.md#pending-checks). Require green results for every expected PR workflow on this base and head. Pushes, skips and missing results cannot qualify.
 
-For failed checks, use [Failure follow-up](REFERENCE.md#failure-follow-up). Unexplained results stop validation. A successful assessment still requires confirmation.
+For either PR, stop on unexplained results. Only proven failures enter [Failure follow-up](REFERENCE.md#failure-follow-up). Never cancel, retry or merge on timeout.
 
 ### 5. Merge
 
@@ -112,17 +112,16 @@ On timeout, report the observations. For a missing PR, explain the release windo
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 
@@ -130,20 +129,17 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Leading the report
 
-The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
-few lines:
+Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
+all other headings. Give these facts in a few lines so readers can act on the lead alone.
 
-- **the counts**, per group, in the words the groups below use, with the total stated;
-- **what the run acted on**, or proposes to — or that it acted on nothing;
-- **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish** — a check that never ran, a list it could not read —
-  because a reader who stops here must not leave with a picture the rest would correct.
+- Give the total and counts by group using the same names as below.
+- Name what the run acted on or proposes to act on, even if nothing.
+- State the decision requested or **no decision needed**.
+- Say what remains unknown, including skipped checks and unreadable inputs.
 
-**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
-below. A group that needs none may be counted with its reason and the command that lists it.
-**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
-skill fixes the same opening for the summaries it writes on request.
+Show every actionable item in full below. Other groups may be summarized with a count,
+reason and command to list them. If nothing was found, say so in one line naming the scope searched.
+The `tldr` skill uses the same opening for summaries on request.
 
 </skills-tldr>
 

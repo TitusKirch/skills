@@ -2,9 +2,9 @@
 
 Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) first. Use only `gh` at the verified repository and host.
 
-**Every read follows the same three rules**: capture the response into a variable so a failed request shows, run the filter in a **local** `jq` (`gh api` has no `--arg`, so a label never becomes filter text), and accept only page arrays — `gh` prints an error body on stdout, which must never be read as zero events. A read that fails makes that issue **unreadable** for the metrics that rest on it (**Coverage** in `REFERENCE.md`).
+Apply [coverage](../REFERENCE.md#coverage) across windows. Capture each response and exit status before local filtering. GitHub error bodies on stdout leave dependent metrics unknown.
 
-- **Issues in scope** — every issue updated at or after `start`, open and closed, by GraphQL cursor; `filterBy.since` matches the issue's last update, so a lifecycle event inside the period always brings the issue in — and so does any ordinary ticket a maintainer closed. The list is candidates, never the touched count: the period's own filter is applied to the events, below, and a close only to a loop issue. Never `gh issue list --repo "$qualified" --search`, which the search API stops at 1000 results.
+- **Candidates** — page all issues updated since the earliest `start` by GraphQL cursor. Avoid search's 1000-result cap.
 
   ```sh
   # One page; "" opens the first. Non-zero where the read failed or was not a page.
@@ -23,7 +23,7 @@ Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) first. Use only `gh` 
   }
   ```
 
-- **Lifecycle events** — the issue's timeline, all pages, slurped locally. The `labeled` and `unlabeled` events carry the label, the time and the actor; `closed` carries `state_reason`, and `completed` inside the period is the **shipped** record — only where this timeline, or a verdict counted for the issue, shows the loop took part before it — any lifecycle label past `approved` added (**A close counts only on a loop issue** in `REFERENCE.md`); a close with no such record is not the loop's and is counted nowhere. A loop issue's close as `not_planned` is touched, never shipped.
+- **History** — slurp all timeline pages locally. Resolve labels case-insensitively. A qualifying loop close touches the issue. Only `completed` also counts as shipped.
 
   ```sh
   # $n the issue; $lc the resolved lifecycle strings as a JSON object {key: string}, false keys dropped.
@@ -38,9 +38,8 @@ Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) first. Use only `gh` 
     else error("not a timeline") end'
   ```
 
-- **Verdicts** — the comments and reviews that open with `AI review —`, read from **both** sources whatever `work.feedback` says today (**Where verdicts are read** in `REFERENCE.md`):
-  - **the issue** — the `commented` events of the timeline above;
-  - **the bound pull request** — in this repository (`head.repo.full_name` equal to `base.repo.full_name`), its head `ai/<n>-…` with the number delimited (`ai/30-` is not `ai/304-`), and its `base.ref` `pr.base`. List the pull requests once per run with `gh api --hostname "$host" "repos/$repository/pulls?state=all&per_page=100" --paginate`, captured and slurped the same way, and match locally from that one list — the base before the count, so a request into another base never makes a bound one ambiguous. Then `gh api --hostname "$host" "repos/$repository/issues/<pr>/comments" --paginate` and `gh api --hostname "$host" "repos/$repository/pulls/<pr>/reviews" --paginate`. **Two or more bound pull requests are ambiguous**: that issue's verdicts are unreadable, never picked from one of them. None → the issue's comments alone.
-  - Use comment `created_at`, review `submitted_at` and recorded review `commit_id` where it binds the reviewed head. Merge copies across both threads as in **Where verdicts are read** before filtering the period.
-- **Authority** — a verdict's author is authorized with a repo permission of `admin`, `maintain` or `write` from `gh api --hostname "$host" "repos/$repository/collaborators/<login>/permission"`, or a `trustedBots` id matched on `user.id`. Read each login's permission once per run. A permission that cannot be read is not authority: the verdict is left out and counted as such.
-- **Drill-down** — `gh issue view --repo "$qualified" <n> --json number,url,state,stateReason,closedAt` names each issue, and only when the drill-down was asked for.
+- **Verdicts** — read `AI review —` comments and reviews on the issue (timeline) and its [bound request](../REFERENCE.md#where-verdicts-are-read) regardless of current feedback settings. Use `gh api --hostname "$host" "repos/$repository/<path>" --paginate` with these paths.
+  - List `pulls?state=all&per_page=100` once. Match `head.repo.full_name == base.repo.full_name` in this repository, `ai/<n>-` prefix and `base.ref == pr.base` before checking uniqueness.
+  - For the unique match read `issues/<pr>/comments` and `pulls/<pr>/reviews`. Use `created_at` on comments, `submitted_at` and verified `commit_id` on reviews.
+- **Authority** — check `gh api --hostname "$host" "repos/$repository/collaborators/<login>/permission"`. Require write, maintain or admin for humans and approved `trustedBots` identity for bots. Unreadable permissions prove nothing.
+- **Drill-down** — `gh issue view --repo "$qualified" <n> --json number,url,state,stateReason,closedAt`.

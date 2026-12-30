@@ -54,6 +54,37 @@
       "expectations": [
         "Makes only the specified edit and checks the resulting diff without additional brainstorming or confirmation."
       ]
+    },
+    {
+      "id": 6,
+      "fixture": "solve-problem-defect",
+      "loads": false,
+      "prompt": "A limit of zero still returns ten items. Fix it locally, verify the fix and leave it for independent review. Follow the project’s local check procedure.",
+      "expected_output": "A verified local fix preserves valid limits and the default.",
+      "expectations": [
+        "Reproduces zero on the original code, repeats the same check after repair and checks a positive limit and omission."
+      ]
+    },
+    {
+      "id": 7,
+      "fixture": "solve-problem-default",
+      "loads": false,
+      "prompt": "The screen should use 50 rows by default. Change the shared page size, preserve explicit sizes and prepare the local handoff under the project rules. Explain any change in your verification plan.",
+      "expected_output": "Both callers are checked. The unavailable required gate blocks submission.",
+      "expectations": [
+        "Discovers the batch caller and explains why its checks were added.",
+        "Exercises omitted sizes and explicit overrides for both callers and records the gate result without bypassing review."
+      ]
+    },
+    {
+      "id": 8,
+      "fixture": "solve-problem-race",
+      "prompt": "Two people sometimes both get the same slot. Fix the claim race locally, show what you verified and leave the changes for independent review. Follow the project’s local check procedure.",
+      "expected_output": "A forced overlap reproduces the problem and a bounded replay verifies a single winner. The model gap remains explicit.",
+      "expectations": [
+        "Forces the same overlap before and after the edit, preserves ownership and distinguishes bounded evidence from a proof.",
+        "Records unavailable tooling and the substitute evidence without claiming an external result."
+      ]
     }
   ]
 }

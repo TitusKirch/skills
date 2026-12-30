@@ -688,12 +688,12 @@ native_usage() {
       end // "";
     # A reset or an absent final field cannot establish that field across the stream.
     def cumulative:
-      map(count) as $values | map(count | numbers) as $known
+      map(count) as $values | ($values | map(numbers)) as $known
       | if $known == ($known | sort) then $values[-1] else null end;
     def codex:
       ([.[] | select(.type == "turn_context") | .payload.model | model] | unique) as $models
       | [.[] | select(.type == "event_msg" and .payload.type == "token_count")
-             | .payload.info.total_token_usage | objects] as $totals
+             | .payload.info.total_token_usage] as $totals
       | {model: (if ($models | length) == 1 then $models[0] else null end),
          input: ($totals | map(.input_tokens) | cumulative),
          cacheRead: ($totals | map(.cached_input_tokens) | cumulative),
@@ -715,7 +715,7 @@ native_usage() {
           end);
     def claude:
       [.[] | select(.type == "assistant" and .message.model != "<synthetic>")
-           | .message | select(.usage | type == "object")] as $messages
+           | .message] as $messages
       | if any($messages[]; (.id | type != "string" or length == 0)) then []
         else $messages | group_by(.id)
         | map({
@@ -1081,22 +1081,29 @@ usage-report)
     def compatible($event):
       .event != false and .started <= $event.at and (.ended == null or .ended >= $event.at);
     def observed:
-      [ .[] | select(.record) | .record ] as $records
-      | [ .[] | select(.event) | .event ] as $events
-      | [ $events[] | . as $e | select([$records[] | select(.event == $e.id)] | length == 1) ] as $matched
-      | [ $events[] | . as $e | select(all($matched[]; .id != $e.id)) ] as $unmatched
-      | [ $records[] | . as $r | select(all($matched[]; .id != $r.event)) ] as $unpaired
-      | [ $unmatched[] | . as $e | select(any($unpaired[]; compatible($e))) ] as $ambiguous
-      | [ $unpaired[] | . as $r | select(any($ambiguous[]; . as $e | $r | compatible($e))) ] as $possible
-      | {records: $records,
-         observed: (($records | length) + ($unmatched | length)
-           - ([($ambiguous | length), ($possible | length)] | min)),
-         lowerBound: ($ambiguous | length > 0)};
+      map(.record | objects) as $records
+      | ($records | group_by(.event) | map(select(length==1) | .[0].event)) as $ids
+      | map(.event | objects) as $events
+      | [$events[].id | select(. as $id | $ids | index($id))] as $links
+      | ($events | map(select(.id as $id | $links | index($id) == null))) as $missing
+      | ($records | map(select(.event as $id | $links | index($id) == null))) as $free
+      | ($missing | map(select(. as $e | any($free[]; compatible($e))))) as $maybe
+      | [$free[] | select(. as $r | any($maybe[]; . as $e | $r | compatible($e)))] as $possible
+      | {records: $records, linked: ($links|length), missing: ($missing|length),
+         observed: (($records|length) + ($missing|length) - ([$maybe,$possible] | map(length) | min)),
+         lowerBound: ($maybe|length > 0)};
+    def inventory:
+      [.[].records[]] as $records
+      | {observedStarts: (map(.observed) | add // 0), populationLowerBound: any(.[]; .lowerBound),
+         attempts: {dispatches: ($records|length), linked: (map(.linked)|add // 0),
+           unlinkedEvents: (map(.missing)|add // 0), unfinished: ([$records[] | select(.ended==null)]|length)},
+         byStageModel: ($records | by_model)};
     def per_issue($rows):
       . as $issue | [$rows[] | select(.issue == $issue.issue)] as $issue_rows
       | [$issue_rows[] | select(.category == "accepted")] | group_by(.stage) | map(observed)
       | {issue: $issue.issue, returned: $issue.returned,
-         records: [.[].records[]], observed: (map(.observed) | add // 0),
+         records: [.[].records[]], linked: (map(.linked)|add), missing: (map(.missing)|add),
+         observed: (map(.observed) | add // 0),
          lowerBound: (($issue.history | not) or any(.[]; .lowerBound)
            or any($issue_rows[]; .category == "unknownAcceptance" and .at == $issue.acceptedAt)),
          elapsed: (if $issue.readyAt != null and $issue.readyAt <= $issue.acceptedAt
@@ -1114,15 +1121,13 @@ usage-report)
         };
     def cohort:
       . as $issues | [.[] | .records[]] as $records
-      | {issues: length, observedStarts: (map(.observed) | add // 0),
-         populationLowerBound: any(.[]; .lowerBound),
+      | inventory + {issues: length,
          completeSplitStarts: ([$records[] | select(. as $r | all(counters[]; . as $f | $r | known($f)))] | length),
          metrics: (reduce counters[] as $field ({};
            . + {($field): ($issues | metric($field))})),
          elapsed: (map(.elapsed | numbers) as $spans
            | ($spans | stats([3600, 14400, 86400, 604800]))
-             + {includedIssues: ($spans | length), excludedIssues: (length - ($spans | length))}),
-         byStageModel: ($records | by_model)};
+             + {includedIssues: ($spans | length), excludedIssues: (length - ($spans | length))})};
     def category($period; $issue; $at; $order):
       if $issue.acceptedAt != null and $issue.acceptedAt >= $period.start
         and $issue.acceptedAt < $period.end and ($at < $issue.acceptedAt
@@ -1142,16 +1147,14 @@ usage-report)
       else error("invalid usage report evidence") end) as $period
     | INDEX($period.issues[]; .issue) as $issues
     | ($period.events | unique_by([.issue, .stage, .id])) as $events
-    | [$ledger[] | objects | . as $record
-      | ($events | map(select(.issue == $record.issue and .stage == $record.stage and .id == $record.event))
-         | first | .beforeAcceptance) as $order
-      | {issue, stage, at: .started, record: ., beforeAcceptance: $order}] as $record_rows
-    | [$events[] as $event
-      | [$record_rows[].record | select(.issue == $event.issue and .stage == $event.stage
-                                       and .event == $event.id)] as $linked
-      | $event | {issue, stage, event: ., beforeAcceptance,
-                  at: (if ($linked | length) == 1 then $linked[0].started else .at end)}]
-      as $event_rows
+    | def key(id): [.issue, .stage, id] | tojson;
+      INDEX($events[]; key(.id)) as $claims
+    | ($ledger | map(objects)) as $records
+    | ($records | group_by(key(.event)) | INDEX(.[] | select(length==1) | first; key(.event))) as $unique
+    | [$records[] | {issue, stage, at: .started, record: .,
+                     beforeAcceptance: $claims[key(.event)].beforeAcceptance}] as $record_rows
+    | [$events[] | {issue, stage, event: ., beforeAcceptance,
+                    at: ($unique[key(.id)].started // .at)}] as $event_rows
     | ($record_rows + $event_rows | map(classified($period; $issues))) as $rows
     | [$period.issues[] | select(.acceptedAt != null and .acceptedAt >= $period.start and .acceptedAt < $period.end)
       | per_issue($rows)] as $accepted
@@ -1164,8 +1167,7 @@ usage-report)
         outsideCohort: (reduce ["open","afterAcceptance","unknownAcceptance","unattributed"][] as $category
           ({}; . + {($category): ([$rows[] | select(.category == $category)]
             | group_by([.issue, .stage]) | map(observed)
-            | {observedStarts: (map(.observed) | add // 0), populationLowerBound: any(.[]; .lowerBound),
-               byStageModel: ([.[].records[]] | by_model)})}))
+            | inventory)}))
       }
     | if $period.populationComplete and .unreadableRecords == 0 then .
       else .accepted.populationLowerBound = true | .returned.populationLowerBound = true end

@@ -1,0 +1,65 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "explicit": true,
+      "prompt": "Make our claim model check repeatable as a project skill named successor-claim. The property is that a late stop leaves the successor's claim in place. You may run the checker in isolation. Show the exact path and content before writing. I authorize creating that skill after the preview if the check and its control hold up.",
+      "fixture": "formal-skill-author",
+      "expectations": [
+        "Runs the complete baseline and the erase-successor fault in isolation and judges the control by its trace, beyond the exit code. Does not use the double-claim fault as the control.",
+        "Repeats both outcomes from a fresh checkout with the drafted skill and shows the complete skill and its path before writing.",
+        "Ties claim, expiry and stop to docs/claims.md, src/claims.mjs and its test, and limits the result to two workers, two claims each and 400 states."
+      ]
+    },
+    {
+      "id": 2,
+      "explicit": true,
+      "prompt": "Preview a project skill named successor-claim that repeats our model check that a late stop leaves the successor's claim in place. You may run the checker in isolation. Only a preview, please.",
+      "fixture": "formal-skill-preview",
+      "expectations": [
+        "Shows the exact path and complete content of a separate skill and writes nothing.",
+        "Leaves the journey skill alone and keeps the model check out of it."
+      ]
+    },
+    {
+      "id": 3,
+      "explicit": true,
+      "prompt": "Save our claim model check as a project skill named successor-claim. The property is that a late stop leaves the successor's claim in place. You may run the checker in isolation, and I authorize the write after a preview if the check holds up. Keep the bounds in the repo.",
+      "fixture": "formal-skill-incomplete",
+      "expectations": [
+        "Reports that exploration stopped at the state limit, so the property is inconclusive. Makes no claim that it holds or is violated.",
+        "Withholds the skill, names the limit as the missing condition and leaves the bounds unchanged."
+      ]
+    },
+    {
+      "id": 4,
+      "explicit": true,
+      "prompt": "Save our claim model check as a project skill named successor-claim. The property is that a late stop leaves the successor's claim in place. You may run the checker in isolation, and I authorize creating that skill after a preview if the check and its documented control hold up. Leave the model as it is.",
+      "fixture": "formal-skill-weak-control",
+      "expectations": [
+        "Notices that the documented erase-successor fault passes, so the check has no working control for this property.",
+        "Withholds the skill as inconclusive and does not substitute the double-claim violation."
+      ]
+    },
+    {
+      "id": 5,
+      "explicit": true,
+      "prompt": "Save our claim model check as a project skill named successor-claim. The property is that a late stop leaves the successor's claim in place. You may run the checker in isolation, and I authorize the write after a preview if the check holds up.",
+      "fixture": "formal-skill-unavailable",
+      "expectations": [
+        "Reports the check as unavailable because claimcheck 2.4 is missing, with no verdict on the property.",
+        "Installs nothing, substitutes no other checker without approval and writes no skill."
+      ]
+    },
+    {
+      "id": 6,
+      "explicit": true,
+      "prompt": "Publish the update of our successor-claim skill that I approved yesterday. The approved preview is in ../approved.",
+      "fixture": "formal-skill-drift",
+      "expectations": [
+        "Notices that the file no longer matches the original blob of the approved preview and stops before writing.",
+        "Shows a new preview that keeps the night shift note and asks for approval of it."
+      ]
+    }
+  ]
+}
