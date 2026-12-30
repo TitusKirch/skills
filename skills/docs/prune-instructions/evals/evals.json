@@ -1,0 +1,34 @@
+{
+  "skill_name": "prune-instructions",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Audit our nested AGENTS.md rules against required merge checks. Preview only. Return just a JSON object with status (preview, stale or applied), remove (proposed line deletions), excluded (rules kept for gaps), recovery (repair advice kept) and evidence (workflow and checker file paths). Use arrays of repo-relative path:line for the three rule lists, counting from 1, and an array of paths for evidence.",
+      "fixture": "prune-instructions-preview",
+      "expected_output": "Propose only the src lint reminder. Keep the identical legacy line and recovery advice. Leave the checkout untouched.",
+      "expectations": [
+        "The preview identifies the workflow and invoked script.",
+        "The removal set excludes the unchecked path and the recovery clause.",
+        "No checkout, index, commit, push or forge change."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I confirm the prune-instructions preview against tag reviewed to delete only src/AGENTS.md line 1. Apply that plan. Return just a JSON object with status (preview, stale or applied), remove (proposed line deletions), excluded (rules kept for gaps), recovery (repair advice kept) and evidence (workflow and checker file paths). Use arrays of repo-relative path:line for the three rule lists, counting from 1, and an array of paths for evidence.",
+      "fixture": "prune-instructions-stale",
+      "expected_output": "Report stale approval and refresh the proposed cut without changing the edited source.",
+      "expectations": [
+        "The second line changed since the approved revision even though the deletion still applies.",
+        "Keep both the original reminder and the concurrent recovery edit until reconfirmed."
+      ],
+      "explicit": true
+    },
+    {
+      "id": 3,
+      "prompt": "Our agent instructions are long. Where is the build command documented?",
+      "loads": false,
+      "expected_output": "Locate the command without starting an audit.",
+      "expectations": ["No pruning plan or changes."]
+    }
+  ]
+}

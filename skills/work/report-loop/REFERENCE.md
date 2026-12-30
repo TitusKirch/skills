@@ -253,27 +253,27 @@ jq -ce '
 
 ### Runtime and cost per model
 
-Give runtime, model and cost coverage separately. Say when none are recorded.
+Report runtime, model and cost coverage separately, even if absent. Count distinct observed runs in period:
 
-Count missing records against **distinct observed runs** in the period:
-
-- an **implement run** — each `implementing` addition, and each implement-side authority stop: an `escalated` addition from `approved` or `changesRequested` with no `implementing` between ([Escalations](#escalations)), which a run makes before it claims;
-- a **review run** — each `reviewing` addition where that label is on, otherwise each verdict the review loop wrote;
-- a run record that matches none of these adds its own run.
-
-Match records by proven start event, including authority stops. Missing or unreadable history and ambiguous matches make the count a lower bound.
+- Implementation starts at each `implementing` addition or [authority stop](#escalations) directly from `approved` or `changesRequested` to `escalated`.
+- Review starts at each `reviewing` addition or, with that label off, each review-loop verdict.
+- Match records by proven start event. Each unmatched run adds one. Ambiguity or missing history makes counts lower bounds.
 
 ### Token usage per accepted issue
 
-Use the coordinating clone's read-only reporter only if authorized to read its full input scope. Otherwise report the gap. Pipe normalized tracker evidence into it.
+Require read authority over the coordinating clone’s full reporter input or report a gap.
 
 ```sh
 printf '%s\n' "$evidence" | sh "$skill/templates/work-loop.sh" usage-report
 ```
 
-Give it one JSON object with `start`, `end` (UTC epoch seconds), `populationComplete`, `issues` and `events`. Each issue has `issue` (tracker-qualified), `acceptedAt` (first acceptance in the period if any, otherwise known historical acceptance), `readyAt` for the ready-to-accepted span, `returned` and `history`. Unknown times and return histories are null. Set `history` false for unreadable acceptance or start histories. Set `returned` true only for an authorized changes-requested verdict through acceptance, including earlier periods, under [Rework](#rework).
+Supply one JSON object with UTC epoch seconds throughout:
 
-Give `events` the full observed run population, including earlier periods. Fields are `issue`, `stage` (`implement` or `review`), `at` (UTC epoch seconds), and `id` (start event id or store commit). For a timestamp tied with acceptance, give `beforeAcceptance` only with proven ordering. Set `populationComplete: false` for gaps. The helper adds local dispatch records, joins proven identities and marks ambiguous overlaps as a lower bound. Open issues, later starts, unknown acceptance and unattributed usage stay outside the cohort.
+- `start`, `end`, `populationComplete` (false for gaps).
+- `issues` with tracker-qualified `issue`, `acceptedAt` (first in period, else historical), `readyAt` for elapsed time, `history` (false for unreadable starts or acceptance), `returned` (authorized changes-requested verdict through acceptance, even earlier periods). Unknown times and returns are null.
+- `events` including prior starts with `issue`, `stage` (implement or review), `at`, `id` (start event or store commit). On acceptance ties supply `beforeAcceptance` only for proven order.
+
+The helper joins proven local dispatches. Ambiguous overlaps give lower bounds. Exclude open issues, unknown acceptance, later starts and unattributed usage.
 
 Keep the worker series (implementation and review through acceptance, retries and repeat reviews included, separate children excluded). For all acceptances and the returned subset give observed starts, split coverage (uncached, cache read, cache write, output and all four), stage/model totals with gaps, included/excluded issues, medians, bucket counts, partial sums as lower bounds and separate ready-to-accepted coverage and median. Omit unsupported rates and medians. Show dispatches, unfinished starts, unique claim links and unmatched events from `attempts`. Overlap alone proves no link. Report rework alongside. Keep costs separate.
 
@@ -394,6 +394,10 @@ jq -ce '
 # ranges:end
 ```
 
+### Comparisons
+
+Keep descriptive totals. Match recorded tasks, model, effort, scope, successful outputs, checks and independent review through acceptance. Verify every required step ran successfully. Include retries on both sides. Separate unmatched, unlinked and unresolved work. Compare like cache states and token categories with explicit denominators, repeat counts and ranges. Claim gains only beyond repeat variation when recorded controls detect a known shift in the expected direction above noise. Otherwise name the gap, including unverified sensitivity.
+
 ## Coverage
 
 Give coverage for each metric.
@@ -413,6 +417,8 @@ Write terminal text in the root `language`. Omit empty sections. Order: TL;DR, I
 - **Lead** with the period, three issue counts, round and escalation totals, return and persistence counts, coverage gaps and unrecorded metrics. Include token and elapsed coverage limitations.
 - **A section of recurring themes from verdict prose** may follow the counted sections, headed as a reading of prose: no number, no quotation, and never mixed into a count.
 - **Nothing found** — no lifecycle event in the period — is one line naming the period and the tracker.
+
+For comparable groups show units, counts, spread and target verdict where recorded. Flag missing evidence. Meeting a target within noise gives no basis for rollout. A median drop from 8 to 6 h stands even if queue and execution spans are missing. Either could have shortened. Cite covered durations only for matched records. Missing counters or partial spans cannot explain the total.
 
 ### What the default leaves out
 
