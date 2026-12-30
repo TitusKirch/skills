@@ -67,15 +67,13 @@ Start with the [inventory](REFERENCE.md#recipes). Use the files found and the re
 
 ## Structure — the house order
 
-| #   | Section             | Include when                               | Holds                                                                                   |
-| :-- | :------------------ | :----------------------------------------- | :-------------------------------------------------------------------------------------- |
-| 1   | Title + orientation | Always                                     | `# AGENTS.md`, then one to three sentences: what the repo is, where its unit of work is |
-| 2   | Commands            | Always                                     | The gate first, then only the commands that need a note — one table row each            |
-| 3   | Never               | The repo shows a prohibition worth stating | What is never hand-edited (and the source to edit instead), what is never bypassed      |
-| 4   | Traps               | The repo has one                           | What looks right and is not, each with what happens and what to do                      |
-| 5   | Where it is decided | An owning document exists                  | One line per owner: the contributor guide, the docs tree, a unit's contract             |
+Always include the first two sections. Omit empty sections. Adapt names to the repo while keeping this order.
 
-**A section whose signal is absent is left out, not written empty** — a three-line `AGENTS.md` is a correct result for a repo with nothing unusual. Section names may follow the repo's own vocabulary ("CI traps", "Adding a skill"); the order holds.
+1. **Title and orientation.** `# AGENTS.md`, then one to three sentences on purpose and unit of work.
+2. **Commands.** Gate first, then commands needing notes, one table row each.
+3. **Never.** Document evidenced prohibitions, including what to edit instead of generated files and which checks never to bypass.
+4. **Traps.** Give the surprising effect and remedy.
+5. **Where it is decided.** One line per owner, such as a contributor guide, docs tree or unit contract.
 
 ### Budget
 
@@ -93,7 +91,7 @@ Start with the [inventory](REFERENCE.md#recipes). Use the files found and the re
 ## Scaffold — no instruction file yet
 
 1. **Resolve the config** — root `verify`, `pr.base`, root `language` ([REFERENCE.md](REFERENCE.md#config)).
-2. **Derive every fact** in the [derivation table](REFERENCE.md#derivation-table), then put each candidate line through [What earns a line](#what-earns-a-line). A fact with no owner is **asked about**, never assumed.
+2. **Derive every fact** using the [listed owners](REFERENCE.md#derivation-table), then put each candidate line through [What earns a line](#what-earns-a-line). A fact with no owner is **asked about**, never assumed.
 3. **Look for traps where they live** — hook and CI configuration, generator scripts, tool settings with a non-default value ([where to look](REFERENCE.md#finding-traps)). Find none, write none.
 4. **Show the plan** with sections, each `rule → source`, and the word count.
 5. **On confirm** — fill [`templates/AGENTS.template.md`](templates/AGENTS.template.md) and write `AGENTS.md`.
@@ -101,7 +99,7 @@ Start with the [inventory](REFERENCE.md#recipes). Use the files found and the re
 ## Migrate — another client's file exists
 
 1. **Take the inventory and read every instruction file whole**, then decide per file whether it folds, stays, or is left alone ([which files fold](REFERENCE.md#which-files-fold)).
-2. **Settle who loads what before anything is deleted.** Which clients, on which surfaces, in which versions does this team use — the request says it, a client's committed configuration shows it, or the plan asks. A file is deleted only where **every one of them** is shown to read `AGENTS.md` ([client table](REFERENCE.md#clients)); "Copilot" is not one answer, its chat in JetBrains does not read the file its cloud agent does. **Not shown → the file stays**, or becomes a **pointer** — one line, `@AGENTS.md` (in `.claude/`: `@../AGENTS.md`), where that client imports — and the plan says which. No client is started to find out.
+2. **Settle who loads what before anything is deleted.** Which clients, on which surfaces, in which versions does this team use — the request says it, a client's committed configuration shows it, or the plan asks. A file is deleted only where **every one of them** is shown to read `AGENTS.md` ([client guide](REFERENCE.md#clients)); "Copilot" is not one answer, its chat in JetBrains does not read the file its cloud agent does. **Not shown → the file stays**, or becomes a **pointer** — one line, `@AGENTS.md` (in `.claude/`: `@../AGENTS.md`), where that client imports — and the plan says which. No client is started to find out.
 3. **Classify every statement** of the folding files exactly as [Cut](#cut--the-file-has-grown) does. A statement both files carry is kept once, and a kept one is checked against its owner first — a stale command is not carried across. **An `@path` import is a statement too**: the plan says per import **taken over** — its rules are classified like any other — or **linked, loads no longer**, offered only as a choice to confirm by name.
 4. **Show the plan**: the resulting `AGENTS.md`; every statement that does not come along, with its reason; and per file what happens to it and **what that changes for whoever loads it** — deleted, kept as a pointer, kept as it is.
 5. **On confirm** — write `AGENTS.md`, then remove each file the plan cleared. **No second copy of the rules stays behind**; a pointer is not a copy. Where a client cannot read `AGENTS.md` by itself, the report names the setting that makes it. **The report also names the Cursor rules found** — `.cursor/rules`, `.cursorrules` — and what was done with each, or that it was left.
@@ -166,7 +164,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Reference
 
-- **Open it before writing down any repo-specific fact** — the derivation table names the file that owns each one, and where traps are found: [REFERENCE.md](REFERENCE.md).
+- **Open it before writing down any repo-specific fact** — the reference names the file that owns each one, and where traps are found: [REFERENCE.md](REFERENCE.md).
 - **Open it on a migrate job before deciding what happens to a file** — which files fold, which stay, and what each client needs in order to read `AGENTS.md`.
 - **Open it on a cut job at step 3** for what a tightened rule must still contain and how the scan for open items and status notes is read.
 - **Fill this on the scaffold job**: [`templates/AGENTS.template.md`](templates/AGENTS.template.md).
@@ -177,8 +175,8 @@ End the turn with a short note listing anything [REFERENCE.md](REFERENCE.md) did
 
 ```text
 Gap report — improvements for write-agent-instructions:
-- Instruction file "{name}" — no row in "which files fold"; left in place.
-- Fact "{name}" — no derivation row; read from {file}.
+- Instruction file "{name}" — absent from "which files fold"; left in place.
+- Fact "{name}" — no listed owner; read from {file}.
 - Statement "{text}" — fits no class; kept.
 ```
 

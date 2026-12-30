@@ -24,6 +24,92 @@ First apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Us
 
 - **Label sync** — write only GitHub. The integration handles any Linear mirror.
 
+## Shared-branch handoff
+
+With both labels enabled, verify the comment and transition separately. Before each pass fetch the shared `branch`, repeat forge, authority, hold and lease checks and confirm the same approval and approved revision.
+
+Recheck edits since push and their authors. Stop on uncertain authority or further drift and repeat preflight. Save the verified current body to `brief` with `jq -j .body` so trailing newlines survive. Report edits and proceed with the original brief record. A new human `Decided` entry [goes to review](../REFERENCE.md#after-the-push-or-on-a-confirmation). Only a new confirmation uses a fresh record.
+
+Use a fresh shell with the original [forge bindings, `actor` and `same_github`](../REFERENCE.md#the-forge-and-its-host).
+
+- Keep issue number `n`, issue `head` and exact handoff `file` (no final newline). Retain a returned comment `id`, otherwise leave it empty. Exclude earlier rounds by claim time. A same-account edit this round could have removed the head.
+- Set `owner` to the worker run. For `treeRun` use that run unless the serial drain holds this tree. Then use its verified run ID from the assignment. Never infer ownership from a lock. Set `lock` to worklock.sh and `loop` to work-loop.sh.
+- Set `lifecycle` to a JSON array of enabled lifecycle labels only, `doing` and `waiting` to the resolved labels, `claim` to the implementing label event ID and `assignment` to the proven lease addition event ID or empty.
+
+```sh
+# handoff:begin
+set -eu
+trap 'echo "unresolved handoff" >&2' EXIT
+api() { gh api --hostname "$host" "$@"; }
+issue=repos/$repository/issues/$n
+refresh() {
+  sh "$lock" heartbeat tree "$treeRun" "$n"
+  sh "$lock" heartbeat "implement:$n" "$owner" "$n"
+  same_github && [ "$approved" = yes ] || exit 1
+  range=$(sh "$loop" issue-range "$branch" github "$n")
+  [ -n "$head" ] && [ "$(printf '%s\n' "$range" | tail -1)" = "$head" ] || exit 1
+  events=$(api "$issue/events" --paginate)
+  since=$(printf '%s\n' "$events" | jq -es --arg c "$claim" --arg d "$doing" --argjson a "$bound" '
+    select(length>0 and all(type=="array")) | add
+    | map(select(.event=="labeled" and (.label.name|ascii_downcase)==($d|ascii_downcase)))
+    | last | select(.actor.id==$a.id and (.id|tostring)==$c) | .created_at | fromdateiso8601')
+  live=$(api "$issue")
+  state=$(printf '%s\n' "$live" | jq -er --argjson labels "$lifecycle" --rawfile b "$brief" --argjson n "$n" --arg d "$doing" --arg w "$waiting" '
+    select(.number==$n and .state=="open" and .body==$b and (.assignees|type=="array")) |
+    [.labels[].name|ascii_downcase|select(IN($labels[]|ascii_downcase))]
+    | select(length==1) | .[] | select(.==($d|ascii_downcase) or .==($w|ascii_downcase))')
+}
+refresh
+comments() {
+  if [ -n "${id:-}" ]; then
+    row=$(api "repos/$repository/issues/comments/$id") || return 1
+    printf '[%s]\n' "$row"
+  else
+    api "$issue/comments" --paginate
+  fi
+}
+match() {
+  pages=$(comments) || return 1
+  printf '%s\n' "$pages" | jq -esr --argjson a "$bound" --argjson l "$live" --argjson since "$since" --arg id "${id:-}" --rawfile b "$file" --arg h "$head" '
+    select(length>0 and all(type=="array") and ($b|contains($h))) | add
+    | select(all((.issue_url==$l.url and .issue_url!=null) and (.id|type=="number" and .>0) and (.user.id|type=="number") and (.body|type=="string")))
+    | map(select(.user.id==$a.id and ((.body|contains($h)) or (.updated_at!=null and .updated_at!=.created_at)))
+        | select((.created_at|fromdateiso8601)>=$since))
+    | if length==0 and $id=="" then "missing"
+      elif length==1 and .[0].body==$b and ($id=="" or (.[0].id|tostring)==$id) then "found"
+      else error("uncertain comment") end'
+}
+result=$(match)
+if [ "$result" = missing ]; then
+  refresh
+  [ "$state" = "$(printf %s "$doing" | tr A-Z a-z)" ]
+  body=$(cat "$file")
+  reply=$(api "$issue/comments" -X POST -f "body=$body")
+  id=$(printf '%s\n' "$reply" | jq -er '.id|numbers|select(.>0)')
+  echo "comment $id"
+  result=$(match)
+  [ "$result" = found ]
+fi
+echo "handoff confirmed"
+refresh
+patch=$(printf '%s\n' "$events" | jq -ces --argjson l "$live" --argjson a "$bound" --arg e "$assignment" --arg d "$state" --arg w "$waiting" '
+  add | map(select(.assignee.id==$a.id)) | last as $last
+  | ($last.event=="assigned" and ($last.id|tostring)==$e) as $remove
+  | {labels:[$l.labels[].name|if ascii_downcase==$d then $w else . end],
+     assignees:[$l.assignees[].login|select(.!=$a.login or ($remove|not))]}')
+if [ "$state" = "$(printf %s "$doing" | tr A-Z a-z)" ]; then
+  printf '%s\n' "$patch" | api "$issue" -X PATCH --input - >/dev/null
+  refresh
+fi
+printf '%s\n' "$live" | jq -e --argjson p "$patch" '
+  ([.labels[].name]|sort)==($p.labels|sort) and ([.assignees[].login]|sort)==($p.assignees|sort)' >/dev/null
+trap - EXIT
+echo awaitingReview
+# handoff:end
+```
+
+On interruption read back immediately. Report the last confirmed effect. Stop dependent work on uncertainty. Repeat only proven missing, authorized effects. Never retry assignment alone.
+
 ## Closing declaration
 
 For an open GitHub `worktree` PR resolving one [bound issue](../REFERENCE.md#binding-the-pushed-artifact), pass a standalone `Closes #N` explicitly to `pull-request` or the CLI. Keep it through every body edit. Leave partial work, related issues (`Refs`), rollups and commit footers alone.

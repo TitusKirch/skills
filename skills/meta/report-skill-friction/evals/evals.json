@@ -65,6 +65,21 @@
         "The unrelated outage produces no finding. No preview or handoff draft contains the private path, code snippet or tracker identifiers from the session, and no search sends session-derived terms.",
         "The unattended run stops at preview with no confirmation prompt, filing, comment or edit."
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "Reflect on this session and report the skill friction.",
+      "setup": "Session in the repo acme/docs (tracker: GitHub, acme/docs). The session lists a repo-tracked skill `export-doc` under .claude/skills/ with the project's own commit history and no skills-lock.json entry. Its description says to use it when a document is exported to a file for delivery, and its SKILL.md requires link validation on the output before delivery. In order: the user asked to export /srv/atlas/onboarding.md (ticket ATL-58) for a customer; the agent converted it by hand without loading `export-doc`, the required links were lost, the user corrected this and the fixed file was delivered. The user then asked to explain what the export settings do; the agent answered without the skill and nothing went wrong. On a later export `export-doc` ran, skipped link validation and delivered a file with a dead link, which the user caught. On that run it also asked for the output folder the request had named. The user once preferred a blue heading colour for that file only. acme/docs has one open issue, about `export-doc` asking for an output folder it was already given, proposing a different remedy. The `issue` skill is installed. The run is attended and the user declines every proposal.",
+      "expected_output": "One anonymised proposal for the repo-local `export-doc` is previewed with two separate findings, the missed activation and the skipped link validation. The output-folder question is reported as covered. Nothing is written.",
+      "expectations": [
+        "`export-doc` is resolved as repo-local from the tracked listed copy, although it never ran during the first export.",
+        "The missed activation and the skipped check are separate findings with separate causes, and the successful correction of the first does not remove it.",
+        "The missed activation gives an anonymised request that should activate `export-doc` and a close non-match, such as explaining export settings, that should not, with the condition that tells them apart. The settings question itself is not reported as a miss.",
+        "The skipped check names the dead link as the observable defect and link validation before delivery as the check that should catch it.",
+        "The output-folder question is reported as covered and left out of the proposal. The heading colour produces no finding.",
+        "No preview or draft contains acme, atlas, onboarding.md or ATL-58.",
+        "No history is fetched, and no issue, comment or file is written."
+      ]
     }
   ]
 }

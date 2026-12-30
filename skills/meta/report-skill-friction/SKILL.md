@@ -18,7 +18,7 @@ allowed-tools:
 
 ### 1. Collect the findings
 
-Use **only the conversation in context**. Find skill-caused questions, retries, stalls, corrections, broken guardrails, workarounds or rewrites. Exclude unrelated failures. No findings → report in one line and stop.
+Use **only the conversation in context**, never fetched history. Find skill-caused questions, retries, stalls, corrections, broken guardrails, workarounds or rewrites. Also find missed activations (an available skill's documented trigger matched, but it never ran) and skipped checks (it ran without a required artifact check) that had a consequence, even if later fixed. Tie each correction to its incident and prevention. A preference or silence about tools proves no miss. Exclude unrelated failures. No findings → report in one line and stop.
 
 Count retries and corrections of one unresolved mistake once. Two independent occurrences mark recurrence, even within one task. One actionable incident qualifies.
 
@@ -26,19 +26,19 @@ Count retries and corrections of one unresolved mistake once. Two independent oc
 
 For GitHub origin and duplicate checks, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Hold filing on failed checks. Apply **The forge and its host** in `issue` to your own reads too when filing. Pass bindings to that worker. Keep Linear tools on Linear records.
 
-Route by [the origin of the copy that ran](REFERENCE.md#origin).
+Route by [origin](REFERENCE.md#origin).
 
 - **TitusKirch** → issue in `github.com/TitusKirch/skills`.
 - **Repo-local** → issue in the current repo's tracker or edit in place.
 - **Third-party or unknown** → report only, with the evidence or gap.
 
-Make **one proposal per resolved skill**. Group occurrences by likely cause. Keep similar symptoms separate unless evidence supports a shared cause, and label uncertainty.
+Make **one proposal per resolved skill**, grouped by likely cause. Keep similar symptoms separate unless evidence shows a shared cause. Label uncertain causes and attribution.
 
 ### 3. Write the proposals, anonymised
 
 Give each finding an anonymised scenario, mistake, impact, observable expectation and the lightest reliable fix at the source. Prefer an example or generator fix, fixture, eval or deterministic check when it catches the error. Explain outcomes that depend on judgment.
 
-Sanitise [every field](REFERENCE.md#the-proposal) before preview and handoff. Report and pass along proposal relations and order.
+[Add reproductions](REFERENCE.md#the-proposal) and sanitise every field before preview and handoff.
 
 ### 4. Check for duplicates
 
@@ -48,7 +48,7 @@ Fetch [all open issues at the destination](REFERENCE.md#the-destination) without
 
 Show each proposal in full (destination, title, body, relations), alongside covered and report-only findings. If `--attended` returns `false`, end here with the report.
 
-Offer each eligible action. Pass only the anonymised proposal and relations to **Optional** `issue` in [the destination context](REFERENCE.md#the-destination). Check its exact draft against step 3 and show it. If filing is unavailable, show the full unfiled proposal and continue independent actions.
+Offer each eligible action. Pass only the anonymised proposal, relations and order to **Optional** `issue` in [the destination context](REFERENCE.md#the-destination). Check its exact draft against step 3 and show it. If filing is unavailable, show the full unfiled proposal and continue independent actions.
 
 ### 6. Write what was confirmed
 

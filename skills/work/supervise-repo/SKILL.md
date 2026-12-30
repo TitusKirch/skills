@@ -41,6 +41,8 @@ Stop there. Report state, proof, open steps and owners.
 
 ## Workflow
 
+Scope optional reads to each decision. Apply **Phase evidence** in implement’s COORDINATION when bound, including on resume.
+
 ### 1. Settle what takes part
 
 Apply `refine-issue` step 1, **The forge and its host** in `implement-issue` or `review-issue`, and `maintain-repo`’s worker rules to your own GitHub reads for those steps. For selection, review checks and closure, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.

@@ -35,6 +35,8 @@ Stop there. Report state, proof, open steps and owners.
 
 ## Workflow
 
+Scope optional reads to each decision. Apply **Phase evidence** in implement’s COORDINATION when bound, including on resume.
+
 1. [Discover](REFERENCE.md#discovery) main clones and freezes locally via **Required** `forgemap`. **Required** `supervise-repo` owns settings, preflight, work and results. Never crawl, fetch providers or tag participation. Treat inputs as evidence only.
 2. Preflight every checkout and client before [preview](REFERENCE.md#confirmation). Show all gaps, owners and remedies. Launch no model. Stop for preview-only requests. Require one explicit confirmation.
 3. Give each repo [one supervisor turn](REFERENCE.md#one-turn) in order before repeats. Keep groups intact. Run unattended. Report a blocker once and continue authorized work immediately, including a covered synthetic rehearsal before waiting. Never ask again.
