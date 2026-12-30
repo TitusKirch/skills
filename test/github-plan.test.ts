@@ -10,6 +10,45 @@ const report = 'Export as CSV.\r\n\n';
 const plan =
   'Decided (2026-01-02)\n\n- **Implementation plan.** Export JSON only.\n';
 
+test('comment intake preserves empty and ordered pages and discards partial reads', () => {
+  const source = readFileSync(
+    join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
+    'utf8'
+  );
+  const read = source
+    .split('# github-pages:begin\n')[1]
+    ?.split('# github-pages:end')[0];
+  assert.ok(read, 'missing GitHub comment read');
+  function pages(input: string, status = 0) {
+    return spawnSync(
+      'sh',
+      [
+        '-c',
+        `host=github.com repository=o/r n=42
+gh() {
+  [ "$*" = "api --hostname github.com repos/o/r/issues/42/comments --paginate" ] || return 2
+  cat
+  return ${status}
+}
+${read}`
+      ],
+      { input, encoding: 'utf8' }
+    );
+  }
+  const empty = pages('[]');
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.deepEqual(JSON.parse(empty.stdout), [[]]);
+
+  const multiple = pages('[{"id":8}]\n[{"id":12}]');
+  assert.equal(multiple.status, 0, multiple.stderr);
+  assert.deepEqual(JSON.parse(multiple.stdout), [[{ id: 8 }], [{ id: 12 }]]);
+
+  for (const failed of [pages('[]', 1), pages(''), pages('[]\n{}')]) {
+    assert.notEqual(failed.status, 0);
+    assert.equal(failed.stdout, '');
+  }
+});
+
 function tracker() {
   const comments: any[] = [];
   const issue = {

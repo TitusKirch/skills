@@ -247,13 +247,21 @@ Follow **Private project store** in `update-tituskirch-skills` for confirmed `re
 
 ## GitHub plan comments
 
-On GitHub check for a selection at intake, again under lock and immediately
-before publication, readiness, push, handoff, marking ready and verdict, including recovery.
-Use verified `gh` reads. Pipe private JSON with these fields to the lookup.
+Check selection at intake, under lock and just before publication, readiness, push,
+handoff, marking ready and verdict, including recovery. Read `pages` in order.
 
-- `url` from bound destination and number, REST `issue`, all REST comment `pages` in order
-  (`--paginate --slurp`), `revision` the latest body edit node ID (initially issue node ID)
-  and latest rename event ID (zero initially) joined by a slash. Verify history and pagination.
+```sh
+# github-pages:begin
+raw=$(gh api --hostname "$host" "repos/$repository/issues/$n/comments" --paginate) || exit 1
+printf '%s\n' "$raw" | jq -ces 'select(length>0 and all(type=="array"))' || exit 1
+# github-pages:end
+```
+
+Pipe verified private JSON to the lookup.
+
+- Bound issue `url`, REST `issue`, `pages` above, `revision` joining latest body edit node ID
+  (initially issue node ID) and latest rename event ID (initially zero) with a slash.
+  Verify history and pagination.
 - `maintainers` lists numeric human IDs verified now under [Author authority](#author-authority).
   Map marked comment IDs to GraphQL `userContentEdits.totalCount` in `edits`. Verify node IDs,
   no deleted history and no edits including restored text. Hold known former markers.
