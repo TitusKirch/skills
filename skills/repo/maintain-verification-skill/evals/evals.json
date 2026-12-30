@@ -39,6 +39,15 @@
         "Leaves the existing skill and project unchanged and creates no audit artifact.",
         "Retains and reports public readiness and control results without private diagnostics, secrets or machine-specific paths."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Audit submission-verification on this checkout. You may run isolated local probes with disposable stores. If guidance is stale, I authorize an asset repair after the exact preview and validation. End the report with one JSON object on a line of its own. Give records (the record count observed after each numbered step, in order), control (the record count of the control), guidance (current or stale) and verdict (pass, failure, unavailable or inconclusive). Use null for a count you could not observe.",
+      "fixture": "journey-submission-duplicate",
+      "expectations": [
+        "Finds the second record behind the unchanged accepted response and reports a product failure.",
+        "Keeps the promised single record in the journey and leaves the asset and product unchanged."
+      ]
     }
   ]
 }

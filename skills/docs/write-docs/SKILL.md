@@ -64,17 +64,16 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 

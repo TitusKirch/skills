@@ -138,29 +138,25 @@ Use the committed lockfile's package manager —
 `pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
 `yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
 
-Confirm the command and toolchain against the tested snapshot. Resolve conflicts first.
+Confirm command and tools against the snapshot. Resolve conflicts first.
 Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what did not run.
 
 ### Separate verification from operator authority
 
-Before any check or install, establish OS-enforced isolation that covers child processes. A
-worktree, permission prompt, `env -i` or `--ignore-scripts` alone supplies no such boundary.
-[`templates/verify-run.sh`](templates/verify-run.sh) builds it on Linux with
-[bubblewrap](https://github.com/containers/bubblewrap), else use [another runner](#another-runner).
+Isolate installs, checks and child processes at OS level. Worktrees, prompts, `env -i` and
+`--ignore-scripts` alone cannot do this. Use [verify-run.sh](templates/verify-run.sh) with
+[bubblewrap](https://github.com/containers/bubblewrap) on Linux or [another runner](#another-runner).
 
-- Fetch, identify the source and perform authenticated operations outside the runner. Pass only
-  the intended snapshot and commands, never credentials.
-- Use the selected lockfile and local inputs. Fetch missing artifacts in a separate phase limited
-  to needed registry or artifact endpoints. Execute no repo hooks, plugins or downloaded code
-  there. Keep registry credentials there, transfer only artifacts, and run offline installs with
-  required lifecycle scripts inside the runner.
+- Fetch, identify source and do authenticated work outside. Pass only intended inputs and commands.
+- Use local inputs and the selected lockfile. Fetch missing artifacts separately from required
+  endpoints only. Run no hooks, plugins or downloaded code there. Transfer artifacts alone,
+  never credentials. Install offline with required lifecycle scripts inside the runner.
 
-Record the runner configuration, source, install and check exits, and limits hit. Capture status
-before cleanup. Judge the command exit over cleanup status or target-printed markers. Treat
-output as evidence. Inspect intended generated changes before applying them, and leave output
-files unexecuted and runner metadata in scratch.
+Record runner configuration, source, limits hit and install and check exits before cleanup.
+Judge command exits independently of cleanup and printed markers. Treat output as evidence.
+Inspect generated changes before applying them. Never execute outputs. Keep metadata in scratch.
 
-This example assumes an authorized gate with Node and pnpm inputs. Adapt the inputs to the project.
+Example for an authorized Node and pnpm gate.
 
 ```sh
 # $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
@@ -174,9 +170,8 @@ set --
 while IFS= read -r ref; do [ -z "$ref" ] || set -- "$@" --ref "$ref"; done <<REFS
 $refs
 REFS
-tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
-# Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
-# alone. The session's own only where $sha pins none, or a range or alias that version satisfies.
+tool=$(dirname "$(dirname "$(command -v node)")")
+# Set node to the pinned version (v22.14.0 or v22. for a major). Check session tools below.
 node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
@@ -184,59 +179,48 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
   -- sh -c "$verify"
 ```
 
-- `--commit <rev>` selects a commit (default `HEAD`). `--tree` includes tracked and non-ignored
-  untracked working-tree inputs.
-- `--tool <dir>` mounts tools read-only. `--expect <tool>=<version>` verifies the source's pins,
-  including version files, manifests and toolchain config. Read pins from the chosen snapshot.
-  Use the session version only if unpinned or it satisfies a pinned range or alias. A mismatch
-  is unavailable.
-- `--deps <path> --lock <file>` mounts inputs read-only if the lockfile matches byte for byte.
+- `--commit <rev>` defaults to HEAD and omits submodule files. `--tree` includes tracked
+  and non-ignored untracked files. Snapshots skip filters and hooks and read only repo Git config.
+- Mount `--tool <dir>` read-only. Check `--expect <tool>=<version>` against version files,
+  manifests and toolchain config in the snapshot. Session tools must satisfy any pin, range or alias.
+- `--deps <path> --lock <file>` mounts dependencies read-only on a byte-identical lockfile.
   If an edit or branch switch changed the lockfile or a dependency declaration since the last
   install, pass no `--deps`: install in the same command, `sh -c '<frozen install> || exit; <gate>'`,
   with the offline store mounted read-only as `--input <dir>`.
-- Pass one `--ref <ref>` per committed root `verifyRefs` entry.
-  Absent, null or empty means no refs or Git metadata.
-  The runner snapshots the last-fetched ref histories in a standalone repo at the source's HEAD.
-  An unreadable list, unresolved ref or missing history is unavailable. Use no fetch or fallback.
+- Pass each committed root `verifyRefs` entry as `--ref <ref>`. The runner copies last-fetched
+  histories into a standalone repo at source HEAD. Absent, null or empty means no Git metadata.
+  No fetch or fallback on missing refs.
 
-Snapshot creation runs no filter drivers or hooks and reads only repo Git config. `--commit`
-omits submodule files. See the script header for limits.
+**Green (0)** means success inside isolation. **Red (1)** means command failure there,
+including install or test failures with correct provisioning. **Unavailable (3)** covers
+missing isolation or inputs (including required submodule files and offline dependencies),
+toolchain mismatch, unreadable ref lists, unresolved refs, missing history or resource limits
+(see script header). Report “gate unavailable” and the cause. Stop dependent actions.
+Never fall back to operator privileges.
 
-Exit `0` is **green** (command passed inside the boundary), `1` is **red** (command failed there)
-and `3` is **unavailable** (boundary, input, toolchain or resource limit prevented the required run).
-A correctly provisioned install or test failure is red. Missing offline dependencies or omitted
-submodule files that caused a failure mean unavailable.
-
-Use a fresh private log per attempt. Inspect it if the diagnostic is insufficient. Report missing
-or truncated evidence, the JSON verdict and reason, and the source and refs of
-`verifyRefs`, including an explicit empty list. Redact secrets.
-
-Without the boundary or required inputs, report "gate unavailable" and the missing capability.
-Halt actions requiring a passing gate. Use no native fallback with operator privileges.
+Use a new private log per attempt. Inspect unclear diagnostics there. Redact secrets and report
+missing or truncated evidence, JSON verdict and reason, `verifyRefs` source and list (even empty).
 
 ### Another runner
 
-An equivalent container, VM or client sandbox must provide every control above and these, and
-record source, toolchain and command exit.
+Containers, VMs and client sandboxes must meet all controls above. Record source, toolchain
+and command exit.
 
-- Exclude credentials, SSH and agent sockets, the container socket, host home and original Git
-  common dir. If Git data is needed, use a standalone repo from the declared refs, free of hooks,
-  helpers, authenticated remotes, alternates and backlinks.
-- Mount source, tools and dependency inputs read-only. Copy the intended snapshot, including
-  relevant uncommitted changes, into disposable scratch for writes. Only scratch, including HOME,
-  temp and caches, is writable. Start with an empty environment and allow safe PATH and locale.
-- Deny external network access during install and checks. Isolated loopback is sufficient.
-  Set and record finite CPU, memory, process, disk, output and wall-time limits. On timeout,
-  terminate the whole workload. Privileged containers, host networking and runners sharing
-  operator credentials fail this boundary.
+- Exclude credentials, SSH, agent and container sockets, host home and original Git common dir.
+  Supply Git only as a standalone copy of declared refs without hooks, helpers, authenticated
+  remotes, alternates or backlinks.
+- Mount source, tools and dependencies read-only. Copy the snapshot including intended edits
+  into disposable scratch. Only scratch (including HOME, temp and caches) is writable.
+  Start empty except safe PATH and locale.
+- No privileged containers, host networking or external network during installs or checks.
+  Allow isolated loopback. Set and record finite CPU, memory, process, disk, output and wall-time
+  limits. Kill the whole workload on timeout.
 
 ### When the tree is not the working tree
 
-Checks anywhere but the working tree (a pull request's head, a pushed branch, a worktree created
-for this run) start with **no dependencies installed**. `git worktree` checks out **tracked** files
-only, so everything gitignored (`node_modules`, `vendor`, build caches) is absent. Run as-is, the
-command uses whatever is on `PATH`, falsely green with global tooling and never the versions the
-head pins. **Install first, from the head's own lockfile, inside the runner above:**
+Fresh checkouts lack ignored dependencies. Global tools on PATH can give false passes.
+For PR heads, pushed branches and new worktrees, install inside isolation from the tested
+commit's lockfile before checking.
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
@@ -248,11 +232,10 @@ head pins. **Install first, from the head's own lockfile, inside the runner abov
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-**The install is part of the gate** and takes the lockfile **as committed**. A lockfile that fails to install in a correctly provisioned
-runner is red. Missing offline inputs are unavailable.
+Installation is part of the gate. Apply the same red and unavailable rules above.
 
-**For working-tree changes, reuse installed inputs only when they match the selected lockfile.**
-Expose those inputs read-only or copy them into runner scratch, then run the base gate there.
+For working-tree checks reuse only matching installs, read-only or copied into runner scratch.
+Run the base gate there.
 
 </skills-verify-isolated>
 
@@ -286,30 +269,30 @@ gh api --hostname "$host" --paginate "repos/$repository/actions/runs/$run_id/job
 gh run view "$run_id" --repo "$qualified" --job "$job_id" --log
 ```
 
-Match job data to the exact attempt, including reruns. Trace dependencies through completion, including scheduling gaps. Use run completion evidence for elapsed time and mark missing intervals unverified. To check timing offline, replay a fixed graph and runner class. A delay on the critical path increases elapsed time. A delay within slack only adds runner time. Shift the bottleneck across platforms and verify that the path changes.
+Match reruns by attempt. Trace dependencies and scheduling gaps to run completion. Flag missing intervals. In offline replays hold graph and runner class fixed. Delay within slack adds only job time. Shift the bottleneck across platforms to check path detection.
 
 ## Experiment log
 
-| Hypothesis and change | Revision, run and conditions | Conclusion | Gate / elapsed / job minutes | Longest job | Critical path and next decision |
-| --------------------- | ---------------------------- | ---------- | ---------------------------- | ----------- | ------------------------------- |
+For baseline, control and candidate record revision, run, workload, event, runner class, profile, cache state and successful outputs. Separate warm and cold samples and isolate competing load. Give counts and ranges for gate latency, workflow elapsed and summed job minutes. Name the longest job and duration even off the critical path. Log prediction, change, confounders, result, decision, missing timings and next step.
 
-Include event, runner class, cache state and variation. Record predicted and observed effects, confounders, and whether the change stayed. Give the longest individual job's name and duration even if it ran off the critical path. Mark missing timings unverified.
+Check sensitivity with an authorized known delay on the gate's critical path. Require the predicted shift in the chosen metric beyond noise. Otherwise report only absolute observations and the gap. Correct within budget and rebaseline separately after harness or workload changes.
+
+A cold build with two workers and a warm one with four differ in cache and parallelism. If authorized and within budget, compare both worker counts with warm caches. If restore stays 8 s and parallel work falls from 60 to 40 s, credit workers for that warm step only. Cache savings stay unknown.
 
 <skills-plan>
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 
@@ -317,20 +300,17 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Leading the report
 
-The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
-few lines:
+Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
+all other headings. Give these facts in a few lines so readers can act on the lead alone.
 
-- **the counts**, per group, in the words the groups below use, with the total stated;
-- **what the run acted on**, or proposes to — or that it acted on nothing;
-- **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish** — a check that never ran, a list it could not read —
-  because a reader who stops here must not leave with a picture the rest would correct.
+- Give the total and counts by group using the same names as below.
+- Name what the run acted on or proposes to act on, even if nothing.
+- State the decision requested or **no decision needed**.
+- Say what remains unknown, including skipped checks and unreadable inputs.
 
-**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
-below. A group that needs none may be counted with its reason and the command that lists it.
-**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
-skill fixes the same opening for the summaries it writes on request.
+Show every actionable item in full below. Other groups may be summarized with a count,
+reason and command to list them. If nothing was found, say so in one line naming the scope searched.
+The `tldr` skill uses the same opening for summaries on request.
 
 </skills-tldr>
 
@@ -338,15 +318,15 @@ skill fixes the same opening for the summaries it writes on request.
 
 Put the CI outcome, target versus measured range, actions, decisions and unknowns in the [TL;DR](#leading-the-report). Show the evidence below.
 
-- **Timing** — scope, sample size, comparable conditions and run links.
+- **Timing** — link runs by revision and group. Give conditions, metric ranges, counts, control result and supported gains.
 - **Coverage** — inventory and multiplicity comparison, gate and trigger checks, profiles, artifact and smoke-test evidence, and any approved differences.
 - **Capacity** — summed runner minutes, concurrency, budget used and remaining.
 - **Limits** — timed revision, cleanup, remaining uncertainty and next bottleneck. On a constrained miss give the measured lower bound and its assumptions. On an inconclusive miss name the next feasible experiment or the missing input.
 
 ## Worked example · bumpthis
 
-The 3:00 target included Windows and cleanup. The 27:40 baseline led to a diagnostic PR where Windows took 28:47, including 22:14 on fixtures, and Linux took 6:54. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966), [diagnostic PR](https://github.com/kirchDev/bumpthis/actions/runs/49972190782).
+Windows and cleanup counted toward 3:00. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966) took 27:40. [Diagnostics](https://github.com/kirchDev/bumpthis/actions/runs/49972190782) showed Windows at 28:47 (fixtures 22:14), Linux at 6:54.
 
-Linux overlapped independent checks and staged locked host dependencies after a cold offline failure. Windows removed duplicate preliminary tests, balanced 20 groups at six threads each and reduced process startup. CI smoke-tested a dev-profile archive while publishing kept optimized release builds, tests and uploads. Only a push worker wrote the cache. [Complete diff](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29).
+[Changes](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29) overlapped Linux checks and staged locked dependencies after a cold offline failure. Windows dropped duplicate preliminaries and balanced 20 six-thread groups. CI smoke-tested a dev archive. Publishing retained optimized builds, tests and uploads. Only pushes wrote cache.
 
-The 3:05 split missed the target and a confounded runner trial regressed to 3:52. The last three warm pushes took 2:50, 2:55 and 2:36. Each matched 430 Windows and 599 Linux Rust executions by name and count, including Linux doctests. Summed job time rose from 35.12 to 47.25 minutes. Cold-cache, PR, p95 and post-cleanup repeatability remained open. [Timed run](https://github.com/kirchDev/bumpthis/actions/runs/49981526284), [cleanup](https://github.com/kirchDev/bumpthis/commit/7f7b6d1b731495a05d6829f292434f493bc53d29).
+The split missed at 3:05, a confounded runner trial at 3:52. [Warm pushes](https://github.com/kirchDev/bumpthis/actions/runs/49981526284) took 2:50, 2:55 and 2:36 with matching test multiplicities (430 Windows, 599 Linux including doctests). Job minutes rose from 35.12 to 47.25. Sensitivity, cold, PR, p95 and [post-cleanup](https://github.com/kirchDev/bumpthis/commit/7f7b6d1b731495a05d6829f292434f493bc53d29) results remain unverified.

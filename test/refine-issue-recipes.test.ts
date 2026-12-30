@@ -3172,3 +3172,308 @@ describe('local: a printed block stops where its read fails', () => {
     );
   });
 });
+
+// A saved append can be valid even when only the body half of publication landed.
+describe('publishing a saved refinement', () => {
+  const marker = 'needs triage';
+  const inbox = 'ai: awaiting approval';
+  const original = { title: 'Feature', body: 'Original', revision: 'r1' };
+  const proposal = {
+    original,
+    append: '\n\nPlan\nOQ-1?',
+    decisions: '\n\nDecided OQ-1: A',
+    confirmed: true,
+    held: false,
+    ready: true,
+    authorized: true,
+    open: [],
+    marker,
+    inbox,
+    labels: ['feature', marker],
+    live: original,
+    opening: null,
+    state: null,
+    phase: 'publish',
+    key: 'issue',
+    revision: 'base',
+    proposal: 'hash'
+  };
+  function plan(input: object) {
+    const source = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+    const filter = source
+      .split('<!-- publication -->')[1]
+      ?.split('```jq')[1]
+      ?.split('```')[0];
+    assert.ok(filter);
+    const result = spawnSync('jq', ['-ce', filter], {
+      input: JSON.stringify(input),
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+
+  const workflow = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  function enter(section: string, input: object) {
+    const filter = section
+      .split('<!-- refinement-entry -->')[1]
+      ?.split('```jq')[1]
+      ?.split('```')[0];
+    assert.ok(filter, 'handoff did not reach a publication entry');
+    const result = spawnSync('jq', ['-er', filter], {
+      input: JSON.stringify(input),
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  }
+
+  it('publishes a second pass in its original approval inbox without relabeling', () => {
+    const draft = {
+      ...proposal,
+      saved: true,
+      refining: 'ai: refining',
+      decisions: '',
+      append: '\n\nPlan',
+      opening: inbox,
+      state: inbox,
+      labels: [inbox, 'feature']
+    };
+    const publish = (input: object) =>
+      plan({ ...input, phase: enter(workflow, input) });
+    const body = publish(draft);
+    assert.deepEqual(body, { body: 'Original\n\nPlan' });
+    const live = { ...original, ...body, revision: 'r2' };
+    assert.deepEqual(publish({ ...draft, live, successor: true }), {});
+    for (const change of [
+      { opening: null },
+      { state: null, labels: ['feature'] },
+      { labels: ['feature'] },
+      { open: ['OQ-2'] }
+    ]) {
+      assert.deepEqual(publish({ ...draft, ...change }), {});
+    }
+    for (const state of ['ai: approved', 'ai: implementing', 'ai: reviewing']) {
+      assert.deepEqual(
+        publish({ ...draft, opening: state, state, labels: [state] }),
+        {}
+      );
+    }
+  });
+
+  it('routes direct question-free publication and retry before an enabled claim', () => {
+    const intake = workflow.split('### 4.')[0] ?? '';
+    const draft = {
+      ...proposal,
+      decisions: '',
+      append: '\n\nPlan',
+      refining: 'ai: refining'
+    };
+    const route = (live: typeof original, saved = true) =>
+      enter(intake, { ...draft, live, saved });
+    assert.equal(route(original, false), 'claim');
+    const first = plan({ ...draft, phase: route(original) });
+    assert.deepEqual(first, { body: 'Original\n\nPlan' });
+    const live = { ...original, ...first, revision: 'r2' };
+    // A refused label write leaves the published body and intake labels in place.
+    const retry = plan({ ...draft, live, successor: true, phase: route(live) });
+    assert.deepEqual(retry, { labels: ['feature', inbox] });
+  });
+
+  for (const file of ['SKILL.md', 'REFERENCE.md']) {
+    it(`publishes the answered proposal through the handoff in decide/${file}`, () => {
+      const caller = readFileSync(join(skill, '../decide', file), 'utf8');
+      const step = caller.match(/`refine-issue` step (\d+)/)?.[1];
+      const entry = workflow
+        .split(/^### /m)
+        .find((part) => part.startsWith(`${step}. `));
+      const publish = (input: object) =>
+        plan({ ...input, phase: enter(entry ?? '', input) });
+      for (const opening of [null, inbox]) {
+        const draft = {
+          ...proposal,
+          saved: true,
+          refining: 'ai: refining',
+          opening,
+          state: opening,
+          labels: opening ? ['feature', marker, inbox] : ['feature', marker]
+        };
+        assert.deepEqual(publish({ ...draft, open: ['OQ-2'] }), {});
+        const body = publish(draft);
+        assert.deepEqual(body, {
+          body: 'Original\n\nPlan\nOQ-1?\n\nDecided OQ-1: A'
+        });
+        const live = { ...original, ...body, revision: 'r2' };
+        const record = { ...draft, live, successor: true };
+        const state = publish(record);
+        assert.deepEqual(
+          { ...state, labels: state.labels?.toSorted() },
+          {
+            labels: [inbox, 'feature']
+          }
+        );
+        assert.deepEqual(publish({ ...record, ...state, state: inbox }), {});
+      }
+    });
+  }
+
+  it('repairs only the missing label change after either partial write', () => {
+    const record = {
+      ...proposal,
+      saved: true,
+      append: '\n\nPlan',
+      decisions: '',
+      live: { ...original, body: 'Original\n\nPlan', revision: 'r2' },
+      successor: true
+    };
+    const phase = enter(workflow, record);
+    for (const partial of [
+      { state: inbox, labels: [inbox, 'urgent', marker, 'feature'] },
+      { state: null, labels: ['urgent', 'feature'] }
+    ]) {
+      const retry = { ...record, ...partial, phase };
+      assert.deepEqual(plan({ ...retry, confirmed: false }), {});
+      assert.deepEqual(plan({ ...retry, successor: false }), {});
+      assert.deepEqual(plan({ ...retry, ledger: {} }), {});
+      const next = plan(retry);
+      assert.deepEqual(
+        { ...next, labels: next.labels?.toSorted() },
+        {
+          labels: [inbox, 'feature', 'urgent']
+        }
+      );
+      assert.deepEqual(plan({ ...retry, ...next, state: inbox }), {});
+    }
+  });
+
+  it('recovers a failed label write without repeating the body or answers', () => {
+    const body = 'Original\n\nPlan\nOQ-1?\n\nDecided OQ-1: A';
+    const writes = [];
+    const publish = plan(proposal);
+    assert.deepEqual(publish, { body });
+    writes.push(publish);
+    const retry = {
+      ...proposal,
+      phase: 'record',
+      live: { ...original, ...publish, revision: 'r2' },
+      successor: true
+    };
+    const labels = ['feature', inbox];
+    const failed = plan(retry);
+    assert.deepEqual(failed, { labels });
+    // The tracker refused the label operation. A fresh read still shows intake.
+    assert.deepEqual(plan({ ...retry, confirmed: false }), {});
+    const recovered = plan(retry);
+    writes.push(recovered);
+    assert.deepEqual(writes, [{ body }, { labels }]);
+    const entry = { revision: 'base', proposal: 'hash' };
+    const other = { ...entry, proposal: 'new' };
+    const done = {
+      ...retry,
+      ...recovered,
+      state: inbox,
+      recorded: 'r2',
+      ledger: { issue: entry, other }
+    };
+    assert.deepEqual(plan(done), { ledger: { other } });
+    assert.deepEqual(plan({ ...done, labels: [inbox, marker] }), {});
+    assert.deepEqual(plan({ ...done, ledger: { issue: other } }), {});
+    assert.deepEqual(plan({ ...done, ledger: { other } }), {});
+  });
+
+  it('reconciles an exact handoff after human approval without reopening the issue', () => {
+    const approved = 'ai: approved';
+    const entry = { revision: 'base', proposal: 'hash' };
+    const other = { ...entry, proposal: 'another' };
+    const live = {
+      ...original,
+      body: 'Original\n\nPlan\nOQ-1?\n\nDecided OQ-1: A',
+      revision: 'r2'
+    };
+    const drain = {
+      ...proposal,
+      phase: 'record',
+      live,
+      successor: true,
+      confirmed: false,
+      state: approved,
+      labels: ['feature', approved, 'urgent'],
+      recorded: 'r2',
+      ledger: { issue: entry, other }
+    };
+    assert.deepEqual(plan(drain), { ledger: { other } });
+    for (const change of [
+      { recorded: undefined },
+      { recorded: 'r1' },
+      { successor: false },
+      { authorized: false },
+      { held: true },
+      { ready: false },
+      { open: ['OQ-2'] },
+      { live: { ...live, title: 'Edited' } },
+      { live: { ...live, body: live.body + ' edit' } },
+      { live: { ...live, revision: 'r3' } },
+      { decisions: '\n\nDecided OQ-1: B' },
+      { ledger: { issue: other } },
+      { ledger: { issue: { ...entry, revision: 'newer' } } },
+      { ledger: { other } }
+    ]) {
+      assert.deepEqual(plan({ ...drain, ...change }), {});
+    }
+    const { ledger, ...retry } = drain;
+    assert.deepEqual(plan({ ...retry, confirmed: true }), {});
+    assert.deepEqual(plan({ ...proposal, ledger }), {});
+  });
+
+  it('requires fresh confirmation and exact publication before changing state', () => {
+    const draft = { ...proposal, decisions: '', append: '\n\nPlan' };
+    const body = 'Original\n\nPlan';
+    assert.deepEqual(plan(draft), { body });
+    assert.deepEqual(plan({ ...draft, inbox: null }), { body });
+    const unread = { title: original.title, revision: original.revision };
+    assert.deepEqual(plan({ ...draft, original: unread, live: unread }), {});
+    const record = {
+      ...draft,
+      phase: 'record',
+      live: { ...original, body, revision: 'r2' },
+      successor: true
+    };
+    assert.deepEqual(plan({ ...record, marker: null }), {
+      labels: ['feature', marker, inbox]
+    });
+    for (const change of [
+      { confirmed: false },
+      { opening: undefined },
+      { state: undefined },
+      { labels: undefined },
+      { decisions: undefined },
+      { proposal: undefined },
+      { append: '' },
+      { open: ['OQ-1'] },
+      { held: true },
+      { ready: false },
+      { authorized: false },
+      { state: 'ai: approved' },
+      { live: { ...original, body: 'edited' } },
+      { live: { ...original, revision: 'undo' } }
+    ]) {
+      assert.deepEqual(plan({ ...draft, ...change }), {});
+      assert.deepEqual(plan({ ...record, ...change }), {});
+    }
+    for (const change of [
+      { successor: false },
+      { live: original },
+      { inbox: null },
+      { live: { ...record.live, title: 'changed' } },
+      { live: { ...record.live, body: 'Original\n\nPl' } },
+      { live: { ...record.live, body: body + ' edit' } },
+      { decisions: '\nMissing answer' },
+      {
+        state: inbox,
+        labels: [marker, inbox],
+        ledger: { issue: { revision: 'base', proposal: 'hash' } }
+      }
+    ])
+      assert.deepEqual(plan({ ...record, ...change }), {});
+  });
+});

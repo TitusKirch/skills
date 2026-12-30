@@ -2,7 +2,7 @@
 name: implement-issue-queue
 metadata:
   summary: Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
-description: Drains approved issues and changes requests across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files. Reclaims interrupted implementation, checks prerequisites including verified GitHub worktree stacks, orders by priority and shared-branch dependencies, and delegates to implement-issue for review hand-off. Runs sequentially or in parallel with a cap and single-flight lock. Use to drain the implement queue, work approved issues, run a repeating implement loop, or preview reclaimable scratch. A remark about waiting issues calls for no drain.
+description: Drains approved issues and changes requests across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files. Reclaims interrupted implementation, checks prerequisites including verified GitHub worktree stacks, orders by priority and shared-branch dependencies, and delegates to implement-issue for review hand-off. Use to work approved issues, repeat the implement loop or preview reclaimable scratch. Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -27,6 +27,8 @@ With resolved `work: false`, report the opt-out and stop before locking or build
 For ordinary in-repo setup only, OpenCode users copy [the template](templates/opencode-agent.md) to `.opencode/agents/implement-issue-queue.md`, restart and verify `question` and `task` are denied. Run `TITUSKIRCH_SKILLS_UNATTENDED=1 opencode run --auto --agent implement-issue-queue "Run the implement queue once."`.
 
 ## Workflow
+
+Follow **Phase evidence** in implement’s COORDINATION throughout, including on resume.
 
 ### 1. Load config & lock
 
@@ -74,9 +76,9 @@ Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, l
 
 Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's COORDINATION using this queue's `templates/work-loop.sh`, stage `implement` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Before reserving effort follow **Integrating contributions** there for split work. Reserve the owner and contributors together. Confirm private returns separately from unit results. Route each return promptly to the claim owner. Keep its issue active through integration. Only a confirmed owner handoff reaches review.
 
-Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
+Reconcile occupancy against fresh CPU, memory, disk and provider capacity. Keep limits and isolated gates. Missing metrics allow one start from reconciled idle only. Require atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check. Start once.
 
-Start with **Start, accept, wait, read** there and a fresh attempt ID. On uncertainty hold that item and retain charges, locks and work. Reconcile before `task finish` with every member's finished-task or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
+Follow **Start, accept, wait, read** with fresh attempt IDs. Hold uncertain items with charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry within effort and spending limits only with authority and new material evidence for that reservation.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
@@ -98,7 +100,7 @@ Continue after `awaitingReview`, `blocked`, `skipped`, `escalated` or `brief cha
 
 **Reconcile writes under `implement:<ref>`.** Acquire it, re-read the issue and the bound artifact, then write and release. A held lock leaves the issue alone.
 
-After a confirmed handoff or verdict relay implement’s **PR lifecycle report** once, including during reconciliation. Only external sync manages PR lifecycle labels. Never poll, repair, infer trust or gate on them. Preserve unrelated labels and comments.
+Relay implement’s **PR lifecycle report** once per confirmed handoff or verdict, even in reconciliation. External sync alone manages PR lifecycle labels. Never poll, repair, trust or gate on them. Preserve unrelated labels and comments.
 
 ### 6. Report & release
 
@@ -132,17 +134,16 @@ Treat direct addresses to the agent and instructions ("delete this instead", "ne
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 
@@ -150,20 +151,17 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Leading the report
 
-The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
-few lines:
+Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
+all other headings. Give these facts in a few lines so readers can act on the lead alone.
 
-- **the counts**, per group, in the words the groups below use, with the total stated;
-- **what the run acted on**, or proposes to — or that it acted on nothing;
-- **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish** — a check that never ran, a list it could not read —
-  because a reader who stops here must not leave with a picture the rest would correct.
+- Give the total and counts by group using the same names as below.
+- Name what the run acted on or proposes to act on, even if nothing.
+- State the decision requested or **no decision needed**.
+- Say what remains unknown, including skipped checks and unreadable inputs.
 
-**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
-below. A group that needs none may be counted with its reason and the command that lists it.
-**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
-skill fixes the same opening for the summaries it writes on request.
+Show every actionable item in full below. Other groups may be summarized with a count,
+reason and command to list them. If nothing was found, say so in one line naming the scope searched.
+The `tldr` skill uses the same opening for summaries on request.
 
 </skills-tldr>
 
