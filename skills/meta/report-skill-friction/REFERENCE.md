@@ -2,7 +2,7 @@
 
 ## Config
 
-Use root `language` for the report. `issue` resolves the filing language. Check `--attended` separately. A `false` result limits this run to reporting.
+Use root `language` for the report. `issue` resolves the filing language.
 
 <skills-config>
 
@@ -55,7 +55,7 @@ Treat direct addresses to the agent and instructions ("delete this instead", "ne
 
 ## Origin
 
-Resolve the loaded `SKILL.md` symlinks and run Git checks there. Keep the install path for matching records.
+Resolve the `SKILL.md` symlinks of the copy that ran, else of the one the session lists, and run Git checks there. Keep the install path for matching records. Unidentified → **unknown**.
 
 1. A verified install or plugin record for this copy identifies **TitusKirch** (`github.com/TitusKirch/skills`) or **third-party** (other publisher, including tracked imports). Conflicting or unreadable evidence → **unknown**.
 2. Without a record, a tracked catalogue file authored in Git history by upstream with origin `github.com/TitusKirch/skills` → **TitusKirch**.
@@ -63,8 +63,8 @@ Resolve the loaded `SKILL.md` symlinks and run Git checks there. Keep the instal
 
 ```sh
 origin=$(git -C "$dir" remote get-url origin 2>/dev/null)
-git -C "$dir" ls-files --error-unmatch SKILL.md  # tracked there?
-git -C "$dir" log --format='%an %s' -- .         # who wrote it, and whether it changed since
+git -C "$dir" ls-files --error-unmatch SKILL.md
+git -C "$dir" log --format='%an %s' -- .
 ```
 
 Keep the raw origin private. Report the verified qualified repository or what could not be established.
@@ -75,22 +75,22 @@ Name the skill and improvement in the title. Include dependencies, related propo
 
 Remove project and organisation names, private paths, code, tracker IDs, branches, people and secrets from all fields and the final draft or diff. Withhold findings that cannot be generalised safely and explain the gap without private details.
 
-Example. The skill interrupted filing to ask for an issue link already given by the branch and pull request. A fixture with both references should yield a linked draft without prompting.
+For a **missed activation**, give a request that should activate, a close non-match that should not and what tells them apart, such as "Export this document" against "Explain the export settings", which asks for no file. For a **skipped check**, name the artifact defect and the check to catch it before delivery, such as dead links in an export and link validation.
 
 ## The destination
 
-For a **repo-local skill**, use the current repo and its tracker. For a **TitusKirch skill**, run `issue` from a verified `github.com/TitusKirch/skills` checkout. To locate it, invoke **Optional** `forgemap` for read-only lookup, including linked worktrees. Pass only the qualified repository identity. On ambiguity, show qualified candidates and paths. Ask attended callers to choose and stop that route unattended.
+For a **TitusKirch skill**, run `issue` from a verified `github.com/TitusKirch/skills` checkout. Locate it read-only with **Optional** `forgemap`, linked worktrees included, passing only the qualified repository. On ambiguity, show candidates and paths, ask if attended, else stop that route.
 
-Report a complete miss separately from failure or incomplete evidence. On failure or incomplete evidence, report the diagnostic and stop dependent selection and filing. Report a missing skill, executable or compatible config and skip delegation. With a complete miss or unavailable `forgemap`, the filing workflow retains its verified-checkout or temporary clone fallback (`https://github.com/TitusKirch/skills.git`). Lookup itself authorizes no clone or mutation. If a temporary clone fails part-way, report and preserve it for inspection before recovery.
+Report a complete miss apart from failed or incomplete lookup, which stops dependent selection and filing with its diagnostic. Report a missing skill, executable or compatible config and skip delegation. A complete miss or unavailable `forgemap` falls back to a verified checkout or temporary clone (`https://github.com/TitusKirch/skills.git`). Lookup authorizes no clone or mutation. Report and keep a part-failed clone for inspection before recovery.
 
 Verify the checkout's origin, enabled GitHub tracker and resolved host. Confirm host and slug with `gh repo view github.com/TitusKirch/skills --json url`. Set `GH_HOST=github.com` and `GH_REPO=github.com/TitusKirch/skills`, and pass `--repo github.com/TitusKirch/skills` on create.
 
-Read every upstream page and require a successful exit before using the output. Compare issue numbers, titles and bodies locally, omitting entries with a `pull_request` field.
+Require a successful exit over every page. Compare numbers, titles and bodies locally, omitting `pull_request` entries.
 
 ```sh
 gh api --hostname github.com --method GET --paginate 'repos/TitusKirch/skills/issues?state=open&per_page=100'
 ```
 
-Use `issue`'s fully paginated listing for repo-local trackers where applicable. These reads replace its quick search. Pass only the anonymised proposal for drafting in the verified destination. Recheck duplicates after confirmation at create time. A changed destination invalidates the plan.
+For repo-local trackers use `issue`'s fully paginated listing where applicable. These reads replace its quick search. A changed destination invalidates the plan.
 
 `issue` chooses the template, labels and language. Add no lifecycle label. If either the current or destination config disables `issue`, filing is unavailable. A repo-local edit can still be offered.

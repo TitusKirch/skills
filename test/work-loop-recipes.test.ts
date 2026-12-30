@@ -8228,3 +8228,242 @@ describe("a Claude Code worker's cleanup never waits at the shell -c prompt", ()
     assert.ok(autoMode.hard_deny.includes('$defaults'));
   });
 });
+
+describe('same-worker input delivery', () => {
+  const scope = [
+    'run',
+    'worker',
+    'github:42',
+    'issue:913',
+    'writer',
+    'base',
+    'merge',
+    'head'
+  ];
+  const body = 'a'.repeat(2048) + 'mandatory middle' + 'b'.repeat(2048);
+  const items = [
+    ['body', body],
+    ['comment:1', 'first'],
+    ['approval:2', 'yes']
+  ];
+  const fresh = {
+    scope,
+    access: true,
+    total: 3,
+    pages: items.map((item, i) => [i + 1, [item]])
+  };
+  function read(input: object, skill = 'implement-issue') {
+    return spawnSync(
+      'sh',
+      ['-c', between(`skills/work/${skill}/REFERENCE.md`, 'deliver-inputs')],
+      { input: JSON.stringify(input), encoding: 'utf8' }
+    );
+  }
+  it('omits retained bytes while preserving order and replacing an edited comment', () => {
+    const initial = read(fresh);
+    assert.equal(initial.status, 0, initial.stderr);
+    const previous = {
+      scope,
+      items,
+      visible: true,
+      delivered: initial.stdout,
+      cost: 60
+    };
+    const edited = read({
+      ...fresh,
+      previous,
+      pages: [fresh.pages[0], [2, [['comment:1', 'new']]], fresh.pages[2]]
+    });
+    assert.equal(edited.status, 0, edited.stderr);
+    assert.deepEqual(JSON.parse(edited.stdout), {
+      items: [['body'], ['comment:1', 'new'], ['approval:2']],
+      removed: []
+    });
+  });
+  for (const [skill, intake, publication] of [
+    ['refine-issue', 'intake', 'brief update'],
+    ['implement-issue', 'approved plan', 'handoff'],
+    ['review-issue', 'requirements', 'verdict']
+  ] as const) {
+    it(`rechecks ${intake} before ${publication} with and without reuse`, () => {
+      const checks: string[] = [];
+      function fetchView(stage: string, access: boolean, pages: unknown[]) {
+        checks.push(`${stage}:permission`);
+        checks.push(`${stage}:history`);
+        return { ...fresh, access, pages };
+      }
+
+      function decide(wire: string, retained: string[][] = []) {
+        const rows: string[][] = JSON.parse(wire).items;
+        const evidence = Object.fromEntries(
+          rows.map(([key, text]) => [
+            key,
+            text ?? retained.find(([id]) => id === key)?.[1]
+          ])
+        );
+        return evidence.body?.includes('mandatory middle') &&
+          evidence['approval:2'] === 'yes'
+          ? 'publish'
+          : 'hold';
+      }
+
+      function replay(
+        reuse: boolean,
+        capture: (wire: string) => string,
+        access = true,
+        pages: unknown[] = fresh.pages
+      ) {
+        checks.length = 0;
+        const initial = read(fetchView(intake, true, fresh.pages), skill);
+        assert.equal(initial.status, 0, initial.stderr);
+        assert.equal(decide(initial.stdout), 'publish');
+        const delivered = capture(initial.stdout);
+        const previous = { scope, items, visible: true, delivered, cost: 60 };
+        const result = read(
+          {
+            ...fetchView(publication, access, pages),
+            previous: reuse ? previous : undefined
+          },
+          skill
+        );
+        assert.deepEqual(checks, [
+          `${intake}:permission`,
+          `${intake}:history`,
+          `${publication}:permission`,
+          `${publication}:history`
+        ]);
+        if (result.status !== 0) {
+          assert.equal(result.status, 1, result.stderr);
+          assert.equal(result.stdout, '');
+          return 'gap';
+        }
+        // Only the captured text can supply omitted fields after a partial delivery.
+        const retained =
+          reuse && delivered.startsWith('{') ? JSON.parse(delivered).items : [];
+        return decide(result.stdout, retained);
+      }
+
+      const intact = (wire: string) => wire;
+      const truncated = (wire: string) => wire.replace('mandatory middle', '');
+      const summary = () => 'summary';
+      const changed = fresh.pages.with(0, [
+        1,
+        [['body', body.replace('mandatory middle', 'revoked')]]
+      ]);
+      const missing = [fresh.pages[0], fresh.pages[2]];
+      const duplicate = [fresh.pages[0], fresh.pages[0], fresh.pages[2]];
+      for (const [capture, access, pages, expected] of [
+        [intact, true, fresh.pages, 'publish'],
+        [truncated, true, fresh.pages, 'publish'],
+        [summary, true, fresh.pages, 'publish'],
+        [intact, true, changed, 'hold'],
+        [intact, true, missing, 'gap'],
+        [intact, true, duplicate, 'gap'],
+        [intact, false, fresh.pages, 'gap']
+      ] as const) {
+        const full = replay(false, capture, access, pages);
+        assert.equal(full, expected);
+        assert.equal(replay(true, capture, access, pages), full);
+      }
+    });
+  }
+
+  it('reloads uncertain deliveries and changed scopes', () => {
+    const initial = read(fresh).stdout;
+    const previous = {
+      scope,
+      items,
+      visible: true,
+      delivered: initial,
+      cost: 60
+    };
+    for (const miss of [
+      { visible: false },
+      { delivered: initial.replace('mandatory middle', '') },
+      { delivered: 'summary' },
+      { delivered: null },
+      { cost: -1 },
+      { scope: scope.with(1, 'other') },
+      { scope: scope.with(5, 'moved') },
+      { scope: scope.with(6, 'moved') },
+      {}
+    ]) {
+      const result = read({
+        ...fresh,
+        previous: Object.keys(miss).length ? { ...previous, ...miss } : miss
+      });
+      assert.equal(result.stdout, initial);
+      assert.match(result.stdout, /mandatory middle/);
+    }
+  });
+  it('replays fresh requirements and publication checks at matched delivery costs', () => {
+    const prompt = 'Confirm the full original remains visible.';
+    const check = 'Compare with the last verified delivery.';
+    const cost = Buffer.byteLength(prompt + check);
+    for (const size of [1, 2048, 32768]) {
+      const original = [
+        ['body', 'x'.repeat(size)],
+        ['comment', 'allow'],
+        ['approval', 'yes'],
+        ['src/file', 'π'.repeat(size)]
+      ];
+      const snapshot = (rows: string[][]) => ({
+        ...fresh,
+        total: 1,
+        pages: [[1, rows]]
+      });
+      const initial = read(snapshot(original)).stdout;
+      const previous = {
+        scope,
+        items: original,
+        visible: true,
+        delivered: initial,
+        cost
+      };
+      const cases = [
+        original,
+        original.with(1, ['comment', 'deny']),
+        original.filter(([id]) => id !== 'approval'),
+        [['later', 'review'], ...original.toReversed()]
+      ];
+      for (const rows of cases) {
+        const full = read(snapshot(rows)).stdout;
+        const repeat = read({ ...snapshot(rows), previous }).stdout;
+        const unpack = (wire: string) => {
+          const { items: delivered } = JSON.parse(wire) as {
+            items: string[][];
+          };
+          return delivered.map(([id, text]) => [
+            id,
+            text ?? original.find(([key]) => key === id)?.[1]
+          ]);
+        };
+        const decide = (wire: string) => {
+          const evidence = Object.fromEntries(unpack(wire));
+          return evidence.approval === 'yes' && evidence.comment === 'allow';
+        };
+        assert.deepEqual(unpack(repeat), rows);
+        assert.equal(decide(repeat), decide(full));
+        assert.equal(decide(repeat), rows === original || rows.length === 5);
+        if (size === 1) {
+          assert.equal(repeat, full);
+          continue;
+        }
+        const delta = JSON.parse(repeat) as {
+          items: string[][];
+          removed: string[];
+        };
+        assert.deepEqual(delta.removed, rows.length === 3 ? ['approval'] : []);
+        const payload = delta.items.flatMap((row) => row.slice(1));
+        assert.deepEqual(
+          payload,
+          rows === cases[1] ? ['deny'] : rows.length === 5 ? ['review'] : []
+        );
+        assert.ok(
+          Buffer.byteLength(initial + repeat) + cost <
+            Buffer.byteLength(initial + full)
+        );
+      }
+    }
+  });
+});
