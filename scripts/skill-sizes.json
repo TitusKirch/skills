@@ -19,8 +19,8 @@
   },
   "skills": {
     "repo/address-review": {
-      "skillMd": 12271,
-      "markdown": 37155
+      "skillMd": 12109,
+      "markdown": 36993
     },
     "repo/atomic-commit": {
       "skillMd": 9052,
@@ -147,8 +147,8 @@
       "markdown": 49182
     },
     "work/review-issue": {
-      "skillMd": 16060,
-      "markdown": 107140
+      "skillMd": 16051,
+      "markdown": 107131
     },
     "work/review-issue-queue": {
       "skillMd": 14632,
