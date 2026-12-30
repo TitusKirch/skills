@@ -85,39 +85,39 @@ function localRecipe(names: string[], skill: string, reference: string) {
       'On resume and before reads or writes, recheck private selections with the operator-verified resolver (`--project`). Hold if unconfirmed or changed.'
     );
   instructions.push(
-    'Follow the wrappers’ `--bind` recipe with the same roots. Resolve links from the referring skill document.'
+    'Keep roots for wrapper `--bind`. Resolve links from the referring file.'
   );
   const occasionsList = names.map(
     (name) => `- ${occasions[name]}, read \`read_guidance ${name}\`.`
   );
   return `# Validate shared guidance
 
-Use the directory this skill loaded from. Keep opt-outs, optional fallbacks and required sibling order.
+Keep opt-outs, fallbacks and sibling order. Use the loaded skill path.
 
 \`\`\`sh
 ${String.raw`skill=/absolute/path/to/this/skill
-dependency_path=$(command -p getconf PATH 2>/dev/null) || dependency_path=$PATH
+sys_path=$(command -p getconf PATH 2>/dev/null) || sys_path=$PATH
 check_guidance() {
-  # Add --scope <root> before "$@" for each extra active registry root.
-  PATH=$dependency_path sh "$skill/${checkerPath}" "$skill" "$@"
+  # Extra registries: add --scope <root> before "$@".
+  PATH=$sys_path sh "$skill/${checkerPath}" "$skill" "$@"
 }
-guidance_plan=$(check_guidance) || exit
+guidance=$(check_guidance) || exit
 binding() {
-  printf '%s\n' "$guidance_plan" | command -p awk -F '\t' -v key="$1" '
-    $1 == "shared" && $2 == key && $3 != "" { print $3; found++ }
-    END { if (found != 1) exit 1 }
+  printf '%s\n' "$guidance" | command -p awk -F '\t' -v key="$1" '
+    $1=="shared" && $2==key && $3!="" {print $3; n++}
+    END {exit n!=1}
   ' || {
-    printf 'Missing or ambiguous shared binding: %s. Restore the installation or use standalone.\n' "$1" >&2
+    printf 'Missing or ambiguous %s. Restore or use standalone.\n' "$1" >&2
     return 1
   }
 }
 reader=$(binding read-guidance) || exit
-sh "$reader" --check "$skill" "$guidance_plan" || exit
+sh "$reader" --check "$skill" "$guidance" || exit
 recheck_guidance() {
-  check_guidance --recheck "$guidance_plan" >/dev/null
+  check_guidance --recheck "$guidance" >/dev/null
 }
 read_guidance() {
-  binding "guidance-$1" >/dev/null && recheck_guidance && sh "$reader" "$1"
+  binding "guidance-$1" >/dev/null && recheck_guidance && sh "$reader" "$@"
 }`}${
     sharedResolver
       ? '\n' +
@@ -131,7 +131,9 @@ read_config() {
 
 ${instructions.join('\n\n')}
 
-Run \`recheck_guidance\` before each dependent action. On failure stop, name the failed requirement and report the last confirmed state. Preserve ownership through workflow cleanup and recovery. Restore the installation or use standalone.
+\`recheck_guidance\` before each dependent action. On failure stop, report requirement and last confirmed state. Keep ownership through cleanup and recovery. Restore or use standalone.
+
+Optional \`read_guidance SECTION AUTHORITY SCOPE [PROOF]\`. Use current IDs. Pass the final proof only for a full successful read still visible here. Omit after compaction, across workers or on doubt. Reuse text only. Recheck authority.
 
 ${occasionsList.join('\n')}
 ${reference}
@@ -191,9 +193,16 @@ $bound
 EOF
     ;;
   *)
-    [ "$#" -eq 1 ] || fail "expected one guidance section"
     section "$1"
-    command -p sed '1d' "$file"
+    if [ "$#" -ge 3 ] && [ "$#" -le 4 ] && [ -n "$2" ] && [ -n "$3" ] &&
+       digest=$(command -p sha256sum < "$file" 2>/dev/null) &&
+       proof=$(printf '%s\\0' "$core" "$1" "$2" "$3" "$digest" | command -p sha256sum); then
+      proof=${'$'}{proof%% *}
+      [ -n "$proof" ] && [ "$proof" = "${'$'}{4-}" ] && exit 0
+      command -p sed '1d' "$file" && printf '%s\\n' "$proof"
+    else
+      command -p sed '1d' "$file"
+    fi
     ;;
 esac
 `;
