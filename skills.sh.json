@@ -60,6 +60,7 @@
         "compact-readme",
         "design-brand",
         "prune-adrs",
+        "prune-instructions",
         "record-demo",
         "write-adr",
         "write-agent-instructions",

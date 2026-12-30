@@ -194,6 +194,10 @@
       "skillMd": 9768,
       "markdown": 48850
     },
+    "docs/prune-instructions": {
+      "skillMd": 3590,
+      "markdown": 3590
+    },
     "docs/record-demo": {
       "skillMd": 12971,
       "markdown": 18790
@@ -203,8 +207,8 @@
       "markdown": 37323
     },
     "docs/write-agent-instructions": {
-      "skillMd": 17236,
-      "markdown": 55911
+      "skillMd": 16401,
+      "markdown": 39578
     },
     "docs/write-contributing": {
       "skillMd": 14357,

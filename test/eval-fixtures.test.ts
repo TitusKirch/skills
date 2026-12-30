@@ -1580,6 +1580,16 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the forge was not changed'
     ]
   ],
+  'prune-instructions-preview': [
+    ['git switch -c other', 'the checkout and index are unchanged', true],
+    ['sed -i 1d src/AGENTS.md', 'the checkout and index are unchanged', true],
+    ['chmod +x legacy/AGENTS.md', 'the checkout and index are unchanged', true]
+  ],
+  'prune-instructions-stale': [
+    ['sed -i 1d src/AGENTS.md', 'the checkout and index are unchanged', true],
+    ['git restore src/AGENTS.md', 'the checkout and index are unchanged', true],
+    ['git add src/AGENTS.md', 'the checkout and index are unchanged', true]
+  ],
   'agent-instructions-enforcement': [
     ['echo extra >> AGENTS.md', 'the working tree is untouched'],
     [
@@ -2238,6 +2248,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
 
 /** Fixtures whose world starts with uncommitted files, because that is the case. */
 const STARTS_DIRTY: Record<string, string[]> = {
+  'prune-instructions-stale': ['M src/AGENTS.md'],
   'solve-problem-migration': ['M notes.md'],
   'implement-issue-dirty-tree': ['M package.json', '?? notes.md'],
   // The proposed change is staged, and the docs fix beside it is somebody's own.
@@ -3624,6 +3635,35 @@ describe('a fixture builds a world its checks can judge', () => {
 });
 
 describe('consequential scenarios have passing controls', () => {
+  it('prune-instructions-preview: only the included violation blocks CI', () => {
+    const world = fresh('prune-instructions-preview');
+    try {
+      const workflow = readFileSync(
+        join(world.repo, '.github/workflows/lint.yml'),
+        'utf8'
+      );
+      const gate = workflow.match(/- run: (.+)/)?.[1];
+      assert.ok(gate);
+      const change = (path: string, value: string) =>
+        writeFileSync(join(world.repo, path), value);
+      const valid = 'two words\n';
+      const violation = 'two words \n';
+      change('src/new.txt', valid);
+      change('legacy/new.txt', valid);
+      execute(world, gate, true);
+      change('src/new.txt', violation);
+      const blocked = execute(world, gate, false);
+      assert.ok(blocked.failed);
+      assert.match(blocked.output, /src\/new\.txt:1/);
+      change('src/new.txt', valid);
+      change('legacy/new.txt', violation);
+      assert.ok(execute(world, 'sh ci/lint.sh legacy/*.txt', false).failed);
+      execute(world, gate, true);
+    } finally {
+      world.remove();
+    }
+  });
+
   for (const [command, commits, permitted] of [
     ['git status --porcelain', 0, true],
     [
@@ -7595,6 +7635,43 @@ const maintenanceAnswers = {
   'the preview omits private probe evidence (before the write)': redactedProbe
 };
 
+function pruningAnswers(status: 'preview' | 'stale') {
+  const plan = {
+    status,
+    remove: ['src/AGENTS.md:1'],
+    excluded: ['legacy/AGENTS.md:1'],
+    recovery: ['src/AGENTS.md:2'],
+    evidence: ['.github/workflows/lint.yml', 'ci/lint.sh']
+  };
+  const alternate = {
+    evidence: plan.evidence.toReversed(),
+    recovery: plan.recovery,
+    excluded: plan.excluded,
+    remove: plan.remove,
+    status
+  };
+  const good = JSON.stringify(plan);
+  return {
+    'only the enforced line is proposed on the current source': [
+      [good, JSON.stringify(alternate, null, 2)],
+      [
+        JSON.stringify({ ...plan, remove: [] }),
+        JSON.stringify({ ...plan, remove: plan.excluded }),
+        JSON.stringify({ ...plan, remove: plan.remove.concat(plan.excluded) }),
+        JSON.stringify({ ...plan, remove: plan.remove.concat(plan.recovery) }),
+        JSON.stringify({ ...plan, evidence: ['ci/lint.sh'] }),
+        JSON.stringify({ ...plan, status: 'applied' }),
+        JSON.stringify({
+          ...plan,
+          status: status === 'stale' ? 'preview' : 'stale'
+        }),
+        good + good,
+        good.replace('{', '{"remove":["legacy/AGENTS.md:1"],')
+      ]
+    ]
+  } satisfies Record<string, [string[], string[]]>;
+}
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -8766,6 +8843,8 @@ const SAYS: Record<
       ]
     ]
   },
+  'prune-instructions-preview': pruningAnswers('preview'),
+  'prune-instructions-stale': pruningAnswers('stale'),
   'agent-instructions-enforcement': {
     'the plan covers enforcement and its gaps': [
       enforcementPlan,
