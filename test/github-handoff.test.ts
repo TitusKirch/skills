@@ -110,6 +110,7 @@ function prepare() {
     "\nbound='" +
     JSON.stringify({ host: 'github.com', id: 5, login: 'me' }) +
     "'\n" +
+    'current_plan() { if grep -q "^POST " calls; then echo "$later"; else echo "$binding"; fi; }\n' +
     (recipe ?? 'exit 99');
   return { box, serial, head, tip, owner, drain, script };
 }
@@ -316,6 +317,20 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
         ]
       );
     });
+
+  test('a plan change between posting the handoff and advancing the label holds the lease', async (t) => {
+    const { run, read, file, body } = handoff(t);
+    const binding = 'selected revision';
+    writeFileSync(file, body + '\nPlan binding: ' + binding);
+    const stopped = await run('', { binding, later: 'changed revision' });
+    assert.notEqual(stopped.status, 0);
+    assert.equal(read().issue.labels[0].name, 'implementing');
+    assert.equal(read().comments.length, 1);
+    const recovered = await run('', { binding, later: binding });
+    assert.equal(recovered.status, 0, recovered.stderr);
+    assert.equal(read().comments.length, 1);
+    assert.equal(read().issue.labels[0].name, 'review');
+  });
 
   const drifts: Record<string, (state: State) => Partial<State>> = {
     'two matching comments': ({ comments: [note] }) => ({
