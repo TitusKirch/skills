@@ -290,9 +290,11 @@ Match reruns by attempt. Trace dependencies and scheduling gaps to run completio
 
 ## Experiment log
 
-For baseline, control and candidate record revision, run, workload, event, runner class, profile, cache state and successful outputs. Separate warm and cold samples and isolate competing load. Give counts and ranges for gate latency, workflow elapsed and summed job minutes separately. Name the longest job and duration even off the critical path. Log prediction, change, confounders, result, keep or revert and next decision.
+For baseline, control and candidate record revision, run, workload, event, runner class, profile, cache state and successful outputs. Separate warm and cold samples and isolate competing load. Give counts and ranges for gate latency, workflow elapsed and summed job minutes. Name the longest job and duration even off the critical path. Log prediction, change, confounders, result, decision, missing timings and next step.
 
-Check sensitivity with an authorized known change, e.g. delay the gate’s critical path. Require the predicted shift in the chosen metric beyond noise. If missed or unavailable, report absolute observations and the gap only. Correct within budget and rebaseline separately after harness or workload changes.
+Check sensitivity with an authorized known delay on the gate's critical path. Require the predicted shift in the chosen metric beyond noise. Otherwise report only absolute observations and the gap. Correct within budget and rebaseline separately after harness or workload changes.
+
+A cold build with two workers and a warm one with four differ in cache and parallelism. If authorized and within budget, compare both worker counts with warm caches. If restore stays 8 s and parallel work falls from 60 to 40 s, credit workers for that warm step only. Cache savings stay unknown.
 
 <skills-plan>
 

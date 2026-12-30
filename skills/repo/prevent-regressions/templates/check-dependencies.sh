@@ -71,7 +71,7 @@ reject() { fail "$chain" "$1"; }
 physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
 
 schema='
-  function skill(s) { return s ~ /^[a-z0-9]+(-[a-z0-9]+)*$/ }
+  function skill(s) {return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
   function file(s) { return s ~ /^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ && s !~ /(^|\/)(\.|\.\.)(\/|$)|\/\// }
 '
 

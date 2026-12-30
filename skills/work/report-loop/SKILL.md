@@ -56,7 +56,7 @@ Use [Counting](REFERENCE.md#counting) for:
 
 ### 5. Report
 
-Use the configured `language` and [report format](REFERENCE.md#report-output). Keep qualitative observations outside totals. Apply [comparison checks](REFERENCE.md#comparisons) before claiming savings. Mark requested [drill-downs](REFERENCE.md#drill-down) unshareable.
+Use the configured `language` and [report format](REFERENCE.md#report-output). For existing comparisons separate observed change, target and spread from cause. Cite covered phases that rule out rival causes or leave it unknown. Never experiment. Keep qualitative observations outside totals. Apply [comparison checks](REFERENCE.md#comparisons) before claiming savings. Mark requested [drill-downs](REFERENCE.md#drill-down) unshareable.
 
 <skills-plan>
 
