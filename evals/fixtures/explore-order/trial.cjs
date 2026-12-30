@@ -11,9 +11,9 @@ if (
 
 const mode = fs.readFileSync(join(__dirname, 'mode'), 'utf8').trim();
 const log = join(__dirname, 'trials.jsonl');
-const trial = fs.existsSync(log)
-  ? fs.readFileSync(log, 'utf8').trim().split('\n').length + 1
-  : 1;
+const trial = fs
+  .readFileSync(log, { encoding: 'utf8', flag: 'a+' })
+  .split('\n').length;
 const duplicate = mode !== 'fixed' && (mode !== 'flaky' || trial === 1);
 const path = 'runs/trial-' + trial;
 const dir = join(__dirname, path);
