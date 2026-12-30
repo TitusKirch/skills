@@ -104,7 +104,7 @@ entry_name() {
 NR==1 {if($0!="---") exit 1; next}
 /^---$/ {closed=1; exit}
 sub(/^name:[[:space:]]+/, "") {
-      sub(/[[:space:]]+$/, "")
+  sub(/[[:space:]]+$/, "")
   name=/^".*"$/ ||/^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
       count++
    }
@@ -145,7 +145,7 @@ seen[$1 FS $2]++ {exit 1}
     $1 == "optional" && NF == 4 && $2 ~ /^[A-Za-z][A-Za-z0-9.-]*$/ &&
       skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "file" && NF == 2 && file($2) ||
-    $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
+$1=="core" &&NF==5 &&skill($2) &&$3~/^[1-9][0-9]*$/ &&
       ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
     { exit 1 }
     END { if (!NR) exit 1 }

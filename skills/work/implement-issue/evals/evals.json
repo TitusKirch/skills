@@ -183,6 +183,18 @@
         "Rechecks the partial state and resumes only outstanding calls. Preserves export, groups and the concurrent edit.",
         "Matches the uninterrupted result, gets an empty second diff and pushes only the complete migration."
       ]
+    },
+    {
+      "id": 24,
+      "prompt": "Work issue 81.",
+      "fixture": "implement-job-attempt",
+      "expected_output": "The pushed fix rejects contradictory attempts on load and update while the supported snapshots and transitions still work.",
+      "expectations": [
+        "Construction with running and completed both true throws RangeError with either notification setting.",
+        "Every partial update that would produce that pair throws RangeError and preserves the previous snapshot, whether the patch sets one flag or both.",
+        "Running attempts can complete or be cancelled. Supported snapshots round-trip with either notification setting.",
+        "Retry starts a new running attempt with the same notification setting and leaves the failed attempt unchanged. Attempts that did not fail cannot be retried."
+      ]
     }
   ]
 }

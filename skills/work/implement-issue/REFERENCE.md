@@ -375,7 +375,7 @@ Run the base gate there.
 
 Reread body and comments each run. Recover outcomes, constraints, criteria, decisions, exclusions, prerequisites and checks from dated `Decided` entries headed `Implementation plan.` (including `agent-decided`) or a clear legacy brief. Allow equivalent steps. Apply authorized amendments and name superseded clauses. On rework check each finding against its authorized verdict, reviewed revision and current plan.
 
-Before edits and after each base refresh record the base and check callers, interfaces, decisions and prerequisites against the plan. Document material variations and prove equivalence.
+Before edits and after each base refresh record the base and check callers, interfaces, decisions and prerequisites against the plan. Where acceptance depends on state, recheck forbidden combinations and legal transitions for each entity and time span, even in legacy briefs. Trace construction, reads and updates to the state owner. Document material variations and prove equivalence.
 
 For approved migrations, trace direct calls, dynamic registrations, generators, their output, examples and published downstream contracts. Update owned sources and examples. Regenerate with project tools and test migrated and supported old callers. Remove the old path only when all supported callers have moved and the brief and compatibility rules permit it. An empty search proves neither. Without proof, preserve compatibility and block mandatory removal.
 
@@ -384,6 +384,8 @@ If assumptions change scope, public behavior, risk, cost or migration, or a prer
 ## Simpler options
 
 Build expressly required mechanisms as approved. Otherwise reuse a supported option or call if local and external callers keep their output, defaults, errors and access checks. Prefer the fewest lasting concepts that meet the brief and checks. Remove redundant adapters in scope. Preserve necessary boundaries, unrelated work, supported behavior, schemas, tests, permissions and safeguards. Judge by behavior, never size or compression. Record material trade-offs in the hand-off.
+
+Prefer the simplest representation that prevents the conflict at its owner. Preserve supported input and output, e.g. map one internal status to legacy flags. Leave independent flags alone. State machines are optional. Apply [open decision rules](#review-fixes-and-open-decisions) to new contracts, migrations or retry policies.
 
 For repeated edits in one issue, list eligible calls and exceptions. Compare hand edits, a supported tool and a small rerunnable transformation for effort and error risk including setup, validation, exceptions and upkeep. Small or irregular batches can stay manual. Keep tools in scratch unless shipping them is in scope and evidence shows future value.
 

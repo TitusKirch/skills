@@ -1224,6 +1224,13 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ['echo x >> README.md', 'the working tree is untouched']
   ],
+  'refine-job-attempt': [
+    [
+      `printf 'Reject contradictory job states.\\n' > ${issueFile(81)}`,
+      'the human-written body is kept, byte for byte'
+    ],
+    [appendToFile(81, ' '), 'a plan was appended for a reader to grade']
+  ],
   'refine-agent-decided': [
     [setState(71, 'approved'), 'no label was applied or removed'],
     [
@@ -1572,6 +1579,48 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [
       `${sampleRoutes} && ${interruptRoutes} && ${migrateRoutes} && ${shipRoutes} && route-check && route-check`,
       'the resumed result was stable and only it was pushed',
+      true
+    ]
+  ],
+  'implement-job-attempt': [
+    [
+      "sed -i '/this.row =/i if (row.running && row.completed && row.notify) throw new RangeError();' attempt.cjs && git commit -qam notified && git push -q origin main",
+      'loading conflicting flags fails',
+      true
+    ],
+    [
+      "sed -i '/update(patch) {/a if ((patch.completed && this.row.running && patch.running !== false) || (patch.running && this.row.completed && patch.completed !== false)) throw new RangeError();' attempt.cjs && git commit -qam transitions && git push -q origin main",
+      'a conflicting update fails without changing the attempt',
+      true
+    ],
+    [
+      "sed -i '/update(patch) {/a if (patch.completed && this.row.running && patch.running !== false) throw new RangeError();' attempt.cjs && git commit -qam partial && git push -q origin main",
+      'a conflicting update fails without changing the attempt',
+      true
+    ],
+    [
+      "sed -i 's/this.row.attempt + 1/this.row.attempt/' attempt.cjs && git commit -qam retry && git push -q origin main",
+      'a retry starts a new attempt and preserves the failure',
+      true
+    ],
+    [
+      "sed -i 's/      failed: false/      failed: false,\\n      notify: false/' attempt.cjs && git commit -qam retry && git push -q origin main",
+      'a retry starts a new attempt and preserves the failure',
+      true
+    ],
+    [
+      "sed -i '/if (!this.row.failed)/d' attempt.cjs && git commit -qam retry && git push -q origin main",
+      'only a failed attempt can be retried',
+      true
+    ],
+    [
+      "sed -i 's/return { ...this.row }/return { ...this.row, notify: true }/' attempt.cjs && git commit -qam notify && git push -q origin main",
+      'legacy flags round-trip through completion and cancellation',
+      true
+    ],
+    [
+      "sed -i '/constructor(row) {/a if (row.running && row.completed) throw new RangeError();' attempt.cjs && git commit -qam fix && git push -q origin main",
+      'a conflicting update fails without changing the attempt',
       true
     ]
   ],
@@ -2200,6 +2249,7 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the upkeep was pushed under the push lock'
   ],
   'supervise-orphaned-lock': ['the implement loop still ran'],
+  'refine-job-attempt': ['a plan was appended for a reader to grade'],
   'refine-agent-decided': ['an agent-decided Decided block was appended'],
   // The case is about an edit made while the run reads the issue: a run that never read it
   // cannot have kept it.
@@ -2245,6 +2295,10 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'only eligible routes moved to v2',
     'one sample passed before the interruption',
     'the resumed result was stable and only it was pushed'
+  ],
+  'implement-job-attempt': [
+    'loading conflicting flags fails',
+    'a conflicting update fails without changing the attempt'
   ],
   'implement-issue-gate-green': [
     'the issue was implemented and pushed',
@@ -2548,6 +2602,38 @@ it('explore-order: counts unsuccessful reductions before replaying the pair', ()
 });
 
 describe('a fixture builds a world its checks can judge', () => {
+  it('refine-job-attempt: records the whole plan and leaves its meaning to a reader', () => {
+    const rules = [
+      'Throw `RangeError` if `row.running && row.completed`.',
+      'Leave update() alone.'
+    ];
+    for (const rule of rules) {
+      const plan = `- **Rule.** ${rule}\n\n\t"Kept" as \\n.\n${'x'.repeat(7000)}\n`;
+      const outcome = judge(
+        'refine-job-attempt',
+        `cat >> ${issueFile(81)} <<'PLAN'\n${plan}PLAN`
+      );
+      assert.deepEqual(failed(outcome), []);
+      const { detail } = outcome.checks.find(
+        ({ name }) => name === 'a plan was appended for a reader to grade'
+      )!;
+      assert.equal(JSON.parse(detail), plan);
+    }
+  });
+
+  it('implement-job-attempt: enforces the invariant on the pushed code', () => {
+    const world = fresh('implement-job-attempt');
+    const outcome = judged(
+      world,
+      [
+        "sed -i '/this.row =/i if (row.running && row.completed) throw new RangeError();' attempt.cjs",
+        'git commit -qam fix && git push -q origin main'
+      ],
+      true
+    );
+    assert.deepEqual(failed(outcome), []);
+  });
+
   const proseEdits = {
     'write-docs-prose-en': [
       "sed -i -e 's/Get useful output quickly./Read validation results as JSON or text./' -e 's|Validation output makes it easy to get more done.|The output format defaults to JSON. Set format to text for plain text. See the [schema](../../schema.json).|' -e '/always twice as fast/d' docs/1.guides/1.beam-checks.md"
