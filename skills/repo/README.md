@@ -8,9 +8,12 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
 - **[create-verification-skill](./create-verification-skill/SKILL.md)** — Validate user journeys and save them in a project-local verification skill.
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
+- **[explore-behavior](./explore-behavior/SKILL.md)** — Explore action sequences in isolation and replay the shortest verified failure.
+- **[maintain-formal-verification-skill](./maintain-formal-verification-skill/SKILL.md)** — Find gaps between local formal checks and production code, then preview verified repairs.
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Reports GitHub alerts and runs upkeep in order, checking each change before committing.
 - **[maintain-verification-skill](./maintain-verification-skill/SKILL.md)** — Audit project verification journeys for drift and repair confirmed stale guidance.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
+- **[model-check](./model-check/SKILL.md)** — Check a bounded state model and replay counterexamples against the implementation.
 - **[modernize-pr](./modernize-pr/SKILL.md)** — Reassesses an open pull request against today's base and updates an eligible head only with explicit approval.
 - **[optimize](./optimize/SKILL.md)** — Pursues measurable engineering goals through controlled experiments and evidence-based stopping.
 - **[optimize-ci](./optimize-ci/SKILL.md)** — Investigates slow CI and works toward a time target with measured experiments and coverage checks.

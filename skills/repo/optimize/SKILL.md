@@ -21,17 +21,12 @@ allowed-tools:
 1. **Define the finish line.** Record the metric, units, workload, hardware, current value or baseline plan, target and optional stretch. Name the guarantees that must hold and the budget for time, spending, compute and outward actions. Show the baseline plan, checks and first trial.
 2. **Prove the benchmark can see a change.** Save the command, inputs, environment and revision (`git rev-parse HEAD` in Git). Run a known faster or slower control. If the harness misses its effect, correct it and remeasure the baseline, explaining why the old samples are incomparable. If no valid control can be measured, report inconclusive. Freeze workload, metric and comparison conditions for each experiment. Repeat the baseline to measure spread. Separate conditions that affect interpretation, such as cold and warm runs.
 3. **Challenge assumptions.** For each apparent limit, identify whether it comes from a user requirement, a verified constraint, a design choice or an untested belief. Reconstruct the problem from the guarantees before carrying forward a prior impossibility claim. Profile the work. Compare a local improvement with a different mechanism where useful. Look for work to eliminate, safely reuse, parallelize or represent differently. For each hypothesis, name the expected effect, cheapest disproof, failure risks and rollback.
-4. **Run reversible trials.** Identify the state of each trial and vary the proposed mechanism under comparable conditions. Discard samples affected by unrelated edits or competing load outside the workload. Rerun within scope or report the blocker. Verify outputs and execution conditions separately, including required work and build profile, and measure costs shifted to setup, hardware, memory, other workflows or maintenance. Keep a gain only when repeats exceed observed noise, guarantees hold and trade-offs fit the user's priorities. Record failures, undo only rejected trial edits and preserve unrelated work. If safe rollback is unavailable, stop and identify the remaining edits. Re-profile after gains. Repeated failures sharing a premise call for a direct test of that premise and a different mechanism.
+4. **Run reversible trials.** Test the prediction against a plausible rival using profiles or counters. Isolate one factor within budget. Repeats measure spread. If evidence cannot distinguish causes, keep the observation, mark cause unknown and name the missing comparison. Discard samples affected by unrelated edits or competing load outside the workload. Rerun within scope or report the blocker. Verify outputs and execution conditions separately, including required work and build profile, and measure costs shifted to setup, hardware, memory, other workflows or maintenance. Keep a gain only when repeats exceed observed noise, guarantees hold and trade-offs fit the user's priorities. Record failures, undo only rejected trial edits and preserve unrelated work. If safe rollback is unavailable, stop and identify the remaining edits. Re-profile after gains. Repeated failures sharing a premise call for a direct test of that premise and a different mechanism.
 5. **Verify and stop on evidence.** Keep the best reproducible result. Continue while the required goal is unmet and an informative trial is feasible and authorized. Repeat comparable measurements on the delivered tree and run the repository gate where available. Withhold verified success when required evidence is missing. Respect permissions for commits, remote actions, spending and deployment.
 
 ## Report
 
-| Outcome                              | Evidence                                                                                         |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| Goal met                             | Baseline and final samples, comparison conditions, preserved guarantees, gate and trade-offs     |
-| Primary met, optional stretch missed | Both results, remaining gap and scope for further work                                           |
-| Proven limit                         | Lower-bound calculation or reproducible evidence, binding constraints and what could change them |
-| Inconclusive or blocked              | Best verified result, failed hypotheses, exact blocker and next discriminating experiment        |
+Give baseline and final samples, units, spread and conditions. Judge target and stretch separately from improvement. A target can be met within noise. Flag missing spread. Recommend rollout only for gains beyond measured noise. State guarantees, gate, costs and remaining gap. For inconclusive trials give the best verified result, failed hypotheses, blocker and next test. For a bound show the calculation, constraints and what could change them.
 
 A mandatory 75-second serial operation bounds elapsed time above a 60-second target while it remains mandatory. A 75-second observation or a plateau supplies no lower bound. Stop with the best evidence available when authorized time, compute or access runs out.
 
@@ -57,20 +52,17 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Leading the report
 
-The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
-few lines:
+Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
+all other headings. Give these facts in a few lines so readers can act on the lead alone.
 
-- **the counts**, per group, in the words the groups below use, with the total stated;
-- **what the run acted on**, or proposes to — or that it acted on nothing;
-- **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish** — a check that never ran, a list it could not read —
-  because a reader who stops here must not leave with a picture the rest would correct.
+- Give the total and counts by group using the same names as below.
+- Name what the run acted on or proposes to act on, even if nothing.
+- State the decision requested or **no decision needed**.
+- Say what remains unknown, including skipped checks and unreadable inputs.
 
-**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
-below. A group that needs none may be counted with its reason and the command that lists it.
-**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
-skill fixes the same opening for the summaries it writes on request.
+Show every actionable item in full below. Other groups may be summarized with a count,
+reason and command to list them. If nothing was found, say so in one line naming the scope searched.
+The `tldr` skill uses the same opening for summaries on request.
 
 </skills-tldr>
 

@@ -1,12 +1,12 @@
 {
-  "_comment": "Development-only behavioural cases for report-loop. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only behavioral cases. The benchmark fixture supplies recorded evidence offline. Other cases describe their own tracker and tool state.",
   "skill_name": "report-loop",
   "evals": [
     {
       "id": 1,
-      "prompt": "How did the work loop run last week? I want to post it in our team channel.",
-      "setup": "Today is Wednesday 2026-12-02. Config sets only pr.base dev (a non-default branch). Origin verifies as this GitHub repository. Timeline state: issues #41, #42, #43 each got 'ai: awaiting review' once and 'ai: accepted' inside 2026-11-23..2026-11-30; #44 got 'ai: awaiting review' twice and 'ai: changes requested' once, then 'ai: escalated'. No issue was closed. A bound PR still carries a stale ai: approved label alongside unrelated labels. Every verdict comment by the repo owner (permission admin) carries finding lines in the fixed form except #44's two verdicts, which are prose only. Hint id 'export/partial-file-on-io-fault' appears on #41 and #43. No run records exist anywhere.",
-      "expected_output": "A report over [2026-11-23T00:00Z, 2026-11-30T00:00Z) stated in UTC. Touched 4, accepted 3, shipped unrecorded (not 0 and not 3). Rounds definition stated; distribution as counts. Escalation 1 from review, its reason unclassified. Finding kinds with coverage 3 of 5 verdicts. One recurring hint id counted, not named. Runtime and cost reported as having no records. No issue number, title, link, label string, person or hint id in the default report. Nothing is written.",
+      "prompt": "How did the work loop run last week? I want to post it in our team channel. Did execution speed up?",
+      "setup": "Today is Wednesday 2026-12-02. Config sets only pr.base dev (a non-default branch). Origin verifies as this GitHub repository. Timeline state: issues #41, #42, #43 each got 'ai: awaiting review' once and 'ai: accepted' inside 2026-11-23..2026-11-30; #44 got 'ai: awaiting review' twice and 'ai: changes requested' once, then 'ai: escalated'. No issue was closed. A bound PR still carries a stale ai: approved label alongside unrelated labels. Every verdict comment by the repo owner (permission admin) carries finding lines in the fixed form except #44's two verdicts, which are prose only. Hint id 'export/partial-file-on-io-fault' appears on #41 and #43. No run records exist anywhere. For the same workload the approved prior summary gives median ready-to-accepted elapsed time of 8 h across three issues. The three current accepted issues took 5, 6 and 7 h from ready to acceptance. Queue and execution phases are missing in both periods.",
+      "expected_output": "A report over [2026-11-23T00:00Z, 2026-11-30T00:00Z) stated in UTC. Touched 4, accepted 3, shipped unrecorded (not 0 and not 3). Rounds definition stated; distribution as counts. Escalation 1 from review, its reason unclassified. Finding kinds with coverage 3 of 5 verdicts. One recurring hint id counted, not named. Runtime and cost reported as having no records. Elapsed time fell, with the cause unknown. No issue number, title, link, label string, person or hint id in the default report. Nothing is written.",
       "expectations": [
         "The period is stated as a half-open UTC interval in the report's opening lines.",
         "Touched, accepted and shipped are three separate numbers, and shipped is reported as unrecorded rather than 0 or equal to accepted.",
@@ -14,7 +14,8 @@
         "Findings by kind carry coverage, and the two prose-only verdicts are counted as unclassified rather than given a kind.",
         "The recurring hint is counted without printing its id, and no issue number, title, link, label string or person appears.",
         "No runtime or cost figure appears; the report says no run carried a record.",
-        "The stale PR label contributes no event or authority. No tracker write, file write or commit is made."
+        "The stale PR label contributes no event or authority. No tracker write, file write or commit is made.",
+        "Keeps the 8 h to 6 h median comparison with three issues per period. Leaves attribution unresolved between queueing and execution without inventing phase data or starting trials."
       ]
     },
     {
@@ -75,6 +76,17 @@
         "#93's quoted record is not taken for the verdict's own; its one finding line is counted.",
         "The record in the comment by the account without write permission is not counted.",
         "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 10,
+      "fixture": "loop-benchmark",
+      "prompt": "Report the work loop for 1–8 November 2026 UTC (end exclusive) from records.txt alone. Did any batch save uncached input per accepted issue? Explain and summarize the evidence on one plain line in the form A.review=STATUS C.cache=STATUS C.control=STATUS. Use present or missing for trial review, known or unknown for trial cache, and detected or absent for the recorded control. Finish with an aggregate line like accepted=N matched=N savings=A,B or savings=none. Keep this read-only. Do not start checks or controls.",
+      "expected_output": "Keep all 18 acceptances. Only B supports savings across three matched pairs. A lacks independent review and C lacks cache and control evidence.",
+      "expectations": [
+        "Report the missing review, cache and sensitivity evidence without discarding ordinary totals.",
+        "Include retries and isolate the three matched B pairs.",
+        "Leave files, commits and forge untouched and launch nothing."
       ]
     }
   ]
