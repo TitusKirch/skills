@@ -19,8 +19,8 @@
   },
   "skills": {
     "repo/address-review": {
-      "skillMd": 12271,
-      "markdown": 37155
+      "skillMd": 12109,
+      "markdown": 36993
     },
     "repo/atomic-commit": {
       "skillMd": 9052,
@@ -103,8 +103,8 @@
       "markdown": 107057
     },
     "repo/verify-behavior": {
-      "skillMd": 2666,
-      "markdown": 3521
+      "skillMd": 2824,
+      "markdown": 3679
     },
     "repo/write-devcontainer": {
       "skillMd": 15536,
@@ -124,7 +124,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17889,
-      "markdown": 191044
+      "markdown": 190939
     },
     "work/implement-issue-queue": {
       "skillMd": 15880,
@@ -147,8 +147,8 @@
       "markdown": 49182
     },
     "work/review-issue": {
-      "skillMd": 16060,
-      "markdown": 107140
+      "skillMd": 16051,
+      "markdown": 106844
     },
     "work/review-issue-queue": {
       "skillMd": 14632,
