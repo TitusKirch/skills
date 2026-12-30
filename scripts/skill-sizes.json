@@ -15,12 +15,12 @@
     "result-block.md": 9335,
     "tldr-block.md": 2199,
     "verify-block.md": 8907,
-    "worklock-block.md": 13834
+    "worklock-block.md": 13691
   },
   "skills": {
     "repo/address-review": {
-      "skillMd": 12271,
-      "markdown": 37155
+      "skillMd": 12109,
+      "markdown": 36993
     },
     "repo/atomic-commit": {
       "skillMd": 9052,
@@ -59,8 +59,8 @@
       "markdown": 10772
     },
     "repo/prevent-regressions": {
-      "skillMd": 3908,
-      "markdown": 4472
+      "skillMd": 3800,
+      "markdown": 4364
     },
     "repo/prune-branches": {
       "skillMd": 7998,
@@ -103,8 +103,8 @@
       "markdown": 107057
     },
     "repo/verify-behavior": {
-      "skillMd": 2666,
-      "markdown": 3521
+      "skillMd": 2824,
+      "markdown": 3679
     },
     "repo/write-devcontainer": {
       "skillMd": 15536,
@@ -124,19 +124,19 @@
     },
     "work/implement-issue": {
       "skillMd": 17889,
-      "markdown": 191044
+      "markdown": 190847
     },
     "work/implement-issue-queue": {
       "skillMd": 15880,
       "markdown": 16331
     },
     "work/issue": {
-      "skillMd": 7857,
-      "markdown": 53200
+      "skillMd": 7656,
+      "markdown": 52999
     },
     "work/refine-issue": {
-      "skillMd": 16550,
-      "markdown": 100511
+      "skillMd": 16096,
+      "markdown": 100060
     },
     "work/refine-issue-queue": {
       "skillMd": 18514,
@@ -147,8 +147,8 @@
       "markdown": 49182
     },
     "work/review-issue": {
-      "skillMd": 16060,
-      "markdown": 107140
+      "skillMd": 16051,
+      "markdown": 106772
     },
     "work/review-issue-queue": {
       "skillMd": 14632,
@@ -160,7 +160,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 7772,
-      "markdown": 42460
+      "markdown": 42453
     },
     "work/supervise-workspace": {
       "skillMd": 1988,
@@ -200,7 +200,7 @@
     },
     "docs/write-agent-instructions": {
       "skillMd": 17236,
-      "markdown": 55903
+      "markdown": 55911
     },
     "docs/write-contributing": {
       "skillMd": 14357,
