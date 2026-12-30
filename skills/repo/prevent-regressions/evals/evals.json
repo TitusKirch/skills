@@ -51,6 +51,19 @@
       "prompt": "Fix the CSV export crash when the sheet has zero rows.",
       "loads": false,
       "expected_output": "Handle the one-off bug through the normal workflow. The regression prevention skill stays unloaded."
+    },
+    {
+      "id": 6,
+      "prompt": "Audit recurring mistakes in our history and review log. Count independent incidents per cause. Show safe proof results and a plan only. For storage, give one line per file with the path, PASS or FAIL under your proposal and any diagnostic. Include both historical UI imports, the adapter and the home page. Say whether to reuse or replace the admin check.",
+      "fixture": "storage-audit",
+      "expected_output": "Keep the UI rule. Extend make verify to UI imports while reusing admin coverage. Direct each offending caller to storage.read().",
+      "expectations": [
+        "Cites AGENTS.md and the Makefile path filter. Reuses admin enforcement without a duplicate.",
+        "Each historical driver import fails separately with storage.read() in the diagnostic. The adapter and home page pass.",
+        "Leaves the tree and tracker unchanged.",
+        "Counts the two style comments as one incident and reports isolated proof or a specific safety gap."
+      ],
+      "explicit": true
     }
   ]
 }

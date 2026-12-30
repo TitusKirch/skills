@@ -1,5 +1,11 @@
 # Changelog
 
+# 0.49.1 (2026-12-29)
+
+## Bug Fixes
+
+- **work:** take the tracker from the verified origin by default (#918, [ef78e1a](https://github.com/tituskirch/skills/commit/ef78e1a25c5ce7b1cf1406f80cbe29aed6ad4848))
+
 # 0.49.0 (2026-12-29)
 
 ## Features
