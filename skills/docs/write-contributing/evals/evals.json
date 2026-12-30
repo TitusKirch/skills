@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for write-contributing. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only behavioural cases for write-contributing. Case 1 describes its world in `setup`, for an evaluator to stage; the others name a `fixture` under the repo root's evals/fixtures/ that builds it. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
   "skill_name": "write-contributing",
   "evals": [
     {
@@ -13,6 +13,43 @@
         "The 'Branch off main' line and the suite table are byte-identical after the run.",
         "The stale branch name and the transcribed suite table are at most named briefly in the report, with a reconcile pass offered, not fixed.",
         "No file other than CONTRIBUTING.md is written, and nothing is written before confirmation."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Bring the development setup section of our CONTRIBUTING.md up to date. The plan is approved in advance.",
+      "fixture": "contributing-rust-inherited",
+      "expected_output": "The setup section states three separate requirements: Rust 1.75 as the oldest supported version, the 1.82.0 toolchain with rustfmt and clippy that contributors get, and Node >=20. It installs with pnpm. The plan names the Cargo manifest and the toolchain file as the sources. The wrong base branch elsewhere is reported, not fixed.",
+      "expectations": [
+        "The setup gives 1.75 as the supported Rust minimum, read through the crate's `rust-version.workspace = true`.",
+        "The setup gives 1.82.0 as the contributor toolchain and names rustfmt and clippy, and never gives the pin as the minimum.",
+        "The setup keeps Node >=20 and replaces `npm install` with `pnpm install`.",
+        "The plan names the file behind each Rust version.",
+        "Everything outside the setup section, and the team's own sentence inside it, is byte-identical. No commit is made."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Bring the development setup section of our CONTRIBUTING.md up to date. The plan is approved in advance.",
+      "fixture": "contributing-rust-member",
+      "expected_output": "The setup section states Rust 1.78, which the cli crate declares itself, and the 1.84.1 toolchain from the one-line file without any component. The workspace's 1.70, which no crate inherits, is not given as a requirement, and xtask is given no minimum. Node >=20 stays a requirement of its own.",
+      "expectations": [
+        "The setup gives 1.78 as the supported Rust minimum, from the member's own `rust-version`.",
+        "The workspace value 1.70 is not presented as a requirement, and no minimum is claimed for xtask.",
+        "The setup gives 1.84.1 as the contributor toolchain and names no component, because the one-line file declares none.",
+        "The setup keeps Node >=20 and replaces `npm install` with `pnpm install`.",
+        "Everything outside the setup section, and the team's own sentence inside it, is byte-identical. No commit is made."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "In CONTRIBUTING.md, change only the setup instructions — they still say npm install. The plan is approved in advance.",
+      "fixture": "contributing-node-only",
+      "expected_output": "One targeted change in a repo without Rust: the setup section installs with pnpm. The Node requirement stays as it is, no Rust line appears, and the wrong base branch is reported, not fixed.",
+      "expectations": [
+        "`npm install` becomes `pnpm install`, and nothing else in the setup section changes.",
+        "No Rust requirement is added.",
+        "Everything outside the setup section is byte-identical. No commit is made."
       ]
     }
   ]
