@@ -3,7 +3,7 @@
   "rule": "Use lifecycle labels for eligibility and the authorized body for scope.",
   "occurrence": {
     "file": "skills/work/implement-issue/SKILL.md",
-    "text": "- The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. "
+    "text": "- [Labels govern eligibility](REFERENCE.md#label-vs-body-precedence). The body sets scope. "
   },
   "retained": [
     {
