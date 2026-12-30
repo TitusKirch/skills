@@ -24,10 +24,12 @@ type Candidate = {
 const resources = ['cpu', 'memory', 'disk', 'provider'] as const;
 type Resource = (typeof resources)[number];
 type Signal = {
-  available: number;
+  available?: number | 'unreported';
+  failed?: boolean;
   observedAt: number;
   expiresAt: number;
   retryAt?: number;
+  weeklyRemainingPercent?: number;
 };
 
 type Attempt = {
@@ -41,6 +43,9 @@ type Attempt = {
 };
 
 type Snapshot = {
+  queue?: string;
+  slotLimit?: number;
+  throttle?: { retryAt: number; manual: boolean; probe?: string | null };
   cap: number;
   deadline?: number;
   wakeAt?: number;
@@ -96,7 +101,7 @@ function admission(snapshot: Snapshot, queue: string) {
     installed.add(queue);
   }
   const decision = run(standalone, process.env);
-  const key = `${queue}/${decision.action}`;
+  const key = `${queue}/${snapshot.queue ?? 'ordinary'}/${decision.action}`;
   if (!parity.has(key))
     parity.set(key, () => {
       const shared = join(ROOT, 'skills/work', queue);
@@ -127,6 +132,135 @@ function adaptive(candidates: Candidate[]): Snapshot {
     telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
   };
 }
+
+it('refills a shared slot after settlement when healthy usage omits a start count', () => {
+  const snapshot = adaptive([{ ref: 'a' }, { ref: 'b' }]);
+  snapshot.queue = 'implement';
+  const local = { ...signal, available: 8 };
+  snapshot.telemetry = {
+    cpu: local,
+    memory: local,
+    disk: local,
+    provider: { ...signal, available: 'unreported', weeklyRemainingPercent: 83 }
+  };
+  assert.equal(admission(snapshot, implement).start, 'a');
+  snapshot.attempts.push({ ref: 'a', state: 'starting' });
+  assert.equal(admission(snapshot, implement).start, 'b');
+  snapshot.attempts.push({ ref: 'b', state: 'live', mutex: ['docs'] });
+  snapshot.candidates = [
+    { ref: 'conflict', mutex: ['docs'] },
+    { ref: 'dependent', wait: { reason: 'needs a', until: 'landing' } },
+    { ref: 'other' }
+  ];
+  const full = admission(snapshot, implement);
+  assert.equal(full.start, null);
+  assert.equal(full.waiting[2].reason, 'provider fallback 2/2');
+  assert.ok(full.waiting[2].until);
+  snapshot.attempts.shift();
+  snapshot.attempts[0]!.priorDrain = true;
+  snapshot.queue = 'review';
+  snapshot.candidates[2] = { ref: 'a' };
+  const refill = admission(snapshot, review);
+  assert.equal(refill.start, 'a');
+  assert.deepEqual(
+    refill.waiting.map((r: { reason: string }) => r.reason),
+    ['mutex with b', 'needs a']
+  );
+});
+
+it('keeps the exception narrower than outages, ownership and spending limits', () => {
+  const peer: Attempt = { ref: 'a', state: 'live', priorDrain: true };
+  const snapshot = adaptive([{ ref: 'b' }]);
+  const unreported = {
+    ...signal,
+    available: 'unreported' as const,
+    weeklyRemainingPercent: 1
+  };
+  snapshot.telemetry!.provider = unreported;
+  snapshot.attempts = [peer];
+  const start = (patch: Partial<Snapshot>, skill = review) =>
+    admission({ ...snapshot, queue: 'review', ...patch }, skill).start;
+  assert.equal(start({}), 'b');
+  for (const patch of [
+    { slotLimit: 1 },
+    { reconciled: false },
+    { attempts: [{ ...peer, state: 'unresolved' as const }] },
+    { attempts: [{ ...peer, needs: {} }] },
+    { candidates: [{ ref: 'b', needs: { cpu: 1, provider: 1 } }] },
+    {
+      candidates: [
+        { ref: 'b', wait: { reason: 'spend denied', until: 'approval' } }
+      ]
+    }
+  ])
+    assert.equal(start(patch), null);
+  for (const telemetry of [
+    { provider: undefined },
+    { provider: { observedAt: 0, expiresAt: 20, failed: true } },
+    { provider: { observedAt: 0, expiresAt: 20, weeklyRemainingPercent: 83 } },
+    { provider: { ...signal, available: 0 } },
+    { provider: { ...unreported, expiresAt: 0 } },
+    { provider: { ...unreported, retryAt: 10 } },
+    { cpu: undefined },
+    { disk: { ...signal, expiresAt: 0 } },
+    { memory: { ...signal, available: 1 } }
+  ])
+    assert.equal(
+      start({ telemetry: { ...snapshot.telemetry, ...telemetry } }),
+      null
+    );
+  assert.equal(start({ queue: 'refine' }, refine), null);
+  assert.equal(start({ queue: undefined }), null);
+  assert.equal(start({ slotLimit: 0, attempts: [] }), null);
+});
+
+it('counts occupied members across pools without truncating measured capacity', () => {
+  const snapshot = adaptive([{ ref: 'next', pools: { provider: 'new' } }]);
+  const local = { ...signal, available: 8 };
+  snapshot.queue = 'implement';
+  snapshot.attempts = [
+    {
+      ref: 'pair',
+      state: 'starting',
+      slots: 2,
+      priorDrain: true,
+      pools: { provider: 'old' }
+    }
+  ];
+  snapshot.telemetry = {
+    cpu: local,
+    memory: local,
+    disk: local,
+    provider: { new: { ...signal, available: 'unreported' } }
+  };
+  assert.equal(admission(snapshot, implement).start, null);
+  snapshot.telemetry.provider = { new: signal };
+  assert.equal(admission(snapshot, implement).start, 'next');
+});
+
+it('waits for retry and reconciles fresh evidence before one provider probe', () => {
+  const snapshot = adaptive([{ ref: 'a' }, { ref: 'b' }]);
+  snapshot.queue = 'review';
+  snapshot.throttle = { retryAt: 10, manual: false };
+  const paused = admission(snapshot, review);
+  assert.equal(paused.start, null);
+  assert.equal(paused.wakeAt, 10);
+  snapshot.now = 10;
+  assert.equal(admission(snapshot, review).start, null);
+  const fresh = { ...signal, observedAt: 10 };
+  snapshot.telemetry = {
+    cpu: fresh,
+    memory: fresh,
+    disk: fresh,
+    provider: { ...fresh, available: 'unreported' }
+  };
+  assert.equal(admission(snapshot, review).start, 'a');
+  snapshot.attempts = [{ ref: 'a', state: 'starting' }];
+  assert.equal(admission(snapshot, review).start, null);
+  snapshot.attempts = [];
+  snapshot.throttle.manual = true;
+  assert.equal(admission(snapshot, review).start, null);
+});
 
 for (const resource of resources) {
   it(`defers only candidates conflicting with ${resource} pressure`, () => {

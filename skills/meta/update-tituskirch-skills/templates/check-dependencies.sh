@@ -157,7 +157,7 @@ $1=="#" &&$2=="skill-capability:" &&$3==name {
     printf " %s", $i
  }
    }
-    END { if (count != 1) exit 1 }
+END {if(count!=1) exit 1}
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   if [ "$binding" = inventory ]; then
     printf '%s\t%s\t%s\n' "$key" "${versions# }" "$file"

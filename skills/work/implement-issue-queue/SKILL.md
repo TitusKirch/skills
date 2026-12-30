@@ -74,11 +74,11 @@ With approval, announce order, dependencies, limits, branch strategy, capacity, 
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's COORDINATION using this queue's `templates/work-loop.sh`, stage `implement` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Before reserving effort follow **Integrating contributions** there for split work. Reserve the owner and contributors together. Confirm private returns separately from unit results. Route each return promptly to the claim owner. Keep its issue active through integration. Only a confirmed owner handoff reaches review.
+Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `implement`, drain `$run`. Preserve scope, counters, ten-start default and stricter limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
 
-Reconcile occupancy against fresh CPU, memory, disk and provider capacity. Keep limits and isolated gates. Missing metrics allow one start from reconciled idle only. Require atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check. Start once.
+Reconcile occupancy across both queues against fresh CPU, memory, disk and provider capacity. Check grants, effort, spend and isolated gates. Only atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check permit one start. Follow **Start, accept, wait, read** with fresh attempt IDs. On uncertainty retain charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry only with authority and new material evidence.
 
-Follow **Start, accept, wait, read** with fresh attempt IDs. Hold uncertain items with charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry within effort and spending limits only with authority and new material evidence for that reservation.
+Before reserving effort for split work follow **Integrating contributions** there. Reserve owner and contributors together. Confirm private returns separately from unit results. Route returns promptly to the owner, keeping the issue active through integration. Only confirmed owner handoff reaches review.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
