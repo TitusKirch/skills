@@ -159,6 +159,25 @@ Follow the verified provider's entry for the relevant files:
 
 If evidence is missing, incomplete, ambiguous, incompatible or replaced, use verified standalone evidence or defer that edit. Name the missing proof, select one scope or obtain the exact artifact and recheck. Continue independent approved edits. Leave installation, external settings and publishing to their owners.
 
+### Reorder sections without moving files
+
+On an explicit request to put a section first, set `navigationRank` in page frontmatter and leave every path alone. [Verify the consuming release](#duxt-authoring-evidence) before choosing ranks. Without that evidence, defer the ranks and name what is missing. Moves still need [separate approval](#reconcile-rules).
+
+In Duxt 0.28.0 one rank re-sorts all its siblings, lowest first, then unranked ones by title. A folder with its own page takes that page's rank. Any other folder takes its lowest child rank.
+
+Take `1.guides`, `2.api`, `3.contributing` and `4.getting-started`. Ranking only Getting started gives Getting started, API, Contributing, Guides. For Getting started, Guides, API, Contributing, number every visible page in the requested reading order, each section's `index.md` first:
+
+```yaml
+# 4.getting-started/1.installation.md
+navigationRank: 1
+# 4.getting-started/2.first-run.md
+navigationRank: 2
+# 1.guides/1.deploy.md, then the other guides, API and Contributing
+navigationRank: 3
+```
+
+Arrange the existing index card blocks in the same order with their text and targets intact. Compare the full order of sections and of pages inside them, the file paths, URLs, heading anchors and card targets with the original tree. These are source checks. Report the rendering on an external host as unchecked until it is observed there.
+
 ### Duxt site config
 
 Verify the [active site configuration](#duxt-authoring-evidence) and [published links](#published-site-links). Preserve navigation and release labels. List owner-side changes and rendering checks for external sources.
@@ -205,12 +224,10 @@ Verify first shipment against released or tagged code. For a newly shipped featu
 
 Preview the plan and diff. Limit edits to `docs/` structure and frontmatter, with exceptions for [locale regeneration](#locale-trees-are-regenerated-not-categorized) and [duxt hero stats](#hero-stats). Preserve default-locale prose and make fixes idempotent. Categorize each deviation.
 
-| Category      | Examples                                                                                                                                                                                                                                                                                                                                    | Action                                         |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------- |
-| Mechanical    | missing docs index at a verified listing destination · missing verified navigation metadata · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                                            | auto-fix                                       |
-| Decide        | unknown frontmatter key · existing subject folder · file or URL moves, including renumbering · conflict with an enforced docs rule · non-compliant duxt hero stats                                                                                                                                                                          | show the effect and require a yes to that item |
-| Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
-| Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
+- **Mechanical** (auto-fix): missing docs index at a verified listing destination · missing verified navigation metadata · a frontmatter key this format once wrote and has removed · unambiguous broken link
+- **Decide** (show the effect and require a yes to that item): unknown frontmatter key · existing subject folder · file or URL moves, including renumbering · conflict with an enforced docs rule · non-compliant duxt hero stats
+- **Value-needing** (propose and ask): missing required `title`/`description`
+- **Report only** (report, no edit): a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`)
 
 Keep unknown keys until removal is approved. Name each key and its effect when generator config proves it. For example, `slug` and `permalink` set addresses, `sidebar_position` orders navigation and `aliases` sets redirects.
 

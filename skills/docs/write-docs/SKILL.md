@@ -51,7 +51,7 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 ## Add or edit a page
 
 1. Search for the canonical page and update it in place. Preserve inbound heading anchors. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. For new pages, append in the relevant section or retained subject folder using the target format. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. Apply the [site contract](REFERENCE.md#duxt-site-contract) and [mark unshipped features](REFERENCE.md#status-marker).
+2. For new pages, append in the relevant section or retained subject folder using the target format. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. To put a section first, [rank pages instead](REFERENCE.md#reorder-sections-without-moving-files). Apply the [site contract](REFERENCE.md#duxt-site-contract) and [mark unshipped features](REFERENCE.md#status-marker).
 3. After [approval and revalidation](REFERENCE.md#apply-the-approved-preview), write the page and matched locale changes, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile
