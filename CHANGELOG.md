@@ -1,5 +1,49 @@
 # Changelog
 
+# 0.50.0 (2026-12-30)
+
+## Features
+
+- **skills:** report recurring review fixes as prevention candidates (#949, [6dc0136](https://github.com/tituskirch/skills/commit/6dc01365aa8c9bc2f6b092dc649792561e097741))
+- **verify-behavior:** keep outcome evidence traceable across handoffs (#950, [8e50465](https://github.com/tituskirch/skills/commit/8e50465401cdbef233c6eec2750a7d6a10084f25))
+- **prevent-regressions:** check project boundaries and allowed imports (#951, [899d0f0](https://github.com/tituskirch/skills/commit/899d0f0c49678ba2d23356765408b460f86def50))
+- **work:** reuse unchanged inputs within a worker (#954, [bf7a362](https://github.com/tituskirch/skills/commit/bf7a3627957e6a25dff1b3171fa073775fa56929))
+- **skills:** reuse visible guidance in the shared preview (#956, [2d0d1b6](https://github.com/tituskirch/skills/commit/2d0d1b6124281bdd0c0e7c9bc06be2a35aae6558))
+- **work:** probe downstream assumptions through unchanged callers (#958, [53c5821](https://github.com/tituskirch/skills/commit/53c582176ee21a8848b57798f7a814e990461dc5))
+- **optimize-ci,report-loop:** validate benchmark claims (#959, [d606144](https://github.com/tituskirch/skills/commit/d60614407fd5b95403ea0f4e3c2ba685a561d190))
+- **work:** scope queue and supervisor reads to each decision (#962, [4765818](https://github.com/tituskirch/skills/commit/4765818707c57888941e6b96da7ed595998aee89))
+- **explore-behavior:** add bounded exploratory testing (#964, [7fc1057](https://github.com/tituskirch/skills/commit/7fc1057f1f6f1c832da162d21b2152beb726c96f))
+- **implement-issue:** scope worker briefs and verify follow-up threads (#965, [5feb550](https://github.com/tituskirch/skills/commit/5feb550573570893c4f677b3b166cddf22fe3ab3))
+- **verify-behavior:** verify state transitions in project journeys (#966, [40081e3](https://github.com/tituskirch/skills/commit/40081e39848dca538e9217b62e5454419672e366))
+- **report-skill-friction:** report missed activations and skipped checks (#967, [242d295](https://github.com/tituskirch/skills/commit/242d295fd1038ac947e54196e22476c5a38143c1))
+- **refine-issue:** check consequential assumptions before planning (#968, [b87b043](https://github.com/tituskirch/skills/commit/b87b043e9ba73ebec707d04b901c06a90ca101de))
+- **skills:** look for an existing path before adding a wrapper (#969, [98614de](https://github.com/tituskirch/skills/commit/98614de725ce46470d5c23258dc08bcea67ea98c))
+- **implement-issue:** check repeatable edits before scaling a migration (#970, [83d2e09](https://github.com/tituskirch/skills/commit/83d2e095f8a3bcd32e966bd14a85d2c47de53bb8))
+- **work:** verify callers before retiring legacy APIs (#971, [1b8d691](https://github.com/tituskirch/skills/commit/1b8d691cfc8ecb892dd0fef6a25986dd206d98d1))
+- **work:** identify invalid domain states before implementation (#972, [813031a](https://github.com/tituskirch/skills/commit/813031aedd4eed57e105e46a4ff369ec3daeec35))
+- **skills:** trace external values to their validation owner (#973, [b3ef869](https://github.com/tituskirch/skills/commit/b3ef869599660a80e920b5dc1d5d44c342da46a5))
+- **prune-instructions:** add skill (#974, [03297ea](https://github.com/tituskirch/skills/commit/03297ea1f3a73e23cd38ec132a81de97fb104906))
+- **maintain-formal-verification-skill:** add skill (#975, [bad2e71](https://github.com/tituskirch/skills/commit/bad2e7116bb42603b7f1ff0770e1d8a90c471d6a))
+- **model-check:** add skill (#976, [eb3bd4a](https://github.com/tituskirch/skills/commit/eb3bd4ae9c373ba0256e84311d8f89416fac3c8b))
+- **report-loop:** compare token usage, rework and delegation costs (#978, [07467b4](https://github.com/tituskirch/skills/commit/07467b43686d0f70cf0af9843d33fdb257b052f7))
+- **prune-comments:** audit why workarounds and suppressions exist (#979, [dc952d7](https://github.com/tituskirch/skills/commit/dc952d7cb21113bbec73738963b076bfba250172))
+- **create-formal-verification-skill:** add skill (#980, [09e0380](https://github.com/tituskirch/skills/commit/09e03804cd4f1d378c836e621645fe64e4ec5af7))
+- **release:** detect stalled checks on watched PRs (#983, [b798a47](https://github.com/tituskirch/skills/commit/b798a47ef8e2b462117a4634079e8f9655cd4f70))
+- **implement-issue-queue:** share two slots when the provider omits its start count (#984, [98a9866](https://github.com/tituskirch/skills/commit/98a9866eb8681470185f7798773877f9028c996b))
+- **write-docs:** put a docs section first without moving files (#987, [e2077f5](https://github.com/tituskirch/skills/commit/e2077f524194018972f16905c081c1d2b6c3486d))
+- **write-contributing:** derive the Rust minimum and toolchain separately (#988, [ca1ae45](https://github.com/tituskirch/skills/commit/ca1ae45cfe5fe34ac32fee2a48f4b7dea8b81569))
+- **release:** show push runs on the release branch before merging (#989, [7b771d9](https://github.com/tituskirch/skills/commit/7b771d90781ee4d2dacaa8a7191a58aeae9beeca))
+
+## Bug Fixes
+
+- **work:** reduce issue discovery context (#952, [0070281](https://github.com/tituskirch/skills/commit/007028159a653cd72e776e7e1e7e9de53f0b81b0))
+- **supervise-repo:** preserve peer deadlines during waits (#955, [14cd1c6](https://github.com/tituskirch/skills/commit/14cd1c6df93deb4ce4f9bfb6aa7e4b9aba39afb8))
+- **refine-issue:** finalize confirmed proposal publications (#957, [08f44f5](https://github.com/tituskirch/skills/commit/08f44f521cfcc9681295d0a378d24b64271a59dc))
+- **optimize:** separate measured gains from bottleneck explanations (#961, [05d957b](https://github.com/tituskirch/skills/commit/05d957bf3d7e6c80f93c69993a2007853844e8ff))
+- **implement-issue:** verify interrupted GitHub handoffs (#963, [7576842](https://github.com/tituskirch/skills/commit/75768421897f3152c25067692b88fe48d229dd2a))
+- **evals:** read each fixture file through one check (#994, [f236fd0](https://github.com/tituskirch/skills/commit/f236fd063f9edb54815f2b705a99cdf994938d6f))
+- **evals:** follow the reworded guidance in the removal trials (#995, [5e610a3](https://github.com/tituskirch/skills/commit/5e610a34bce84d76b01f055f9c7e1796cc8e61ae))
+
 # 0.49.1 (2026-12-29)
 
 ## Bug Fixes
