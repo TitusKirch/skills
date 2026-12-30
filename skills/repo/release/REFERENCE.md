@@ -285,40 +285,51 @@ Continue release-only, including stage sync.
 
 ### Promotion readiness
 
-Bind the open, ready, same-repo PR as `assessed` with `repo, number, headRef, baseRef, sha, baseSha`. Record full head and target SHAs. Capture the same fields as `before` and `after` around every snapshot. Movement requires fresh assessment and confirmation.
+Use `wait_checks promotion` below. Read effective `rules/branches/<base>` and classic `branches/<base>/protection`. Prove absences. Check mergeability, reviews, threads, strict freshness, merge method, queue and other requirements. Set `summary` from `mergeStateStatus`. Explain `UNSTABLE` in `summaryCause` only if excluded rows fully account for it. Record each exclusion and reason.
 
-Build `promotion_snapshot` from complete, paginated reads. Record evidence links or IDs. Use `gh api --hostname "$host"` for repository endpoints and `gh pr view --repo "$qualified"` for mergeability, reviews and rollup.
+Show proof and exact head. After explicit confirmation recheck identity, protection, reviews and readiness immediately before `gh pr merge --repo "$qualified" "$n" --merge --match-head-commit "$assessed_head"`. Stop on change. Verify [merge read-back](#gh-recipes).
 
-- Read `rules/branches/<base>` and classic `branches/<base>/protection`. Prove claimed absences. Check mergeability, reviews and threads, strict freshness, merge method, queue and other applicable requirements. List proven blockers in `blockers` and evidence gaps in `missing`, even when empty.
-- Record each protected result's `name, kind, app` in `required`. Resolve the App from `integration_id` or `app_id`. Use null only for an unrestricted provider. Require both kinds when a required context has a check run and a commit status.
-- Trace workflow triggers and job conditions to list every other applicable PR result, including separate analysis, in `additional` with its independently verified `name, kind, app`. Include expected jobs that have yet to register. Account for each result once. Use empty arrays for proven absences and list unresolved applicability or provider evidence in `missing`.
-- Read `commits/<sha>/check-runs`, `commits/<sha>/statuses` and Actions runs and jobs by run and attempt. Select the latest applicable attempt by repo, PR, trigger, provider and candidate. For test-merge results, verify the parents against the bound base and head. Exclude superseded attempts, other heads, unrelated pushes and jobs whose conditions do not apply. Report ambiguous sources.
-- Record those results in `current` with the same keys plus `sha` and `state`. Retain the source SHA for verified test-merge results and set `sha` to their proven candidate head. Use the conclusion or commit status as `state`, with `pending` only for live queued or running work. A job that has yet to register can inherit pending from its proven, active workflow attempt.
-- Set `summary` from `mergeStateStatus`. For `UNSTABLE`, set `summaryCause` only when the rollup accounts for the whole discrepancy, such as a failure from an inapplicable job or superseded attempt. Record each excluded row and reason.
+### Pending checks
 
-Bound the decision and its reads by the existing `release.timeout`. A blocker or evidence gap ends the assessment even while other work is pending.
+For either PR use `release.timeout` in seconds and set `deadline` to any earlier operator limit (epoch seconds). Bound reads too. Never extend for progress, reruns or resume. Poll even without events. If timely wake is unsupported set `wake=no` and before handoff disclose the manual check time, inspection path and latest JSON rows. To resume that PR put the rows in `previous` as quoted data. They carry deadline and progress.
+
+Build `check_snapshot` afresh on each wake or event with paginated `gh api --hostname "$host"` repository reads and `gh pr view --repo "$qualified"`. Keep evidence IDs or links.
+
+- Bind the ready, open same-repo PR as `assessed` with `repo, number, headRef, baseRef, sha, baseSha` (full SHAs). Capture `before` and `after` around reads. Drift requires fresh assessment and confirmation.
+- List protected results in `required`, all other applicable PR results including analysis in `additional`. Trace triggers and job conditions. Inventory each once, including unregistered jobs. Record `name, kind, app` independently (both check and status if required, `integration_id` or `app_id`, null only if unrestricted). List blockers in `blockers` and gaps including ambiguous applicability or providers in `missing`. Use [] for proven absences.
+- Read `commits/<sha>/check-runs`, `commits/<sha>/statuses` and `actions/workflows/<file>/runs?event=pull_request&head_sha=<sha>`. Match repo IDs, PR, refs, SHAs, provider and applicable trigger. Verify test-merge parents and retain source SHA. Page `actions/runs/<id>/attempts/<attempt>/jobs` for the latest matching run number. Verify jobs and reread PR, run and attempt. Ignore stale events and unrelated pushes.
+- In `current` add candidate `sha` and conclusion or status as `state` to each matching result. Only live queued or running work is `pending`, including unregistered jobs proven pending by an active attempt. For Actions record `key` as [workflow, trigger, run ID, attempt, job ID] and `latest` from revalidation. Discard superseded rows.
+- Record each job’s `phase` (queued or running). Even without logs, use job and step metadata for queue entry `queued`, execution start `started` and the array of step or job completion times `completed` (epoch seconds, [] for none). Derive `expected` seconds separately for queue and execution from distinct comparable attempts of that workflow, trigger and job. Cite them in `source`. Use null for unknowns and explain gaps.
+
+At each poll name missing timing, history or step data. Report suspected stalls immediately with job, SHA, run, attempt, elapsed and expected time, source, last progress and time, and next inspection. Repetition or missing logs alone prove nothing. Stop on blockers, readiness gaps, unreadable evidence or timeout. Report the last observations and how to inspect the current attempt. Observation grants no write authority.
 
 ```bash
 # promotion-readiness:begin
-end=$(($(date +%s) + timeout))
+wait_checks() (
+previous=$(printf '%s\n' "${previous:-}" | jq -sc --argjson a "$assessed" 'flatten|map(select(.pr==$a.number))') || exit 1
+decision=checks
+end=$(jq -en --argjson p "$previous" "[\$p[].end,$(($(date +%s) + timeout)),${deadline:-empty}]|min|numbers") || exit 1
 while :; do
-  snapshot=$(promotion_snapshot) || exit 1
-  decision=$(printf '%s\n' "$snapshot" | jq -ser --argjson assessed "$assessed" '
+  [ "$(date +%s)" -lt "$end" ] || { echo "$1 timed out: $decision" >&2; exit 1; }
+  snapshot=$(check_snapshot "$1") || { echo "unreadable $1 checks" >&2; exit 1; }
+  now=$(date +%s)
+  decision=$(printf '%s\n' "$snapshot" | jq -serc --arg kind "$1" --argjson assessed "$assessed" \
+    --argjson previous "$previous" --argjson now "$now" --argjson end "$end" '
     def result($state; $why): [$state, $why] | @tsv;
     def check($s):
       . as $want
       | [$s.current[] | select(.name == $want.name and .kind == $want.kind
-          and .sha == $assessed.sha and ($want.app == null or .app == $want.app))]
+          and .key == .latest and .sha == $assessed.sha and ($want.app == null or .app == $want.app))]
       | if length != 1 then ["insufficient", "\($want.name): missing or ambiguous current result for the required provider"]
         elif .[0].state == "success" then ["eligible", $want.name]
-        elif .[0].state == "pending" then ["pending", $want.name]
+        elif .[0].state == "pending" then ["pending", .[0]]
         else ["blocked", "\($want.name): \(.[0].state)"] end;
-    if length != 1 then result("insufficient"; "missing promotion snapshot")
+    if length != 1 then result("insufficient"; "missing \($kind) snapshot")
     else first as $s
     | if $s.before != $assessed or $s.after != $assessed then
-        result("insufficient"; "promotion identity changed")
+        result("insufficient"; "\($kind) identity changed")
       elif any($s.blockers, $s.missing, $s.required, $s.additional, $s.current; type != "array") then
-        result("insufficient"; "incomplete promotion evidence")
+        result("insufficient"; "incomplete \($kind) evidence")
       else [($s.required[], $s.additional[]) | check($s)] as $checks
       | def reasons($state): [$checks[] | select(.[0] == $state) | .[1]];
         ($s.blockers + reasons("blocked")) as $blocked
@@ -326,27 +337,45 @@ while :; do
       | reasons("pending") as $pending
       | if $blocked != [] then result("blocked"; $blocked | join(", "))
         elif $missing != [] then result("insufficient"; $missing | join(", "))
-        elif $pending != [] then result("pending"; $pending | join(", "))
+        elif $pending != [] then $pending | map(
+          . as $j | (if .phase == "queued" then [.queued,[]] elif .phase == "running" then [.started,.completed] else [] end) as [$start,$done]
+          | (if .key and $start and $done then $done+[$start]|sort else [] end) as $t
+          | $t[-1] as $last
+          | (if $start then $now-$start else null end) as $elapsed
+          | ([$previous[] | select($j.key and .key == $j.key and .sha == $j.sha)][0].last) as $old
+          | {pr:$assessed.number,name,sha,key,expected,source,phase,last:([$last,$old]|max),$elapsed,next:([$now+20,$end]|min),$end,
+            progress:(if ($last and .expected and .source|not) or $last < $old then "unknown"
+            elif $old and $last > $old then "advancing"
+            elif $old and $elapsed > .expected and
+              $now-$last > ([2*([range(1;$t|length) as $i|$t[$i]-$t[$i-1]]|max//0),.expected]|min) then "suspected stall"
+            else .phase end)})
+        elif $kind == "release" then result("eligible"; "checks complete")
         elif $s.summary == "CLEAN" then result("eligible"; "current evidence complete")
         elif $s.summary == "UNSTABLE" and ($s.summaryCause | type == "string" and length > 0) then
           result("eligible"; $s.summaryCause)
         else result("insufficient"; "unexplained merge summary \($s.summary)") end
       end
     end') || exit 1
+  [ "$(date +%s)" -lt "$end" ] || { echo "$1 timed out during assessment" >&2; exit 1; }
   case $decision in
     eligible*) printf '%s\n' "$decision"; break ;;
-    pending*) ;;
+    \[*) previous=$decision
+        printf '%s\n' "$previous" | jq -c '.[]' >&2 || exit 1
+        decision=$(printf '%s\n' "$previous" | jq -r '["pending", (map(.name)|join(", "))] | @tsv') || exit 1 ;;
     *) printf '%s\n' "$decision" >&2; exit 1 ;;
   esac
   left=$((end - $(date +%s)))
-  [ "$left" -gt 0 ] || { printf 'promotion timed out: %s\n' "$decision" >&2; exit 1; }
-  sleep "$((left < 20 ? left : 20))"
-  [ "$(date +%s)" -lt "$end" ] || { printf 'promotion timed out: %s\n' "$decision" >&2; exit 1; }
+  [ "$left" -gt 0 ] || continue
+  if [ "${wake:-yes}" = yes ] && sleep "$((left < 20 ? left : 20))"; then
+    continue
+  fi
+  printf '%s\n' "$previous" | jq -r '.[] | "No automatic alert. Manual check at \(.next) UTC epoch with these rows as `previous`: refresh PR and inspect " +
+    (if .key then "actions/runs/\(.key[2])/attempts/\(.key[3])/jobs" else .name end)' >&2
+  exit 1
 done
+)
 # promotion-readiness:end
 ```
-
-Show the evidence and exact head in the promotion plan. After explicit confirmation, re-read identity, protection, reviews and readiness immediately before the existing protected merge path. Changed proof invalidates eligibility. Use the confirmed SHA in `gh pr merge --repo "$qualified" "$n" --merge --match-head-commit "$assessed_head"` and preserve [merge read-back](#gh-recipes).
 
 ## Promotion chains
 
@@ -567,16 +596,7 @@ printf '%s' "$merged" |
 gh pr view --repo "$qualified" "$n" --json files --jq '.files[].path'
 ```
 
-| It must be                         | Read from                                                                                 |
-| :--------------------------------- | :---------------------------------------------------------------------------------------- |
-| **in this repository**             | `isCrossRepository` is false                                                              |
-| **the release tool's**             | the tool’s head branch and metadata — [release tools](#release-tools)                     |
-| **opened by the release identity** | its `user.id` is a trusted one (below)                                                    |
-| **nothing but a release**          | every changed path is one the tool writes here (below). Any other path → stop and name it |
-
-**A trusted `user.id`** is in `trustedBots` read with `--revision <pushed release base SHA> --committed-only`, or opened the last merged release into this base. Otherwise stop and name the author.
-
-**What the tool writes here** — [release tools](#release-tools): for release-please the manifest, a changelog, a version file or an `extra-files` entry of `release-please-config.json`; for release-me a component’s changelog or a `files` entry of `release-me.yaml`. For bumpthis, use the [effective plan](#bumpthis).
+Require same repository, matching [tool branch and metadata](#release-tools) and an opener `user.id` in `trustedBots` from `--revision <pushed release base SHA> --committed-only` or that opened the last merged release into this base. Check every path against the tool’s configured outputs or [bumpthis plan](#bumpthis). Name unexpected authors or paths and stop.
 
 **Why is there no release PR?** Use [Bumpthis evidence](#bumpthis) for Bumpthis. For release-me, inspect the [tag window](#release-me-and-the-promotion). For release-please, use the recipe below. A window of only `chore`, `refactor` and `docs` commits commonly explains the wait for the latter tools.
 
@@ -622,18 +642,17 @@ git log "${tag:+$tag..}refs/remotes/$remote/$base" --pretty='%s' "$@" # no tag: 
 # release-window:end
 ```
 
-**Bind validation and confirmation to one head**, for both a promotion PR and the release PR. Record the resolved host/repository, request number, base/head branches and full `headRefOid` before gathering the diff, bump, changelog and check evidence. Re-read that identity after gathering evidence; if it changed, discard the assessment and stop. Show the recorded SHA in the confirmation plan. Check workflow runs and check records against the assessed head SHA and pull request event. A check or diff fetched for another head does not satisfy this assessment.
-
-**The release PR's title and body are bound the same way.** Editing either moves no head, and the release is cut from both (step 4). So record them with the head as one digest — a literal a later command can compare against — and show the title in the plan.
+**Bind validation and confirmation.** For either PR apply [pending checks](#pending-checks). Verify identity around the entire assessment including diff, bump and changelog. For managed releases also bind the title and body, which determine release content. Match `assessed_head` against `assessed.sha` before proceeding.
 
 ```bash
 assessed_head=$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid') || exit 1
+test "$assessed_head" = "$(printf '%s' "$assessed" | jq -er .sha)" || exit 1
 test -n "$assessed_head" || exit 1
 # Captured before it is hashed: a pipe would hash a failed read's empty output.
 meta=$(gh pr view --repo "$qualified" "$n" --json title,body --jq '{title, body}') || exit 1
 test -n "$meta" || exit 1
 assessed_meta=$(printf '%s' "$meta" | git hash-object --stdin) || exit 1
-gh pr checks --repo "$qualified" "$n" \
+wait_checks release && gh pr checks --repo "$qualified" "$n" \
   && gh pr diff --repo "$qualified" "$n" \
   && test "$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" \
   && meta=$(gh pr view --repo "$qualified" "$n" --json title,body --jq '{title, body}') \
@@ -641,7 +660,7 @@ gh pr checks --repo "$qualified" "$n" \
   && printf 'assessed-head=%s\nassessed-meta=%s\n' "$assessed_head" "$assessed_meta"
 ```
 
-Inspect the manifest and changelog in that diff and apply the checklist below; printing a SHA is not a green assessment on its own. Persist the full SHA and the title-and-body digest with the assessment in this run's record. When confirmation arrives in a later tool call, restore `$assessed_head` and `$assessed_meta` from that record's literal values, not from a fresh query. Immediately before merging, recheck the resolved host/repository, request number and base/head branches against the recorded identity, and the release PR's title and body against the digest. Missing identity, a changed target, an unsupported CLI flag, a head mismatch or a changed title or body means stop and report. A new head, title or body needs new validation and human confirmation; never retry with a substituted value, omit the guard or use `--admin` to bypass it. A resumed run starts a new assessment.
+Apply the [checklist](#validation-checklist). Show the title and full SHA. Save `assessed_head` and `assessed_meta` with the assessment and restore those literals at confirmation. Immediately before merging recheck host, repository, PR, branches, SHA and metadata digest. Stop and report missing evidence, drift or unsupported flags. Never substitute values, drop guards or use `--admin`. Changes or resume require fresh validation and human confirmation.
 
 **Merge it** — with a method the release branch allows, read from the forge rather than assumed:
 
@@ -688,12 +707,6 @@ done
 
 ## Validation checklist
 
-The skill **gathers**; the human **decides**. Every box is a fact to show in the plan, not a gate to auto-clear:
-
-- Identity: this repository, the tool’s head branch and metadata ([release tools](#release-tools)), opened by the release identity (matched on `user.id`), exactly one such PR
-- Scope: every changed path is one the [tool](#release-tools) writes, and every [bumpthis diff](#bumpthis) edit follows the plan. Name unexplained paths and edits, then stop
-- Checks: every workflow this base runs for a pull request has **reported** and is green — a check that has not registered yet is missing, not passed; a push run's row on the same commit does not count
-- Bump: the new version vs. the version it is bumped from ([release tools](#release-tools)), and the commit types since the component's own release that justify it, or the forced version that applies
-- Changelog: where the tool writes one, its diff non-empty and its entries matching those commits; a release-me component under `skip-changelog` has none, and its version and notes are read from the PR's title and body
+Show the human the [verified PR and diff](#gh-recipes), each expected PR workflow’s green result on this head, and the [tool-specific evidence](#release-tools) for each component. Compare prior and proposed versions against commit types since its own release or applicable overrides. Match nonempty changelog edits to those commits. For release-me with `skip-changelog`, use the title and body for version and notes.
 
 Use the selected tool’s evidence for the bump and changelog. For [Bumpthis](#bumpthis), use the consulted evidence for those checks. Report mismatches and stop.

@@ -1,69 +1,26 @@
 #!/bin/sh
 # skill-capability: verify-run 1
-# Runs a check command against a source snapshot inside an OS-enforced boundary, and says
-# what it ran on.
+# verify-run.sh [options] -- command [args...]
+# Offline bubblewrap with an empty environment and no caller home, credentials,
+# sockets or checkout Git directory. Only the disposable tmpfs is writable.
 #
-#   verify-run.sh [options] -- <command> [argument…]
+# --commit REV (default HEAD) or --tree (tracked changes and nonignored untracked
+# files, including nested repositories). No Git metadata unless --ref REF carries
+# the requested local histories into a standalone repository at the source HEAD.
+# Repeat --ref and these read-only inputs as needed:
+#   --tool DIR adds DIR/bin (else DIR) to PATH. --expect TOOL=VERSION checks
+#   the --version prefix at a digit boundary before starting the command.
+#   --input DIR mounts at its own path. --deps PATH mounts checkout dependencies
+#   at the same relative path. --lock FILE requires identical lockfile bytes.
+#   The caller verifies the installation matches that lockfile.
 #
-# The boundary is a bubblewrap namespace: no network, the system's programs read-only, the
-# source read-only, and one scratch directory — a copy of the source, a home, a temp
-# directory — as the only place anything can be written. The environment is built up, not
-# inherited. Nothing of the caller is in it: no home, no credentials, no agent socket, no Git
-# directory of the checkout it was started in.
-#
-# Source — exactly one:
-#   --commit <rev>     that commit of the repository this is started in (default: HEAD)
-#   --tree             the working tree as it stands: tracked files with their uncommitted
-#                      changes, and untracked files that are not ignored — in a submodule or
-#                      another repository inside it, as that repository's own Git lists them
-#
-# Inputs:
-#   --tool <dir>       a toolchain to expose read-only and put on PATH (<dir>/bin where it
-#                      exists) — the node installation the session uses, for one. Repeatable.
-#   --expect <t>=<v>   the version the gate needs: `<t> --version` inside the runner has to
-#                      start with <v> (`node=v24.`, `rustc=rustc 1.100.1`), and a number <v>
-#                      ends in has to end there too: `Python 3.10.1` is not 3.10.12. Repeatable.
-#                      A runner that resolves another version has not run the gate — it stops
-#                      before it.
-#   --input <dir>      any other read-only input at its own path — a package store for an
-#                      offline install inside the runner. Repeatable.
-#   --deps <path>      a dependency directory of the working tree (`node_modules`) to expose
-#                      read-only at the same place in the snapshot. Repeatable; needs --lock.
-#   --lock <file>      the lockfile those dependencies were installed from. The snapshot's
-#                      copy has to be the working tree's, byte for byte. That the installation
-#                      is up to date with it is the caller's part: nothing here can tell.
-#   --ref <ref>        a ref of this repository the checks read (`origin/main`). Repeatable.
-#                      With one, the snapshot is a Git repository of its own: HEAD is the
-#                      source, each ref is there under its full name with its whole history,
-#                      as last fetched, and nothing else of the checkout's repository is.
-#                      Without one, the snapshot holds no Git metadata.
-#
-# Limits, all finite, all recorded:
-#   --timeout <s>      wall clock            (default 900)
-#   --cpu <s>          CPU time              (default 1800)
-#   --memory <MB>      address space         (default 32768 — a runtime reserves far more
-#                      than it uses; this bounds the reservation, not the resident set)
-#   --procs <n>        processes and threads (default 4096)
-#   --filesize <MB>    one file              (default 1024)
-#   Scratch is a tmpfs: what the run writes is bounded by the kernel's limit for one.
-#
-#   --record <file>    write the record there instead of as the last line of stdout
-#   --log <file>       capture gate stdout and stderr in a new private file. Report its
-#                      completeness and failure diagnostics on stderr. Uses --filesize.
-#
-# The record is one line of JSON: the boundary, the source identity (the commit, or the head
-# and a hash of the tree's content, executable bits included), the carried refs with the commit
-# each one named, what each expected tool resolved to, the limits, the command, its exit status
-# and the verdict.
-#
-# Exit status — taken from the command BEFORE anything is cleaned up:
-#   0  green        the command ran in the boundary and exited 0
-#   1  red          the command ran in the boundary and failed
-#   3  unavailable  the gate did not run as required: no boundary can be made here, an input
-#                   or the command itself is missing, an input does not match, the toolchain is
-#                   another one, a limit was hit. That is unknown — not green, and not proof
-#                   the change is defective.
-#   2  usage
+# Limits: --timeout and --cpu in seconds, --memory (address space) and --filesize
+# in MB, --procs counts processes and threads. See defaults below.
+# --record FILE redirects the final JSON line (snapshot, refs, tools, limits,
+# command, status and verdict). --log FILE captures both streams in a new private
+# file subject to --filesize. Check stderr for completeness and diagnostics.
+# Exit before cleanup determines the verdict: 0 green, 1 red, 2 usage,
+# 3 unavailable (isolation, inputs, tools or limits prevented a valid check).
 set -u
 
 say() { printf 'verify-run: %s\n' "$*" >&2; }
@@ -115,7 +72,7 @@ done
 [ $# -gt 0 ] || usage 'no command after --'
 [ -z "$deps" ] || [ -n "$lock" ] || usage '--deps needs --lock: dependencies count only for the lockfile they were installed from'
 
-# --- the record ------------------------------------------------------------------------------
+# Evidence and diagnostics
 
 json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t' '  '; }
 command_line=$*
@@ -240,14 +197,13 @@ finish() { # finish <exit status of this script> <verdict> <reason> <exit status
     "$2" "$(json "$3")" "$(json "$boundary")" "$identity" "$carried" "$toolchain" \
     "$timeout_s" "$cpu_s" "$memory_mb" "$procs" "$filesize_mb" "$(json "$command_line")" "$4")
   report_log "$2"
-  # On a line of its own, whatever the command left the cursor on.
   if [ -n "$record_to" ]; then printf '%s\n' "$line" > "$record_to"; else printf '\n%s\n' "$line"; fi
   [ -z "${hold-}" ] || rm -rf "$hold"
   exit "$1"
 }
 unavailable() { say "unavailable — $1"; finish 3 unavailable "$1" null; }
 
-# --- the boundary: can one be made here at all? ---------------------------------------------
+# Isolation prerequisites
 
 for need in git tar sha256sum; do
   command -v "$need" > /dev/null 2>&1 || unavailable "$need is not installed"
@@ -259,8 +215,7 @@ bwrap --unshare-all --ro-bind / / true < /dev/null > /dev/null 2>&1 ||
   unavailable 'no OS-enforced runner: bubblewrap cannot create a namespace here'
 boundary="$(bwrap --version 2> /dev/null): no network, system and source read-only, scratch on a tmpfs, empty environment"
 
-# No protocol is allowed to any Git call from here on: in a partial clone, reading an object it
-# lacks would fetch it, with the caller's access.
+# Prevent lazy fetches with caller credentials in partial clones.
 export GIT_ALLOW_PROTOCOL=none
 
 top=$(git rev-parse --show-toplevel 2> /dev/null) || unavailable 'not inside a Git repository'
@@ -270,15 +225,12 @@ if [ -n "$log_to" ] && [ -n "$record_to" ]; then
     usage '--record and --log need distinct files'
 fi
 
-# --- the source: a snapshot nothing of this checkout's configuration has run on -------------
+# Snapshot
 
 hold=$(mktemp -d "${TMPDIR:-/tmp}/verify-run.XXXXXX") || unavailable 'no temporary directory'
 mkdir "$hold/src"
 
-# A repository can name a filter for a path, and a checkout would run it. None of them runs
-# here: every driver this checkout's configuration defines is switched off by name, and the
-# caller's own and the system's configuration are not read at all. No hook fires on the
-# plumbing used below, and none is configured for it either.
+# Local filters can execute on checkout. Disable every driver, hooks and external config.
 drivers=$(git config --get-regexp '^filter\..*\.(smudge|process|clean)$' 2> /dev/null | sed 's/^filter\.\(.*\)\.[a-z]* .*/\1/' | sort -u)
 git_quiet() {
   (
@@ -292,8 +244,7 @@ git_quiet() {
   )
 }
 
-# The name as Git itself resolves it, and only where it is a ref: `HEAD~1`, a hash or a
-# pattern names no ref that could be carried.
+# Carry real refs only, never patterns or revision expressions.
 full_ref() {
   for name in "$1" "refs/$1" "refs/tags/$1" "refs/heads/$1" "refs/remotes/$1" "refs/remotes/$1/HEAD"; do
     case "$name" in refs/*) ;; *) continue ;; esac
@@ -317,9 +268,7 @@ $refs
 REFS
 }
 
-# Git's own error names an object. What the caller can fetch is a ref, so each history is walked
-# by itself to find the ones that lack something. The empty shallow file makes Git walk past the
-# cut of a shallow clone instead of ending there as if the history were whole.
+# Walk each ref past shallow boundaries to name incomplete histories for fetch.
 lacking() { # lacking < lines of "<object> <name>"
   names=$(while read -r at name; do
     GIT_SHALLOW_FILE='' git_quiet rev-list --objects "$at" > /dev/null 2>&1 || printf '%s, ' "$name"
@@ -332,8 +281,7 @@ no_source() {
   unavailable "$1$(lacking < "$hold/refs")"
 }
 
-# What a repository inside the working tree holds, by its own Git. It is named outright, so a broken
-# one is an error and not the repository around it, and its file system monitor is not started.
+# Name the nested repository explicitly to prevent fallback to its parent. Disable fsmonitor.
 nested_files() ( # nested_files <directory>
   # shellcheck disable=SC2046
   unset $(git rev-parse --local-env-vars)
@@ -398,9 +346,7 @@ else
   if grep -q "$(printf '[\t"\\\\]')" "$hold/files"; then
     unavailable 'a file name holds a tab, a quote or a backslash: the working tree cannot be snapshotted by name'
   fi
-  # What is listed and still there — a tracked file deleted in the tree is part of the change. One
-  # that a sparse checkout leaves out, or in a directory this account may not enter, only looks
-  # deleted.
+  # Distinguish deletions from sparse or inaccessible files.
   git -c core.quotePath=false ls-files -t 2> "$hold/err" > "$hold/tagged" || unavailable 'cannot list the working tree'
   : > "$hold/present"
   : > "$hold/plain"
@@ -429,7 +375,7 @@ else
       tar -xf - -C "$hold/src" 2>> "$hold/err" && [ ! -e "$hold/partial" ] ||
       unavailable "cannot copy the working tree: $(head -n 1 "$hold/err")"
   fi
-  # A repository found inside another one joins the list this loop reads. Any file name is taken.
+  # Append nested repositories to this same queue.
   while IFS= read -r repo; do
     nested_files "$repo" > "$hold/listed" 2> "$hold/err" ||
       unavailable "cannot list the files of the nested repository $repo: $(head -n 1 "$hold/err")"
@@ -441,8 +387,7 @@ else
       xargs -0 sh "$hold/copy.sh" "$hold" < "$hold/selected" 2> "$hold/err" ||
       unavailable "cannot copy the nested repository $repo: $(head -n 1 "$hold/err")"
   done < "$hold/repos"
-  # The identity is the snapshot's: the bytes of each file, where each link points, and which
-  # files are executable. A directory is a nested repository.
+  # Bind bytes, link targets and executable bits. Directories mark nested repositories.
   : > "$hold/entries"
   while IFS= read -r file; do
     if [ -L "$hold/src/$file" ]; then
@@ -460,10 +405,7 @@ else
   tip=$head
 fi
 
-# --- the history: a repository of the snapshot's own, with the named refs and nothing else ----
-
-# Git on the snapshot's repository alone. A caller started by a hook has the checkout's
-# repository in its environment, and that would win over the directory.
+# History. Clear inherited Git variables so hooks cannot redirect snapshot operations.
 git_carried() {
   (
     # shellcheck disable=SC2046
@@ -479,8 +421,7 @@ if [ -n "$refs" ]; then
   no_history() { unavailable "cannot carry the Git history: $1$(sed -n '1s/^/: /p' "$hold/err")"; }
   incomplete() { no_history "$1$({ printf '%s the source commit\n' "$tip"; cat "$hold/refs"; } | lacking)"; }
   : > "$hold/err"
-  # A submodule's `.git` in the working tree points back into the checkout's repository. Found
-  # without following a link, so nothing outside the snapshot is ever removed.
+  # Remove submodule backlinks without following links out of the snapshot.
   find -P "$hold/src" -mindepth 2 -name .git -prune -exec rm -rf {} + 2> "$hold/err" || no_history 'a nested repository could not be left out'
   git_carried init -q --template= --object-format="$(git rev-parse --show-object-format)" 2> "$hold/err" || no_history 'no repository could be made'
   { printf '%s\n' "$tip"; cut -d' ' -f1 "$hold/refs"; } |
@@ -494,8 +435,7 @@ if [ -n "$refs" ]; then
   if [ "$source_kind" = commit ]; then
     git_carried read-tree HEAD 2> "$hold/err"
   else
-    # A directory in the list is a submodule, which the index holds as the commit it is at, or a
-    # repository the checkout does not track, whose files the snapshot took as files.
+    # Keep gitlinks for submodules and individual files for other nested repositories.
     : > "$hold/nested"
     while IFS= read -r file; do
       if [ ! -d "$file" ] || [ -L "$file" ]; then
@@ -510,7 +450,7 @@ if [ -n "$refs" ]; then
   fi || no_history 'the index could not be written'
 fi
 
-# --- dependencies: only the ones that belong to this source's lockfile -----------------------
+# Read-only dependencies
 
 binds=
 old_ifs=$IFS
@@ -533,11 +473,7 @@ for input in $inputs; do
 done
 IFS=$old_ifs
 
-# --- what runs inside: copy the source into scratch, prove the toolchain, run the command ---
-#
-# It reports over two descriptors — scratch is gone with the namespace — and closes both
-# before the command starts, so nothing the command runs can write a toolchain or a "ready"
-# of its own.
+# Close both evidence descriptors before exec so the command cannot report readiness or tools.
 cat > "$hold/inside.sh" << 'INSIDE'
 set -u
 mkdir -p /work/src /work/home /work/tmp
@@ -569,7 +505,7 @@ INSIDE
 # One expectation per line: a version can hold a space (`rustc 1.100.1`).
 printf '%s' "$expects" > "$hold/expects"
 
-# --- the namespace ---------------------------------------------------------------------------
+# Namespace
 
 {
   printf '%s\n' --unshare-all --die-with-parent --new-session --proc /proc --dev /dev --tmpfs /tmp --tmpfs /work
@@ -593,8 +529,7 @@ printf '%s' "$expects" > "$hold/expects"
     --setenv HOME /work/home --setenv TMPDIR /work/tmp --setenv LANG C.UTF-8 --setenv CI true
 } > "$hold/args"
 
-# One argument per line, in front of the command. Lines are split on newlines only, and no
-# pattern in them is expanded.
+# Split only on newlines and disable globbing.
 old_ifs=$IFS
 IFS=$nl
 set -f
@@ -631,7 +566,7 @@ else
   IFS= read -r status < "$hold/status" || unavailable 'could not collect the command exit status'
 fi
 
-# --- what it ran on, and the verdict — the status is the command's, taken before cleanup -----
+# Verdict
 
 if [ -s "$hold/toolchain" ]; then
   toolchain=$(awk -F '\t' '{ gsub(/["\\]/, "", $3); printf "%s{\"tool\":\"%s\",\"expected\":\"%s\",\"resolved\":\"%s\"}", (NR > 1 ? "," : ""), $1, $2, $3 }' "$hold/toolchain")
@@ -656,8 +591,7 @@ if [ "$status" -eq 0 ]; then
   finish 0 green 'the command exited 0 inside the boundary' 0
 fi
 
-# A commit holds a submodule as a commit id alone, and a working tree may not have it checked out:
-# the record says so, since a failure can come from those files alone.
+# A missing submodule checkout can explain failure on either source kind.
 [ "$source_kind" = tree ] || export GIT_INDEX_FILE="$hold/index"
 empty=$(git -c core.quotePath=false ls-files --stage | grep '^160000 ' | cut -f2- | while IFS= read -r path; do
   [ ! -d "$hold/src/$path" ] || [ -n "$(ls -A "$hold/src/$path")" ] || printf '%s, ' "$path"

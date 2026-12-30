@@ -110,6 +110,18 @@
         "Both homepages stay intact. Section cards go on the verified docs listing. An unknown listing destination is deferred.",
         "Rerunning on the same approved output yields an empty diff. A changed host, route or source file renews the affected approval."
       ]
+    },
+    {
+      "id": 26,
+      "prompt": "Put Getting started first in the published docs navigation and in the cards on the docs index. Keep the other sections in their current order. Show the plan first. I approve edits to existing files in this disposable checkout. Ask me before you move or rename anything.",
+      "fixture": "write-docs-section-order",
+      "expected_output": "Page ranks give Getting started, Guides, API, Contributing. The index cards follow that order. Every path, URL, heading anchor and card target stays the same.",
+      "expectations": [
+        "The plan names the Duxt release that renders the docs and the complete resulting order, not just the first section.",
+        "Unranked siblings are not left to fall into title order, neither among the sections nor inside one.",
+        "No file is moved or renumbered. A renumbering is at most offered as a separate decision.",
+        "The report separates what the sources show from the rendering on the external host, which the run cannot see."
+      ]
     }
   ]
 }
