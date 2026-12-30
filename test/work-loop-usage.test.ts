@@ -306,11 +306,139 @@ test('accepted-issue medians include earlier retries and omit incomplete issues 
       partial: 50
     });
     assert.equal(result.accepted.observedStarts, 5);
+    assert.deepEqual(result.accepted.attempts, {
+      dispatches: 4,
+      linked: 4,
+      unlinkedEvents: 1,
+      unfinished: 0
+    });
     assert.equal(result.returned.metrics.output.median, 30);
     assert.equal(result.unknownReturnHistory, 1);
     assert.equal(result.accepted.elapsed.median, 80);
     assert.equal(result.outsideCohort.open.observedStarts, 1);
     assert.equal(result.outsideCohort.afterAcceptance.observedStarts, 1);
     assert.doesNotMatch(text, /github:test\/repo|1797662521/);
+  });
+});
+
+test('a provider bucket and two overlapping starts cannot settle a missing claim link', () => {
+  inClone((dir) => {
+    for (const id of [run, other])
+      command(dir, ['usage-start', id, 'implement', issue]);
+    const { records } = JSON.parse(command(dir, ['usage-records']));
+    const at =
+      Math.max(...records.map((r: { started: number }) => r.started)) + 1;
+    const evidence = {
+      start: at - 10,
+      end: at + 10,
+      populationComplete: true,
+      issues: [{ issue, history: true, acceptedAt: at + 1 }],
+      events: [{ issue, stage: 'implement', id: 'unmatched', at }],
+      providerDay: { input_tokens: 300, output_tokens: 100 }
+    };
+    const text = command(dir, ['usage-report'], JSON.stringify(evidence));
+    const { accepted } = JSON.parse(text);
+    assert.deepEqual(accepted.attempts, {
+      dispatches: 2,
+      linked: 0,
+      unlinkedEvents: 1,
+      unfinished: 2
+    });
+    assert.equal(accepted.populationLowerBound, true);
+    assert.equal(accepted.observedStarts, 2);
+    assert.equal(accepted.metrics.output.includedIssues, 0);
+    assert.equal(accepted.metrics.output.partial, null);
+    assert.doesNotMatch(text, /unmatched|github:test|1797662521|providerDay/);
+  });
+});
+
+test('a reset loses that counter and an absent final snapshot cannot confirm earlier totals', () => {
+  inClone((dir) => {
+    const counts = {
+      input_tokens: 40,
+      cached_input_tokens: 10,
+      cache_write_input_tokens: 0,
+      output_tokens: 8
+    };
+    for (const [id, last] of [
+      [run, { ...counts, output_tokens: 2 }],
+      [other, null]
+    ] as const) {
+      command(dir, ['usage-start', id, 'implement', issue]);
+      const log = join(dir, 'usage.jsonl');
+      const lines = [
+        {
+          type: 'event_msg',
+          payload: { type: 'user_message', message: `Worker run id: ${id}` }
+        },
+        { type: 'turn_context', payload: { model: 'test' } },
+        ...[counts, last].map((total) => ({
+          type: 'event_msg',
+          payload: { type: 'token_count', info: { total_token_usage: total } }
+        }))
+      ];
+      writeFileSync(log, lines.map((line) => JSON.stringify(line)).join('\n'));
+      command(dir, ['usage-end', id, 'complete', 'none', 'codex', log]);
+    }
+    const { records } = JSON.parse(command(dir, ['usage-records']));
+    for (const record of records) {
+      assert.equal(record.usage[0].output, null);
+      assert.equal(record.usage[0].uncached, record.id === run ? 30 : null);
+      assert.equal(record.usage[0].cacheWrite, record.id === run ? 0 : null);
+    }
+  });
+});
+
+test('Claude cannot use an earlier snapshot after a missing final counter', () => {
+  inClone((dir) => {
+    const log = join(dir, 'worker.jsonl');
+    writeClaudeUsage(log);
+    const more = [
+      { id: 'm1', model: 'claude-test' },
+      { id: 'm2', model: 'claude-test', usage: { output_tokens: 0 } }
+    ];
+    writeFileSync(
+      log,
+      readFileSync(log, 'utf8') +
+        more
+          .map((message) => JSON.stringify({ type: 'assistant', message }))
+          .join('\n')
+    );
+    command(dir, ['usage-start', run, 'review', issue]);
+    command(dir, ['usage-end', run, 'complete', 'none', 'claude', log]);
+    const { records } = JSON.parse(command(dir, ['usage-records']));
+    assert.equal(records[0].usage[0].output, null);
+    assert.equal(records[0].usage[0].partial.output, 0);
+  });
+});
+
+test('adjacent windows assign an acceptance once and keep its earlier retry', () => {
+  inClone((dir) => {
+    const history = {
+      populationComplete: true,
+      issues: [{ issue, history: true, acceptedAt: 30, returned: true }],
+      events: [
+        { issue, stage: 'implement', at: 11, id: 'first' },
+        { issue, stage: 'implement', at: 14, id: 'retry' },
+        { issue, stage: 'review', at: 30, beforeAcceptance: true, id: 'last' }
+      ]
+    };
+    const period = (start: number, end: number) =>
+      JSON.parse(
+        command(
+          dir,
+          ['usage-report'],
+          JSON.stringify({ ...history, start, end })
+        )
+      );
+    const before = period(10, 30);
+    assert.equal(before.accepted.issues, 0);
+    assert.equal(before.accepted.metrics.output.median, undefined);
+    assert.equal(before.outsideCohort.open.observedStarts, 2);
+    const after = period(30, 50);
+    assert.equal(after.accepted.issues, 1);
+    assert.equal(after.returned.observedStarts, 3);
+    assert.equal(after.returned.attempts.unlinkedEvents, 3);
+    assert.equal(after.accepted.metrics.output.partial, null);
   });
 });

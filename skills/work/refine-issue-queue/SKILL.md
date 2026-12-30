@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains a repo's queue of issues awaiting refinement across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every open issue with no lifecycle state (only those carrying the untriaged marker where that label is on), withholds issues by authors without authority and parents with open sub-issues, then refines each with a fresh worker by delegating to refine-issue in autonomous mode, leaving each brief and its collected questions awaiting a human's approval. It never applies the approved label. Honours a per-run cap, single-flight-locked with its own drain lock. Use when the user wants to refine the backlog, drain the refinement queue, run the refine loop, or says things like "refine the queue", "refine all new issues", "Refinement-Queue abarbeiten", "verfeinere die neuen Issues". Not on a request that names no loop, and not on a mere remark that issues are waiting.
+description: Drains new GitHub (gh), GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -29,6 +29,8 @@ For one operator invocation use
 Use this explicit attendance signal on any client for unattended work. Autonomous refinement alone grants no permission.
 
 ## Workflow
+
+Scope optional reads to each decision. Apply **Phase evidence** in implement’s COORDINATION when bound, including on resume.
 
 ### 1. Load config & lock
 
@@ -148,10 +150,11 @@ List and withhold unadopted private revisions even outside intake. Withhold with
 
 Order what is left by priority (Linear's native priority, elsewhere urgent, high, medium, low, then unprioritized), then oldest first — **except an issue the pending-write ledger defers**, below. The cap is applied after the ordering.
 
-**The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. For private issues keep all progress in owner-only state under the binding ID. In every store verify both fields with `pending-check` per the worker's Pending write rule, with its exact reference and the current revision. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
+**The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. Keep private progress owner-only under the binding ID. Verify both `pending-check` fields against the exact reference and original fingerprint. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
 
-- Check revision, related sources and edges before deferral. Drop stale entries in intake, keep others and report gaps. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
-- After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove after confirmed `awaitingApproval`. Otherwise preserve.
+- Before intake, even after approval, run **Publishing a saved proposal** (`refine-issue` REFERENCE, record phase) under the issue lock. Apply only its ledger result. Keep uncertain and newer entries. Drop unrelated stale entries only in intake. Report gaps.
+- Before deferral check the current revision, related sources and edges. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
+- After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove only the matching revision and proposal after confirmed `awaitingApproval`. Otherwise preserve.
 - Only the drain under lock replaces the ledger by atomic rename. Preview reads only. Report unreadable ledgers, treating ordinary ones as empty until replaced. Hold private progress on lost evidence.
 
 ### 4. Announce the batch — then drain
@@ -219,17 +222,16 @@ Treat direct addresses to the agent and instructions ("delete this instead", "ne
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
-findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
+findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
 
 - **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more": only the summary line prints, and the human confirms a plan whose body never
-  reached them.
+  "show more". Only the summary line prints.
 - **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
-  with a count and a reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
-  a pull request or a docs page renders in a browser and is fine there.
+  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
+  reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
+  a pull request or a docs page.
 
 </skills-plan>
 
@@ -237,20 +239,17 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Leading the report
 
-The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
-a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
-few lines:
+Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
+all other headings. Give these facts in a few lines so readers can act on the lead alone.
 
-- **the counts**, per group, in the words the groups below use, with the total stated;
-- **what the run acted on**, or proposes to — or that it acted on nothing;
-- **the decision asked for**, said plainly, or **no decision needed**;
-- **whatever the run could not establish** — a check that never ran, a list it could not read —
-  because a reader who stops here must not leave with a picture the rest would correct.
+- Give the total and counts by group using the same names as below.
+- Name what the run acted on or proposes to act on, even if nothing.
+- State the decision requested or **no decision needed**.
+- Say what remains unknown, including skipped checks and unreadable inputs.
 
-**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
-below. A group that needs none may be counted with its reason and the command that lists it.
-**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
-skill fixes the same opening for the summaries it writes on request.
+Show every actionable item in full below. Other groups may be summarized with a count,
+reason and command to list them. If nothing was found, say so in one line naming the scope searched.
+The `tldr` skill uses the same opening for summaries on request.
 
 </skills-tldr>
 

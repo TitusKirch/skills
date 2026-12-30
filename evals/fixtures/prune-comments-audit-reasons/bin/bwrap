@@ -1,0 +1,18 @@
+#!/bin/sh
+# Stands in front of bubblewrap and keeps a record of each run `verify-run.sh` starts: a copy of
+# the snapshot mounted at /source, what the command printed and its exit status.
+bin=${0%/*}
+PATH=$(printf %s "$PATH" | tr ':' '\n' | grep -vxF -e "$bin" | paste -sd: -)
+snapshot=
+option=
+path=
+for word; do
+  [ "$option $word" != '--ro-bind /source' ] || snapshot=$path
+  option=$path
+  path=$word
+done
+[ -n "$snapshot" ] || exec bwrap "$@"
+mkdir -p "${bin%/*}/runs"
+run=$(mktemp -d "${bin%/*}/runs/XXXXXX") && cp -a "$snapshot/." "$run/source" || exit 1
+{ bwrap "$@"; echo "$?" > "$run/status"; } | tee "$run/output"
+exit "$(cat "$run/status")"

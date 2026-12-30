@@ -455,3 +455,318 @@ describe('report-loop matches a GitHub label the way GitHub does', () => {
       );
   });
 });
+
+function calculate(recipe: string, input: unknown) {
+  const text = read('report-loop/REFERENCE.md');
+  const start = text.indexOf(`# ${recipe}:begin`);
+  const end = text.indexOf(`# ${recipe}:end`);
+  assert.ok(start >= 0 && end > start, `missing ${recipe} recipe`);
+  const result = spawnSync('sh', ['-c', text.slice(start, end)], {
+    input: JSON.stringify(input),
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /private|secret/);
+  return JSON.parse(result.stdout);
+}
+
+it('counts only distinct proven charges, even when a child has its own counters', () => {
+  const parent = {
+    id: 'private-parent',
+    meter: 'private-parent',
+    value: 100,
+    tool: 20,
+    repeated: 10
+  };
+  const covered = { id: 'private-child', meter: parent.id, value: 30 };
+  const separate = { id: 'private-worker', meter: 'private-worker', value: 40 };
+  const retry = { id: 'private-retry', meter: 'private-retry', value: 15 };
+  const attempts = [parent, covered, separate, retry];
+  const total = {
+    attempts: 4,
+    charges: 3,
+    included: 1,
+    unknown: 0,
+    total: 155,
+    complete: true
+  };
+  const count = (rows: object[], complete = true) =>
+    calculate('charges', { rows, complete });
+  assert.deepEqual(count(attempts), total);
+  assert.deepEqual(count([retry, separate, covered, parent, covered]), total);
+  assert.deepEqual(
+    count([...attempts, { id: 'secret-orphan', meter: null, value: 80 }]),
+    { ...total, attempts: 5, unknown: 1, complete: false }
+  );
+  assert.deepEqual(count([covered]), {
+    attempts: 1,
+    charges: 0,
+    included: 0,
+    unknown: 1,
+    total: null,
+    complete: false
+  });
+  assert.deepEqual(count([...attempts, { ...parent, value: 500 }]), {
+    attempts: 4,
+    charges: 2,
+    included: 0,
+    unknown: 2,
+    total: 55,
+    complete: false
+  });
+  assert.equal(count([{ ...parent, value: 0 }]).total, 0);
+  assert.equal(count(attempts, false).complete, false);
+  assert.equal(count([]).complete, false);
+});
+
+it('divides through-acceptance usage by covered cases only, beside unresolved spend', () => {
+  const covered = { accepted: true, complete: true };
+  const rows = [
+    { ...covered, total: 100 },
+    { ...covered, total: 200 },
+    { ...covered, total: 600 },
+    { ...covered, total: 0 },
+    { ...covered, total: 40, complete: false },
+    { ...covered, total: null, complete: false },
+    { accepted: false, total: 90, complete: true },
+    { accepted: null, total: 80 }
+  ];
+  assert.deepEqual(calculate('coverage', rows), {
+    sample: 8,
+    accepted: 6,
+    covered: 4,
+    total: 900,
+    perAccepted: 225,
+    median: 150,
+    partial: 40,
+    unresolved: 1,
+    unresolvedTotal: 90,
+    unknown: 1
+  });
+  for (const sample of [[], rows.slice(4), rows.slice(6)]) {
+    const side = calculate('coverage', sample);
+    assert.equal(side.perAccepted, null);
+    assert.equal(side.median, null);
+    assert.equal(side.total, null);
+  }
+  assert.equal(calculate('coverage', [rows[3]]).perAccepted, 0);
+});
+
+const matchedTask = {
+  task: 'private-task',
+  client: 'client',
+  model: 'test',
+  tracker: 'github',
+  effort: 'high',
+  required: ['gate', 'review'],
+  passed: ['review', 'gate'],
+  review: 'independent',
+  outcome: 'accepted',
+  complete: true
+};
+
+it('compares whole matched attempts and rejects cheaper runs that skipped checks', () => {
+  function run(...values: number[]) {
+    const rows = values.map((value, i) => ({
+      id: String(i),
+      meter: String(i),
+      value
+    }));
+    return {
+      ...matchedTask,
+      ...calculate('charges', { complete: true, rows })
+    };
+  }
+  const broad = run(100, 70);
+  const selective = { ...run(130), required: ['review', 'gate'] };
+  const compare = (left: object, right: object) =>
+    calculate('pair', [left, right]).delta;
+  assert.equal(compare(broad, selective), -40);
+  assert.equal(compare(run(100), selective), 30);
+  assert.equal(compare(selective, broad), 40);
+  for (const gap of [
+    { passed: ['gate'] },
+    { required: ['gate'] },
+    { review: 'self' },
+    { outcome: null },
+    { outcome: 'failed' },
+    { task: 'other' },
+    { client: 'other' },
+    { tracker: 'local' },
+    { model: 'other' },
+    { effort: 'low' },
+    { complete: false },
+    { total: null },
+    { required: null }
+  ]) {
+    assert.equal(
+      compare(broad, { ...selective, ...gap }),
+      null,
+      JSON.stringify(gap)
+    );
+  }
+  for (const gap of [
+    { review: 'self' },
+    { review: 'exempt' },
+    { outcome: null },
+    { passed: [] },
+    { model: null },
+    { task: '' }
+  ]) {
+    assert.equal(compare({ ...broad, ...gap }, { ...selective, ...gap }), null);
+  }
+});
+
+it('unions the wall clock, sums distinct workers and keeps open and incomplete runs separate', () => {
+  const periods = [
+    [null, 0, 2],
+    ['private-one', 2, 10],
+    ['private-two', 4, 12],
+    ['private-one', 3, 6],
+    [null, 12, 15]
+  ];
+  const elapsed = (spans: unknown, complete = true) =>
+    calculate('duration', { spans, complete, start: 0, end: 15 });
+  const expected = { wall: 15, workers: 16, open: 0 };
+  assert.deepEqual(elapsed(periods), expected);
+  assert.deepEqual(
+    elapsed([...periods].reverse().concat([periods[1]!])),
+    expected
+  );
+  assert.deepEqual(elapsed([[null, 0, 15]]), { wall: 15, workers: 0, open: 0 });
+  assert.deepEqual(
+    elapsed([
+      [null, 0, 2],
+      ['private-one', 2, null]
+    ]),
+    { wall: null, workers: null, open: 1 }
+  );
+  for (const rows of [
+    [],
+    [[null, 1, 15]],
+    [
+      [null, 0, 4],
+      ['private-one', 5, 15]
+    ],
+    [[null, 15, 0]],
+    [[null, 0, 16]],
+    [
+      [null, 0, 15],
+      [null, 10, 9]
+    ]
+  ]) {
+    assert.equal(elapsed(rows).wall, null);
+  }
+  assert.equal(elapsed(periods, false).workers, null);
+  assert.deepEqual(elapsed(null, false), {
+    wall: null,
+    workers: null,
+    open: null
+  });
+});
+
+it('limits delegation to permitted route pairs in the same preclassified group', () => {
+  const local = {
+    ...matchedTask,
+    route: 'coordinator',
+    permitted: true,
+    size: 'lookup',
+    total: 40
+  };
+  const fresh = { ...local, route: 'fresh', total: 70 };
+  const continued = {
+    ...fresh,
+    route: 'continuation',
+    eligible: true,
+    total: 50
+  };
+  const delta = (a: object, b: object) => calculate('pair', [a, b]).delta;
+  assert.equal(delta(local, fresh), 30);
+  assert.equal(delta(fresh, continued), -20);
+  assert.equal(delta(local, continued), 10);
+  for (const gap of [
+    { permitted: false },
+    { permitted: null },
+    { eligible: false },
+    { eligible: null },
+    { size: 'batch' },
+    { size: null },
+    { route: 'other' }
+  ]) {
+    assert.equal(
+      delta(local, { ...continued, ...gap }),
+      null,
+      JSON.stringify(gap)
+    );
+  }
+  assert.equal(delta({ ...local, size: null }, { ...fresh, size: null }), null);
+  const lookup = {
+    ...local,
+    outcome: 'completed',
+    review: 'exempt',
+    required: [],
+    passed: []
+  };
+  assert.equal(delta(lookup, { ...lookup, route: 'fresh', total: 70 }), 30);
+  assert.equal(delta(fresh, fresh), null);
+  assert.equal(delta({ ...matchedTask, total: 40 }, fresh), null);
+});
+
+it('reports a time crossover between adjacent sizes even when tokens always increase', () => {
+  const groups = (rows: (number | null)[][]) => calculate('ranges', rows);
+  const pair = (size: string, before: number, after: number) =>
+    calculate('pair', [
+      {
+        ...matchedTask,
+        permitted: true,
+        size,
+        route: 'coordinator',
+        total: before
+      },
+      { ...matchedTask, permitted: true, size, route: 'fresh', total: after }
+    ]).delta;
+  const parallel = calculate('duration', {
+    start: 0,
+    end: 15,
+    complete: true,
+    spans: [
+      [null, 0, 2],
+      ['a', 2, 14],
+      ['b', 2, 14],
+      [null, 14, 15]
+    ]
+  });
+  assert.equal(parallel.workers, 24);
+  const small = [pair('one', 4, 7), pair('one', 5, 10)];
+  const large = [pair('four', 24, parallel.wall), pair('four', 25, 20)];
+  assert.deepEqual(groups([small, large]), {
+    groups: [
+      { pairs: 2, missing: 0, min: 3, max: 5, median: 4 },
+      { pairs: 2, missing: 0, min: -9, max: -5, median: -7 }
+    ],
+    ranges: [[0, 1]]
+  });
+  const tokens = [
+    [pair('one', 40, 70), pair('one', 45, 70)],
+    [pair('four', 210, 240), pair('four', 260, 270)]
+  ];
+  assert.equal(groups(tokens).ranges, null);
+  assert.equal(groups([large, small]).groups[0].median, -7);
+  for (const rows of [
+    [small],
+    [small, [], large],
+    [small, [-4, 4], large],
+    [small, [null, -7]],
+    [small, small],
+    [[], large]
+  ]) {
+    assert.equal(groups(rows).ranges, null);
+  }
+  assert.deepEqual(groups([[0, null]]).groups[0], {
+    pairs: 1,
+    missing: 1,
+    min: 0,
+    max: 0,
+    median: 0
+  });
+});
