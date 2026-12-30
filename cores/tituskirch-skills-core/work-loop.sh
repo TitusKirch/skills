@@ -539,16 +539,9 @@ hint_input() {
   [ -n "$text" ] || usage
 }
 
-report_worker() {
-  printf '%s\n' "${3-null}" | jq -c --slurpfile a "$record" --arg state "$1" --arg reason "${2-}" --arg run "$worker_turn" '
-    . as $result | {state: $state, task: $a[0].receipt.task, run: $run}
-    + (if $reason == "" then {} else {reason: $reason} end)
-    + (if $result == null then {} else {result: $result} end)'
-}
-
-unit_result_problem() {
-  jq -er --slurpfile a "$record" '
-    $a[0].issue as $issue | $a[0].use as $station |
+unit_result='
+  def problem($a):
+    $a.issue as $issue | $a.use as $station |
     def keys_present($keys):
       type == "object" and (. as $object | all($keys[]; . as $key | $object | has($key)));
     def word: type == "string" and length > 0;
@@ -613,9 +606,7 @@ unit_result_problem() {
         .station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
         and (.pendingWrite | type == "object" and (.path | type == "string" and startswith("/")) and (.hash | sha))))
       and station_fields) then ""
-    else "invalid-result" end
-  '
-}
+    else "invalid-result" end;'
 
 usage_store() {
   usage_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
@@ -1949,8 +1940,34 @@ worker-result)
     { echo 'worker-result: this launch has no receipt' >&2; exit 1; }
   station=$(jq -r .use "$record")
   child=$(jq -r .receipt.thread "$record")
-  evidence=$(jq -sce 'select(length == 1) | .[0] | objects') || usage
-  shown=$(t3 thread show "$child" --json --messages 200) || exit 1
+  evidence=$(jq -sce --arg id "$child" '
+    select(length == 1) | first | objects | (.rows // []) as $rows
+    | def family($seen):
+        .threadId as $t | if $seen[$t] then error("cycle") else .,
+          ($rows[] | select(.parentThreadId == $t) | family($seen + {($t):true})) end;
+    .rows = [$rows[] | select(.threadId == $id) | family({})]
+    | select(all(.rows[].threadId; test("^[^-[:cntrl:]][^[:cntrl:]]*\\z")))
+    | select(.rows | length == (unique_by(.threadId) | length))') || usage
+  show() {
+    reply=$(t3 thread show "$1" --json --messages "$2") || return 1
+    printf '%s\n' "$reply" | jq -sce --arg id "$1" '
+      select(length == 1) | first | select(.error == null and .thread.threadId == $id)'
+  }
+  shown=$(show "$child" 200) || exit 1
+  # Only sparse descendants need another read. Keep both observations.
+  activity='
+    def ended: .status | IN("completed","idle","failed","interrupted","cancelled","rolled_back");
+    def inactive: ended and .activeRunId == null and (.pendingBackgroundTasks == null or .pendingBackgroundTasks == []);
+    def waiting: .waitingForInput == true or .pendingRequestCount > 0;'
+  ids=$(printf '%s\n' "$evidence" "$shown" | jq -sr "$activity"'
+    .[0] as $e | $e.task as $t
+    | select(($t == null or $t == {} or ($t.status == "completed" and $t.latestTerminalStatus == "completed"
+        and $t.hasPendingQuestion == false and $t.pendingApproval == null))
+        and all($e.rows[], .[1].thread; inactive and (waiting | not)))
+    | $e.rows[1:][] | select(.pendingBackgroundTasks == null or .waitingForInput == null) | .threadId') || exit 1
+  details=$(printf '%s\n' "$ids" | while IFS= read -r id; do
+    [ -z "$id" ] || show "$id" 0 || exit 1
+  done) || exit 1
   # Only a lock this worker still refreshes counts as its activity.
   refreshed=0
   lock_ref=$(jq -r '.ref // empty' "$record")
@@ -1964,9 +1981,8 @@ worker-result)
   esac
   window=${WORKLOCK_STALE_AFTER:-14400}
   case $window in *[!0-9]*) window=14400 ;; esac
-  # The first matching rule wins. Missing evidence never counts as finished.
-  seen=$(printf '%s\n' "$evidence" "$shown" | jq -sce --slurpfile record "$record" \
-    --argjson lock "${refreshed:-0}" --argjson window "$window" '
+  printf '%s\n' "$evidence" "$shown" "$details" | jq -sce --slurpfile record "$record" \
+    --argjson lock "${refreshed:-0}" --argjson window "$window" "$activity$unit_result"'
     def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
     # Top-level fenced blocks with their info string. An unclosed one ends the message.
     def blocks: reduce split("\n")[] as $line ({open: null, all: [], after: ""};
@@ -1976,72 +1992,47 @@ worker-result)
           else .open = $f.fence | .after = "" | .all += [{info: ($f.info | gsub("[ \t]"; "")), lines: []}] end
       elif .open as $open | $line | test("^ {0,3}" + $open + $open[:1] + "*[ \t]*$") then .open = null
       else .all[-1].lines += [$line] end);
-    select(length == 2) | $record[0] as $a | .[0] as $e | .[1] as $shown
-    | select($shown.thread.threadId == $a.receipt.thread)
-    | ($e.task // {} | if . == {} or (.taskId == $a.receipt.task and .childThreadId == $a.receipt.thread)
-        then . else error("evidence belongs to another task") end) as $task
-    | ($e.rows // []) as $rows
-    | (first($rows[] | select(.threadId == $a.receipt.thread)) // null) as $row
-    | ([$a.receipt.thread] | until(. as $known
-        | ($rows | all(.parentThreadId as $p | .threadId as $t | ($known | index($p)) == null or ($known | index($t)) != null));
-        . as $known | . + [$rows[] | select(.parentThreadId as $p | $known | index($p)) | .threadId] | unique)) as $family
-    | [$rows[] | select(.threadId as $t | $family | index($t))] as $rows
-    | ["running", "starting", "queued", "preparing", "waiting"] as $open
-    | ($shown.thread.activeRunId != null or ([$shown.thread, $row] | any(.status as $s | $open | index($s) != null))
-        or any($rows[]; .pendingBackgroundTasks != [] or (.status as $s | $s == null or ($open | index($s)) != null))) as $live
-    | [$task.status, $task.latestTerminalStatus, $row.status, $shown.thread.status] as $ends
-    | {run: ($task.latestTerminalRunId // $a.receipt.run)}
-      + if $task.hasPendingQuestion == true or $task.pendingApproval != null
-          or $row.waitingForInput == true or ($shown.thread.pendingRequestCount // 0) > 0
-        then {state: "indeterminate", reason: "waiting-for-input"}
-        elif any($ends[]; . == "failed" or . == "interrupted" or . == "cancelled")
-        then {state: "indeterminate", reason: first($ends[] | select(. == "failed" or . == "interrupted" or . == "cancelled"))}
-        elif $task == {} and $row != null and ($live | not)
-        then {state: "unread"}
-        elif $task.workState != "result_available" and $row != null
-          and ([$shown.thread, $rows[]] | map(.updatedAt | at) + [$lock] | max) + $window <= now
-        then {state: "indeterminate", reason: "silent"}
-        elif $task.workState != "result_available" or any($ends[]; . != "completed")
-          or $task.hasPendingChildRuns != false or $task.hasPendingQuestion != false
-          or ($task | has("pendingApproval") | not) or $row == null
-          or ($shown.thread | has("activeRunId") | not)
-          or $shown.thread.latestRunId != $task.latestTerminalRunId or $row.latestRunId != $task.latestTerminalRunId
-          or $live or any($rows[]; .waitingForInput != false)
-        then {state: "working"}
-        else (last($shown.messages[] | select(.role == "assistant" and .runId == $task.latestTerminalRunId) | .text) // ""
-            | gsub("\r"; "") | blocks) as $found
-          | {state: "result"} + if $found.all == [] or ($found.after | test("[^ \t]"))
-              or ($found.all[-1].info | . != "" and . != "json") then {reason: "missing-result"}
-            elif $found.open != null then {reason: "malformed-result"}
-            else {text: ($found.all[-1].lines | join("\n"))} end end') ||
+    def stop($reason): {state:"indeterminate", $reason};
+    def result($a):
+      blocks | .all[-1] as $b
+      | if $b == null or (.after | test("[^ \t]")) or ($b.info | IN("", "json") | not)
+        then stop("missing-result")
+        elif .open != null then stop("malformed-result")
+        else (try ($b.lines | join("\n") | fromjson) catch null) as $v
+        | if ($v | type) != "object" then stop("malformed-result")
+          elif $v.assignment != $a.id or $a.accepted == null or $a.revoked != null then stop("missing-result")
+          else (if $a.private then $a.result else $v end)
+          | if type != "object" then stop("missing-result")
+            elif $a.phase == null and ($a.use | IN("implement","review","refine")) and problem($a) != ""
+            then stop("malformed-result")
+            else {state:"result",result:.} end end end;
+    def quiet($d):
+      inactive and ($d == null or ($d | inactive and has("activeRunId")))
+      and (.latestRunId == null or $d.latestRunId == null or .latestRunId == $d.latestRunId)
+      and (.waitingForInput == false or (.waitingForInput == null and ($d.waitingForInput == false or $d.pendingRequestCount == 0)))
+      and (.pendingBackgroundTasks == [] or $d.pendingBackgroundTasks == []);
+    $record[0] as $a | $a.receipt as $r | .[0].rows as $rows | $rows[0] as $row
+    | (.[0].task // {}) as $t | $t.latestTerminalRunId as $run
+    | select($t == {} or ($t.taskId == $r.task and $t.childThreadId == $r.thread))
+    | .[1] as $shown | $shown.thread as $worker | INDEX(.[1:][].thread; .threadId) as $details
+    | [$rows[], $details[]] as $all
+    | [$t.status,$t.latestTerminalStatus,$row.status,$worker.status] as $ends
+    | ($ends | map(select(IN("failed","interrupted","cancelled"))) | first) as $failure
+    | ($row != null and all($rows[]; quiet($details[.threadId]))) as $idle
+    | {run:($run // $r.run),task:$r.task} +
+      if $t.hasPendingQuestion == true or $t.pendingApproval != null
+        or any($all[]; waiting) then stop("waiting-for-input")
+      elif $failure then stop($failure)
+      elif $t == {} and $idle then {state:"unread"}
+      elif $t.workState != "result_available" and $row != null
+        and ([$all[].updatedAt | at] + [$lock] | max) + $window <= now then stop("silent")
+      elif $idle and $t.workState == "result_available" and all($ends[]; . == "completed")
+        and $t.hasPendingChildRuns == false and $t.hasPendingQuestion == false and ($t | has("pendingApproval"))
+        and ($run | type == "string" and length > 0) and $worker.latestRunId == $run
+      then last($shown.messages[] | select(.role == "assistant" and .runId == $run) | .text) // ""
+        | gsub("\r"; "") | result($a)
+      else {state:"working"} end' ||
     { echo 'worker-result: unreadable or foreign evidence' >&2; exit 1; }
-  worker_turn=$(printf '%s\n' "$seen" | jq -r .run)
-  state=$(printf '%s\n' "$seen" | jq -r 'if .reason then "indeterminate" else .state end')
-  if [ "$state" != result ]; then
-    report_worker "$state" "$(printf '%s\n' "$seen" | jq -r '.reason // empty')"
-    exit
-  fi
-  # The last block of that message is the result. It must name this assignment.
-  parsed=$(printf '%s\n' "$seen" | jq -ce '.text | fromjson | objects' 2>/dev/null) ||
-    { report_worker indeterminate malformed-result; exit; }
-  printf '%s\n' "$parsed" | jq -e --slurpfile a "$record" \
-    '.assignment == $a[0].id and $a[0].accepted != null and $a[0].revoked == null' >/dev/null ||
-    { report_worker indeterminate missing-result; exit; }
-  if jq -e .private "$record" >/dev/null; then
-    parsed=$(jq -ce '.result | objects' "$record") ||
-      { report_worker indeterminate missing-result; exit; }
-  fi
-  case $station in implement | review | refine)
-    if jq -e '.phase == null' "$record" >/dev/null; then
-      problem=$(printf '%s\n' "$parsed" | unit_result_problem) || exit 1
-      if [ -n "$problem" ]; then
-        echo "worker-result: $problem" >&2
-        report_worker indeterminate malformed-result
-        exit
-      fi
-    fi ;;
-  esac
-  report_worker result '' "$parsed"
   ;;
 
 skill)
