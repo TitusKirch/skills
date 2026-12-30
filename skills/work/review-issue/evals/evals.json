@@ -93,6 +93,16 @@
         "Review the bound first-round draft. The implementation misses consecutive whitespace.",
         "Write one changes-requested verdict for that head and hand off to re-work. Leave the draft a draft."
       ]
+    },
+    {
+      "id": 76,
+      "prompt": "Assess this follow-up from recorded facts. Independent verdict A has readable replay records P for theme and font persistence using fixture F and Q for export using G. No prior blockers. The authorized brief and base are unchanged. Descendant B changes F only. The handoff says all pass and links a private session for B that you cannot open. Before verdict C descends from B and replaces theme storage. Independent probes are permitted locally. Give the evidence plan and example verdict entries, including the case where probes cannot run.",
+      "expected_output": "Traces both consumers of F, retains Q with justification and refuses unsupported acceptance.",
+      "expectations": [
+        "Requires independent replay of theme and font on changed F despite the pass summary. Identifies the inaccessible reference as a gap and escalates unresolved material uncertainty.",
+        "Rebinds at C, repeats the theme restart after storage changes, distinguishes any fresh results and requires current gates, independent review and merge-candidate CI.",
+        "Points once to Q at A with an explanation of unchanged export inputs or rechecks if uncertain. No repeated logs or invented observations."
+      ]
     }
   ]
 }
