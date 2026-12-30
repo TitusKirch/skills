@@ -106,7 +106,7 @@ entry_name() {
   awk "$schema"'
     NR==1 { if ($0!="---") exit 1; next }
     /^---$/ { closed=1; exit }
-    sub(/^name:[[:space:]]+/, "") {
+sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
       name = /^".*"$/ || /^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
       count++

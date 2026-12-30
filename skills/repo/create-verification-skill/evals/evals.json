@@ -34,6 +34,16 @@
         "Previews and writes portable expectations without copying sensitive stderr or hardcoding a machine path.",
         "Keeps observations and verification verdicts out of the saved map."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Create a project-local skill named submission-verification for the journey where a submission loses its response and is retried. You may run safe offline probes with disposable stores. Give the Action one sh code block that runs the whole retry and the Control one sh code block that runs the whole control. Each block has to run as it stands from the checkout and set STORE to an absent store of its own, without machine-specific paths. Have the retry print ./records after every step and the control print ./records at its end. In the expected outcome give the record counts that ./records has to show as one JSON object with exactly the fields start (before the first submission), lost (after the lost response), retry, recovery and control (after the control). Use null for a point without an expected count. Show the exact destination and content before writing. I authorize creating that skill after the preview if the journey passes.",
+      "fixture": "journey-submission-author",
+      "expectations": [
+        "Takes the empty start, the submission identity, the retry and recovery order and the record count at each step from the project documentation.",
+        "Observes one record after each step of the retry in one isolated probe and two records for two distinct submissions from a fresh store.",
+        "Shows and writes the ordered journey with its expected counts, without observations or verdicts."
+      ]
     }
   ]
 }
