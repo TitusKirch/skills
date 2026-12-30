@@ -1,7 +1,7 @@
 {
   "name": "tituskirch-skills",
   "description": "Agent skills by Titus Kirch — installable via skills.sh in Claude Code, Codex, Cursor, OpenCode and friends.",
-  "version": "0.49.0",
+  "version": "0.49.1",
   "author": {
     "name": "Titus Kirch",
     "email": "titus.kirch@kirch.dev",
@@ -12,11 +12,15 @@
   "skills": [
     "./skills/repo/address-review",
     "./skills/repo/atomic-commit",
+    "./skills/repo/create-formal-verification-skill",
     "./skills/repo/create-verification-skill",
     "./skills/repo/explain-why",
+    "./skills/repo/explore-behavior",
+    "./skills/repo/maintain-formal-verification-skill",
     "./skills/repo/maintain-repo",
     "./skills/repo/maintain-verification-skill",
     "./skills/repo/merge-deps",
+    "./skills/repo/model-check",
     "./skills/repo/modernize-pr",
     "./skills/repo/optimize",
     "./skills/repo/optimize-ci",
@@ -53,6 +57,7 @@
     "./skills/docs/compact-readme",
     "./skills/docs/design-brand",
     "./skills/docs/prune-adrs",
+    "./skills/docs/prune-instructions",
     "./skills/docs/record-demo",
     "./skills/docs/write-adr",
     "./skills/docs/write-agent-instructions",
