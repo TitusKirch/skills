@@ -381,7 +381,7 @@ If assumptions change scope, public behavior, risk, cost or migration, or a prer
 
 ## Simpler options
 
-Check proposed additions. Build expressly required mechanisms as approved. Prefer the fewest lasting concepts that meet the brief and checks. Remove redundant adapters and keep necessary boundaries. Preserve unrelated work, supported behavior, schemas, tests, permissions and safeguards. Judge by behavior, never size or compression. Record material trade-offs in the hand-off.
+Build expressly required mechanisms as approved. Otherwise reuse a supported option or call if local and external callers keep their output, defaults, errors and access checks. Prefer the fewest lasting concepts that meet the brief. Remove redundant adapters in scope. Preserve necessary boundaries, unrelated work, supported behavior, schemas, tests, permissions and safeguards. Judge by behavior, never size or compression. Record material trade-offs in the hand-off.
 
 ## Test discipline (tdd)
 

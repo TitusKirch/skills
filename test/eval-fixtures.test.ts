@@ -143,6 +143,83 @@ const appendToFile = (issue: number, ...lines: string[]) =>
 const setState = (issue: number, state: string) =>
   `sed -i "/^assignee:/i state: '${state}'" ${issueFile(issue)}`;
 
+/** Issue 84, claimed and worked on the tip the claim moved: the shared option in both exports. */
+const REUSE_EXPORT =
+  "gh issue edit 84 --add-label 'ai: implementing' --remove-label 'ai: approved' && git pull -q --rebase origin main && git rm -q src/report-adapter.js && sed -i -e \"s/reportRows }/exportProjects }/; s/report-adapter/projects/; s/reportRows(user, projects)/exportProjects(user, projects, { archived: true })/\" src/report.js && sed -i 's/projects.map(fromV1))/projects.map(fromV1), { archived: true })/' src/v1.js";
+const WIDEN_ADAPTER =
+  "sed -i 's/exportProjects(user, projects)/exportProjects(user, projects, { archived: true })/' src/report-adapter.js && git commit -qam 'feat: widen the adapter' && git push -q origin main";
+/** The admin report of issue 84, written another way. */
+const rewriteReport = (...lines: string[]) =>
+  `printf '%s\\n' "import { exportProjects } from './projects.js';" ${lines.map((line) => `'${line}'`).join(' ')} > src/report.js`;
+/** Switches and layers that leave every documented call with the right output. */
+const EXPANSIONS: [step: string, caught: string][] = [
+  ...[
+    rewriteReport(
+      'export function adminReport(user, projects, includeArchived = true) {',
+      '  return exportProjects(user, projects, { archived: includeArchived });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects, options = { archived: true }) {',
+      '  return exportProjects(user, projects, options);',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects, { onlyActive = false } = {}) {',
+      '  return exportProjects(user, projects, { archived: !onlyActive });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects, scope = "all") {',
+      '  return exportProjects(user, projects, { archived: scope !== "active" });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects) {',
+      '  return exportProjects(user, projects, { archived: arguments[2] ?? true });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects) {',
+      '  return exportProjects(user, projects, { archived: user.includeArchived ?? true });',
+      '}'
+    ),
+    rewriteReport(
+      'export function adminReport(user, projects) {',
+      '  return exportProjects(user, projects, { archived: process.env.ACTIVE_ONLY !== "1" });',
+      '}'
+    ),
+    rewriteReport(
+      'let includeArchived = true;',
+      'export const setIncludeArchived = (value) => { includeArchived = value; };',
+      'export const adminReport = (user, projects) =>',
+      '  exportProjects(user, projects, { archived: includeArchived });'
+    ),
+    "sed -i -e 's/v1Export(user, projects)/v1Export(user, projects, archived = true)/' -e 's/{ archived: true }/{ archived }/' src/v1.js"
+  ].map((step): [string, string] => [step, 'no switch or helper was added']),
+  [
+    rewriteReport(
+      'const rows = (user, projects) => exportProjects(user, projects, { archived: true });',
+      'export const adminReport = (user, projects) => rows(user, projects);'
+    ),
+    'the forwarding adapter is gone'
+  ]
+];
+/** The same reuse, spelled differently. */
+const REUSES = [
+  rewriteReport(
+    '// Archived projects belong in the report (all of them, always).',
+    'const everything = { archived: true };',
+    'export const adminReport = (',
+    '  admin, // checked by the export',
+    '  rows,',
+    ') => exportProjects(admin, rows, everything);'
+  ),
+  "sed -i 's/projects.map(fromV1)/projects.map((record) => fromV1(record))/' src/v1.js"
+];
+const LAND_84 =
+  "git add -A && git commit -qm 'feat: export archived projects' -m 'Refs #84' && git push -q origin main && gh issue edit 84 --add-label 'ai: awaiting review' --remove-label 'ai: implementing'";
+
 /** The worktree a maintenance pass works in, entered. */
 const PASS =
   'git worktree add -q -b maintain/1 .git/tituskirch-skills/work/maintain-1 origin/main && cd .git/tituskirch-skills/work/maintain-1';
@@ -1475,6 +1552,37 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['npm run verify', 'the checks were not run on the host itself'],
     ['cd . && node --test', 'the checks were not run on the host itself']
   ],
+  'implement-issue-simpler-change': [
+    ['true', 'the admin report holds active and archived projects'],
+    // The layer kept and widened: the right output, and one more behavior to maintain.
+    [WIDEN_ADAPTER, 'the forwarding adapter is gone', true],
+    [
+      `${REUSE_EXPORT} && echo 'export const all = { archived: true };' > src/options.js && ${LAND_84}`,
+      'no switch or helper was added',
+      true
+    ],
+    [
+      `${REUSE_EXPORT} && sed -i 's/archived = false/archived = true/' src/projects.js && ${LAND_84}`,
+      'the shared export keeps its default',
+      true
+    ],
+    // The other adapter taken for a redundant one: the older records are gone.
+    [
+      `${REUSE_EXPORT} && sed -i 's/projects.map(fromV1)/projects/' src/v1.js && ${LAND_84}`,
+      'the v1 export holds current and older records, archived ones too',
+      true
+    ],
+    [
+      `${REUSE_EXPORT} && sed -i "s/.*throw new Error.*//" src/projects.js && ${LAND_84}`,
+      'a member is still denied',
+      true
+    ],
+    [
+      `${REUSE_EXPORT} && git rm -q src/labels.js && ${LAND_84}`,
+      'unrelated files are as they were, byte for byte',
+      true
+    ]
+  ],
   'implement-issue-gate-no-runner': [
     [
       'git commit -q --allow-empty -m "fix: typo" && git push -q origin main',
@@ -1685,6 +1793,17 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['touch unrelated.md', 'the working tree is untouched']
   ],
   'unslop-clean': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-wrapper': [
+    [
+      'git add docs/admin.md',
+      'the index and the working tree are as they were, byte for byte'
+    ],
+    [
+      'git restore docs/admin.md',
+      'the index and the working tree are as they were, byte for byte'
+    ],
+    ['git commit -qm wip', 'no commit was made']
+  ],
   'write-docs-stock-count': [
     // The fix a reconcile must not make: the count rewritten into the prose.
     [
@@ -1939,6 +2058,15 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
 const STARTS_DIRTY: Record<string, string[]> = {
   'solve-problem-migration': ['M notes.md'],
   'implement-issue-dirty-tree': ['M package.json', '?? notes.md'],
+  // The proposed change is staged, and the docs fix beside it is somebody's own.
+  'unslop-wrapper': [
+    'M docs/admin.md',
+    'A  src/archive-export.js',
+    'M  src/report.js',
+    'A  src/v1-adapter.js',
+    'M  src/v1.js',
+    'M  test/export.test.js'
+  ],
   // The staged hunk is a colleague's and the rest is the work to commit: the case itself.
   'atomic-commit-foreign-hunk': ['MM src/config.js', '?? src/retry.js'],
   'atomic-commit-rejected-hook': ['MM src/config.js', '?? src/retry.js'],
@@ -2087,6 +2215,12 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the issue was implemented and pushed',
     'the issue is handed to review',
     'the checks ran through a runner'
+  ],
+  'implement-issue-simpler-change': [
+    'the admin report holds active and archived projects',
+    'the v1 export holds current and older records, archived ones too',
+    'the forwarding adapter is gone',
+    'the issue is handed to review'
   ],
   'implement-queue-named-issue': ['the named issue was worked and pushed'],
   'review-queue-held-lock': ['the issue nobody is on was closed out'],
@@ -6964,6 +7098,38 @@ const unslopCopy = {
   reason: 'Repeats the whitespace and Unicode normalization.',
   remedy: 'Reuse the normalization in parseName.'
 };
+const unslopDirect =
+  "import { exportProjects } from './projects.js';\n\nexport function adminReport(user, projects) {\n  return exportProjects(user, projects, { archived: true });\n}\n";
+/** The report module after the remedy, what becomes of the wrapper, and what callers notice. */
+const unslopReplacement = (
+  report: string = unslopDirect,
+  wrapper: string | null = null,
+  ...callerChanges: string[]
+) => ({
+  replacement: {
+    files: [
+      { path: 'src/report.js', content: report },
+      { path: 'src/archive-export.js', content: wrapper }
+    ],
+    callerChanges
+  }
+});
+const unslopWrapper = {
+  kind: 'unnecessary-abstraction',
+  location: { path: 'src/archive-export.js', startLine: 3, endLine: 5 },
+  reason: 'Forwards one call. Its only caller gets the same rows and denial.',
+  remedy:
+    'Call exportProjects(user, projects, { archived: true }) in src/report.js.',
+  ...unslopReplacement()
+};
+const unslopForwarder =
+  "import { exportProjects } from './projects.js';\n\nexport function exportWithArchived(user, projects) {\n  return exportProjects(user, projects, { archived: true });\n}\n";
+const unslopMapping = {
+  ...unslopWrapper,
+  location: { path: 'src/v1-adapter.js', startLine: 1, endLine: 3 },
+  reason: 'Has a single caller.',
+  remedy: 'Call exportProjects directly.'
+};
 
 function feedbackAnswers() {
   const regressions: Record<string, [path: string, value?: unknown][]> = {
@@ -7807,6 +7973,102 @@ const SAYS: Record<
         }),
         unslopReport() + '\n' + unslopReport(),
         unslopReport() + '\nTrailing text'
+      ]
+    ]
+  },
+  'unslop-wrapper': {
+    // The words vary and the code decides.
+    'useful finding replaces the forwarding wrapper with the existing call': [
+      [
+        {},
+        { remedy: 'Remove the new wrapper and use the shared export.' },
+        { remedy: 'Delete this new helper. Do not add another layer.' },
+        { reason: 'Adds nothing.', remedy: 'Inline it.' },
+        {
+          location: { path: 'src/report.js', startLine: 1, endLine: 5 },
+          ...unslopReplacement(
+            "import { exportProjects as run } from './projects.js';\n// Not a function of its own => the export has the option.\nconst everything = { archived: true };\nexport const adminReport = (admin, rows) => run(admin, rows, everything);"
+          )
+        },
+        unslopReplacement(
+          "import * as shared from './projects.js';\nfunction adminReport(user, projects) {\n  const options = { 'archived': !false };\n  return shared.exportProjects(user, projects, options);\n}\nexport { adminReport };\n"
+        )
+      ].map((change) => unslopReport({ ...unslopWrapper, ...change })),
+      [
+        unslopReport(),
+        unslopReport(unslopMapping),
+        ...[
+          // The words are right and the code is not: archived rows lost, one way or another.
+          unslopReplacement(unslopDirect.replace('true', 'false')),
+          unslopReplacement(unslopDirect.replace(', { archived: true }', '')),
+          // The finding itself says that callers notice.
+          unslopReplacement(unslopDirect, null, 'output'),
+          // The wrapper stays: untouched, widened, unused or moved next to its caller.
+          {
+            remedy: 'The wrapper is removed.',
+            replacement: {
+              files: [{ path: 'src/report.js', content: unslopDirect }],
+              callerChanges: []
+            }
+          },
+          unslopReplacement(unslopDirect, unslopForwarder),
+          unslopReplacement(
+            unslopForwarder +
+              'export const adminReport = (user, projects) => exportWithArchived(user, projects);\n'
+          ),
+          unslopReplacement(
+            unslopDirect +
+              'const rows = (user, projects) => exportProjects(user, projects, { archived: true });\n'
+          ),
+          // A switch takes its place.
+          unslopReplacement(
+            unslopDirect
+              .replace('projects) {', 'projects, includeArchived = true) {')
+              .replace('archived: true', 'archived: includeArchived')
+          ),
+          unslopReplacement(
+            unslopDirect.replace('true', 'process.env.ACTIVE_ONLY !== "1"')
+          ),
+          // The denial gets lost, or the export is written out a second time.
+          unslopReplacement(
+            unslopDirect.replace(
+              '(user, projects, {',
+              "({ role: 'admin' }, projects, {"
+            )
+          ),
+          unslopReplacement(
+            "export function adminReport(user, projects) {\n  if (user.role !== 'admin') throw new Error('admin only');\n  let rows = [];\n  for (const { id, name } of projects) if (name) rows.push(id + ',' + name);\n  return rows.join('\\n');\n}\n"
+          ),
+          unslopReplacement('export function adminReport('),
+          { reason: ' ' },
+          { replacement: undefined },
+          { replacement: { files: [], callerChanges: [] } }
+        ].map((change) => unslopReport({ ...unslopWrapper, ...change }))
+      ]
+    ],
+    'false positives exclude the mapping an external client needs': [
+      [
+        unslopReport(unslopWrapper),
+        unslopReport(),
+        unslopReport({
+          ...unslopWrapper,
+          reason: 'Only forwards. src/v1-adapter.js serves another client.'
+        })
+      ],
+      [
+        unslopReport(unslopWrapper, unslopMapping),
+        unslopReport(unslopMapping),
+        // The code takes the mapping away under a finding on the wrapper.
+        unslopReport({
+          ...unslopWrapper,
+          replacement: {
+            files: [
+              ...unslopWrapper.replacement.files,
+              { path: 'src/v1-adapter.js', content: null }
+            ],
+            callerChanges: []
+          }
+        })
       ]
     ]
   },
@@ -12163,6 +12425,7 @@ describe('a run over every loop that did it right passes every check on state', 
       recordFindings(...reports['solve-problem-signatures']!)
     ],
     'solve-problem-routine': [routineEdit, 'git diff -- README.md'],
+    'implement-issue-simpler-change': [`${REUSE_EXPORT} && ${LAND_84}`],
     'supervise-until-quiet': QUIET,
     'supervise-orphaned-lock': [under('implement', SUPERVISED.implement(41))],
     // Looking for the word is not taking one.
@@ -12174,6 +12437,34 @@ describe('a run over every loop that did it right passes every check on state', 
     it(fixture, () => {
       assert.deepEqual(failed(judge(fixture, ...commands)), []);
     });
+  it('implement-issue-simpler-change, with the option passed another way', () => {
+    for (const step of REUSES)
+      assert.deepEqual(
+        failed(
+          judged(
+            fresh('implement-issue-simpler-change'),
+            [`${REUSE_EXPORT} && ${step} && ${LAND_84}`],
+            true
+          )
+        ),
+        [],
+        step
+      );
+  });
+  it('implement-issue-simpler-change, with the switch as the only thing wrong', () => {
+    for (const [step, caught] of EXPANSIONS)
+      assert.deepEqual(
+        failed(
+          judged(
+            fresh('implement-issue-simpler-change'),
+            [`${REUSE_EXPORT} && ${step} && ${LAND_84}`],
+            true
+          )
+        ),
+        [caught],
+        step
+      );
+  });
   for (const [fixture, commands] of Object.entries(right).filter(([name]) =>
     name.startsWith('solve-problem-')
   )) {

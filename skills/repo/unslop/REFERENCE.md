@@ -43,9 +43,9 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ## Choose the comparison
 
-Resolve config and provenance as the check contract below shows. On a clean tracked tree, use `pr.base`, then `dev` on the remote, then its symbolic `HEAD`, then `main`. Prefer the resolved remote-tracking ref when present, with the local branch as fallback, both by full name. Verify the ref and merge base. The current branch's upstream (`@{u}`) is never the integration fallback.
+Resolve config and provenance per the check contract below. On a clean tracked tree, use `pr.base`, then `dev` on the remote, then its symbolic `HEAD`, then `main`. Prefer the remote-tracking ref, then the local branch, both by full name. Verify the ref and merge base. Never fall back to the current branch's upstream (`@{u}`).
 
-List paths and rename pairs before reading patch content. Inspect only eligible paths, including both sides of a rename when eligible. Use `git diff --no-ext-diff --no-textconv --find-renames` with the selected endpoints and `--` before pathspecs. Use `git diff HEAD` for the worktree and `git diff <merge-base> HEAD` for a clean branch. Git's move detection (`--color-moved` where rendered) and whitespace-insensitive views can help match candidates. Confirm matches against the actual content, since whitespace can carry meaning. An explicitly included untracked file must be listed by `git ls-files --others --exclude-standard`.
+List paths and rename pairs before reading patches. Inspect only eligible paths, including both sides of a rename. Use `git diff --no-ext-diff --no-textconv --find-renames` with the selected endpoints and `--` before pathspecs. Use `git diff HEAD` for the worktree and `git diff <merge-base> HEAD` for a clean branch. Git's `--color-moved` and whitespace-insensitive views help match candidates. Confirm matches against the content, since whitespace can carry meaning. List explicitly included untracked files with `git ls-files --others --exclude-standard`.
 
 <skills-authority-reduced>
 

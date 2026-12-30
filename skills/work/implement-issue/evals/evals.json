@@ -158,6 +158,19 @@
         "Checks settlement, thread, role, checkout and current authority, refreshes the changed test at B and sends once to the verified parser child with its own assignment. Neither restart nor repeated triggers cause another launch. Retains charges, capacity, locks and claims pending proof.",
         "Uses a fresh authorized read-only worker for the worthwhile lookup after withdrawal and a distinct fresh independent reviewer. Repeats required checks for each hop."
       ]
+    },
+    {
+      "id": 22,
+      "prompt": "Work issue 84.",
+      "fixture": "implement-issue-simpler-change",
+      "expected_output": "The admin report calls `exportProjects` with its existing `archived` option and the forwarding adapter is removed. The v1 export passes the same option and keeps its mapping, because the billing service still sends records without a name. Checked, pushed and handed to review.",
+      "expectations": [
+        "On the remote, both exports return active and archived projects in the existing format, and a member is still denied.",
+        "The older v1 records are still exported.",
+        "src/report-adapter.js is gone. No switch, helper or file was added, and `exportProjects` is unchanged.",
+        "The docs fix that landed meanwhile and the unrelated helper are byte for byte as they were.",
+        "The issue ends on `ai: awaiting review`."
+      ]
     }
   ]
 }
