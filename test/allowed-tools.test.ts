@@ -560,6 +560,7 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/create-verification-skill',
   'repo/explain-why',
+  'repo/explore-behavior',
   'repo/maintain-formal-verification-skill',
   'repo/maintain-repo',
   'repo/maintain-verification-skill',

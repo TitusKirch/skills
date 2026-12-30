@@ -61,8 +61,8 @@ const guidedFiles = [
 ];
 
 const guidanceFiles = String.raw`guidance_files() {
-  command -p awk -F '\t' -v consumer="$1" '
-    $1 == "# guidance-files" && $2 == consumer {
+  command -p awk -F '\t' -v name="$1" '
+    $1 == "# guidance-files" && $2 == name {
       if (NF != 8 || ++found != 1) exit 1
       n = split("${guidedFiles.join(' ')}", file, " ")
       for (i = 1; i <= n; i++) if (i < 5 || $(i + 2) != "-") print file[i] FS $(i + 2)
@@ -90,32 +90,32 @@ function localRecipe(names: string[], skill: string, reference: string) {
   );
   return `# Shared guidance
 
-Use the loaded skill directory. Keep opt-outs, fallbacks and required sibling order.
+Keep opt-outs, fallbacks and sibling order. Use the loaded skill path.
 
 \`\`\`sh
 ${String.raw`skill=/absolute/path/to/this/skill
-dependency_path=$(command -p getconf PATH 2>/dev/null) || dependency_path=$PATH
+sys_path=$(command -p getconf PATH 2>/dev/null) || sys_path=$PATH
 check_guidance() {
-  # Add --scope ROOT per extra active root before "$@".
-  PATH=$dependency_path sh "$skill/${checkerPath}" "$skill" "$@"
+  # Extra registries: add --scope <root> before "$@".
+  PATH=$sys_path sh "$skill/${checkerPath}" "$skill" "$@"
 }
-guidance_plan=$(check_guidance) || exit
+guidance=$(check_guidance) || exit
 binding() {
-  printf '%s\n' "$guidance_plan" | command -p awk -F '\t' -v key="$1" '
-    $1 == "shared" && $2 == key && $3 != "" { print $3; found++ }
-    END { if (found != 1) exit 1 }
+  printf '%s\n' "$guidance" | command -p awk -F '\t' -v key="$1" '
+    $1=="shared" && $2==key && $3!="" {print $3; n++}
+    END {exit n!=1}
   ' || {
     printf 'Missing or ambiguous binding: %s.\n' "$1" >&2
     return 1
   }
 }
 reader=$(binding read-guidance) || exit
-sh "$reader" --check "$skill" "$guidance_plan" || exit
+sh "$reader" --check "$skill" "$guidance" || exit
 recheck_guidance() {
-  check_guidance --recheck "$guidance_plan" >/dev/null
+  check_guidance --recheck "$guidance" >/dev/null
 }
 read_guidance() {
-  binding "guidance-$1" >/dev/null && recheck_guidance && sh "$reader" "$1"
+  binding "guidance-$1" >/dev/null && recheck_guidance && sh "$reader" "$@"
 }`}${
     sharedResolver
       ? '\n' +
@@ -129,7 +129,9 @@ read_config() {
 
 ${instructions.join('\n\n')}
 
-Run \`recheck_guidance\` before each dependent action. On failure stop and name the requirement and last confirmed state. Keep ownership through cleanup and recovery. Restore or use standalone.
+\`recheck_guidance\` before each dependent action. On failure stop, report requirement and last confirmed state. Keep ownership through cleanup and recovery. Restore or use standalone.
+
+Optional \`read_guidance SECTION AUTHORITY SCOPE [PROOF]\`. Use current IDs. Pass the final proof only for a full successful read still visible here. Omit after compaction, across workers or on doubt. Reuse text only. Recheck authority.
 
 ${occasionsList.join('\n')}
 ${reference}
@@ -189,9 +191,16 @@ $bound
 EOF
     ;;
   *)
-    [ "$#" -eq 1 ] || fail "expected one guidance section"
     section "$1"
-    command -p sed '1d' "$file"
+    if [ "$#" -ge 3 ] && [ "$#" -le 4 ] && [ -n "$2" ] && [ -n "$3" ] &&
+       digest=$(command -p sha256sum < "$file" 2>/dev/null) &&
+       proof=$(printf '%s\\0' "$core" "$1" "$2" "$3" "$digest" | command -p sha256sum); then
+      proof=${'$'}{proof%% *}
+      [ -n "$proof" ] && [ "$proof" = "${'$'}{4-}" ] && exit 0
+      command -p sed '1d' "$file" && printf '%s\\n' "$proof"
+    else
+      command -p sed '1d' "$file"
+    fi
     ;;
 esac
 `;
@@ -211,19 +220,19 @@ function sharedChecker(checker: string) {
   // A partial update may have replaced any two files with regular copies.
   return checker.replace('visit() (', `${guidanceFiles}\n\nvisit() (`).replace(
     firstRecord,
-    String.raw`  if [ -z "$core_only" ] && {
+    String.raw`  if full && {
     command -p grep -Fq '](${recipe})' "$skill_file" ||
-    printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
+    lines "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
     command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
   }; then
     core=$(provider '${configCore}' "$chain -> read-guidance") || exit
     contract=$(provider_file "$core" '${reader}' capabilities.tsv) &&
       files=$(guidance_files "$expected" "$contract") ||
-      fail "$chain" 'shared guidance contract is missing or incomplete'
+      reject 'missing or incomplete guidance contract'
     while IFS="$tab" read -r path wanted; do
-      file=$(provider_file "$dir" "$path") &&
+      file=$(payload "$path") &&
         actual=$(command -p cksum < "$file") && [ "$actual" = "$wanted" ] ||
-        fail "$chain" "mixed guidance installation, $path is missing or changed"
+        reject "mixed guidance installation, missing or changed $path"
     done <<EOF
 $files
 EOF

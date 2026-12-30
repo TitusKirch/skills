@@ -97,9 +97,9 @@ Return checked `python3 -I "$skill/templates/visit.py" result` output beside the
 
 ## Rounds
 
-Name each issue's next deliverable, first unmet step, prerequisite and owner. Use **Integrating contributions** in the implementer's COORDINATION. At each event or wake route returns, decisions and review findings before optional work or waiting. Record deferrals with owner and clearing event. Preserve stage priority and refill independent work.
+Name each issue's next deliverable, unmet step, prerequisite and owner. Follow **Integrating contributions** in implement’s COORDINATION. On events and wakes route returns, decisions and findings before optional work or waits. Record each deferral’s owner and clearing event. Refill independent work in priority order.
 
-Each claim owner integrates its branch. Land real prerequisites first. Keep unrelated work moving in isolated trees even with shared files. Serialize only conflicting integration under existing mutexes and limits. The later owner takes the new base for landing and regenerates before checking the combined candidate.
+Owners integrate their branches after prerequisites land. Use isolated trees even for shared files. Serialize only conflicting integration under existing mutexes and limits. Later owners update the base and regenerate before checking the combined candidate.
 
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, threads, open assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
@@ -107,7 +107,7 @@ Each claim owner integrates its branch. Land real prerequisites first. Keep unre
 
 Privately show the run, whole backlog including additions or fixed list, purposes, sign-ins and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck sign-in, restrictions, revocation and expiry each time. Ask only as **Launching a worker** says, once for equivalent gaps across queues. Hold only affected work and report the remedy.
 
-Start per **Start, accept, wait, read** there with one attempt ID each. Queue workers need `nested: true`. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. While workers run end the turn. Each completion reconciles first, then refills.
+Follow **Start, accept, wait, read** there. Use one ID per attempt and `nested: true` for queues. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. End the turn for live workers per those wake and fallback rules.
 
 **Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Pause refinement pending a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 
@@ -128,7 +128,7 @@ Require atomic `task admit` per item and `task reserve` for checks and auxiliary
 
 **Serial.** For one available place or unsafe overlap, run review, implement, refine in order. Repeat for reachable work after a change or first station visit. Refine in round one, then on `work remaining`.
 
-**Refill or stop.** Reselect on events or by `wakeAt`. Stop at deadline. Repeat on `work remaining`. Follow `backpressure` to its feeder, otherwise treat as quiet. Quiet, preview and refusal yield no starts. Exhaustion stops its stage or all for a shared ceiling. Report waits and remedies. On user stop or whole-run failure halt grants, notify queues, preserve restart evidence and reconcile before reporting. Otherwise close and run upkeep once no eligible or active work remains.
+**Refill or stop.** Reselect on events or by `wakeAt`. Even when null, honor the earliest refresh, silence, capacity, check and run deadlines across peers. Stop at deadline. Repeat on `work remaining`. Follow `backpressure` to its feeder, otherwise treat as quiet. Quiet, preview and refusal yield no starts. Exhaustion stops its stage or all for a shared ceiling. Report waits and remedies. On user stop or whole-run failure halt grants, notify queues, preserve restart evidence and reconcile before reporting. Otherwise close and run upkeep once no eligible or active work remains.
 
 ### Review after a handoff
 

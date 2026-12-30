@@ -1,7 +1,7 @@
 // What an accepted worker may still do after a Stop, in its next phase and as a coordinator itself.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { harness } from './fixtures/t3.ts';
+import { dry, harness } from './fixtures/t3.ts';
 
 describe('later phases and a worker’s own workers', () => {
   it('stops a worker that wakes again after it was cancelled or settled', () => {
@@ -45,12 +45,76 @@ describe('later phases and a worker’s own workers', () => {
     h.held(start(own), /revoked/);
   });
 
+  it('starts independent review on a fresh thread even after settlement', () => {
+    using h = harness();
+    const owner = h.begin();
+    h.ok(h.accept(owner.id, owner.child));
+    h.t3.change(owner.child, { activeRunId: null });
+    h.ok(h.call('main', ['settle', owner.id]));
+    const review = {
+      use: 'review',
+      skill: 'review-issue',
+      attempt: 'review-a',
+      reviewed: h.git(h.clone, 'rev-parse', 'HEAD'),
+      readOnly: true,
+      independent: true,
+      fresh: true
+    };
+    h.held(
+      h.call(
+        'main',
+        ['preflight'],
+        h.selection({ ...review, follows: owner.id })
+      ),
+      /fresh worker/
+    );
+    const reviewer = h.begin(review);
+    assert.notEqual(reviewer.child, owner.child);
+    h.ok(h.accept(reviewer.id, reviewer.child));
+  });
+
+  it('keeps prior context within the same task and role', () => {
+    using h = harness();
+    const first = h.begin({ phase: 'inspect' });
+    h.ok(h.accept(first.id, first.child));
+    h.t3.change(first.child, { activeRunId: null });
+    h.ok(h.call('main', ['settle', first.id]));
+    const next = { phase: 'check', follows: first.id };
+    for (const change of [
+      { use: 'maintenance' },
+      {
+        task: 'task-b',
+        authorization: { ...h.selection().authorization, run: 'task-b' }
+      }
+    ]) {
+      h.held(dry(h, { ...next, ...change }), /does not match/);
+    }
+    assert.equal(h.preflight(next).arguments.threadId, first.child);
+  });
+
+  it('rechecks the live child before sending another brief', () => {
+    using h = harness();
+    const first = h.begin({ phase: 'inspect' });
+    h.ok(h.accept(first.id, first.child));
+    h.t3.change(first.child, { activeRunId: null });
+    h.ok(h.call('main', ['settle', first.id]));
+    const next = h.selection({ phase: 'check', follows: first.id });
+    h.t3.change(first.child, { runtimeMode: 'approval-required' });
+    h.held(h.call('main', ['preflight'], next), /permission mode/);
+    h.t3.change(first.child, {
+      runtimeMode: 'full-access',
+      activeRunId: 'woken'
+    });
+    h.held(h.call('main', ['preflight'], next), /idle/);
+  });
+
   it('continues the same worker phase by phase, each with its own assignment', () => {
     using h = harness();
     const first = h.begin({ phase: 'refine', use: 'refine' });
     h.ok(h.accept(first.id, first.child));
     const next = { phase: 'cross', use: 'refine', follows: first.id };
     h.held(h.call('main', ['preflight'], h.selection(next)), /has not settled/);
+    h.t3.change(first.child, { activeRunId: null });
     h.ok(h.call('main', ['settle', first.id]));
     h.held(
       h.call('main', ['preflight'], h.selection({ ...next, effort: 'low' })),
@@ -80,6 +144,7 @@ describe('later phases and a worker’s own workers', () => {
     h.ok(h.accept(plan.assignment, first.child));
     h.t3.send(plan);
     h.held(h.accept(plan.assignment, first.child));
+    h.t3.change(first.child, { activeRunId: null });
     h.ok(h.call('main', ['settle', plan.assignment]));
     h.held(h.call('main', ['preflight'], h.selection(next)), /successor/);
     h.preflight({ ...next, follows: plan.assignment, phase: 'check' });
@@ -89,6 +154,7 @@ describe('later phases and a worker’s own workers', () => {
     using h = harness();
     const first = h.begin({ phase: 'refine', use: 'refine' });
     h.ok(h.accept(first.id, first.child));
+    h.t3.change(first.child, { activeRunId: null });
     h.ok(h.call('main', ['settle', first.id]));
     const next = { phase: 'cross', use: 'refine', follows: first.id };
     const lost = h.preflight(next);

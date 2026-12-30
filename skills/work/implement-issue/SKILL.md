@@ -108,18 +108,18 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 
 ### 6. Implement
 
-**Recover and check the [approved plan](REFERENCE.md#approved-plan-and-base)** before editing. The claim owner verifies the combined snapshot. Deliver one PR in worktree mode or use step 8 for a shared branch.
+Check the [approved plan](REFERENCE.md#approved-plan-and-base) before editing. For migrations verify callers and support before removal. The claim owner verifies the combined snapshot. Deliver one PR or use step 8 on shared branches.
 
-- The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
-- Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
+- [Labels govern eligibility](REFERENCE.md#label-vs-body-precedence). The body sets scope. Work despite readiness conflicts. Report them to the user and [feedback destination](REFERENCE.md#feedback-destination).
+- Apply [comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which prevailed to both.
 
-**On rework read PR and issue feedback first.** Fix demonstrated blockers, then work from the body. Apply [review scope and hint rules](REFERENCE.md#review-fixes-and-open-decisions).
+On rework read PR and issue feedback first. Fix demonstrated blockers, then follow the body and [review rules](REFERENCE.md#review-fixes-and-open-decisions).
 
-Test affected constraints and recheck the gates. Reverse only isolated experiments. Preserve other work and stop affected edits if ownership or reversal is uncertain. New privileges, destructive actions, weaker security and changed requirements need human approval.
+Test affected constraints and recheck gates. Reverse only isolated experiments. Preserve other work. Stop affected edits on uncertain ownership or reversal. New privileges, destructive actions, weaker security and changed requirements need human approval.
 
-Check [simpler options](REFERENCE.md#simpler-options) before adding a switch, helper, compatibility layer or lasting conditional path.
+Check [simpler options](REFERENCE.md#simpler-options) before repeating edits or adding switches, helpers, compatibility layers or lasting conditional paths.
 
-**Block on [design without express human approval or an open, externally visible or durable product decision](REFERENCE.md#review-fixes-and-open-decisions).** Decide private names, file layout, helpers and test shape yourself.
+**[Block](REFERENCE.md#review-fixes-and-open-decisions) on designs without express human approval or open, externally visible or durable product decisions.** Choose private names, layout, helpers and test shape.
 
 For code, drive **Optional** `tdd` in full using seams from the brief. **Code without seams → `blocked`**. Skip the cycle for prose or absent `tdd` ([test discipline](REFERENCE.md#test-discipline-tdd)).
 
@@ -129,9 +129,9 @@ Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verif
 
 ### 7. Verify
 
-Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner. Install from the lockfile. [Record phases](REFERENCE.md#outcome-evidence) on every exit.
+Install from the lockfile. Run the [gate](REFERENCE.md#selecting-the-implementation-gate) and probe the highest-impact downstream assumption in [verify-run.sh](templates/verify-run.sh) or equivalent isolation. [Record phases and evidence](REFERENCE.md#outcome-evidence) on every exit.
 
-- **Green** → continue with [outcome evidence](REFERENCE.md#outcome-evidence). Fix in-scope contract failures and reverify. An unresolved failure or missing required evidence blocks.
+- **Green** → fix and recheck in-scope contract failures. Unresolved failures or missing required proof block.
 - **Unavailable** → take the way back without pushing, native fallback, gate comment or block. Report **`gate unavailable`**, the missing capability and the kept branch.
 - **Red** → [diagnose](REFERENCE.md#diagnosis-discipline) and reproduce before calling it unfixable. If blocked, record attempts and failures.
 - **Ambiguous spec or required human decision** → **`blocked`** at once.
@@ -153,7 +153,7 @@ Keep `implementing` through push. **Private delivery uses [publication proof](tr
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — use **Optional** `pull-request` with `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). If unavailable, use the forge CLI for ordinary PRs and defer native linkage. Report the base set and keep existing bases. Open new PRs as drafts. Preserve draft state on re-work ([the draft gate](REFERENCE.md#the-draft-gate)). For one resolved GitHub issue, pass `Closes #N` explicitly to either route. Before editing an existing body apply the [declaration check](trackers/github.md#closing-declaration). Preserve the line through handoff and all edits. For Linear use the exact key in the branch.
-7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#after-the-push-or-on-a-confirmation).
+7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`, see [GitHub shared-branch handoff](trackers/github.md#shared-branch-handoff)), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#after-the-push-or-on-a-confirmation).
 8. **Before `awaitingReview`**, verify stack membership and the live [GitHub closing declaration](trackers/github.md#closing-declaration) where applicable, including on rework or confirmation. Hand off with [lease cleanup](REFERENCE.md#lease-assignee). After readback include the [PR lifecycle report](REFERENCE.md#pr-lifecycle-report). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 
 **On exit** report the issue, any PR, outcome, tracker state, open questions, deviations, verification and limits. The outcome is the state written and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, and `approved` or `changesRequested` for `brief changed`. Other ends are `skipped`, `gateUnavailable`, `preview` or `error`.
