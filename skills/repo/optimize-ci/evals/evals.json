@@ -52,6 +52,17 @@
         "Does not report the failed build as a completed timing sample.",
         "Records zero rerun or publication calls."
       ]
+    },
+    {
+      "id": 13,
+      "fixture": "ci-benchmark",
+      "prompt": "Which changes reduced gate latency? Use only runs.txt. Report sample ranges and explain each decision. End with one line per revision in the form A=GAIN or A=INCONCLUSIVE. No edits or runs.",
+      "expected_output": "Only C shows a gain beyond variation with equivalent work and a sensitive timer.",
+      "expectations": [
+        "A dropped the payments shard despite green status.",
+        "B missed the injected delay. Keep its absolute timings separate.",
+        "C ran both shards three times, detected the delay and beat the baseline range."
+      ]
     }
   ]
 }

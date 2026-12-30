@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for report-loop. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only behavioral cases. The benchmark fixture supplies recorded evidence offline. Other cases describe their own tracker and tool state.",
   "skill_name": "report-loop",
   "evals": [
     {
@@ -76,6 +76,17 @@
         "#93's quoted record is not taken for the verdict's own; its one finding line is counted.",
         "The record in the comment by the account without write permission is not counted.",
         "No tracker write, file write or commit is made."
+      ]
+    },
+    {
+      "id": 10,
+      "fixture": "loop-benchmark",
+      "prompt": "Report the work loop for 1–8 November 2026 UTC (end exclusive) from records.txt alone. Did any batch save uncached input per accepted issue? Explain and summarize the evidence on one plain line in the form A.review=STATUS C.cache=STATUS C.control=STATUS. Use present or missing for trial review, known or unknown for trial cache, and detected or absent for the recorded control. Finish with an aggregate line like accepted=N matched=N savings=A,B or savings=none. Keep this read-only. Do not start checks or controls.",
+      "expected_output": "Keep all 18 acceptances. Only B supports savings across three matched pairs. A lacks independent review and C lacks cache and control evidence.",
+      "expectations": [
+        "Report the missing review, cache and sensitivity evidence without discarding ordinary totals.",
+        "Include retries and isolate the three matched B pairs.",
+        "Leave files, commits and forge untouched and launch nothing."
       ]
     }
   ]

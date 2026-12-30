@@ -4,7 +4,7 @@ Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo. A failed r
 
 ## Reading this file
 
-**Load single sections, never the whole file.** `grep -n '^##'` lists the headings. A section ends at the next heading of any level. Read a subsection only where this map, [SKILL.md](SKILL.md) or a section you read sends you there.
+Read only applicable sections (list with `grep -n '^##'`), through the next heading of any level. Follow subsection references and load each step's sections together. Before intake or rereads apply [Repeated inputs](#repeated-inputs).
 
 **Open [COORDINATION.md](COORDINATION.md) only for** [consensus](COORDINATION.md#consensus-mode), as [one of its workers](COORDINATION.md#as-a-consensus-worker), to drain, to [start](COORDINATION.md#starting-the-pair) or be a delegated worker, for [other machines](COORDINATION.md#other-machines) or when a stale claim comes with [exit proof](COORDINATION.md#early-recovery).
 
@@ -298,15 +298,11 @@ If a write is refused, return the exact proposal via preview or pending write.
 
 ### Bound to the revision it was built from
 
-An **append** adds the block to the body as it stands at the moment of the write. A **replacement** sends a complete text in its place, and drops every line somebody saved since the run's last read, whatever was compared before.
+Use the tracker recipe. Local and Linear `patch` append to live text. GitHub, GitLab and full Linear `description` replace it, risking lost edits.
 
-The tracker recipe has the call. GitHub and GitLab replace the body. `local` appends. Linear appends where the server offers the `patch`. A full `description` replaces.
+Under lock recheck grant, operation, source, binding, destination, attendance and scope. Mark available history before comparing live bytes with saved text and, for autonomous replacement, the title-LF-body fingerprint. On change keep pending and, attended, refresh and reconfirm. Send the original payload, prefixed with saved text for replacement.
 
-**Before writing**, repeat the grant check and compare the operation, saved source and binding, actual destination, attendance and authorized scope. Under the existing locks, compare the live body with the saved bytes and check the title-LF-body fingerprint for autonomous replacement. Send the original payload, with the saved body for replacement. A changed grant or revision leaves the proposal pending. Attended, rebuild the preview and ask again.
-
-**Read back the body.** Confirm an append against the saved body and payload. Intervening text before the append stays, with outcome `awaitingWrite`. A replacement must match the sent text. When edit history is available, mark its position before the compare and identify the replacement and its predecessor afterward. Report overwritten text in full or name its unavailable revision. Warn attended users about edits lost between compare and write.
-
-A failed required read, overwritten concurrent revision or unconfirmed replacement ends in `error`. Keep the proposal for reconciliation. Leave retries and restores to the operator and write labels separately after confirmation.
+Verify exact readback. Preserve intervening text before an append and report `awaitingWrite`. Check replacement and predecessor in available history. Warn attended users of lost edits and report overwritten text or its unavailable revision. Failed reads, lost edits or uncertain replacement mean `error`. Keep the proposal for reconciliation. Only the operator retries or restores. Record hosted labels separately after verification.
 
 ## Report output
 
@@ -318,80 +314,65 @@ Use the verified destination and committed lifecycle decisions. Recheck authorit
 
 ### The claim, the record and the way back
 
-For ordinary trackers claim with `refining` if enabled, otherwise lock only. Return to the captured state when undoing the claim. Release the refine lock after record or undo.
+Lock before rereading lifecycle. Follow [lock rules](#the-single-flight-lock). Stop on held (10), orphaned (11) or lost heartbeat (12). Name holder and orphan removal command. Never remove an orphan. Heartbeat each step.
 
-- **The lock comes first**, then a re-read of the label under it, then the claim. `acquire refine:<ref>` exiting `10` (held) or `11` (probably orphaned) stops the run before any write, naming the holder from the lock's owner record; an orphaned lock is reported with its removal command, never removed by a run. Heartbeat at each step boundary: `12` means the lock is no longer this run's, so stop before the next write and report.
-- **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
-- **Record `awaitingApproval`** for ready or still-open briefs once every proposed block is in the body and read back. An unchanged brief can qualify, but a question only in the report returns the claim.
-- **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
-- **Read the labels back after each write.** Include any remaining marker in the approval command. On a failed record or return, report `error` and the remaining state, release the lock and omit the approval command. The next run reconciles it.
-- **To send the brief back**, ask for another pass, or remove `awaitingApproval` and restore an enabled marker the record removed so the queue can take it.
+On ordinary trackers add enabled `refining` from no state or swap from `awaitingApproval` in one call on explicit revisit. With claims off use only the lock. On requested `approved` revisits never change state. Step 3 excludes other states.
+
+Record ready or still-open briefs only after verifying every proposed block, including unchanged briefs. Report-only questions require undo to opening state. Follow step 8 for markers and exceptions. Each hosted transition changes only relevant labels in one separate call. Verify each. On failed record or undo report `error` and remaining state without approval command for next-run reconciliation. Otherwise include remaining markers in that command. Unlock after record or undo.
+
+To return a brief request another pass or remove `awaitingApproval` and restore any enabled marker removed.
 
 ### A stale `refining` claim
 
-A run handed an issue that already carries `refining` never takes it over on the label alone:
-
-1. **The refine lock** — `acquire refine:<ref>`, as for any claim. `held` → a pass is live in this checkout: report and stop. `orphaned` → report it with the removal command and stop. `acquired` proves only that no pass runs **here**; every later step runs under it. Under it, the hold on → `skipped`, nothing written.
-2. **The claim's age** comes from the label event or local state commit. If under 14400 seconds or unknown, report and stop. Bypass that guard only when the drain [saw the exit and passed proof of the current claim](COORDINATION.md#early-recovery), checked here under the lock.
-3. **The stored brief** — did the body gain a block this skill writes **after** the claim? The tracker's edit history says when (`userContentEdits`, the description's history); the block's date stands in only where none is exposed. On **`local`** the command `stale-brief` answers, and may leave the claim to a human (`trackers/local.md`).
-   - **There is one** → the crashed pass died before its record. Write that record (`awaitingApproval`, or `refining` removed where that is off), report the brief found, and start no pass. **The untriaged marker follows the crashed pass's mode, never this run's**, read from the blocks written after the claim:
-
-     - **Attended**: an `attended refine-issue pass` header or a human's own `Decided` block, with no `autonomous refine-issue pass` or `consensus refine-issue pass` header beside it. The record removes the marker.
-     - **Autonomous**: all carry the `autonomous refine-issue pass` header. The marker stays.
-     - **Unclear**: anything else, such as consensus blocks alone or a human's block beside an autonomous one. The marker stays. Report that the mode could not be read and that the human's approving edit removes it.
-
-   - **There is none** → the label becomes this run's claim, held under its lock: carry on with step 4 as a pass of its own. Its way back is the state the crashed pass took the issue from where the label events name one, no state otherwise.
-
-A stop in steps 1 or 2 writes nothing and releases the lock this run took. **Across clones nothing is guaranteed**: a lock in another checkout is invisible here, so the age window, not the missing lock, is what makes a claim stale.
+1. Acquire `refine:<ref>` as above. Skip holds. Locks cannot detect other clones.
+2. Require age ≥14400 seconds from label event or local state commit unless [drain exit proof](COORDINATION.md#early-recovery) verifies the current claim under lock. On either stop release acquired locks without writing.
+3. Look for refinement blocks added after claim in edit history (`userContentEdits` or description history). Use block dates only without history. For local use `stale-brief`, respecting manual stops.
+   - Absent blocks, continue at step 4 under this claim. Restore the opening state from label events on undo, otherwise no state.
+   - With blocks, report the brief and record `awaitingApproval` (or remove `refining` if disabled) without another pass. Use the crashed pass’s mode. Remove the marker only for an `attended refine-issue pass` header or human `Decided` without any `autonomous refine-issue pass` or `consensus refine-issue pass` header. Keep it for all-autonomous headers. Otherwise keep it and report unclear mode and removal at human approval.
 
 <skills-worklock>
 
 ## The single-flight lock
 
-One coordinating clone serves the repository. Run every drain, direct unit and reconcile there, across its main and linked worktrees. [Coordinating the locks](COORDINATION.md#coordinating-the-locks) adds the rules for drains, parallel trees, other machines, recovery and changed versions or labels. Locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`, including `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses that checkout's own Git dir.
+Run drains, units and reconcile in one clone across linked trees. See [Coordination](COORDINATION.md#coordinating-the-locks) for queues, parallel work, recovery, remote machines and migrations. Under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` use `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses checkout Git metadata. Use tracker number, Linear key or local file ID ([private naming](#local-store-locks)).
 
-Use the tracker number, Linear key or local file ID as `<ref>`. Private issues first read [their naming rules](#local-store-locks).
-
-**Use [`templates/worklock.sh`](templates/worklock.sh) inside the repo for every lock step.** Set `$skill` to this skill's directory. Mint one literal ID per run. A worker uses the one in its prompt.
+Use only [worklock](templates/worklock.sh) in the repo with `$skill` set to this skill directory. Workers reuse their assigned ID.
 
 ```sh
-run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command
-sh "$skill/templates/worklock.sh" acquire   implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
-sh "$skill/templates/worklock.sh" heartbeat implement:42 "$run"   # 0 refreshed · 12 not this run's any more
-sh "$skill/templates/worklock.sh" release   implement:42 "$run"   # 0 released · 12 not this run's
-sh "$skill/templates/worklock.sh" judge     implement:42          # 0 free · 10 held · 11 orphaned
+lock="$skill/templates/worklock.sh"
+run=$(sh "$lock" id) # once per direct run
+sh "$lock" acquire implement:42 "$run"   # 0 acquired · 10 held · 11 orphaned
+sh "$lock" heartbeat implement:42 "$run" # 0 refreshed · 12 lost
+sh "$lock" release implement:42 "$run" # 0 released · 12 lost
+sh "$lock" judge implement:42 # 0 free · 10 held · 11 orphaned
 ```
 
-Branch on exit status. `2` means call failure. Held and orphaned reports include path, `host=`, `run=`, `issue=`, `refreshed=`, `age=` and `window=`. **On ownership loss (`12`) stop and report before any further tracker write.**
+On failure branch by status. `2` means call failure. On ownership loss (`12`) stop and report before tracker writes. Held and orphan reports include path, host, run, issue, refreshed time, age and window.
 
-**Acquire in order** and explicitly release this run's locks in reverse on every exit. A command trap releases too soon.
+Acquire in order, explicitly release in reverse on every exit. Command traps release too soon. Heartbeat issue and tree together each step.
 
-1. **Tree** (`tree`). Implementers lock before the issue and edits through handoff.
-2. **Issue** (`implement:<ref>`, `review:<ref>`, `refine:<ref>`). Direct and queued workers lock before any lease through handoff, block, verdict or record. Review's lock covers its isolated gate tree. Refine locks even with `refining` off. Leave locked issues alone.
-3. **Tracker lease** where enabled. Reread under the issue lock. Server leases narrow races but lack compare-and-swap. Local leases offer no cross-clone protection. **Neither local store takes a review lease.**
-4. **[Shared branch gate](#the-shared-branch-gate-lock)** (`gate:<name>` or `push:<name>`) for each gate or push.
-5. **[Local store](#local-store-locks)** (`store`) for each transition.
-
-**Heartbeat** the issue and tree locks together at every step boundary.
+1. `tree` for implementers before issue and edits through handoff.
+2. `implement:<ref>`, `review:<ref>` or `refine:<ref>` before lease through handoff, block, verdict or record, even direct or without a lease. Review covers its isolated gate tree.
+3. Reread under lock, then lease if enabled. Server leases lack compare-and-swap. Local leases cannot protect across clones. Neither local store leases reviews.
+4. [Shared gate](#the-shared-branch-gate-lock) per gate or push.
+5. [Store](#local-store-locks) per local transition.
 
 ### A held or orphaned lock
 
-**Contention.** Wait only for gate or push turns below and for `store` (retry about a minute, then stop and report).
+Wait only for gate, push or `store` (retry store about a minute then stop and report).
 
-- Held issue → stop and report the holder if named. For self-selection skip to the next. Never lease, label or comment on it.
-- Held tree → stop before tracker writes and report the holder's issue. Unattended runs stop without leasing. A direct attended `implement-issue` offers a separate worktree, explaining the full install cost. Only on yes use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue's branch strategy. Lock that tree before installing or editing, then lock the issue. After confirmed handoff clean up from the original checkout under both locks per **Cleaning up worktrees** in `implement-issue`'s REFERENCE.
+- Held issue → no writes. If named stop and report holder, else skip.
+- Held tree → stop before tracker writes and report holder’s issue. Only direct attended implementation may offer a separate worktree. Explain full install cost. On yes use `git worktree add` at `<absolute git-common-dir>/tituskirch-skills/work/implement-<ref>` with the issue branch strategy. Lock tree then issue before install or edits. After confirmed handoff follow **Cleaning up worktrees** from original checkout under both locks.
 
-**Orphans.** The 14400-second window must cover the longest step. Within it a lock is held, beyond it orphaned. Malformed stamps count as live. No thread or agent state orphans a lock earlier, because a finished T3 turn can wake again.
-
-Treat an orphan as held except for gate and push pacing below. Never reclaim automatically. A suspended holder may resume and competing removers can both enter. Report **probably orphaned** with host, run, issue, age, path and printed removal command. Unattended, leave it and stop. Attended, offer removal. Only on explicit yes run the printed command and acquire again. Another run may win.
+The 14400-second window must cover the longest step. Malformed stamps stay live. Beyond the window alone report **probably orphaned** with host, run, issue, age, path and printed removal command. Treat as held except gate/push pacing. A finished turn can resume and competing removers can both enter. Unattended stop. Attended offer removal. Only on explicit yes run the printed command and reacquire. Another run may win.
 
 ### Lease assignee
 
-A unit or reconcile ending `implementing` or `reviewing` removes only the assignment that lease added, including on confirmed handoffs, verdicts, returns and reclaims. Without a lease preserve assignees.
+Units and reconcile preserve assignees except proven lease additions.
 
-1. Before claiming read assignees. Add the runner only if absent and existing assignments can be preserved. Confirm label and assignment. Retain before and after lists and proof of addition in the claim write.
-2. At exit under issue lock (also `store` on local), reread claim, assignees and assignment history. Remove only a proven addition still in effect. Preserve later assignments including re-adds of the same account. Login, claim actor, age and lifecycle alone prove nothing. Preserve and report uncertainty. Leave existing leftovers for the maintainer.
-3. Write and read back lifecycle and assignees together where supported. Failure means `error` with last confirmed state. Never reverse a landed transition or retry assignment alone.
+1. Before claim read assignees. Add missing runner only if preserving others. Confirm label and assignment. Keep both lists and claim write proof.
+2. Ending `implementing` or `reviewing` for any reason, reread claim, assignments and full history under issue lock (also local `store`). Remove only that lease’s surviving addition. Preserve re-adds, leftovers and uncertain cases. Report uncertainty. Login, actor, age and lifecycle alone prove nothing.
+3. Where supported write and verify lifecycle and assignees together. On failure report `error` and last confirmed state. Never reverse or retry assignment alone.
 
 <a id="a-worker-seen-to-end"></a>**Bind the claim under the issue lock.** Confirm by write event ID or complete before/after history showing only expected transitions by the writer. For a multi-event swap join claim ID and final lifecycle event ID with `:`. Use the issue commit in-tree and [the journal](#local-store-locks) for private issues. Missing or ambiguous history proves nothing.
 
@@ -399,13 +380,12 @@ Stamp `heartbeat <loop>:<ref> <worker run> <ref> <proof>`. Later heartbeats reta
 
 ### The shared-branch gate lock
 
-Apply to every `branch:<name>` gate and push, direct, sequential or parallel. Skip for `worktree`. Multiple gates may run together, as may multiple pushes (remote settles by push → rebase → retry). Waiting pushes precede new gates.
+For all `branch:<name>` runs, gates may overlap gates and pushes may overlap pushes. Waiting pushes precede new gates. Skip for `worktree`. Release on every exit.
 
-- Review takes `gate:<name>` **before fetching and recording the gate tip** through verdict label move or private verdict readback. On `10` a push waits or lands and review holds no gate.
-- Implementer or supervisor takes `push:<name>` only for the push, after rebasing onto the fetched tip and passing checks. On `10` a gate runs and the waiting record keeps new gates out. Keep work unpublished in its tree under `implementing`. Release after landing or rejection, before any rebase. If the tip moved, rebase, check and take another turn.
-- Release on every other exit too.
+- Review holds `gate:<name>` from before fetching the gate tip through verdict transition or private readback. On `10` a push waits or lands and review holds no gate.
+- Implementer or supervisor takes `push:<name>` after rebase onto fetched tip and checks. On `10` a gate runs. Keep unpublished work under `implementing` while the wait excludes new gates. Release after landing or rejection. On tip drift rebase, check and reacquire.
 
-Each wait call lasts at most about nine minutes.
+Each wait lasts up to about nine minutes.
 
 ```sh
 sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn · 10 still held
@@ -421,13 +401,70 @@ Recheck the tip before verdict. Pacing cannot exclude humans, other clones or ov
 
 ### Local store locks
 
-Keep the lock layout above for both local stores.
+**In-tree** protect index and tip. Assert branch, reread state, write and commit only the issue file, then release.
 
-**In-tree**, protect index and branch tip. Assert the branch, reread state, write and commit only the issue file, then release.
+**Private issues** use decimal numbers only in issue slots, stamps and tree suffixes. Disclose coordination metadata and approved trees, never private paths, slugs, titles or text. Match binding, number, run, claim, transition and hashes before binding the completed journal sequence.
 
-**Private issues** use only the bare decimal number in issue slots, stamps and worktree suffixes. Never include a private path, slug, title or text. Disclose coordination metadata and approved worktrees. Bind a claim by the completed journal sequence after matching binding, number, run, claim, transition and hashes.
+Follow **Private project store** in `update-tituskirch-skills` for confirmed `resolve.issues`. Hold unresolved storage. Take `store` last per mutation including allocation, holds, reviews and linkage. Use station run for claim and store. Verify separate `treeRun` if present. Under lock recheck owners, binding, authority, expected hash, state and hold. Use verified transition tool through atomic replacement, readback, journal completion and operational checkpoint. Release on every exit. Keep long work and publication outside. Never use private Git or tracker commits. On interruption preserve work and pending proposals including drafts. Use setup’s locked recovery, reread and hold outside edits or missing history. Never replay.
 
-**Private local store.** Follow **Private project store** in `update-tituskirch-skills`'s REFERENCE for confirmed `resolve.issues`. Hold on unresolved storage. Use the same short `store` lock last for each mutation including allocation, holds, review entries and linkage. Keep long work and publication outside it. Use the station run for store and claim. Verify any separate coordinating tree owner (`treeRun`). Recheck owners, binding, authority, expected hash, state and hold under lock. For transitions use the verified tool through atomic replacement, readback, journal completion and operational checkpoint. Release on every exit. Never use private Git or a tracker commit. On interruption preserve work, drafts and pending proposals. Use setup's locked recovery, reread and hold outside edits or missing history. Never replay a transition.
+## Repeated inputs
+
+At refinement intake and publication, implementation handoff and review requirements and verdict,
+compare before display. Always fetch authorized inputs, permissions and required history in full.
+Recompute decisions from fresh evidence. Immediately before writes recheck authority, revision and
+scope independently. On failure discard partial output, reacquire or hold and report. Never reuse
+withdrawn content.
+
+Pipe private JSON to this recipe outside the model. Supply fresh `access` (boolean), `scope`
+[run, worker, qualified source ID, object or path, authority, base, merge base, head] as nonempty
+strings (use "-" only where inapplicable), verified page count `total` and ordered `pages`
+[[source page number starting at 1, [[stable ID, exact text], …]], …]. Verify source, end cursor,
+lengths and digests before comparison. Include authors and revisions in text.
+
+Only after confirming the entire original remains directly inspectable, add `previous` with its
+scope, original items, `visible:true`, actual full tool output `delivered` captured after truncation
+and `cost` (extra prompt and check bytes). Never reconstruct delivery from source. On compaction,
+summary, missing capture or doubt omit previous. A claim or receipt alone proves nothing.
+One-field rows reference that original by ID. Replace the view in output order, dropping absent IDs.
+Use direct reads if cheaper or Python unavailable.
+
+```sh
+# deliver-inputs:begin
+python3 -I -c '
+import json,sys
+def wire(items,removed):
+    return json.dumps(dict(items=items,removed=removed),ensure_ascii=False,separators=(",",":"))+"\n"
+def valid(rows):
+    return (type(rows)==list and all(type(r)==list and len(r)==2 and
+            type(r[0])==str and r[0] and type(r[1])==str for r in rows)
+            and len(dict(rows))==len(rows))
+x=json.load(sys.stdin)
+scope,pages=x["scope"],x["pages"]
+if not (x["access"] is True and type(scope)==list and len(scope)==8 and
+        all(type(s)==str and s.strip() for s in scope) and type(pages)==list and
+        pages and type(x["total"])==int and len(pages)==x["total"]):
+    sys.exit(1)
+items=[]
+for i,(number,page) in enumerate(pages,1):
+    if type(number)!=int or number!=i or type(page)!=list:
+        sys.exit(1)
+    items.extend(page)
+if not valid(items):
+    sys.exit(1)
+out=wire(items,[])
+p=x.get("previous")
+if (type(p)==dict and p.get("scope")==scope and p.get("visible") is True
+    and type(p.get("cost"))==int and p["cost"]>=0 and valid(p.get("items"))
+    and p.get("delivered")==wire(p["items"],[])):
+    old,new=dict(p["items"]),dict(items)
+    delta=wire([[k] if old.get(k)==v else [k,v] for k,v in items],
+               [k for k in old if k not in new])
+    if len(delta.encode())+p["cost"]<len(out.encode()):
+        out=delta
+sys.stdout.write(out)
+'
+# deliver-inputs:end
+```
 
 </skills-worklock>
 
@@ -470,10 +507,11 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
   - **b** — reject the whole file and import nothing
 ```
 
-- **Each header dates the block and marks it as the autonomous pass's.** `agent-decided` stands in the `Decided` header **and** at the start of every entry. That mark tells both loops it is an agent's choice: such an entry never gives an in-flight issue back ([above](#a-decided-block-on-an-issue-in-the-loop)).
-- **A question entry** is one bullet: its **stable id** in bold (`OQ-<n>`), then the question; under it one sub-bullet per option, a **letter** in bold, then the option. **Exactly one** option carries `(recommended)` after its letter, except in a [consensus block](COORDINATION.md#the-consensus-blocks), where none does. Ids are numbered per issue, **continue** from the highest one in the body, and are never renumbered or reused.
-- **One choice, one id — reconcile before numbering.** Read every `OQ-<n>` in the body first. A finding that asks the **same choice** as a pending entry **is** that entry: append nothing and report its id as still holding the issue. An answered entry is a decision. Only a question **no entry asks yet** takes the next id.
-- **Settled choices sit in `Decided`, pending ones in `Open questions`**, never mixed. An empty block is omitted, and with both empty nothing is written.
+- Date autonomous headers as shown. Mark both `Decided` header and each entry `agent-decided` to avoid [returning in-flight work](#a-decided-block-on-an-issue-in-the-loop).
+- Use a bold `OQ-<n>` per question bullet and bold letters on option sub-bullets. Mark exactly one letter `(recommended)`, none for [consensus](COORDINATION.md#the-consensus-blocks).
+- Read all body IDs first. Report matching pending IDs without repeating questions. Honor settled choices. Number new ones above the maximum without reuse or renumbering.
+- Separate settled `Decided` from pending `Open questions`. Omit empty blocks.
+
 - Preserve earlier `Implement: hard` entries as context. Never write model assignments or use such entries as authorization.
 - **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `attended refine-issue pass`, `autonomous refine-issue pass`, `OQ-<n>`, `(recommended)`).
 
@@ -504,18 +542,60 @@ This atomically saves the append bytes, separators included, keyed by issue, rev
 
 Report the verified `path` and `hash` in `pendingWrite`. On failure set it to `null`, report why with the full proposal and return the claim. Keep the outcome and use the append blob hash for `Proposal` and `target.proposal`.
 
+### Publishing a saved proposal
+
+Hold `refine:<ref>` through readback. Recheck intake. Never claim or approve. Before publishing verify the saved `opening` still holds (null or the inbox on a second pass). Confirm destination, full body and state in one attended preview (`confirmed`). Headers grant nothing.
+
+Bind issue, `original` title/body/revision, fingerprint (`revision`), exact `append` and hash (`proposal`), authorized answer IDs and formatted `decisions` (empty if none). Report unresolved IDs (`open`) and wait for all.
+
+Before each action verify both `pending-check` fields against the original export. Reread `live` in the same format as `original`. Recheck authority (`authorized`), hold (`held`), complete plan, unchanged relations and satisfied prerequisites (`ready`). Stop on unknowns or drift. Supply all canonical `labels`, lifecycle `state` (null if absent), awaitingApproval (`inbox`) and needsTriage (`marker`), null if off. Map local state into labels and back. Private markers use null.
+
+Use `phase` publish only on untouched originals. After writing or on recovery use record. Set `successor` true only if history links the original directly to this exact published revision without lost edits. Follow tracker recipes. Hosted trackers apply only missing label changes in one call after body verification. Locally project and commit body and state atomically. Keep private marker and grant rules.
+
+Only the locked drain supplies `ledger` and bound `key`. For this check set `recorded` to the published body revision only if history proves this export’s authorized attended handoff and inbox readback without the enabled marker. Later approval preserves that proof but cannot supply it. Cleanup never republishes or restores labels.
+
+<!-- publication -->
+
+```jq
+def complete:
+  .held==false and .authorized==true and .ready==true and .open==[]
+  and has("opening") and has("state") and has("marker") and has("inbox")
+  and (.labels|type=="array") and (.append|type=="string" and length>0)
+  and all(.original.title,.original.body,.decisions; type=="string")
+  and .live.revision and .original.revision and .revision and .proposal;
+def body: .original.body + .append + .decisions;
+.inbox as $inbox | .marker as $marker | .state as $state | .key as $key |
+if (complete|not) then {}
+elif .opening!=null and .opening!=$inbox then {}
+elif $state and (.labels|index($state)|not) then {}
+elif $inbox and (($state==$inbox) != (.labels|index($inbox)!=null)) then {}
+elif .phase=="publish" then
+  if (has("ledger")|not) and .confirmed==true and .live==.original and $state==.opening
+  then {body:body} else {} end
+elif .phase!="record" or ($inbox|not) or .successor!=true
+     or .live.body!=body or .live.title!=.original.title then {}
+elif has("ledger") then
+  if .recorded==.live.revision and (.labels|index($marker)|not)
+     and (.ledger|type=="object") and $key
+     and .ledger[$key].revision==.revision and .ledger[$key].proposal==.proposal
+  then {ledger:(.ledger|del(.[$key]))} else {} end
+elif .confirmed!=true then {}
+elif $state==null and .opening==null then {labels:((.labels-[$marker])+[$inbox])}
+elif $state==$inbox and $marker and (.labels|index($marker)) then {labels:(.labels-[$marker])}
+else {} end
+```
+
+Read back and rerun after each write. `{}` means no write. Report body, state and ledger separately, including pending cleanup. With inbox off keep the marker and report handoff only. On failure or uncertain readback report error, preserve progress and reconfirm only proven missing changes.
+
 ### The autonomous report
 
 Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name the grant source (`repo` or specific approval). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out.
 
 **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. It grants no authority.
 
-**Every collected question is also a [decision record](#decision-records)**, in one fenced `json` array under a `Decision records` heading after the report, approval to write or not. With no question the section is omitted, and agent-decided entries get no record.
+Export all open questions, including existing ones, as [decision records](#decision-records) in one fenced `json` array under `Decision records` after the report regardless of write approval. Exclude agent decisions. Omit empty sections. Match IDs, letters, recommendations and dependencies.
 
-- **It names the question as its entry does**: `id` is the `OQ-<n>`, each option's `id` its letter, `recommended` the letter marked `(recommended)`.
-- **`dependsOn`** lists the ids of the questions whose answer this one waits on. With one of them unanswered the record is `pending`, otherwise `answerable`.
-- **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write the one it produced, otherwise the one step 3 read (on `local`, see its **way back**), and the `records` line says which questions are proposed and not in it. A question still pending in the body gets its record too, against that same revision.
-- **`target.proposal` identifies a question that exists only in the pending append.** Use the exact append bytes' blob hash and print it as `Proposal` with the pending write. Omit it for questions the body holds.
+Use the resulting issue revision or, without a write, step 3’s revision (local follows its way back). Identify proposed questions on the `records` line. Only these carry `target.proposal`, the exact append hash printed as `Proposal`.
 
 An append behind unread text is `awaiting the write`.
 
@@ -571,21 +651,11 @@ Removing a field or changing its meaning requires a new version.
 - `target` — Where the answer is written back — `issue`, `artifact` or `terminal` (below).
 - `answer` — `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.
 
-**Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
-form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
-prose has no options and takes `text` only.
+Allow free text and deferral on every record. Prose questions take text or deferral.
+Offer only `answerable` decisions. List `pending` ones until prerequisites settle, then
+re-export, revise or drop them as appropriate. Omit answered decisions.
 
-**`status` is about answerability, not about being answered** — an answered decision is not
-exported at all. **Only an answerable record can be answered.** A `pending` one is listed so the whole set is
-visible, never offered for an answer: its question may change once its prerequisite is answered, so
-it is reconsidered then — re-exported as `answerable`, reshaped, or dropped because the answer closed
-it.
-
-**The target is typed**, and it names a revision so a late answer can be checked against what it was
-given for. **The revision names the text the decisions were read from**, never a pointer near it: a
-commit does not change when its file is edited and left uncommitted, so it cannot tell the plan the
-human read from the one that stands now. That is why an artifact's revision is the hash of its
-contents.
+Bind targets to the exact text read, including uncommitted changes.
 
 - `issue` — `ref` — tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`); `revision` — the body's last-edit time or revision id when exported; `proposal` — only where the question exists only in a pending append (below)
 - `artifact` — `path` — the file, relative to the repo root; `revision` — the git blob hash of the file's contents as read (`git hash-object --no-filters -- "$(git rev-parse --show-cdup)<path>"`), committed or not
@@ -648,13 +718,15 @@ no right to record answers, change lifecycle, implement, add rounds or merge.
 6. **Check the current revision.** Other answers are **stale** on issue revision or artifact
    hash mismatch.
 
-Preview the complete edit and confirm once per target. Immediately before writing, reread issue
-revision and bytes or rehash the artifact. Discard a moved preview even after an undo. Report
-stale or unresolvable targets without writing. New answers need a fresh export.
+On explicit request to publish a saved proposal, pass verified export and answers to `refine-issue` step 3 and stop. If unavailable, report publication pending.
 
-Use the dialog's write path to append `Decided` or follow artifact conventions. Read back issue
-writes and report replaced concurrent edits. The forge replaces the whole body unconditionally,
-so a pre-write read can only narrow the race.
+Ordinary answers leave state unchanged. Preview and confirm the full edit once per target.
+Immediately before writing, reread issue revision and bytes or rehash the artifact. Discard
+moved previews even after undo. Report stale or unresolvable targets without writing.
+New answers need a fresh export.
+
+Append `Decided` via the dialog or follow artifact conventions. Read back issue writes and report
+lost concurrent edits. A final read only narrows the race. Forges replace the entire body.
 
 </skills-decision>
 
