@@ -15,6 +15,7 @@
     "./skills/repo/create-verification-skill",
     "./skills/repo/explain-why",
     "./skills/repo/explore-behavior",
+    "./skills/repo/maintain-formal-verification-skill",
     "./skills/repo/maintain-repo",
     "./skills/repo/maintain-verification-skill",
     "./skills/repo/merge-deps",

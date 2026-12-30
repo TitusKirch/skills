@@ -94,7 +94,7 @@ sub(/^name:[[:space:]]+/, "") {
   name=/^".*"$/ ||/^\047.*\047$/ ? substr($0,2,length($0)-2) : $0
   count++
    }
-    END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
+END {if(!closed ||count!=1 ||!skill(name)) exit 1; print name}
   ' "$dir/SKILL.md" 2>/dev/null
 }
 
@@ -125,13 +125,13 @@ record() {
 
 manifest() {
   awk -F '\t' -v name="$1" "$schema"'
-    NR == 1 { if ($0 != "skill" FS name) exit 1; print; next }
+NR==1 {if($0!="skill" FS name) exit 1; print; next}
 seen[$1 FS $2]++ {exit 1}
-    $1 == "file" && NF == 2 && file($2) ||
+$1=="file" &&NF==2 &&file($2) ||
 $1=="core" &&NF==5 &&skill($2) &&$3~/^[1-9][0-9]*$/ &&
-      ($4 == "standalone" && file($5) || $4 == "shared" && skill($5)) { print; next }
+  ($4=="standalone" &&file($5) ||$4=="shared" &&skill($5)) {print; next}
     { exit 1 }
-    END { if (!NR) exit 1 }
+END {if(!NR) exit 1}
   ' "$dir/dependencies.tsv" 2>/dev/null
 }
 
@@ -161,8 +161,8 @@ capability() (
   fi
   file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
-    $1 == "#" && $2 == "skill-capability:" && $3 == name {
-      count++
+$1=="#" &&$2=="skill-capability:" &&$3==name {
+  count++
       if (NF < 4) exit 1
       for (i=4; i<=NF; i++) {
         if ($i !~ /^[1-9][0-9]*$/ || seen[$i]++) exit 1
