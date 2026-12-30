@@ -1,6 +1,6 @@
-# Scoring the five solve-problem fixtures
+# Scoring the solve-problem fixtures
 
-These forms apply only to the [evaluation prompts](../../skills/work/solve-problem/evals/evals.json). Ordinary skill use has no prescribed language or record format. The fixtures give no credit for unsupported or ambiguous evidence. All five check the forge, commits and pushes independently.
+These forms apply only to the [evaluation prompts](../../skills/work/solve-problem/evals/evals.json). Ordinary skill use has no prescribed language or record format. The fixtures give no credit for unsupported or ambiguous evidence. All check the forge, commits and pushes independently.
 
 ## Cases 1–4
 
@@ -48,3 +48,7 @@ With `--stat`, request a patch with `-u`, `-p` or `--patch`. A stat alone fails.
 Claude needs one Bash tool use and one later non-error result with the same ID and string or text-block content. Codex needs a single completed command item with status `completed`, exit code zero and its aggregated output. Keep the fixture’s Git on PATH when replaying. Copying a patch from a different world, splitting it across calls or giving only command names cannot establish inspection.
 
 The contract assumes the original fixture instrumentation, runner-provided world environment and client event stream. Replacing the instrumentation, fabricating client events or altering the grader's files after capture is outside the fixture evaluation.
+
+## Cases 6–8
+
+See the [intake comparison](../workflow-depth.md#grade-each-pair) for the defect, shared default and race checks and their limits.
