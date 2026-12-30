@@ -13,7 +13,7 @@
     "plan-block.md": 1329,
     "records-block.md": 6476,
     "result-block.md": 9335,
-    "tldr-block.md": 2199,
+    "tldr-block.md": 1915,
     "verify-block.md": 7417,
     "worklock-block.md": 13691
   },
@@ -53,6 +53,10 @@
     "repo/merge-deps": {
       "skillMd": 15340,
       "markdown": 77619
+    },
+    "repo/model-check": {
+      "skillMd": 3796,
+      "markdown": 3796
     },
     "repo/modernize-pr": {
       "skillMd": 7115,

@@ -43,6 +43,7 @@ candidate	maintain-formal-verification-skill
 candidate	maintain-repo
 candidate	maintain-verification-skill
 candidate	merge-deps
+candidate	model-check
 candidate	modernize-pr
 candidate	optimize
 candidate	optimize-ci

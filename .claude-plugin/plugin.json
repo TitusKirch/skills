@@ -19,6 +19,7 @@
     "./skills/repo/maintain-repo",
     "./skills/repo/maintain-verification-skill",
     "./skills/repo/merge-deps",
+    "./skills/repo/model-check",
     "./skills/repo/modernize-pr",
     "./skills/repo/optimize",
     "./skills/repo/optimize-ci",

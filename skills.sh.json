@@ -13,6 +13,7 @@
         "maintain-repo",
         "maintain-verification-skill",
         "merge-deps",
+        "model-check",
         "modernize-pr",
         "optimize",
         "optimize-ci",

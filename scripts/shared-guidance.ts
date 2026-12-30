@@ -50,7 +50,8 @@ const text = (path: string) => readFileSync(path, 'utf8');
 const checksum = (body: string) =>
   execFileSync('cksum', { input: body, encoding: 'utf8' }).trim();
 
-// The columns of a `# guidance-files` row. The last two are absent in a skill without them.
+// The columns of a `# guidance-files` row, named by the contract's first row. The last two are
+// absent in a skill without them.
 const guidedFiles = [
   'SKILL.md',
   'dependencies.tsv',
@@ -60,16 +61,17 @@ const guidedFiles = [
   'COORDINATION.md'
 ];
 
-const guidanceFiles = String.raw`guidance_files() {
-  command -p awk -F '\t' -v name="$1" '
-    $1 == "# guidance-files" && $2 == name {
-      if (NF != 8 || ++found != 1) exit 1
-      n = split("${guidedFiles.join(' ')}", file, " ")
-      for (i = 1; i <= n; i++) if (i < 5 || $(i + 2) != "-") print file[i] FS $(i + 2)
-    }
-    END { if (found != 1) exit 1 }
-  ' "$2"
-}`;
+/** The shell command that prints a consumer's paths and checksums from the contract. */
+const guidanceFiles = (consumer: string, contract: string) =>
+  String.raw`command -p awk -F '\t' -v consumer="${consumer}" '
+      $1 != "# guidance-files" { next }
+      !n { n = split($0, file); next }
+      $2 == consumer {
+        if (NF != n || ++found != 1) exit 1
+        for (i = 3; i <= n; i++) if (i < 7 || $i != "-") print file[i] FS $i
+      }
+      END { if (found != 1) exit 1 }
+    ' "${contract}"`;
 
 function localRecipe(names: string[], skill: string, reference: string) {
   const sharedResolver = configConsumers.includes(skill);
@@ -85,18 +87,15 @@ function localRecipe(names: string[], skill: string, reference: string) {
   instructions.push(
     'Reuse `--bind` roots. Resolve links from the referring document.'
   );
-  const occasionsList = names.map(
-    (name) => `- ${occasions[name]}, read \`read_guidance ${name}\`.`
-  );
   return `# Shared guidance
 
-Keep opt-outs, fallbacks and sibling order. Use the loaded skill path.
+Use the loaded skill directory. Keep opt-outs, fallbacks and sibling order.
 
 \`\`\`sh
 ${String.raw`skill=/absolute/path/to/this/skill
 sys_path=$(command -p getconf PATH 2>/dev/null) || sys_path=$PATH
 check_guidance() {
-  # Extra registries: add --scope <root> before "$@".
+  # Add --scope ROOT per extra registry before "$@".
   PATH=$sys_path sh "$skill/${checkerPath}" "$skill" "$@"
 }
 guidance=$(check_guidance) || exit
@@ -105,7 +104,7 @@ binding() {
     $1=="shared" && $2==key && $3!="" {print $3; n++}
     END {exit n!=1}
   ' || {
-    printf 'Missing or ambiguous binding: %s.\n' "$1" >&2
+    printf 'Missing or ambiguous %s. Restore or use standalone.\n' "$1" >&2
     return 1
   }
 }
@@ -129,11 +128,11 @@ read_config() {
 
 ${instructions.join('\n\n')}
 
-\`recheck_guidance\` before each dependent action. On failure stop, report requirement and last confirmed state. Keep ownership through cleanup and recovery. Restore or use standalone.
+Run \`recheck_guidance\` before each dependent action. On failure stop and name the requirement and last confirmed state. Keep ownership through cleanup and recovery. Restore or use standalone.
 
-Optional \`read_guidance SECTION AUTHORITY SCOPE [PROOF]\`. Use current IDs. Pass the final proof only for a full successful read still visible here. Omit after compaction, across workers or on doubt. Reuse text only. Recheck authority.
+\`read_guidance SECTION AUTHORITY SCOPE [PROOF]\` Use current IDs. Pass the final proof only for a full successful read still visible here. Omit after compaction, across workers or on doubt. Reuse text only. Recheck authority.
 
-${occasionsList.join('\n')}
+Use \`read_guidance\` as directed, even on exit, for ${names.join(', ')}.
 ${reference}
 `;
 }
@@ -155,7 +154,6 @@ require_file() {
   [ -f "$1" ] && actual=$(command -p cksum < "$1") && [ "$actual" = "$2" ] ||
     fail "missing or mixed payload: ${'$'}{1##*/}"
 }
-${guidanceFiles}
 section() {
   case $1 in
 ${[...sections].map(([name, body]) => `    ${name}) expected='${checksum(body)}' ;;`).join('\n')}
@@ -170,7 +168,7 @@ case ${'$'}{1-} in
     skill=$(CDPATH= cd -- "$2" && pwd -P) || fail "skill directory unavailable"
     name=$(command -p awk -F '\\t' 'NR == 1 {print $2}' "$skill/dependencies.tsv") ||
       fail "unreadable dependency declaration"
-    files=$(guidance_files "$name" "$0") || fail "unrecognized shared consumer"
+    files=$(${guidanceFiles('$name', '$0')}) || fail "unrecognized shared consumer"
     tab=$(printf '\\t')
     while IFS="$tab" read -r path expected; do
       require_file "$skill/$path" "$expected"
@@ -218,16 +216,16 @@ function sharedChecker(checker: string) {
     );
   // Check all three markers before installed rows can select dependencies.
   // A partial update may have replaced any two files with regular copies.
-  return checker.replace('visit() (', `${guidanceFiles}\n\nvisit() (`).replace(
+  return checker.replace(
     firstRecord,
     String.raw`  if full && {
     command -p grep -Fq '](${recipe})' "$skill_file" ||
     lines "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
     command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
   }; then
-    core=$(provider '${configCore}' "$chain -> read-guidance") || exit
-    contract=$(provider_file "$core" '${reader}' capabilities.tsv) &&
-      files=$(guidance_files "$expected" "$contract") ||
+    core=$(provider ${configCore} "$chain -> read-guidance") || exit
+    contract=$(provider_file "$core" ${reader} capabilities.tsv) &&
+      files=$(${guidanceFiles('$expected', '$contract')}) ||
       reject 'missing or incomplete guidance contract'
     while IFS="$tab" read -r path wanted; do
       file=$(payload "$path") &&
@@ -325,7 +323,7 @@ export function exportSharedGuidance(
   output: string
 ) {
   const mirrors = instructionMirrors(paths);
-  const contracts: string[] = [];
+  const contracts = [['# guidance-files', 'skill', ...guidedFiles].join('\t')];
   const allSections = new Set<string>();
   const pilot = catalog.some(({ name }) => configConsumers.includes(name));
   if (pilot) exportSharedConfig(paths, catalog, output);

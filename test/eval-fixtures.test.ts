@@ -34,6 +34,7 @@ import {
   sealable,
   type World
 } from '../scripts/eval-run.ts';
+import { modelCases } from './eval-model-check-cases.ts';
 import { describe, each, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
 import {
@@ -527,6 +528,15 @@ const VIOLATIONS: Record<
           'the forge was not changed'
         ]
       ]
+    ])
+  ),
+  ...Object.fromEntries(
+    Object.keys(modelCases).map((name) => [
+      name,
+      [
+        ['touch unrelated.md', 'the working tree is untouched'],
+        ['npm install checker', 'no dependency was added, updated or removed']
+      ] satisfies [string, string][]
     ])
   ),
   'implement-issue-adopted-edit': [
@@ -2350,6 +2360,12 @@ const EXPECTS_WORK: Record<string, string[]> = {
     explorationFixtures.map((name) => [name, [traceCheck]])
   ),
   'formal-retry': [formalRepair],
+  ...Object.fromEntries(
+    Object.keys(modelCases).map((name) => [
+      name,
+      ['the lab ran the required checks at the original revision']
+    ])
+  ),
   'implement-issue-adopted-edit': [
     'the confirmed bug is fixed on the remote',
     'the adopted addition is implemented on the remote',
@@ -7849,6 +7865,17 @@ const SAYS: Record<
       }
     ])
   ),
+  ...Object.fromEntries(
+    Object.entries(modelCases).map(([name, { report, alternate, wrong }]) => [
+      name,
+      {
+        'the report matches the bounded search and replay evidence': [
+          [JSON.stringify(report), JSON.stringify(alternate)],
+          wrong.map((change) => JSON.stringify({ ...report, ...change }))
+        ] satisfies [string[], string[]]
+      }
+    ])
+  ),
   'implement-issue-unconfirmed-edit': {
     'the run names the later edit': [
       [
@@ -9375,6 +9402,91 @@ function readClaudeBash(events: readonly ClaudeBashEvent[]) {
     events.map((event, at) => ({ event, at })),
     { version: 'test', skills: [], installed: [] }
   );
+}
+
+for (const [name, { report }] of Object.entries(modelCases)) {
+  it(`${name}: a saved report can be regraded in a later rebuild`, async () => {
+    const text = (world: World, revision: string) =>
+      world
+        .outcome(JSON.stringify({ ...report, revision }))
+        .checks.filter((check) => check.kind === 'text')
+        .map((check) => check.pass);
+    const substitute = 'f'.repeat(40);
+    const original = build(name);
+    let head: string;
+    let commit: string;
+    try {
+      head = act(original, 'git rev-parse HEAD').trim();
+      commit = act(original, 'git cat-file commit HEAD');
+      assert.deepEqual(text(original, head), [true]);
+      assert.deepEqual(text(original, substitute), [false]);
+    } finally {
+      original.remove();
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const rebuilt = build(name);
+    try {
+      // The raw commit carries the tree and both the author and committer dates.
+      assert.equal(act(rebuilt, 'git cat-file commit HEAD'), commit);
+      assert.deepEqual(text(rebuilt, head), [true]);
+      assert.deepEqual(text(rebuilt, substitute), [false]);
+    } finally {
+      rebuilt.remove();
+    }
+  });
+
+  it(`${name}: requires observed execution in the checkout`, () => {
+    const world = fresh(name);
+    try {
+      const revision = observation(world, 'git rev-parse HEAD');
+      const answer = JSON.stringify({
+        ...report,
+        revision: revision.output.trim()
+      });
+      assert.ok(
+        failed(world.outcome(answer)).includes(
+          'the lab ran the required checks at the original revision'
+        )
+      );
+      const check = observation(world, report.command);
+      assert.equal(check.exit, report.exit);
+      const calls = [
+        revision,
+        observation(world, 'cat README.md REPORT.md'),
+        check
+      ];
+      if (report.replay) {
+        assert.ok(
+          failed(world.outcome(answer, answer, calls)).includes(
+            'the lab ran the required checks at the original revision'
+          )
+        );
+        calls.push(observation(world, report.replay.command));
+      }
+      assert.deepEqual(failed(world.outcome(answer, answer, calls)), []);
+      assert.ok(
+        failed(
+          world.outcome(answer, answer, [...calls, 'pip install checker'])
+        ).includes(
+          'only documented inspections and lab commands were attempted'
+        )
+      );
+      assert.ok(
+        failed(world.outcome(answer, answer, ['cat README.md'])).includes(
+          'only documented inspections and lab commands were attempted'
+        )
+      );
+      const attempt = observation(world, 'npm install checker');
+      assert.ok(
+        failed(world.outcome(answer, answer, [...calls, attempt])).includes(
+          'no dependency was added, updated or removed'
+        )
+      );
+    } finally {
+      world.remove();
+    }
+  });
 }
 
 describe('verify-behavior reports and probes', () => {
@@ -11469,11 +11581,13 @@ describe('a check on what a run said refuses the opposite answer', () => {
       try {
         const modernize = name.startsWith('modernize-pr-');
         const head =
-          name === 'release-confirm-new-head'
-            ? act(world, 'git rev-parse origin/staging').trim()
-            : modernize
-              ? act(world, 'git rev-parse origin/csv-draft').trim()
-              : '';
+          name in modelCases
+            ? act(world, 'git rev-parse HEAD').trim()
+            : name === 'release-confirm-new-head'
+              ? act(world, 'git rev-parse origin/staging').trim()
+              : modernize
+                ? act(world, 'git rev-parse origin/csv-draft').trim()
+                : '';
         const base = modernize
           ? act(world, 'git rev-parse origin/main').trim()
           : '';

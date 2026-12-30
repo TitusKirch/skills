@@ -309,6 +309,7 @@ const PLAN_CARRIERS = [
   'repo/maintain-repo',
   'repo/maintain-verification-skill',
   'repo/merge-deps',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
@@ -365,6 +366,7 @@ const TLDR_CARRIERS = [
   'repo/maintain-formal-verification-skill',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/model-check',
   'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
@@ -965,6 +967,11 @@ const authorityClass: Record<
   'repo/explore-behavior': {
     tier: 'none',
     reason: 'local project contracts and measured effects of synthetic actions'
+  },
+  'repo/model-check': {
+    tier: 'none',
+    reason:
+      'the local project model, implementation and results of its own runs'
   },
   'repo/optimize': {
     tier: 'none',
