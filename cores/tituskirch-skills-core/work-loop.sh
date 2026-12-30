@@ -1962,6 +1962,7 @@ worker-result)
   ids=$(printf '%s\n' "$evidence" "$shown" | jq -sr "$activity"'
     .[0] as $e | $e.task as $t
     | select(($t == null or $t == {} or ($t.status == "completed" and $t.latestTerminalStatus == "completed"
+        and $t.workState == "result_available" and $t.hasPendingChildRuns == false
         and $t.hasPendingQuestion == false and $t.pendingApproval == null))
         and all($e.rows[], .[1].thread; inactive and (waiting | not)))
     | $e.rows[1:][] | select(.pendingBackgroundTasks == null or .waitingForInput == null) | .threadId') || exit 1
