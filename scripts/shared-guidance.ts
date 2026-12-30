@@ -63,30 +63,28 @@ const guidedFiles = [
 
 /** The shell command that prints a consumer's paths and checksums from the contract. */
 const guidanceFiles = (consumer: string, contract: string) =>
-  String.raw`command -p awk -F '\t' -v consumer="${consumer}" '
-      $1 != "# guidance-files" { next }
-      !n { n = split($0, file); next }
-      $2 == consumer {
-        if (NF != n || ++found != 1) exit 1
-        for (i = 3; i <= n; i++) if (i < 7 || $i != "-") print file[i] FS $i
-      }
-      END { if (found != 1) exit 1 }
-    ' "${contract}"`;
+  String.raw`command -p awk -F '\t' -v key="${consumer}" '
+  $1!="# guidance-files" {next}
+  !n {n=split($0,path); next}
+  $2==key {
+    if (NF!=n || ++seen!=1) exit 1
+    for (i=3;i<=n;i++) if (i<7 || $i!="-") print path[i] FS $i
+  }
+  END {if (seen!=1) exit 1}
+' "${contract}"`;
 
 function localRecipe(names: string[], skill: string, reference: string) {
   const sharedResolver = configConsumers.includes(skill);
   const instructions = [];
   if (sharedResolver)
     instructions.push(
-      'Use `read_config` for every bundled resolver call, even in returned guidance.'
+      'Always call bundled resolvers via `read_config`, even in returned guidance.'
     );
   if (sharedResolver || skill === 'update-tituskirch-skills')
     instructions.push(
-      'On resume and before reads or writes, recheck private selections with the operator-verified resolver (`--project`). Hold if unconfirmed or changed.'
+      'Recheck private selections on resume and before I/O via the operator-verified resolver (`--project`). Hold if changed or unconfirmed.'
     );
-  instructions.push(
-    'Reuse `--bind` roots. Resolve links from the referring document.'
-  );
+  instructions.push('Reuse `--bind` roots. Follow links from their source.');
   return `# Shared guidance
 
 Use the loaded skill directory. Keep opt-outs, fallbacks and sibling order.
@@ -130,7 +128,7 @@ ${instructions.join('\n\n')}
 
 Run \`recheck_guidance\` before each dependent action. On failure stop and name the requirement and last confirmed state. Keep ownership through cleanup and recovery. Restore or use standalone.
 
-\`read_guidance SECTION AUTHORITY SCOPE [PROOF]\` Use current IDs. Pass the final proof only for a full successful read still visible here. Omit after compaction, across workers or on doubt. Reuse text only. Recheck authority.
+\`read_guidance SECTION AUTHORITY SCOPE [PROOF]\` takes current IDs. Pass proof only for a complete successful read still visible here. Omit on doubt, compaction or worker change. Reuse text only. Recheck authority.
 
 Use \`read_guidance\` as directed, even on exit, for ${names.join(', ')}.
 ${reference}
@@ -228,9 +226,8 @@ function sharedChecker(checker: string) {
       files=$(${guidanceFiles('$expected', '$contract')}) ||
       reject 'missing or incomplete guidance contract'
     while IFS="$tab" read -r path wanted; do
-      file=$(payload "$path") &&
-        actual=$(command -p cksum < "$file") && [ "$actual" = "$wanted" ] ||
-        reject "mixed guidance installation, missing or changed $path"
+      file=$(payload "$path") && [ "$(command -p cksum < "$file")" = "$wanted" ] ||
+        reject "mixed guidance installation, check $path"
     done <<EOF
 $files
 EOF

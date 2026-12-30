@@ -10,7 +10,7 @@
     "forge-block.md": 5023,
     "journey-block.md": 1687,
     "outcome-block.md": 1438,
-    "plan-block.md": 1329,
+    "plan-block.md": 1201,
     "records-block.md": 6476,
     "result-block.md": 9335,
     "tldr-block.md": 1915,
@@ -25,6 +25,10 @@
     "repo/atomic-commit": {
       "skillMd": 9052,
       "markdown": 29247
+    },
+    "repo/create-formal-verification-skill": {
+      "skillMd": 4075,
+      "markdown": 4075
     },
     "repo/create-verification-skill": {
       "skillMd": 1886,
@@ -239,8 +243,8 @@
       "markdown": 41167
     },
     "meta/validate-skills": {
-      "skillMd": 16983,
-      "markdown": 51628
+      "skillMd": 14960,
+      "markdown": 48629
     }
   }
 }

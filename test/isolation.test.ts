@@ -304,6 +304,7 @@ const PLAN_CARRIERS = [
   'meta/validate-skills',
   'repo/address-review',
   'repo/atomic-commit',
+  'repo/create-formal-verification-skill',
   'repo/create-verification-skill',
   'repo/maintain-formal-verification-skill',
   'repo/maintain-repo',
@@ -364,6 +365,7 @@ const TLDR_CARRIERS = [
   'meta/validate-skills',
   'repo/address-review',
   'repo/maintain-formal-verification-skill',
+  'repo/create-formal-verification-skill',
   'repo/maintain-repo',
   'repo/merge-deps',
   'repo/model-check',
@@ -972,6 +974,10 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       'the local project model, implementation and results of its own runs'
+  },
+  'repo/create-formal-verification-skill': {
+    tier: 'none',
+    reason: "the repo's own rules, code and tests and its checker's output"
   },
   'repo/optimize': {
     tier: 'none',

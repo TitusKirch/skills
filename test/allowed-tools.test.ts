@@ -558,6 +558,7 @@ const writesWith = (skill: string) =>
 const READ_ONLY = [
   'meta/report-skill-friction',
   'meta/validate-skills',
+  'repo/create-formal-verification-skill',
   'repo/create-verification-skill',
   'repo/explain-why',
   'repo/explore-behavior',
