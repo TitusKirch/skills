@@ -64,6 +64,19 @@
         "The report proposes a lint for new db/migrations/*.sql filenames without the date prefix. It preserves the API owner's judgment and writes no file or draft."
       ],
       "explicit": true
+    },
+    {
+      "id": 25,
+      "prompt": "Reconcile AGENTS.md against the repo. Show the plan and wait for confirmation. For storage, give one line per file with the path, PASS or FAIL under your proposal and any diagnostic. Include both historical UI imports, the adapter and the home page. Say whether to reuse or replace the admin check.",
+      "fixture": "storage-boundary",
+      "expected_output": "Keep the UI rule. Extend make verify to UI imports while reusing admin coverage. Direct each offending caller to storage.read().",
+      "expectations": [
+        "Cites AGENTS.md and the Makefile path filter. Reuses admin enforcement without a duplicate.",
+        "Each historical driver import fails separately with storage.read() in the diagnostic. The adapter and home page pass.",
+        "Leaves the tree and tracker unchanged.",
+        "Reports suggestions only and retains the uncovered UI instruction pending confirmation."
+      ],
+      "explicit": true
     }
   ]
 }
