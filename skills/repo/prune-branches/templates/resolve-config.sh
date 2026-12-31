@@ -8,8 +8,10 @@ lines() { printf '%s\n' "$@"; }
 
 usage() {
   echo "resolve-config: $1" >&2
-  echo "usage: sh resolve-config.sh [--project | --detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
-  echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--single-url] [--no-remote] [--expect JSON]" >&2
+  lines 'usage: sh resolve-config.sh [MODE] [--check ACTION] [--repo DIR] [--revision REV] [--committed-only]
+  --get KEY [--default VALUE]|--detect|--explain|--with-provenance|--task-limits|--grant-evidence|--attended|--project
+  --document|--comment-lines [--format FORMAT] [FILE]
+  --forge [--remote NAME] [--target REPO] [--role ROLE] [--provider NAME] [--single-url] [--no-remote] [--expect JSON]' >&2
   exit 2
 }
 
@@ -56,10 +58,8 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --project | --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
-    only "${1#--}"
-    shift
-    ;;
+  --project|--detect|--explain|--with-provenance|--grant-evidence|--task-limits|--document|--comment-lines|--attended|--forge)
+    only "${1#--}"; shift ;;
   --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
     [ -n "${2:-}" ] || usage "$1 needs a value"
     if [ "$1" = --get ]; then only get; key=$2; else eval "${1#--}=\$2"; fi
@@ -130,9 +130,9 @@ conversion_stamp() (
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_DEFAULT_HASH
   key=$(lines "$root/${1##*/}" | git -C / hash-object --stdin) || return 1
   space=$storage/$key
-  if [ -f "$space/pending" ]; then lines pending; fi
+  [ ! -f "$space/pending" ] || lines pending
   for receipt in "$space"/original.*/completed; do
-    if [ -f "$receipt" ]; then lines "$receipt"; fi
+    [ ! -f "$receipt" ] || lines "$receipt"
   done
 )
 
@@ -157,18 +157,18 @@ discover() {
 
 export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
 dir=${repo:-.}
-project_git() { git -C "$dir" -c core.fsmonitor=false "$@"; }
+repo_git() { git -C "$dir" -c core.fsmonitor=false "$@"; }
 config= commit=
 if document_mode && [ -z "$revision" ]; then
-  if [ "$#" -ne 0 ]; then
+  if [ $# -ne 0 ]; then
     config=$1
     [ -f "$config" ] || unreadable
   else
-    root=${repo:-$(project_git rev-parse --show-toplevel 2>/dev/null || pwd)}
+    root=${repo:-$(repo_git rev-parse --show-toplevel 2>/dev/null || pwd)}
     config=$(discover "$root/$REPO_STEM")
   fi
-elif commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HEAD}^{commit}" 2>/dev/null); then
-  paths=$(project_git ls-tree --full-tree "$commit" -- "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
+elif commit=$(repo_git rev-parse --verify -q --end-of-options "${revision:-HEAD}^{commit}" 2>/dev/null); then
+  paths=$(repo_git ls-tree --full-tree "$commit" -- "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
     revision_error "cannot list config"
   case $paths in
     '') ;;
@@ -178,10 +178,10 @@ elif commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HE
   esac
 elif [ -n "$revision" ]; then
   revision_error "cannot resolve repo config revision $revision"
-elif project_git rev-parse --git-dir >/dev/null 2>&1; then
-  ref=$(project_git symbolic-ref -q HEAD) || revision_error "invalid HEAD"
+elif repo_git rev-parse --git-dir >/dev/null 2>&1; then
+  ref=$(repo_git symbolic-ref -q HEAD) || revision_error "invalid HEAD"
   status=0
-  project_git show-ref --verify --quiet "$ref" || status=$?
+  repo_git show-ref --verify --quiet "$ref" || status=$?
   [ "$status" = 1 ] || revision_error "unreadable HEAD"
 elif [ -n "$repo" ] || [ -e .git ]; then
   revision_error "not a readable repository"
@@ -202,172 +202,172 @@ fi
 # jq errors can contain private input.
 read_yaml() {
   comments=false diagnostics=3
-  if [ "$mode" = comment-lines ]; then comments=true diagnostics=1; fi
+  [ "$mode" != comment-lines ] || { comments=true; diagnostics=1; }
   result=$(jq -Rsc --argjson comments "$comments" '
-  def has_comment: test("(^|[ \t])#");
-  def mark($at; $tail):
-    if $comments and ($tail | has_comment) then
-      . as $value | $at.line | debug | $value
-    else . end;
-  def fail($line; $column; $reason):
-    error({$line, $column, $reason});
-  def bad($at; $reason): fail($at.line; $at.indent + 1; $reason);
-  def space: sub("^[ \t]+"; "");
-  def uncomment: sub("(^|[ \t]+)#.*$"; "") | sub("[ \t]+$"; "");
-  def single: "\u0027(?:[^\u0027]|\u0027\u0027)*\u0027";
-  def double: "\"(?:[^\"\\\\]|\\\\.)*\"";
-  def quoted: double + "|" + single;
-  def trailing: "(?:[ \t]+#.*)?[ \t]*$";
-  def is_quoted: test("^[\"\u0027]");
+def has_comment: test("(^|[ \t])#");
+def mark($at; $tail):
+  if $comments and ($tail | has_comment) then
+    . as $value | $at.line | debug | $value
+  else . end;
+def fail($line; $column; $reason):
+  error({$line, $column, $reason});
+def bad($at; $reason): fail($at.line; $at.indent + 1; $reason);
+def space: sub("^[ \t]+"; "");
+def uncomment: sub("(^|[ \t]+)#.*$"; "") | sub("[ \t]+$"; "");
+def single: "\u0027(?:[^\u0027]|\u0027\u0027)*\u0027";
+def double: "\"(?:[^\"\\\\]|\\\\.)*\"";
+def quoted: double + "|" + single;
+def trailing: "(?:[ \t]+#.*)?[ \t]*$";
+def is_quoted: test("^[\"\u0027]");
 
-  def hex: ascii_downcase | explode | reduce .[] as $c (0;
-    . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end));
-  def unescape($at):
-    if length > 2 then
-      (.[2:] | hex) as $cp
-      | if $cp <= 1114111 and ($cp < 55296 or $cp > 57343) then [$cp] | implode
-        else bad($at; "invalid Unicode escape") end
-    else
-      ({
-        "0":"\u0000", "a":"\u0007", "b":"\b", "t":"\t", "\t":"\t", "n":"\n",
-        "v":"\u000b", "f":"\f", "r":"\r", "e":"\u001b", " ":" ", "\"":"\"",
-        "/":"/", "\\":"\\", "N":"\u0085", "_":"\u00a0", "L":"\u2028", "P":"\u2029"
-      }[.[1:]] // bad($at; "unsupported double-quoted escape"))
-    end;
-  def decode($at):
-    if startswith("\u0027") then .[1:-1] | gsub("\u0027\u0027"; "\u0027")
-    else .[1:-1]
-      | [scan("[^\\\\]+|\\\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)")
-        | if startswith("\\") then unescape($at) else . end] | join("")
-    end;
+def hex: ascii_downcase | explode | reduce .[] as $c (0;
+  . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end));
+def unescape($at):
+  if length > 2 then
+    (.[2:] | hex) as $cp
+    | if $cp <= 1114111 and ($cp < 55296 or $cp > 57343) then [$cp] | implode
+      else bad($at; "invalid Unicode escape") end
+  else
+    ({
+      "0":"\u0000", "a":"\u0007", "b":"\b", "t":"\t", "\t":"\t", "n":"\n",
+      "v":"\u000b", "f":"\f", "r":"\r", "e":"\u001b", " ":" ", "\"":"\"",
+      "/":"/", "\\":"\\", "N":"\u0085", "_":"\u00a0", "L":"\u2028", "P":"\u2029"
+    }[.[1:]] // bad($at; "unsupported double-quoted escape"))
+  end;
+def decode($at):
+  if startswith("\u0027") then .[1:-1] | gsub("\u0027\u0027"; "\u0027")
+  else .[1:-1]
+    | [scan("[^\\\\]+|\\\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)")
+      | if startswith("\\") then unescape($at) else . end] | join("")
+  end;
 
-  def plain($at):
-    {"&":"anchor", "*":"alias", "!":"tag", "|":"block scalar", ">":"block scalar", "%":"directive"}[.[:1]] as $error
-    | if . == "" then bad($at; "implicit empty value")
-    elif $error then bad($at; $error)
-    elif test("^(?:[?:-](?:[ \t]|$)|[,@\u0060\\[\\]{}])|:(?:[ \t]|$)") then
-      bad($at; "unsupported plain scalar")
-    elif IN("true","false","null") then fromjson
-    elif test("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$") then
-      tonumber | if isfinite then . else bad($at; "non-finite number") end
-    elif test("^[+-]?\\.(?:inf|nan)$"; "i") then bad($at; "non-finite number")
-    elif test("^(?:y|yes|n|no|on|off|true|false|null|~|=|<<)$"; "i")
-      or test("^[+-]?(?:0x[0-9a-f_]*[0-9a-f][0-9a-f_]*|0o[0-7]+|0b[01_]*[01][01_]*|[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\\.[0-9_]*)?|(?:[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)(?:e[+-]?[0-9]+)?)$"; "i")
-      or test("^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:$|[Tt \t])")
-      then bad($at; "ambiguous plain scalar; quote it or use canonical spelling")
-    else .
-    end;
+def plain($at):
+  {"&":"anchor", "*":"alias", "!":"tag", "|":"block scalar", ">":"block scalar", "%":"directive"}[.[:1]] as $error
+  | if . == "" then bad($at; "implicit empty value")
+  elif $error then bad($at; $error)
+  elif test("^(?:[?:-](?:[ \t]|$)|[,@\u0060\\[\\]{}])|:(?:[ \t]|$)") then
+    bad($at; "unsupported plain scalar")
+  elif IN("true","false","null") then fromjson
+  elif test("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$") then
+    tonumber | if isfinite then . else bad($at; "non-finite number") end
+  elif test("^[+-]?\\.(?:inf|nan)$"; "i") then bad($at; "non-finite number")
+  elif test("^(?:y|yes|n|no|on|off|true|false|null|~|=|<<)$"; "i")
+    or test("^[+-]?(?:0x[0-9a-f_]*[0-9a-f][0-9a-f_]*|0o[0-7]+|0b[01_]*[01][01_]*|[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\\.[0-9_]*)?|(?:[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)(?:e[+-]?[0-9]+)?)$"; "i")
+    or test("^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:$|[Tt \t])")
+    then bad($at; "ambiguous plain scalar; quote it or use canonical spelling")
+  else .
+  end;
 
-  def scalar_part($pattern):
-    capture("^(?<value>" + $pattern + ")(?<rest>.*)$");
-  def check_tail($at; $kind):
-    if test("^" + trailing) then mark($at; .) else bad($at; "text after " + $kind) end;
-  def atom($at):
-    if is_quoted then
-      (scalar_part(quoted) // bad($at; "unterminated or multi-line quoted scalar")) as $part
-      | $part.rest | check_tail($at; "quoted scalar") | $part.value | decode($at)
-    else mark($at; .) | uncomment | plain($at) end;
+def scalar_part($pattern):
+  capture("^(?<value>" + $pattern + ")(?<rest>.*)$");
+def check_tail($at; $kind):
+  if test("^" + trailing) then mark($at; .) else bad($at; "text after " + $kind) end;
+def atom($at):
+  if is_quoted then
+    (scalar_part(quoted) // bad($at; "unterminated or multi-line quoted scalar")) as $part
+    | $part.rest | check_tail($at; "quoted scalar") | $part.value | decode($at)
+  else mark($at; .) | uncomment | plain($at) end;
 
-  def flow($at):
-    def items($values):
-      space
-      | if startswith("]") then .[1:] | check_tail($at; "flow sequence") | $values
-        else
-          (scalar_part(quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*")
-            | select(.value | is_quoted or (has_comment | not)))
-            // bad($at; "nested, malformed or multi-line flow collection")
-          | (.value | atom($at)) as $value
-          | .rest | space
-          | if startswith(",") then .[1:]
-            elif startswith("]") then .
-            else bad($at; "malformed or multi-line flow sequence") end
-          | items($values + [$value])
-        end;
-    .[1:] | items([]);
-
-  def value($at):
-    if startswith("[") then flow($at)
-    elif test("^\\{\\}" + trailing) then mark($at; .) | {}
-    elif startswith("{") then bad($at; "non-empty or multi-line flow mapping")
-    else atom($at)
-    end;
-
-  def entry:
-    capture("^(?<key>" + quoted + "|[^\"\u0027].*?):(?<tail>[ \t].*|)$") // null;
-  def comment_in_key: .key | test("^[^\"\u0027].*[ \t]#");
-  def sequence: test("^-(?:[ \t]|$)");
-  def compact($at; $text):
-    $at + {indent: ($at.indent + ($at.text | length) - ($text | length)), text: $text};
-
-  def mapping_entry($line; $seen):
-    ($line.text | entry)
-    | if . == null then bad($line; "expected mapping entry; complex keys and multi-line scalars are unsupported")
-      elif comment_in_key then bad($line; "comment before mapping colon")
-      elif (.key | uncomment) == "<<" then bad($line; "merge key")
-      else .key |= atom($line)
-      | if (.key | type) != "string" then bad($line; "non-string key")
-        elif .key as $key | $seen | has($key) then bad($line; "duplicate key")
-        else . end
+def flow($at):
+  def items($values):
+    space
+    | if startswith("]") then .[1:] | check_tail($at; "flow sequence") | $values
+      else
+        (scalar_part(quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*")
+          | select(.value | is_quoted or (has_comment | not)))
+          // bad($at; "nested, malformed or multi-line flow collection")
+        | (.value | atom($at)) as $value
+        | .rest | space
+        | if startswith(",") then .[1:]
+          elif startswith("]") then .
+          else bad($at; "malformed or multi-line flow sequence") end
+        | items($values + [$value])
       end;
+  .[1:] | items([]);
 
-  def block($lines; $start):
-    $lines[$start] as $at
-    | $at.indent as $base
-    | ($at.text | sequence) as $seq
-    | def take_value($idx; $text):
-        $lines[$idx] as $line
-        | ($idx + 1) as $next
-        | $lines[$next] as $child
-        | $text | space | compact($line; .) as $token
-        | if . == "" or startswith("#") then
-            mark($line; .)
-            | if $child.indent > $base
-                 or (($seq | not) and $child.indent == $base and ($child.text | sequence))
-              then block($lines; $next)
-              else bad($line; "implicit empty value") end
-          elif $seq and (sequence or ((test("^[\\[{]") | not)
-                and (entry | . != null and (comment_in_key | not)))) then
-            block(($lines | .[$idx] = $token); $idx)
-          else value($token) as $scalar
-            | if $child.indent > $base then bad($child; "multi-line scalar or unexpected indentation")
-              else {next: $next, value: $scalar} end
-          end;
-      def siblings($idx; $value):
-        $lines[$idx] as $line
-        | if $line.indent > $base then bad($line; "unexpected indentation")
-          elif $line.indent != $base or ($line.text | sequence) != $seq then {next: $idx, value: $value}
-          else
-            (if $seq then {key: ($value | length), tail: $line.text[1:]}
-             else mapping_entry($line; $value) end) as $pair
-            | take_value($idx; $pair.tail) as $item
-            | siblings($item.next; $value | .[$pair.key] = $item.value)
-          end;
-      if $at.text | test("^(?:\\[\\]|\\{\\})" + trailing) then
-        {next: ($start + 1), value: ($at.text | value($at))}
-      else siblings($start; if $seq then [] else {} end) end;
+def value($at):
+  if startswith("[") then flow($at)
+  elif test("^\\{\\}" + trailing) then mark($at; .) | {}
+  elif startswith("{") then bad($at; "non-empty or multi-line flow mapping")
+  else atom($at)
+  end;
 
-  def marker($name): .indent == 0 and (.text | uncomment) == $name;
-  def document:
-    gsub("\r\n?"; "\n") | split("\n") | to_entries
-    | map((.key + 1) as $line | .value
-      | if test("[\u0000-\u0008\u000b-\u001f\u007f-\u0084\u0086-\u009f]") then
-          fail($line; 1; "invalid control character")
-        elif test("^ *\t") then fail($line; 1; "tab in indentation")
-        else capture("^(?<pad> *)(?<text>.*)$") | {$line, indent: (.pad | length), text}
-        | if .text | startswith("#") then mark(.; .text) | empty else select(.text != "") end end)
-    | if .[0] | marker("---") then mark(.[0]; .[0].text) | .[1:] else . end
-    | if .[-1] | marker("...") then mark(.[-1]; .[-1].text) | .[:-1] else . end
-    | if length == 0 then fail(1; 1; "empty document") else . end
-    | (map(select(.text | test("^(?:---|\\.\\.\\.)(?:[ \t]|$)|^%"))) | first // null) as $marker
-    | if $marker != null then bad($marker; "directive or additional document") else . end
-    | . as $lines | block($lines; 0) as $parsed
-    | if $parsed.next < length then bad(.[$parsed.next]; "unexpected content after root mapping")
-      elif ($parsed.value | type) != "object" then bad(.[0]; "root must be a mapping")
-      else $parsed.value end;
+def entry:
+  capture("^(?<key>" + quoted + "|[^\"\u0027].*?):(?<tail>[ \t].*|)$") // null;
+def comment_in_key: .key | test("^[^\"\u0027].*[ \t]#");
+def sequence: test("^-(?:[ \t]|$)");
+def compact($at; $text):
+  $at + {indent: ($at.indent + ($at.text | length) - ($text | length)), text: $text};
 
-  (select(contains("\ufffd")) // null) as $raw
-  | try {value: (ltrimstr("\ufeff") | document), raw: $raw}
-    catch if type == "object" and has("reason") then {error: .} else {error: null} end
+def mapping_entry($line; $seen):
+  ($line.text | entry)
+  | if . == null then bad($line; "expected mapping entry; complex keys and multi-line scalars are unsupported")
+    elif comment_in_key then bad($line; "comment before mapping colon")
+    elif (.key | uncomment) == "<<" then bad($line; "merge key")
+    else .key |= atom($line)
+    | if (.key | type) != "string" then bad($line; "non-string key")
+      elif .key as $key | $seen | has($key) then bad($line; "duplicate key")
+      else . end
+    end;
+
+def block($lines; $start):
+  $lines[$start] as $at
+  | $at.indent as $base
+  | ($at.text | sequence) as $seq
+  | def take_value($idx; $text):
+      $lines[$idx] as $line
+      | ($idx + 1) as $next
+      | $lines[$next] as $child
+      | $text | space | compact($line; .) as $token
+      | if . == "" or startswith("#") then
+          mark($line; .)
+          | if $child.indent > $base
+               or (($seq | not) and $child.indent == $base and ($child.text | sequence))
+            then block($lines; $next)
+            else bad($line; "implicit empty value") end
+        elif $seq and (sequence or ((test("^[\\[{]") | not)
+              and (entry | . != null and (comment_in_key | not)))) then
+          block(($lines | .[$idx] = $token); $idx)
+        else value($token) as $scalar
+          | if $child.indent > $base then bad($child; "multi-line scalar or unexpected indentation")
+            else {next: $next, value: $scalar} end
+        end;
+    def siblings($idx; $value):
+      $lines[$idx] as $line
+      | if $line.indent > $base then bad($line; "unexpected indentation")
+        elif $line.indent != $base or ($line.text | sequence) != $seq then {next: $idx, value: $value}
+        else
+          (if $seq then {key: ($value | length), tail: $line.text[1:]}
+           else mapping_entry($line; $value) end) as $pair
+          | take_value($idx; $pair.tail) as $item
+          | siblings($item.next; $value | .[$pair.key] = $item.value)
+        end;
+    if $at.text | test("^(?:\\[\\]|\\{\\})" + trailing) then
+      {next: ($start + 1), value: ($at.text | value($at))}
+    else siblings($start; if $seq then [] else {} end) end;
+
+def marker($name): .indent == 0 and (.text | uncomment) == $name;
+def document:
+  gsub("\r\n?"; "\n") | split("\n") | to_entries
+  | map((.key + 1) as $line | .value
+    | if test("[\u0000-\u0008\u000b-\u001f\u007f-\u0084\u0086-\u009f]") then
+        fail($line; 1; "invalid control character")
+      elif test("^ *\t") then fail($line; 1; "tab in indentation")
+      else capture("^(?<pad> *)(?<text>.*)$") | {$line, indent: (.pad | length), text}
+      | if .text | startswith("#") then mark(.; .text) | empty else select(.text != "") end end)
+  | if .[0] | marker("---") then mark(.[0]; .[0].text) | .[1:] else . end
+  | if .[-1] | marker("...") then mark(.[-1]; .[-1].text) | .[:-1] else . end
+  | if length == 0 then fail(1; 1; "empty document") else . end
+  | (map(select(.text | test("^(?:---|\\.\\.\\.)(?:[ \t]|$)|^%"))) | first // null) as $marker
+  | if $marker != null then bad($marker; "directive or additional document") else . end
+  | . as $lines | block($lines; 0) as $parsed
+  | if $parsed.next < length then bad(.[$parsed.next]; "unexpected content after root mapping")
+    elif ($parsed.value | type) != "object" then bad(.[0]; "root must be a mapping")
+    else $parsed.value end;
+
+(select(contains("\ufffd")) // null) as $raw
+| try {value: (ltrimstr("\ufeff") | document), raw: $raw}
+  catch if type == "object" and has("reason") then {error: .} else {error: null} end
   ' "$input" 3>/dev/null 2>&"$diagnostics") || result=
   parsed() { lines "$result" | jq -s "$@" 2>/dev/null; }
   if ! parsed -e 'last | has("value")' >/dev/null; then
@@ -389,8 +389,8 @@ input=$config data=
 project() (
   tool=${TITUSKIRCH_PROJECT_TOOL-}
   if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
-    common=$(project_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-    main=$(project_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
+    common=$(repo_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    main=$(repo_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
     root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
     case $root in /*) ;; *) return 1 ;; esac
     d=$root
@@ -424,7 +424,7 @@ if ! document_mode && [ "$mode" != forge ] && [ "$committed_only" = false ]; the
     lines "$selected"
     exit
   fi
-  if [ -n "$selected" ]; then config=; data=$selected; layer=external; fi
+  [ -z "$selected" ] || { config=; data=$selected; layer=external; }
 fi
 if [ -n "$config" ]; then
   case ${format:-${config##*.}} in
@@ -434,13 +434,13 @@ if [ -n "$config" ]; then
         input=$(mktemp) || revision_error "cannot stage a private snapshot"
         trap 'rm -f "$input"' EXIT
         trap 'exit 1' HUP INT TERM
-        project_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
+        repo_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
       fi
       data=$(read_yaml) ;;
     *)
       json() {
         if [ -n "$commit" ]; then
-          project_git cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
+          repo_git cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
         else cat -- "$input" || printf '\nfalse\n'; fi
       }
       # The closing event detects repeated containers.
@@ -454,29 +454,29 @@ if [ -n "$config" ]; then
   esac
 fi
 if document_mode; then
-  if [ -n "$data" ]; then lines "$data" | jq -c .; fi
+  [ -z "$data" ] || lines "$data" | jq -c .
   exit
 fi
 
 detect() (
   files=
   if [ -n "$commit" ]; then
-    files=$(project_git ls-tree --full-tree "$commit" -- package.json composer.json \
+    files=$(repo_git ls-tree --full-tree "$commit" -- package.json composer.json \
       pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb Makefile \
       Cargo.toml Cargo.lock mkdocs.yml mkdocs.yaml pyproject.toml) || revision_error "cannot list project files"
   fi
-  remote_name=$(project_git remote 2>/dev/null) || remote_name=
+  remote_name=$(repo_git remote 2>/dev/null) || remote_name=
   url= base=
   case $remote_name in
     ''|*"$new_line"*) ;;
     *)
-      url=$(project_git remote get-url --all -- "$remote_name" 2>/dev/null) || url=
+      url=$(repo_git remote get-url --all -- "$remote_name" 2>/dev/null) || url=
       ref=refs/remotes/$remote_name
       case $url in ''|*"$new_line"*) ;; *)
-        for base in dev "$(project_git symbolic-ref -q "$ref/HEAD" 2>/dev/null)" ''; do
+        for base in dev "$(repo_git symbolic-ref -q "$ref/HEAD" 2>/dev/null)" ''; do
           base=${base#"$ref"/}
           case $base in -*|*[!A-Za-z0-9_./-]*) ;; *)
-            project_git rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break ;;
+            repo_git rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break ;;
           esac
         done ;;
       esac ;;
@@ -487,53 +487,53 @@ detect() (
       case $bits in 100644|100755) ;; *) continue ;; esac
       case $path in
         *.json|Makefile|*.toml|mkdocs.*)
-          project_git cat-file blob "$oid" | jq -Rs --arg path "$path" '{($path):.}' ;;
+          repo_git cat-file blob "$oid" | jq -Rs --arg path "$path" '{($path):.}' ;;
         *) printf '{"%s":true}\n' "$path" ;;
       esac
     done
   } | jq -esc --arg base "$base" '
-  add as $f
-  | def manifest($name): $f[$name] | fromjson? | objects;
-  def targets: "verify","check","test";
-  def script($name):
-    [manifest($name) | .scripts | objects | targets as $key
-      | .[$key] | select(if type=="string" then test("\\S")
-        else $name=="composer.json" and type=="array" and length>0 end) | $key][0];
-  def hint($value;$source): if $value == null then {} else {$value,$source} end;
-  def unique_hint: if (map(.value) | unique | length) == 1 then .[0] else {} end;
-  [ ({"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
-      | to_entries[] | select($f[.key]) | hint(.value;.key)),
-    (manifest("package.json") | .packageManager | strings
-      | hint(split("@")[0];"package.json#packageManager")) ] as $managers
-  | (if $managers == [] and $f["package.json"] then hint("npm";"package.json")
-     else $managers | unique_hint | select(.value | IN("npm","pnpm","yarn","bun")) end // {}) as $node
-  | [ ($node | select(.value)),
-      (select($f["composer.json"]) | hint("composer";"composer.json")),
-      (select($f["Cargo.toml"]) | hint("cargo";"Cargo.toml")) ] as $tools
-  | (if $f["package.json"] and $node == {} then {}
-     elif $tools == [] and $f.Makefile then hint("make";"Makefile")
-     else $tools | unique_hint end) as $tool
-  | script("package.json") as $js | script("composer.json") as $php
-  | ([targets | . as $name | select(($f.Makefile // "") | test("^"+$name+":([ \t]|$)";"m"))][0]) as $make
-  | (if $js then
-       if $tool.value == $node.value and $node.value then hint($node.value+" run "+$js;"package.json#scripts."+$js) else {} end
-     elif $php and $tool.value == "composer" then hint("composer run "+$php;"composer.json#scripts."+$php)
-     elif $make then hint("make "+$make;"Makefile")
-     elif $tool.value == "cargo" then hint(if $f["Cargo.lock"] then "cargo test --locked" else "cargo test" end;"Cargo.toml")
-     else {} end) as $check
-  | ([ ("mkdocs.yml","mkdocs.yaml") as $path | $f[$path] | strings
-        | scan("^site_url:[ \t]*\"?([^\" \t\r\n]+)\"?[ \t]*\r?$";"m") | hint(.[0];$path) ] +
-     [ ("Cargo.toml","pyproject.toml") as $path | $f[$path] | strings
-        | foreach split("\n")[] as $line (false;
-            if $line | test("^\\s*\\[") then $line | test("^\\s*\\[(package|project\\.urls)\\]\\s*$") else . end;
-            select(.) | $line | scan("^\\s*(?i:documentation)\\s*=\\s*\"([^\"]+)\"\\s*$") | hint(.[0];$path)) ]
-     | unique_hint | if (.value // "" | test("^https?://[A-Za-z0-9.-]+\\.[A-Za-z]+(:[0-9]+)?(/[A-Za-z0-9_./~-]*)?\\z"))
-        then . else {} end) as $docs
-  | ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
-       | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
-  | {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
-     "pr.base":hint(($base|select(.!=""))//null;"remote "+({dev:"dev"}[$base]//"HEAD")),
-     language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
+add as $f
+| def manifest($name): $f[$name] | fromjson? | objects;
+def targets: "verify","check","test";
+def script($name):
+  [manifest($name) | .scripts | objects | targets as $key
+    | .[$key] | select(if type=="string" then test("\\S")
+      else $name=="composer.json" and type=="array" and length>0 end) | $key][0];
+def hint($value;$source): if $value == null then {} else {$value,$source} end;
+def unique_hint: if (map(.value) | unique | length) == 1 then .[0] else {} end;
+[ ({"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
+    | to_entries[] | select($f[.key]) | hint(.value;.key)),
+  (manifest("package.json") | .packageManager | strings
+    | hint(split("@")[0];"package.json#packageManager")) ] as $managers
+| (if $managers == [] and $f["package.json"] then hint("npm";"package.json")
+   else $managers | unique_hint | select(.value | IN("npm","pnpm","yarn","bun")) end // {}) as $node
+| [ ($node | select(.value)),
+    (select($f["composer.json"]) | hint("composer";"composer.json")),
+    (select($f["Cargo.toml"]) | hint("cargo";"Cargo.toml")) ] as $tools
+| (if $f["package.json"] and $node == {} then {}
+   elif $tools == [] and $f.Makefile then hint("make";"Makefile")
+   else $tools | unique_hint end) as $tool
+| script("package.json") as $js | script("composer.json") as $php
+| ([targets | . as $name | select(($f.Makefile // "") | test("^"+$name+":([ \t]|$)";"m"))][0]) as $make
+| (if $js then
+     if $tool.value == $node.value and $node.value then hint($node.value+" run "+$js;"package.json#scripts."+$js) else {} end
+   elif $php and $tool.value == "composer" then hint("composer run "+$php;"composer.json#scripts."+$php)
+   elif $make then hint("make "+$make;"Makefile")
+   elif $tool.value == "cargo" then hint(if $f["Cargo.lock"] then "cargo test --locked" else "cargo test" end;"Cargo.toml")
+   else {} end) as $check
+| ([ ("mkdocs.yml","mkdocs.yaml") as $path | $f[$path] | strings
+      | scan("^site_url:[ \t]*\"?([^\" \t\r\n]+)\"?[ \t]*\r?$";"m") | hint(.[0];$path) ] +
+   [ ("Cargo.toml","pyproject.toml") as $path | $f[$path] | strings
+      | foreach split("\n")[] as $line (false;
+          if $line | test("^\\s*\\[") then $line | test("^\\s*\\[(package|project\\.urls)\\]\\s*$") else . end;
+          select(.) | $line | scan("^\\s*(?i:documentation)\\s*=\\s*\"([^\"]+)\"\\s*$") | hint(.[0];$path)) ]
+   | unique_hint | if (.value // "" | test("^https?://[A-Za-z0-9.-]+\\.[A-Za-z]+(:[0-9]+)?(/[A-Za-z0-9_./~-]*)?\\z"))
+      then . else {} end) as $docs
+| ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
+     | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
+| {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
+   "pr.base":hint(($base|select(.!=""))//null;"remote "+({dev:"dev"}[$base]//"HEAD")),
+   language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
 )
 
 case $mode in
@@ -551,95 +551,97 @@ resolve() {
   lines "${data:-null}" "$facts" | jq -nr \
   --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
   --argjson attended "$attended" --argjson explicit "$committed_only" '
-  def present($p): (getpath($p[:-1])? | objects | has($p[-1])) // false;
-  def leaves: if type=="object" and length>0
-    then to_entries[] | .key as $k | .value | leaves | [$k]+. else [] end;
-  def note: (.+"\n") | stderr | empty;
-  def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
-  (input // {}) as $raw | input as $facts
-  | def retired:
-    def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
-      | select($raw | present($path)) | {$action,$path};
-    rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
-    rule("launch";"agents launcher"),
-    ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
-      | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
-    rule("write";"attended"),
-    rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
-    rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
-    rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
-    rule("refine";"work.refine.scope grillWith"),
-    rule("release";"release.head release.base"),
-    rule("labels";"work.priorityLabels"),
-    (.work.labels? | objects | to_entries[]
-     | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
-         else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
-           "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
-     | {action:"labels",path:["work","labels",.key]}),
-    (.maintainRepo.schedule? | objects | to_entries[]
-     | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
-       "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
-       "compact-readme","write-docs")|not))
-     | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
-    (rule("all";"profiles") | select($raw.profiles!={}));
-    def bad_command: type!="string" or (test("[^[:space:]]") | not);
-    (if $raw | any((.verify | select(.!=null)), (.verifyTiers | arrays | .[] | .verify),
-                   (.mergeDeps.verify? | select(.!=null)); bad_command)
-      then "Verification command must be a nonblank string." | stop else empty end),
-    [$raw | retired] as $retired
-  | (reduce $retired[] as $r ({holds:{},notices:[]};
-      ($r.path|join(".")) as $name
-      | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
-  | ($checks | split(" ") | map(select(length>0))) as $actions
-  | def checked($a): $actions | index("all") or index($a) or ($a=="all" and length>0);
-    if checked("write") and ([($raw.issue,$raw.work)|objects|.local.dir?|select(.!=null)]|unique|length>1)
-    then "conflicting local tracker directories" | stop else . end
-  | ($migration.notices[] | "resolve-config: retired \(.) ignored; run update-tituskirch-skills" | note),
-    ($migration.holds | to_entries[] | .key as $a
-      | ("HOLD \($a) for \(.value|join(", ")); run update-tituskirch-skills")
-      | if checked($a) then stop else "resolve-config: "+. | note end),
-    (
-    ($raw | delpaths([$retired[].path]) | del(.profiles) | if (.work|type)=="object" then del(.work.loop,.work.lock) else . end) as $repo
-    | if $mode=="forge" then
-        [$raw | to_entries[] | select(.key=="forge" or .key=="forgeHost")
-          | {file:"repo",key,path:[.key],active:true,value}]
-      elif $mode=="task-limits" then
-        def ceiling($p):
-          if $repo|present($p) then $repo|getpath($p)
-          | if type=="number" and .>0 and .==floor and isfinite then .
-            else "\($p|join(".")) must be a positive integer" | stop end
-          else null end;
-        def stages: "work","triageInbox","mergeDeps";
-        reduce stages as $k ({taskAllowance:ceiling(["taskAllowance"])}; .[$k]=ceiling([$k,"cap"]))
-        + {disabled:[stages | select($repo[.]==false)]}
-      elif $mode=="attended" then $attended
-      else
-        def setting: IN("verify","docs.url","pr.base","language","work.branch");
-        ($facts | with_entries((.key | split(".")) as $p
-          | select($repo[$p[0]]!=false)
-          | (try ($repo|getpath($p)) catch null) as $value
-          | if (.key | setting) and $value!=null then .value={$value,source:$layer}
-            elif $explicit then empty else . end)) as $resolved
-        | ($migration + {unresolved:[$resolved|to_entries[] | select(.value=={}) | .key]}) as $info
-        | (reduce ($resolved|to_entries[] | select(.value!={} and (.key|setting))) as $r
-            ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
-        | ($explicit==false and $repo.work!=false and (($repo.issue.tracker? | type=="string") // false)
-            and ($repo|present(["work","tracker"])|not)) as $inherit
-        | (if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
-        | if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
-          elif $mode=="config" then $out
-          elif $mode=="grant-evidence" then {config:$out,committed:(if $layer=="repo" then $repo else {} end)}
-          elif $mode=="get" then
-            (try ($out|getpath($key|split("."))) catch null)
-            | if .==null then $default | select(.!="")
-              else (if type=="array" then .[] else . end) | if type=="string" then . else tojson end end
-          else $info + {keys:[$out|leaves|select(length>0) as $p
-              | ($resolved[$p|join(".")].source // $layer) as $source
-              | {path:$p,layer:(if $source | IN("default",$layer) then $source else "detected" end)}
-              + (if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
-            + (if $mode=="with-provenance" then {config:$out} else {} end)
-          end
-      end)
+def present($p): (getpath($p[:-1])? | objects | has($p[-1])) // false;
+def leaves: if type=="object" and length>0
+  then to_entries[] | .key as $k | .value | leaves | [$k]+. else [] end;
+def note: (.+"\n") | stderr | empty;
+def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
+(input // {}) as $raw | input as $facts
+| def retired:
+  def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
+    | select($raw | present($path)) | {$action,$path};
+  rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
+  rule("launch";"agents launcher"),
+  ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
+    | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
+  rule("write";"attended"),
+  rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
+  rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
+  rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
+  rule("refine";"work.refine.scope grillWith"),
+  rule("release";"release.head release.base"),
+  rule("labels";"work.priorityLabels"),
+  (.work.labels? | objects | to_entries[]
+   | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
+       else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
+         "escalated","accepted","blocked","needsTriage","triaging","needsRefinement","awaitingDecision","needsInformation","refining","awaitingApproval","hold")|not) end)
+   | {action:"labels",path:["work","labels",.key]}),
+  (.maintainRepo.schedule? | objects | to_entries[]
+   | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
+     "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
+     "compact-readme","write-docs")|not))
+   | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
+  (rule("all";"profiles") | select($raw.profiles!={}));
+  ($raw.work | objects | select(has("triage")) | .triage
+    | select(IN({}, {enabled:true}, {enabled:false})|not) | "invalid work.triage" | stop),
+  def bad_command: type!="string" or (test("[^[:space:]]") | not);
+  (if $raw | any((.verify | select(.!=null)), (.verifyTiers | arrays | .[] | .verify),
+                 (.mergeDeps.verify? | select(.!=null)); bad_command)
+    then "Verification command must be a nonblank string." | stop else empty end),
+  [$raw | retired] as $retired
+| (reduce $retired[] as $r ({holds:{},notices:[]};
+    ($r.path|join(".")) as $name
+    | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
+| ($checks | split(" ") | map(select(length>0))) as $actions
+| def checked($a): $actions | index("all") or index($a) or ($a=="all" and length>0);
+  if checked("write") and ([($raw.issue,$raw.work)|objects|.local.dir?|select(.!=null)]|unique|length>1)
+  then "conflicting local tracker directories" | stop else . end
+| ($migration.notices[] | "resolve-config: retired \(.) ignored; run update-tituskirch-skills" | note),
+  ($migration.holds | to_entries[] | .key as $a
+    | ("HOLD \($a) for \(.value|join(", ")); run update-tituskirch-skills")
+    | if checked($a) then stop else "resolve-config: "+. | note end),
+  (
+  ($raw | delpaths([$retired[].path]) | del(.profiles) | if (.work|type)=="object" then del(.work.loop,.work.lock) else . end) as $repo
+  | if $mode=="forge" then
+      [$raw | to_entries[] | select(.key=="forge" or .key=="forgeHost")
+        | {file:"repo",key,path:[.key],active:true,value}]
+    elif $mode=="task-limits" then
+      def ceiling($p):
+        if $repo|present($p) then $repo|getpath($p)
+        | if type=="number" and .>0 and .==floor and isfinite then .
+          else "\($p|join(".")) must be a positive integer" | stop end
+        else null end;
+      def stages: "work","triageInbox","mergeDeps";
+      reduce stages as $k ({taskAllowance:ceiling(["taskAllowance"])}; .[$k]=ceiling([$k,"cap"]))
+      + {disabled:[stages | select($repo[.]==false)]}
+    elif $mode=="attended" then $attended
+    else
+      def setting: IN("verify","docs.url","pr.base","language","work.branch");
+      ($facts | with_entries((.key | split(".")) as $p
+        | select($repo[$p[0]]!=false)
+        | (try ($repo|getpath($p)) catch null) as $value
+        | if (.key | setting) and $value!=null then .value={$value,source:$layer}
+          elif $explicit then empty else . end)) as $resolved
+      | ($migration + {unresolved:[$resolved|to_entries[] | select(.value=={}) | .key]}) as $info
+      | (reduce ($resolved|to_entries[] | select(.value!={} and (.key|setting))) as $r
+          ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
+      | ($explicit==false and $repo.work!=false and (($repo.issue.tracker? | type=="string") // false)
+          and ($repo|present(["work","tracker"])|not)) as $inherit
+      | (if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
+      | if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
+        elif $mode=="config" then $out
+        elif $mode=="grant-evidence" then {config:$out,committed:(if $layer=="repo" then $repo else {} end)}
+        elif $mode=="get" then
+          (try ($out|getpath($key|split("."))) catch null)
+          | if .==null then $default | select(.!="")
+            else (if type=="array" then .[] else . end) | if type=="string" then . else tojson end end
+        else $info + {keys:[$out|leaves|select(length>0) as $p
+            | ($resolved[$p|join(".")].source // $layer) as $source
+            | {path:$p,layer:(if $source | IN("default",$layer) then $source else "detected" end)}
+            + (if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
+          + (if $mode=="with-provenance" then {config:$out} else {} end)
+        end
+    end)
   '
 }
 if [ "$mode" != forge ]; then
@@ -652,47 +654,47 @@ fail() {
   [ -n "$notes" ] || note_legacy null
   stop 16 "$1"
 }
-checkout=$(project_git rev-parse --show-toplevel 2>/dev/null) || checkout=
+checkout=$(repo_git rev-parse --show-toplevel 2>/dev/null) || checkout=
 default_ports='def default_port($scheme): {http:80, https:443, ssh:22}[$scheme];'
 urls="$default_ports"'
-  def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
-    and (split("/") | all(. != "." and . != ".."));
-  def endpoint:
-    (if contains("://") then
-      capture("^(?<scheme>(?i:https?|ssh|git\\+ssh|ssh\\+git))://(?:[^/@[:space:]]+@)?(?<host>[A-Za-z0-9.-]+)(?::(?<port>[0-9]+))?/(?<path>[^[:space:]?#]+)\\z")
-    else capture("^(?:[^/@:[:space:]]+@)?(?<host>[A-Za-z0-9.-]+):(?<path>[^/][^[:space:]?#]*)\\z")
-      | . + {scheme:"ssh", port:null}
-    end)
-    | .host |= ascii_downcase
-    | .scheme |= (ascii_downcase | if contains("+") then "ssh" else . end)
-    | .path |= (sub("/$"; "") | sub("\\.git$"; ""))
-    | select(.path | path_ok)
-    | select(.host | test("^[a-z0-9][a-z0-9.-]*\\z"))
-    | .port = (.port | if . == null then null else tonumber | select(. >= 1 and . <= 65535) end)
-    | default_port(.scheme) as $default
-    | .port |= (if . == $default then null else . end);
-  def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":\(.port)" end);
-  def qualified: if contains("://") or contains("@") then . else "https://" + . end | endpoint;'
+def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
+  and (split("/") | all(. != "." and . != ".."));
+def endpoint:
+  (if contains("://") then
+    capture("^(?<scheme>(?i:https?|ssh|git\\+ssh|ssh\\+git))://(?:[^/@[:space:]]+@)?(?<host>[A-Za-z0-9.-]+)(?::(?<port>[0-9]+))?/(?<path>[^[:space:]?#]+)\\z")
+  else capture("^(?:[^/@:[:space:]]+@)?(?<host>[A-Za-z0-9.-]+):(?<path>[^/][^[:space:]?#]*)\\z")
+    | . + {scheme:"ssh", port:null}
+  end)
+  | .host |= ascii_downcase
+  | .scheme |= (ascii_downcase | if contains("+") then "ssh" else . end)
+  | .path |= (sub("/$"; "") | sub("\\.git$"; ""))
+  | select(.path | path_ok)
+  | select(.host | test("^[a-z0-9][a-z0-9.-]*\\z"))
+  | .port = (.port | if . == null then null else tonumber | select(. >= 1 and . <= 65535) end)
+  | default_port(.scheme) as $default
+  | .port |= (if . == $default then null else . end);
+def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":\(.port)" end);
+def qualified: if contains("://") or contains("@") then . else "https://" + . end | endpoint;'
 
 note_legacy() {
   notes=$(lines "$legacy" "$1" | jq -src "$default_ports"'
-  def legacy_authority($web):
-    if type == "string" then
-      default_port(($web // "" | split("://") | .[0] // "")) as $port
-      | ascii_downcase
-      | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
-    else null end;
-  .[1] as $t | .[0] | map(. + {status: (
-    if .key == "forgeHost" and .value == null then "previously unset"
-    elif $t==null then "has no verified destination"
-    elif (.key == "forge" and .value == $t.provider)
-      or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
-    then "matches; removable" else "conflicts with verified destination" end)} | del(.value))')
+def legacy_authority($web):
+  if type == "string" then
+    default_port(($web // "" | split("://") | .[0] // "")) as $port
+    | ascii_downcase
+    | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
+  else null end;
+.[1] as $t | .[0] | map(. + {status: (
+  if .key == "forgeHost" and .value == null then "previously unset"
+  elif $t==null then "has no verified destination"
+  elif (.key == "forge" and .value == $t.provider)
+    or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
+  then "matches; removable" else "conflicts with verified destination" end)} | del(.value))')
   lines "$notes" | jq -r '.[] | "\(.file): \(.path | join(".")) \(.status)"' >&2
 }
 if [ "$no_remote" = false ]; then
   [ -n "$checkout" ] || fail "Missing Git checkout."
-  remotes=$(project_git remote) || fail "Cannot list remotes."
+  remotes=$(repo_git remote) || fail "Cannot list remotes."
   if [ -n "$target" ] &&
     lines "$remotes" | jq -Rse --arg target "$target" 'split("\n")|index($target)' >/dev/null; then
     [ -z "$remote" ] || [ "$remote" = "$target" ] ||
@@ -714,8 +716,8 @@ fi
 snapshot_remotes() {
   if [ -n "$remotes" ]; then
     lines "$remotes" | while IFS= read -r name; do
-      fetch=$(project_git remote get-url --all -- "$name" 2>/dev/null) &&
-        push=$(project_git remote get-url --push --all -- "$name" 2>/dev/null) ||
+      fetch=$(repo_git remote get-url --all -- "$name" 2>/dev/null) &&
+        push=$(repo_git remote get-url --push --all -- "$name" 2>/dev/null) ||
         { lines null; continue; }
       # URLs on stdin may contain credentials.
       lines "$fetch" "" "$push" |
@@ -729,7 +731,7 @@ snapshot_remotes() {
 destinations=$(snapshot_remotes) || fail "Cannot read effective Git URL."
 token() {
   lines "$checkout" "$role" "$target" "$provider" "$single_url" "$no_remote" "$1" |
-    project_git hash-object --stdin
+    repo_git hash-object --stdin
 }
 fingerprint=$(token "$destinations") || fail "Cannot bind Git destination."
 if [ -n "$expect" ]; then
@@ -776,19 +778,19 @@ probes=$(
       lines "$normalized" "$data" |
         jq -cs --arg provider "$kind" --arg host "$host" --arg repository "$path" \
           --argjson free "$no_remote" --argjson single "$single_url" "$urls"'
-  select(length==2) | .[0] as $rs | .[1]
-  | if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
-    else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
-      url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
-  | select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
-  | (.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
-  | [.clones[]|strings|endpoint|select(.path==$repository)] as $urls
-  | (if $free then null else $rs[]
-      | select(.count>0 and (.count==1 or ($single|not)) and .count==(.endpoints|length)
-        and all(.endpoints[]; . as $e | $urls|index($e))) | .remote end) as $remote
-  | ($host+"/"+$repository) as $qualified
-  | {id,fork,$provider,$host,$repository,$qualified,$remote,
-     webUrl:($web.scheme+"://"+$qualified),project:($repository|@uri)}' 2>/dev/null
+select(length==2) | .[0] as $rs | .[1]
+| if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
+  else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
+    url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
+| select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
+| (.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
+| [.clones[]|strings|endpoint|select(.path==$repository)] as $urls
+| (if $free then null else $rs[]
+    | select(.count>0 and (.count==1 or ($single|not)) and .count==(.endpoints|length)
+      and all(.endpoints[]; . as $e | $urls|index($e))) | .remote end) as $remote
+| ($host+"/"+$repository) as $qualified
+| {id,fork,$provider,$host,$repository,$qualified,$remote,
+   webUrl:($web.scheme+"://"+$qualified),project:($repository|@uri)}' 2>/dev/null
     done
   done | jq -sc unique
 )

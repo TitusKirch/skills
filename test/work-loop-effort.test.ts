@@ -42,7 +42,8 @@ test('only the active worker can spend a retry while its original action stays o
   for (const [station, kind] of [
     ['implement', 'start'],
     ['review', 'start'],
-    ['refine', 'attempt']
+    ['refine', 'attempt'],
+    ['triage', 'start']
   ]) {
     inClone((dir) => {
       const active = { ...start(first, station), kind };

@@ -2,7 +2,7 @@
 name: triage-issue
 metadata:
   summary: Assess one issue and distinguish a confirmed defect, a product decision and a proposal ready for refinement.
-description: Triage one named issue on GitHub, GitLab, Linear or a local tracker. Use for “triage issue 42”, “does ENG-8 need a product decision?” or “Issue 42 einordnen”. Check evidence, duplicates, fixes and authorship. Recommend the next step. Report by default. For the whole inbox use triage-inbox.
+description: Triage one named issue on GitHub, GitLab, Linear or a local tracker. Use for “triage issue 42”, “does ENG-8 need a product decision?” or “Issue 42 einordnen”. Check evidence, duplicates, fixes and authorship. Recommend the next step. Report by default. Use triage-inbox for advisory batches or triage-issue-queue for routed intake.
 allowed-tools:
   - Read
   - Grep
