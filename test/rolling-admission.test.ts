@@ -805,3 +805,31 @@ it('keeps peer deadlines after a grant clears the admission wake', () => {
   });
   assert.deepEqual(replay(revised), baseline);
 });
+
+it('requires both host and container headroom and separates disk volumes', () => {
+  const pools = { cpu: 'box', memory: 'box', disk: 'scratch' };
+  const snapshot = adaptive([{ ref: 'next', pools }]);
+  snapshot.attempts = [
+    {
+      ref: 'live',
+      state: 'live',
+      pools: { cpu: 'other', memory: 'other', disk: 'archive' }
+    }
+  ];
+  const full = { ...signal, available: 0 };
+  const spare = { ...signal, available: 1 };
+  const budget = snapshot.telemetry!;
+  budget.memory = { host: signal, box: signal };
+  budget.disk = { scratch: spare, archive: full };
+  for (const resource of ['cpu', 'memory'] as const) {
+    budget[resource] = { host: spare, box: signal };
+    assert.equal(admission(snapshot, review).start, null);
+    budget[resource] = { host: signal, box: full };
+    assert.equal(admission(snapshot, review).start, null);
+    // Two units net of outside load include the running reservation.
+    budget[resource] = { host: signal, box: spare };
+    assert.equal(admission(snapshot, review).start, 'next');
+  }
+  snapshot.attempts[0]!.pools!.disk = 'scratch';
+  assert.equal(admission(snapshot, review).start, null);
+});

@@ -2317,6 +2317,11 @@ HELP
     umask 077
   fi
   python3 - "${common-}" "${resolved-}" "${target-}" "$@" 3<&0 <<'PY'
+import fcntl
+import hashlib
+import os
+import stat
+import tempfile
 import json
 from pathlib import Path
 import re
@@ -2330,6 +2335,8 @@ STAGES = {
 }
 STOPS = {"noStart", "error", "gateUnavailable"}
 QUEUES = ("implement", "review")
+LOCAL = ("cpu", "memory", "disk")
+HOLD = "shared capacity unknown; reconcile private state"
 
 
 def require(valid, message):
@@ -2402,7 +2409,94 @@ def group(row):
   return len(row.get("workers", [])) or row.get("slots", 1)
 
 
-def pressure(run, row, active, now, cap=None):
+def digest(value):
+  return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def footprint(row):
+  return dict(needs={k: row["needs"].get(k) for k in LOCAL},
+        pools={k: digest(v) for k, v in row["pools"].items() if k in LOCAL})
+
+
+def capacity(conn, folder):
+  base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+  path = base / "tituskirch-capacity"
+  uid = os.geteuid()
+  for part in reversed(path.parents):
+    require(part.is_absolute() and ".." not in part.parts, HOLD)
+    part.mkdir(exist_ok=True, mode=0o700)
+    st = part.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid in (0, uid)
+        and (not st.st_mode & 0o022 or st.st_mode & stat.S_ISVTX), HOLD)
+  path.mkdir(exist_ok=True, mode=0o700)
+  fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
+  st = os.fstat(fd)
+  require(st.st_uid == uid and stat.S_IMODE(st.st_mode) == 0o700, HOLD)
+  fcntl.flock(fd, fcntl.LOCK_EX)
+  file = path / "holds"
+
+  def save():
+    with tempfile.NamedTemporaryFile(dir=path, delete=False, mode="w") as tmp:
+      json.dump([data, digest(data)], tmp, allow_nan=False)
+      tmp.flush()
+      os.fsync(tmp.fileno())
+    os.replace(tmp.name, file)
+    os.fsync(fd)
+
+  if not os.listdir(fd):
+    data = [1, os.urandom(16).hex(), {}]
+    (path / "initialized").touch(exist_ok=False)
+    save()
+  st = file.lstat()
+  require(stat.S_ISREG(st.st_mode) and st.st_uid == uid and st.st_nlink == 1
+      and stat.S_IMODE(st.st_mode) == 0o600, HOLD)
+  data, checksum = json.loads(file.read_bytes())
+  version, store, holds = data
+  require(version == 1 and checksum == digest(data), HOLD)
+  conn.execute("BEGIN IMMEDIATE")
+  conn.execute("CREATE TABLE IF NOT EXISTS capacity(store, seed)")
+  owner = conn.execute("SELECT store,seed FROM capacity").fetchone()
+  if not owner:
+    owner = store, os.urandom(16).hex()
+    conn.execute("INSERT INTO capacity VALUES (?,?)", owner)
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+  require(owner[0] == store, HOLD)
+  st = folder.stat()
+  key = digest([owner, st.st_dev, st.st_ino])
+  local = {}
+  for task, raw in conn.execute("SELECT id,record FROM tasks"):
+    peer = json.loads(raw)
+    require(peer["version"] == 1, HOLD)
+    for row in all_rows(peer).values():
+      if members(row) and not row["finished"]:
+        local[digest([key, task, row])] = footprint(row)
+  old = holds.pop(key, {})
+  require(local.items() <= old.items(), HOLD)
+  others = [r for group in holds.values() for r in group.values()]
+
+  def publish():
+    if local:
+      holds[key] = local
+    if local != old:
+      save()
+
+  return others, local, key, publish
+
+
+def readings(run, row):
+  for key in (*LOCAL, "provider"):
+    pool = row.get("pools", {}).get(key)
+    signal = run.get("telemetry", {}).get(key, {})
+    if pool is not None:
+      require(word(pool), "invalid pool")
+      if key in ("cpu", "memory"):
+        yield key, None, signal.get("host", {}), "host " + key
+      signal = signal.get(pool, {})
+    yield key, pool, signal, key
+
+
+def pressure(run, row, active, now, cap=None, others=()):
   wake = run["deadline"]
   require(count(wake) and count(now), "invalid deadline")
   if now >= wake:
@@ -2425,23 +2519,21 @@ def pressure(run, row, active, now, cap=None):
     require(count(limit), "invalid slot limit")
     if occupied + group(row) > limit:
       return f"slot limit {occupied}/{limit}", "free slot or new limit", wake
-  blocked, unknown = [], []
-  for key in "cpu", "memory", "disk", "provider":
+  blocked, unknown = {}, []
+  for key, pool, signal, label in readings(run, row):
     need = row.get("needs", {}).get(key)
     if amount(need) and need == 0 and not (queue and key == "provider"):
       continue
-    pool = row.get("pools", {}).get(key)
-    signal = run.get("telemetry", {}).get(key, {})
-    if pool is not None:
-      require(word(pool), "invalid pool")
-      signal = signal.get(pool, {})
     peers = [r.get("needs", {}).get(key) for r in active
         if not pool or r.get("pools", {}).get(key) in (None, pool)]
+    if key in LOCAL:
+      peers.extend(r["needs"][key] for r in others
+            if not pool or r["pools"].get(key) in (None, digest(pool)))
     available = signal.get("available")
     start, end = signal.get("observedAt"), signal.get("expiresAt")
     fallback = queue and key == "provider" and available == "unreported"
     if not (count(start) and count(end) and since <= start <= now < end and (amount(available) or fallback)):
-      unknown.append(key)
+      unknown.append(label)
       continue
     wake = min(wake, end)
     if fallback:
@@ -2451,19 +2543,19 @@ def pressure(run, row, active, now, cap=None):
       if occupied + group(row) > limit:
         return f"provider fallback {occupied}/{limit}", "worker settlement", wake
       if not (amount(need) and need == 1 and all(map(amount, peers))):
-        unknown.append(key)
+        unknown.append(label)
       continue
     known = sum(v for v in peers if amount(v))
     if known >= available or amount(need) and known + need > available:
-      blocked.append(key)
+      blocked[label] = balance(available, known) if all(map(amount, peers)) else None
       retry = signal.get("retryAt")
       if count(retry) and retry > now:
         wake = min(wake, retry)
     elif not amount(need) or not all(map(amount, peers)):
-      unknown.append(key)
+      unknown.append(label)
   if blocked:
-    return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake
-  if unknown and (active or group(row) > 1 or pause):
+    return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake, blocked
+  if unknown and (active or others or group(row) > 1 or pause):
     return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
 
 
@@ -2514,7 +2606,7 @@ def preview(run):
         if not start:
           start, slots = ref, group(row)
         continue
-      reason, until, wake = wait
+      reason, until, wake = wait[:3]
       if wake:
         wakes.append(wake)
     waiting.append(dict(ref=ref, reason=reason, until=until))
@@ -2534,7 +2626,7 @@ def throttle(conn):
   return row and dict(retryAt=row[0], manual=bool(row[1]), probe=row[2])
 
 
-def reserve(conn, record, row, req):
+def reserve(conn, record, row, req, others):
   stage = row["stage"]
   kind = "checks" if stage == "check" else "workers"
   ids = row[kind] = words(req[kind])
@@ -2545,7 +2637,8 @@ def reserve(conn, record, row, req):
   for key in "needs", "pools":
     row[key] = req.get(key, {})
     require(isinstance(row[key], dict), "invalid resource data")
-  require(all(map(word, row["pools"].values())), "invalid pool")
+  require(all(map(word, row["pools"].values())) and all(map(amount, row["needs"].values())),
+      "invalid resource data")
   history = [r for r in all_rows(record).values() if (r["stage"], r["item"]) == (stage, row["item"])]
   if history and history[-1].get("outcome") in STOPS:
     retry = req.get("retry", {})
@@ -2572,9 +2665,9 @@ def reserve(conn, record, row, req):
       active.append(prior)
   require(req.get("queue", stage) == stage, "queue mismatch")
   req["throttle"] = throttle(conn)
-  wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
+  wait = pressure(req, row, active, int(time.time()), record["limits"]["work"], others)
   if wait:
-    return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
+    return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2], headroom=wait[3] if len(wait) > 3 else None)
   work = stage in STAGES
   if req.get("queue") in QUEUES and req["throttle"]:
     conn.execute("UPDATE throttle SET probe=?", ids)
@@ -2600,7 +2693,7 @@ def bounded_drain(record, args):
         remainingItems=[i for i in binding["scope"] if i not in attempted])
 
 
-def admit(conn, record, args, disabled):
+def admit(conn, record, args, disabled, others):
   ident = args[0]
   prior = all_rows(record).get(ident)
   aux = len(args) == 2
@@ -2620,11 +2713,15 @@ def admit(conn, record, args, disabled):
           binding is None and prior.get("mutex") is None), "revision or drain mismatch")
   if prior:
     require((prior["stage"], prior["item"], members(prior)) == (stage, item, members(req)), "ID already bound")
+    if members(prior):
+      mutex = req.get("mutex", []) if aux else json.loads(args[5])
+      require(prior["mutex"] == mutex and all(prior[k] == req.get(k, {}) for k in ("needs", "pools")),
+          "reservation changed")
     return dict(state="finished" if prior["finished"] else "outstanding", admission=prior)
   row = dict(id=ident, stage=stage, item=item, finished=False)
   if aux:
     row["mutex"] = words(req.get("mutex", []))
-    return reserve(conn, record, row, req)
+    return reserve(conn, record, row, req, others)
   if key in disabled:
     return dict(state="disabled", stage=stage)
   if binding is not None:
@@ -2653,7 +2750,7 @@ def admit(conn, record, args, disabled):
     if stop:
       return dict(state="stopped", admission=stop)
     row["mutex"] = words(json.loads(args[5]))
-    return reserve(conn, record, row, req)
+    return reserve(conn, record, row, req, others)
   record["admissions"][ident] = row
   return dict(state="admitted", admission=row)
 
@@ -2745,7 +2842,15 @@ def run(directory, config, target, action, task, args):
   db = (folder / "task-allowance.sqlite3").as_uri()
   with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
     execute = conn.execute
-    execute("BEGIN IMMEDIATE")
+    shared = action in ("reserve", "continue", "finish") or action == "admit" and len(args) == 7
+    others = ()
+    if shared:
+      try:
+        others, local, owner, publish = capacity(conn, folder)
+      except Exception:
+        sys.exit(HOLD)
+    else:
+      execute("BEGIN IMMEDIATE")
     execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT)")
     if action == "begin":
       execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
@@ -2764,9 +2869,14 @@ def run(directory, config, target, action, task, args):
     if action == "drain":
       result = {"drain": bounded_drain(record, args)}
     elif action in ("admit", "reserve"):
-      result = admit(conn, record, args, disabled)
+      result = admit(conn, record, args, disabled, others)
+      if shared and result["state"] in ("admitted", "reserved"):
+        row = result["admission"]
+        local[digest([owner, task, row])] = footprint(row)
     elif action == "finish":
+      token = digest([owner, task, all_rows(record)[args[0]]])
       done = finish(record, args)
+      local.pop(token, None)
       if done["stage"] in QUEUES and done.get("workers"):
         success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested")
         sql = "DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
@@ -2788,6 +2898,12 @@ def run(directory, config, target, action, task, args):
       resolve_merge(record, args)
     result = dict(report(record), task=task, throttle=throttle(conn), **result)
     execute("UPDATE tasks SET record=? WHERE id=?", (json.dumps(record), task))
+    if shared:
+      # Hold before charging. Release only after durable settlement.
+      # The next locked read repairs either interrupted half by identity.
+      if action == "finish":
+        conn.commit()
+      publish()
   print(json.dumps(result))
 
 
@@ -2798,7 +2914,7 @@ try:
   _, path, config, target, action, task, *args = sys.argv
   run(path, json.loads(config), json.loads(target), action, task, args)
 except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
-  print(f"task allowance: {error}", file=sys.stderr)
+  print("task allowance:", HOLD if isinstance(error, (OSError, sqlite3.Error)) else error, file=sys.stderr)
   sys.exit(1)
 PY
   ;;

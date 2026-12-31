@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
+  linkSync,
+  renameSync,
+  symlinkSync,
   mkdirSync,
   mkdtempDisposableSync,
   mkdtempSync,
@@ -29,15 +33,19 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 // Each continuation gets its own Git directory and task database.
 function preparedClone(prepare?: (dir: string) => void) {
   let template: string | undefined;
+  const state = mkdtempSync(join(scratch, 'state-'));
   return async (body: (dir: string) => void | Promise<void>) => {
     if (!template) {
       const dir = mkdtempSync(join(scratch, 'template-'));
       execFileSync('git', ['init', '-q', dir]);
+      process.env.XDG_STATE_HOME = state;
       prepare?.(dir);
       template = dir;
     }
     using clone = mkdtempDisposableSync(join(scratch, 'clone-'));
     cpSync(template, clone.path, { recursive: true });
+    process.env.XDG_STATE_HOME = mkdtempSync(join(scratch, 'state-'));
+    cpSync(state, process.env.XDG_STATE_HOME, { recursive: true });
     await body(clone.path);
   };
 }
@@ -454,15 +462,17 @@ test('a request limit of ten binds even with a larger authorized backlog', async
   });
 });
 
-const afterRefinementStart = preparedClone((dir) => {
-  readTask(dir, 'begin', 't');
-  readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]');
-  assert.equal(
-    readTask(dir, 'admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]')
-      .state,
-    'admitted'
-  );
-});
+const afterRefinementStart = (body: (dir: string) => void) =>
+  inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]');
+    assert.equal(
+      readTask(dir, 'admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]')
+        .state,
+      'admitted'
+    );
+    body(dir);
+  });
 
 test('a confirmed issue-local refinement error permits refill after same-ID resume', async () => {
   await afterRefinementStart((dir) => {
@@ -1648,5 +1658,329 @@ test('a retired launcher holds direct and auxiliary workers but allows an indepe
       check.outstanding.map((r: { id: string }) => r.id),
       ['verify']
     );
+  });
+});
+
+for (const resource of ['memory', 'cpu', 'disk'] as const) {
+  test(`separate clones cannot spend the same ${resource}, even with identical attempt IDs`, async () => {
+    await inClone(async (dir) => {
+      const other = mkdtempSync(join(scratch, 'other-'));
+      execFileSync('git', ['clone', '-q', dir, other], { stdio: 'ignore' });
+      const clones = [dir, other];
+      for (const cwd of clones) readTask(cwd, 'begin', 't', '1');
+      const req = reservation(['pair-a', 'pair-b']);
+      req.telemetry[resource] = { ...req.telemetry[resource], available: 2 };
+      const args = [
+        'admit',
+        't',
+        'same',
+        'refine',
+        'local:1',
+        'rev',
+        'd',
+        '[]',
+        JSON.stringify(req)
+      ];
+      const states = await Promise.all(
+        clones.map(async (cwd) => {
+          const result = await promisify(execFile)(
+            'sh',
+            [script, 'task', ...args],
+            { cwd }
+          );
+          return JSON.parse(result.stdout).state;
+        })
+      );
+      assert.deepEqual(states.toSorted(), ['admitted', 'capacity']);
+      const winner = clones[states.indexOf('admitted')]!;
+      const loser = clones[states.indexOf('capacity')]!;
+      assert.equal(readTask(loser, 'continue', 't').used, 0);
+      assert.equal(readTask(winner, ...args).state, 'outstanding');
+      assert.equal(readTask(loser, ...args).state, 'capacity');
+      const finish = [
+        'finish',
+        't',
+        'same',
+        'complete',
+        JSON.stringify(req.workers.map((id) => JSON.parse(proof(id))[0]))
+      ];
+      readTask(winner, ...finish);
+      assert.equal(readTask(loser, ...args).state, 'admitted');
+      readTask(winner, ...finish);
+      assert.equal(readTask(loser, 'continue', 't').outstanding.length, 1);
+    });
+  });
+}
+
+test('standalone workers and managed checks share only local capacity across repositories', async () => {
+  await inClone(async (dir) => {
+    const other = mkdtempSync(join(scratch, 'private-project-'));
+    execFileSync('git', ['init', '-q', other]);
+    const queue = join(scratch, 'solo');
+    copyStandalone('work/implement-issue-queue', queue);
+    const managed = join(ROOT, 'skills/work/supervise-repo');
+    const run = promisify(execFile);
+    for (const cwd of [dir, other]) readTask(cwd, 'begin', 't', '1');
+    const req = reservation(['same-member']);
+    const signal = { ...req.telemetry.disk, available: 1 };
+    const shared = {
+      ...req,
+      telemetry: {
+        ...req.telemetry,
+        disk: { cache: signal, other: signal },
+        provider: signal
+      },
+      pools: { disk: 'cache' }
+    };
+    const check = (disk: string) => [
+      'reserve',
+      't',
+      'gate',
+      JSON.stringify({
+        ...shared,
+        workers: undefined,
+        checks: req.workers,
+        item: 'secret-check',
+        pools: { disk }
+      })
+    ];
+    const start = queued('t', 'worker', 'implement', 'private-ticket', shared);
+    const race = await Promise.all(
+      [
+        [queue, dir, ...start],
+        [managed, other, ...check('cache')]
+      ].map(async ([helper, cwd, ...args]) => {
+        const { stdout } = await run(
+          'sh',
+          [join(helper!, 'templates/work-loop.sh'), 'task', ...args],
+          {
+            cwd,
+            env:
+              helper === managed
+                ? { ...process.env, ...checkoutRuntime(managed) }
+                : process.env
+          }
+        );
+        return JSON.parse(stdout);
+      })
+    );
+    const won = race[0].state === 'admitted';
+    assert.equal(race[1].state, won ? 'capacity' : 'reserved');
+    const loser = race[won ? 1 : 0];
+    assert.equal(loser.state, 'capacity');
+    assert.equal(loser.used, 0);
+    assert.deepEqual(loser.outstanding, []);
+    assert.match(loser.reason, /disk/);
+    assert.deepEqual(loser.headroom, { disk: 0 });
+    assert.doesNotMatch(
+      JSON.stringify(loser),
+      /private-project|private-ticket|secret-check|same-member|cache/
+    );
+    if (won) assert.equal(readTask(other, ...check('other')).state, 'reserved');
+    else
+      assert.equal(
+        readTask(
+          dir,
+          ...queued('t', 'worker', 'implement', 'private-ticket', {
+            ...shared,
+            pools: { disk: 'other' }
+          })
+        ).state,
+        'admitted'
+      );
+    const file = join(
+      process.env.XDG_STATE_HOME!,
+      'tituskirch-capacity',
+      'holds'
+    );
+    assert.doesNotMatch(
+      readFileSync(file, 'utf8'),
+      /private-project|private-ticket|secret-check|same-member|cache/
+    );
+    for (const cwd of [dir, other]) {
+      assert.equal(
+        execFileSync(
+          'sh',
+          [
+            join(ROOT, 'scripts/worklock.sh'),
+            'acquire',
+            'implement:1',
+            'runner'
+          ],
+          { cwd, encoding: 'utf8' }
+        ).trim(),
+        'acquired'
+      );
+    }
+  });
+});
+
+test('a lost grant reply retains survivor demand and rejects conflicting reuse', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const args = queued('t', 'id', 'review');
+    assert.equal(task(dir, ...args).status, 0);
+    assert.equal(readTask(dir, ...args).state, 'outstanding');
+    for (const change of [
+      { workers: ['other'] },
+      { needs: {} },
+      { pools: { disk: 'other' } }
+    ]) {
+      assert.notEqual(
+        task(dir, ...queued('t', 'id', 'review', 'id', change)).status,
+        0
+      );
+    }
+    assert.equal(readTask(dir, 'continue', 't').used, 1);
+  });
+});
+
+test('interruption on either side of the ledger commit leaves a conservative hold until reconciliation', async () => {
+  await inClone((dir) => {
+    const other = mkdtempSync(join(scratch, 'peer-'));
+    execFileSync('git', ['init', '-q', other]);
+    for (const cwd of [dir, other]) {
+      readTask(cwd, 'begin', 't');
+      readTask(cwd, 'continue', 't');
+    }
+    const req = reservation(['id'], 1);
+    const args = [
+      'admit',
+      't',
+      'id',
+      'implement',
+      'local:x',
+      'rev',
+      'drain',
+      '[]',
+      JSON.stringify(req)
+    ];
+    const settle = ['finish', 't', 'id', 'complete', proof('id')];
+    // Exit at the filesystem boundary, leaving SQLite to recover its own journal.
+    const bin = mkdtempSync(join(scratch, 'exit-'));
+    const python = execFileSync(
+      'python3',
+      ['-c', 'import sys;print(sys.executable)'],
+      { encoding: 'utf8' }
+    ).trim();
+    writeFileSync(
+      join(bin, 'python3'),
+      `#!${python}
+import os,sys
+replace=os.replace
+def interrupt(*args):
+    if os.getenv("AFTER")=="yes": replace(*args)
+    os._exit(79)
+os.replace=interrupt
+if sys.argv[1]=="-":
+    sys.argv=sys.argv[1:]
+    exec(sys.stdin.read())
+else:
+    os.execv(sys.executable,[sys.executable,*sys.argv[1:]])
+`,
+      { mode: 0o700 }
+    );
+    const crash = (args: string[], after: string) => {
+      const result = spawnSync('sh', [script, 'task', ...args], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          PATH: bin + ':' + process.env.PATH,
+          AFTER: after
+        },
+        encoding: 'utf8'
+      });
+      assert.equal(result.status, 79, result.stderr);
+      assert.equal(result.stdout, '');
+    };
+    crash(args, 'yes');
+    assert.equal(readTask(other, ...args).state, 'capacity');
+    assert.equal(readTask(dir, 'continue', 't').used, 0);
+    assert.equal(readTask(dir, ...args).state, 'admitted');
+    assert.equal(readTask(other, ...args).state, 'capacity');
+    crash(settle, 'no');
+    assert.equal(readTask(other, ...args).state, 'capacity');
+    const done = readTask(dir, 'continue', 't');
+    assert.deepEqual(done.outstanding, []);
+    assert.equal(done.used, 1);
+    assert.equal(readTask(other, ...args).state, 'admitted');
+    readTask(dir, ...settle);
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('t', 'new', 'review', 'next', reservation(['new'], 1))
+      ).state,
+      'capacity'
+    );
+  });
+});
+
+test('damaged, incompatible or linked state cannot start an independent pool', async () => {
+  await inClone((dir) => {
+    const peer = mkdtempSync(join(scratch, 'peer-'));
+    execFileSync('git', ['init', '-q', peer]);
+    for (const cwd of [dir, peer]) readTask(cwd, 'begin', 't');
+    const args = queued(
+      't',
+      'worker',
+      'review',
+      'private-item',
+      reservation(['worker'], 1)
+    );
+    assert.equal(readTask(dir, ...args).state, 'admitted');
+    const root = join(process.env.XDG_STATE_HOME!, 'tituskirch-capacity');
+    const file = join(root, 'holds');
+    const saved = file + '-backup';
+    const refuse = () => {
+      const result = task(peer, ...args);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /capacity unknown/);
+      assert.doesNotMatch(result.stderr, /private-item|state-|holds|peer-/);
+    };
+    chmodSync(root, 0o755);
+    refuse();
+    chmodSync(root, 0o700);
+    renameSync(file, saved);
+    refuse();
+    for (const damage of [
+      'private-item',
+      JSON.stringify([[2, 'private-item', {}], 'new'])
+    ]) {
+      writeFileSync(file, damage, { mode: 0o600 });
+      refuse();
+      rmSync(file);
+    }
+    symlinkSync(saved, file);
+    refuse();
+    rmSync(file);
+    linkSync(saved, file);
+    refuse();
+    rmSync(file);
+    renameSync(saved, file);
+    assert.equal(readTask(peer, 'continue', 't').used, 0);
+    assert.equal(readTask(peer, ...args).state, 'capacity');
+    readTask(dir, 'finish', 't', 'worker', 'accepted', proof('worker'));
+    assert.equal(readTask(peer, ...args).state, 'admitted');
+  });
+});
+
+test('a live ledger cannot switch to a fresh state root during rollback', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const start = queued('t', 'first', 'implement');
+    assert.equal(readTask(dir, ...start).state, 'admitted');
+    const original = process.env.XDG_STATE_HOME!;
+    try {
+      process.env.XDG_STATE_HOME = mkdtempSync(join(scratch, 'rollback-'));
+      const next = task(dir, ...queued('t', 'second', 'implement'));
+      assert.notEqual(next.status, 0);
+      assert.match(next.stderr, /capacity unknown/);
+    } finally {
+      process.env.XDG_STATE_HOME = original;
+    }
+    assert.equal(readTask(dir, 'continue', 't').used, 1);
+    assert.equal(readTask(dir, ...start).state, 'outstanding');
+    readTask(dir, 'finish', 't', 'first', 'complete', proof('first'));
+    assert.equal(readTask(dir, ...start).state, 'finished');
   });
 });
