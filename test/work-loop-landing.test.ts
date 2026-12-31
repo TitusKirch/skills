@@ -124,6 +124,7 @@ if [ -f "$(dirname "$0")/refs" ]; then read -r tip first < "$(dirname "$0")/refs
 case "$pr" in
   51) head="$first"; branch=ai/31-change ;;
   52) head="${sha(2)}"; branch=ai/32-change ;;
+  53) head="${sha(3)}"; branch=ai/33-change ;;
   *) exit 99 ;;
 esac
 if printf '%s\n' "$request" | jq -e --argjson pr "$pr" '
@@ -266,6 +267,400 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
           evidence
         );
       return { execute, decide, landing, submit };
+    }
+
+    if (name === 'deliver-issue') {
+      test(`delivery drain (${layout}) keeps independent work and survives lost admission`, () => {
+        withForge((cwd, mutations) => {
+          const { execute, decide, landing, submit } = install(cwd);
+          const queue = 'deliver-issue-queue';
+          const path = join(cwd, queue);
+          if (layout === 'shared')
+            cpSync(join(ROOT, 'skills/work', queue), path, { recursive: true });
+          else copyStandalone('work/' + queue, path);
+          const checker = join(path, 'templates/check-dependencies.sh');
+          const check = (...args: string[]) =>
+            spawnSync('sh', [checker, path, ...args], {
+              cwd,
+              encoding: 'utf8'
+            });
+          const plan = check();
+          assert.equal(plan.status, 0, plan.stderr);
+          const lock = (skill: string, verb: string, owner: string) => {
+            const dir = join(cwd, skill);
+            return spawnSync(
+              'sh',
+              [join(dir, 'templates/worklock.sh'), verb, 'supervisor', owner],
+              {
+                cwd,
+                env: {
+                  ...process.env,
+                  ...(layout === 'shared' ? bindRuntime(dir) : {})
+                }
+              }
+            ).status;
+          };
+          const base = taskFixture();
+          const [a, b] = base.members;
+          const c = {
+            ...a!,
+            ...layer(33, 53, 3),
+            verdict: { ...a!.verdict, sha: sha(3) },
+            checks: a!.checks.map((check) => ({ ...check, sha: sha(3) })),
+            integration: { ...a!.integration, head: sha(3) }
+          };
+          const members = [a!, b!, c].map((m) => ({
+            ...m,
+            needs: m.issue === 32 ? [31] : [],
+            available: true,
+            conflict: false
+          }));
+          const confirmed = landing('preview', {
+            ...base,
+            members: [c],
+            requests: [53]
+          }).scope;
+          const snapshot = {
+            ...base,
+            members,
+            requests: [51, 52, 53],
+            destination: confirmed.destination,
+            grant: {
+              ...base.grant,
+              issues: [31, 32, 33],
+              destination: confirmed.destination
+            },
+            incidents: [],
+            health: {
+              required: ['build'],
+              runs: [
+                {
+                  repoId: 19,
+                  branch: 'dev',
+                  event: 'push',
+                  sha: base.tip,
+                  name: 'build',
+                  result: 'success',
+                  url: 'run/build'
+                }
+              ]
+            },
+            journal: [] as object[]
+          };
+          const drain = (changes: object = {}) => {
+            const input = { ...snapshot, ...changes };
+            return execute(['-c', recipe(queue, 'refill', cwd)], {
+              ...input,
+              decision: decide(input)
+            });
+          };
+          assert.throws(
+            () => drain({ incidents: undefined }),
+            /incident history/
+          );
+          const first = drain();
+          assert.equal(first.next.issue, 31);
+          assert.deepEqual(mutations(), []);
+          // An unrelated push has no merged row in this task's journal.
+          const external = drain({
+            health: {
+              required: ['build'],
+              runs: [{ ...snapshot.health.runs[0], result: 'failure' }]
+            }
+          });
+          assert.equal(external.next, null);
+          assert.equal(external.incident.tip, base.tip);
+          assert.deepEqual(external.incidents, [external.incident]);
+          const restart = { incidents: external.incidents };
+          const rerun = drain(restart);
+          assert.equal(rerun.next, null);
+          const successor = sha(8);
+          const afterPush = {
+            tip: successor,
+            advancedFrom: base.tip,
+            incidents: rerun.incidents,
+            members: members.map((m) => ({
+              ...m,
+              integration: { ...m.integration, tip: successor }
+            })),
+            health: {
+              required: ['build'],
+              runs: [{ ...snapshot.health.runs[0], sha: successor }]
+            }
+          };
+          assert.deepEqual(rerun.incidents, restart.incidents);
+          assert.equal(drain(afterPush).next, null);
+          const repair = {
+            ...afterPush,
+            health: {
+              ...afterPush.health,
+              recovered: { [base.tip]: successor }
+            }
+          };
+          assert.equal(drain(repair).next.issue, 31);
+          assert.equal(lock(queue, 'acquire', 'drain'), 0);
+          assert.equal(drain(restart).next, null);
+          assert.equal(
+            drain({
+              ...restart,
+              health: {
+                ...snapshot.health,
+                recovered: { [base.tip]: base.tip }
+              }
+            }).next,
+            null
+          );
+          assert.equal(drain(afterPush).next, null);
+          assert.equal(drain(repair).next.issue, 31);
+          assert.deepEqual(mutations(), []);
+          assert.equal(lock(name, 'acquire', 'direct'), 10);
+          const queued = {
+            issue: 31,
+            pr: 51,
+            sha: sha(1),
+            outcome: 'queued',
+            startedAt: epoch - 1
+          };
+          snapshot.journal.push(queued);
+          const refill = drain();
+          assert.equal(refill.next.issue, 33);
+          assert.equal(refill.blocked[0].issue, 32);
+          writeFileSync(join(cwd, 'lose-reply'), '');
+          const command = {
+            ...snapshot,
+            confirmed,
+            members: [members[2]],
+            requests: [53],
+            pr: 53,
+            clear: true,
+            attempts: [],
+            now: epoch
+          };
+          assert.equal(submit(command).outcome, 'unknown');
+          for (const now of [epoch + 1, epoch + 2]) {
+            const saved = JSON.parse(
+              readFileSync(join(cwd, '53-0/request'), 'utf8')
+            );
+            const receipt = JSON.parse(
+              readFileSync(join(cwd, 'entry-53'), 'utf8')
+            ).data.enqueuePullRequest.mergeQueueEntry;
+            const observation = {
+              pr: 53,
+              sha: saved.members[0].sha,
+              queue: protection.queue,
+              startedAt: epoch,
+              observedAt: now,
+              ...(now === epoch + 2
+                ? { active: true, admission: { id: receipt.id, at: epoch } }
+                : {})
+            };
+            const prior = landing('reconcile', {
+              confirmed: saved.confirmed,
+              attempts: [observation],
+              now
+            }).records[0];
+            const resumed = drain({
+              members: members.map((m) =>
+                m.issue === 33 ? { ...m, sha: sha(8) } : m
+              ),
+              journal: [queued, { ...prior, issue: 33 }]
+            });
+            assert.equal(resumed.pending[1].sha, sha(3));
+            assert.equal(resumed.next, null);
+            assert.deepEqual(
+              resumed.pending.map((r: { outcome: string }) => r.outcome),
+              ['queued', now === epoch + 1 ? 'unknown' : 'queued']
+            );
+          }
+          assert.deepEqual(mutations(), ['53']);
+          assert.deepEqual(
+            readdirSync(cwd).filter((file) => file.startsWith('53-')),
+            ['53-0']
+          );
+          const tip = sha(6);
+          const landed = {
+            ...queued,
+            outcome: 'merged',
+            merge: tip,
+            ci: 'pending'
+          };
+          const waiting = {
+            issue: 33,
+            pr: 53,
+            sha: sha(3),
+            outcome: 'queued',
+            startedAt: epoch
+          };
+          const next = {
+            tip,
+            advancedFrom: base.tip,
+            journal: [landed, waiting],
+            members: members.map((m) => ({
+              ...m,
+              integration: { ...m.integration, tip }
+            }))
+          };
+          const run = (name: string, result = 'success', revision = tip) => ({
+            repoId: 19,
+            branch: 'dev',
+            event: 'push',
+            sha: revision,
+            name,
+            result,
+            url: 'run/' + name
+          });
+          const health = {
+            required: ['build', 'test'],
+            runs: [run('build'), run('test')]
+          };
+          assert.equal(drain({ ...next, health }).next, null);
+          const failed = { ...landed, ci: 'red', failures: ['run/build'] };
+          const red = {
+            ...next,
+            journal: [failed, waiting],
+            health: { ...health, runs: [run('build', 'failure')] }
+          };
+          const journalOnly = drain({ ...next, health, journal: red.journal });
+          assert.equal(journalOnly.next, null);
+          assert.deepEqual(journalOnly.incidents, [
+            { tip, failures: ['run/build'], issues: [31, 32, 33] }
+          ]);
+          const incident = drain({ ...red, ...restart });
+          assert.equal(incident.next, null);
+          assert.equal(incident.merged[0].merge, tip);
+          assert.deepEqual(incident.incident, {
+            tip,
+            failures: ['run/build'],
+            issues: [31, 32, 33]
+          });
+          for (const runs of [
+            [run('build')],
+            [run('build', 'success', base.tip), run('test')],
+            []
+          ]) {
+            assert.equal(
+              drain({ ...red, health: { ...health, runs } }).next,
+              null
+            );
+          }
+          // A separate control where the merge passed on its first run.
+          const green = {
+            ...next,
+            health,
+            journal: [{ ...landed, ci: 'green' }, waiting]
+          };
+          assert.equal(drain({ ...green, members }).next, null);
+          assert.equal(drain(green).next.issue, 32);
+          const fixed = sha(5);
+          const recovered = {
+            ...red,
+            tip: fixed,
+            health: {
+              ...health,
+              runs: [
+                run('build', 'success', fixed),
+                run('test', 'success', fixed)
+              ],
+              recovered: { [tip]: fixed }
+            },
+            members: next.members.map((m) => ({
+              ...m,
+              integration: { ...m.integration, tip: fixed }
+            }))
+          };
+          assert.equal(drain({ ...recovered, health }).next, null);
+          assert.equal(drain(recovered).next.issue, 32);
+          // Both failures must survive a restart even if the journal now reports green.
+          const resumed = {
+            ...recovered,
+            journal: green.journal,
+            incidents: incident.incidents
+          };
+          assert.equal(resumed.incidents.length, 2);
+          assert.equal(drain(resumed).next, null);
+          for (const proof of [
+            { [base.tip]: fixed },
+            { [base.tip]: successor, [tip]: fixed }
+          ]) {
+            assert.equal(
+              drain({
+                ...resumed,
+                health: { ...recovered.health, recovered: proof }
+              }).next,
+              null
+            );
+          }
+          const complete = {
+            ...resumed,
+            health: {
+              ...recovered.health,
+              recovered: { [base.tip]: fixed, [tip]: fixed }
+            }
+          };
+          assert.equal(
+            drain({ ...complete, members: next.members }).next,
+            null
+          );
+          assert.equal(drain(complete).next.issue, 32);
+          assert.deepEqual(mutations(), ['53']);
+          const withheld = drain({
+            ...green,
+            members: next.members.map((m) => ({ ...m, held: m.issue === 32 }))
+          });
+          assert.deepEqual(
+            withheld.skipped.map((r: { issue: number }) => r.issue),
+            [32]
+          );
+          assert.equal(withheld.next, null);
+          const preview = drain({ grant: null });
+          assert.equal(preview.skipped.length, 3);
+          assert.equal(preview.next, null);
+          const outage = { ...base.protection, queue: null };
+          const serial = {
+            ...outage,
+            queueRequired: false,
+            queueConfigured: false,
+            serialAllowed: true
+          };
+          const guarded = {
+            ...green,
+            protection: serial,
+            grant: { ...snapshot.grant, protection: serial },
+            members: next.members.map((m) => ({
+              ...m,
+              integration: { ...m.integration, guarded: true, commit: sha(7) }
+            }))
+          };
+          assert.equal(drain(guarded).next, null);
+          assert.equal(
+            drain({ ...guarded, journal: [green.journal[0]] }).next.outcome,
+            'serial'
+          );
+          const changeB = (delta: object) =>
+            next.members.map((m) => (m.issue === 32 ? { ...m, ...delta } : m));
+          for (const stop of [
+            { authority: { ...base.authority, active: false } },
+            { limitAvailable: false },
+            { members: changeB({ sha: sha(8) }) },
+            { members: changeB({ conflict: true }) },
+            { members: changeB({ stack: undefined }) },
+            { members: changeB({ available: false }) },
+            { members: changeB({ needs: [32] }) },
+            {
+              protection: outage,
+              grant: { ...snapshot.grant, protection: outage }
+            }
+          ]) {
+            const stopped = drain({ ...green, ...stop });
+            assert.equal(stopped.next, null);
+            assert.equal(stopped.blocked[0].issue, 32);
+          }
+          assert.deepEqual(mutations(), ['53']);
+          assert.equal(lock(queue, 'release', 'drain'), 0);
+          rmSync(join(cwd, name, 'templates/landing.sh'));
+          assert.notEqual(check('--recheck', plan.stdout.trimEnd()).status, 0);
+        });
+      });
     }
 
     test(`${name} (${layout}) retries a refused head once after fresh acceptance`, () => {

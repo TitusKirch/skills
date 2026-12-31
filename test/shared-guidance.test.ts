@@ -366,6 +366,7 @@ test('shared guidance preflight rejects incomplete required consumers', async (t
   const scope = join(dirname(box.xdg), 'guidance');
   exportGuidance(scope);
   const relationships = [
+    ['deliver-issue-queue', 'deliver-issue', 'delivery'],
     ['refine-issue-queue', 'refine-issue', 'result'],
     ['implement-issue-queue', 'implement-issue', 'result'],
     ['review-issue-queue', 'implement-issue', 'result'],
