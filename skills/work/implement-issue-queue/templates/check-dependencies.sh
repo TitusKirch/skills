@@ -2,69 +2,69 @@
 set -eu
 
 usage() {
-  echo 'check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
-  exit 2
+ echo 'check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
+ exit 2
 }
 [ "$#" -ge 1 ] || usage
 root=${1%/}
 shift
 tab=$(printf '\t')
 fail() {
-  printf '%s: %s. Reinstall or use standalone.\n' "$1" "$2" >&2
-  exit "${3-1}"
+ printf '%s: %s. Reinstall or use standalone.\n' "$1" "$2" >&2
+ exit "${3-1}"
 }
 
 lines() { printf '%s\n' "$@"; }
 real() { command -p readlink -f "$1"; }
 if [ "${1-}" = --shared-helper ]; then
-  helper=$2
-  shift 2
-  status=1
-  [ "$helper" != verify-run ] || status=3
-  unavailable() { fail "$helper" "unavailable — $1" "$status"; }
-  if [ "$helper ${1-}" = 'resolve-config --bind' ]; then
-    shift
-    exec sh "$0" "$root" "$@"
-  fi
-  bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
-  [ -n "$bindings" ] || unavailable 'validate the shared runtime with templates/resolve-config.sh --bind'
-  bound() { lines "$bindings" | command -p awk -F '\t' "$@"; }
-  entry=$(bound -v key="$helper" '
+ helper=$2
+ shift 2
+ status=1
+ [ "$helper" != verify-run ] || status=3
+ unavailable() { fail "$helper" "unavailable — $1" "$status"; }
+ if [ "$helper ${1-}" = 'resolve-config --bind' ]; then
+  shift
+  exec sh "$0" "$root" "$@"
+ fi
+ bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
+ [ -n "$bindings" ] || unavailable 'validate the shared runtime with templates/resolve-config.sh --bind'
+ bound() { lines "$bindings" | command -p awk -F '\t' "$@"; }
+ entry=$(bound -v key="$helper" '
 $1=="shared"&&$2==key&&!seen[$3]++{print $3;n++}
 END{if(n!=1) exit 1}
-  ') || unavailable 'missing shared runtime binding'
-  sh "$0" "$root" --recheck "$bindings" >/dev/null || case $helper/${1-} in
-    worklock/heartbeat | worklock/release)
-      # Cleanup requires both original providers.
-      originals=$(bound '
-        $1 == "shared" && (($2 == "worklock" && $6 == 4) || ($2 == "resolve-config" && $6 == 4)) &&
-          !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
-        END { if (count != 2) exit 1 }
-      ') || exit 1
-      while IFS="$tab" read -r path checksum; do
-        [ "$(real "$path")" = "$path" ] &&
-          [ "$(cksum < "$path")" = "$checksum" ] || exit 1
-      done << EOF
+ ') || unavailable 'missing shared runtime binding'
+ sh "$0" "$root" --recheck "$bindings" >/dev/null || case $helper/${1-} in
+  worklock/heartbeat | worklock/release)
+   # Cleanup requires both original providers.
+   originals=$(bound '
+    $1 == "shared" && (($2 == "worklock" && $6 == 4) || ($2 == "resolve-config" && $6 == 4)) &&
+     !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
+    END { if (count != 2) exit 1 }
+   ') || exit 1
+   while IFS="$tab" read -r path checksum; do
+    [ "$(real "$path")" = "$path" ] &&
+     [ "$(cksum < "$path")" = "$checksum" ] || exit 1
+   done << EOF
 $originals
 EOF
-      ;;
-    *) unavailable 'runtime recheck failed' ;;
-  esac
-  case $helper in
-    resolve-config | verify-run) ;;
-    work-loop | worklock)
-      checker=$(real "$0") || unavailable 'dependency checker is missing'
-      checker_sum=$(bound -v path="$checker" '
-        $1 == "file" && $3 == path { print $4; found = 1; exit }
-        END { exit !found }
-      ') || unavailable 'dependency checker not bound'
-      case $root in /*) ;; *) root=$PWD/$root ;; esac
-      export TITUSKIRCH_RUNTIME_CHECKER="$root/templates/check-dependencies.sh"
-      export TITUSKIRCH_RUNTIME_CHECKER_SUM="$checker_sum"
-      ;;
-    *) unavailable 'unsupported helper' ;;
-  esac
-  exec sh "$entry" "$@"
+   ;;
+  *) unavailable 'runtime recheck failed';;
+ esac
+ case $helper in
+  resolve-config | verify-run);;
+  work-loop | worklock)
+   checker=$(real "$0") || unavailable 'dependency checker is missing'
+   checker_sum=$(bound -v path="$checker" '
+    $1 == "file" && $3 == path { print $4; found = 1; exit }
+    END { exit !found }
+   ') || unavailable 'dependency checker not bound'
+   case $root in /*);; *) root=$PWD/$root;; esac
+   export TITUSKIRCH_RUNTIME_CHECKER="$root/templates/check-dependencies.sh"
+   export TITUSKIRCH_RUNTIME_CHECKER_SUM="$checker_sum"
+   ;;
+  *) unavailable 'unsupported helper';;
+ esac
+ exec sh "$entry" "$@"
 fi
 scopes=${root%/*}
 [ "$scopes" != "$root" ] || scopes=.
@@ -72,20 +72,20 @@ scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
 only= opt= prior=
 while [ "$#" -gt 0 ]; do
-  case $1 in
-    --core-only | --core-only=4)
-      awk() { command -p awk "$@"; }
-      only=1; shift; continue ;;
-  esac
-  [ "$#" -ge 2 ] || usage
-  case $1 in
-    --scope) scopes="$scopes
-$2" ;;
-    --optional) opt=$2 ;;
-    --recheck) prior=$2 ;;
-    *) usage ;;
-  esac
-  shift 2
+ case $1 in
+  --core-only | --core-only=4)
+   awk() { command -p awk "$@"; }
+   only=1; shift; continue;;
+ esac
+ [ "$#" -ge 2 ] || usage
+ case $1 in
+  --scope) scopes="$scopes
+$2";;
+  --optional) opt=$2;;
+  --recheck) prior=$2;;
+  *) usage;;
+ esac
+ shift 2
 done
 
 full() { [ -z "$only" ]; }
@@ -99,7 +99,7 @@ function file(s){return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\
 '
 
 name_of() {
-  awk "$schema"'
+ awk "$schema"'
 NR==1{if($0!="---") exit 1;next}
 /^---$/{closed=1;exit}
 sub(/^name:[[:space:]]+/,""){
@@ -108,36 +108,36 @@ name=/^".*"$/ ||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
 count++
 }
 END{if(!closed||count!=1||!skill(name)) exit 1;print name}
-  ' "$dir/SKILL.md" 2>/dev/null
+ ' "$dir/SKILL.md" 2>/dev/null
 }
 
 skill() {
-  skill_file=$(payload SKILL.md) && [ "$(name_of)" = "$1" ] ||
-    reject 'SKILL.md is missing, malformed or misnamed'
+ skill_file=$(payload SKILL.md) && [ "$(name_of)" = "$1" ] ||
+  reject 'SKILL.md is missing, malformed or misnamed'
 }
 
 provider_file() (
-  file=$1/$2
-  [ -f "$file" ] && [ -r "$file" ] || exit 1
-  if [ -L "$file" ] || [ "$(abspath "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real "$1/${3:-SKILL.md}") && file=$(real "$file") &&
-      [ "$file" = "${source%/*}/$2" ] || exit 1
-  fi
-  lines "$file"
+ file=$1/$2
+ [ -f "$file" ] && [ -r "$file" ] || exit 1
+ if [ -L "$file" ] || [ "$(abspath "${file%/*}")" != "${file%/*}" ]; then
+  source=$(real "$1/${3:-SKILL.md}") && file=$(real "$file") &&
+   [ "$file" = "${source%/*}/$2" ] || exit 1
+ fi
+ lines "$file"
 )
 
 payload() { provider_file "$dir" "$@"; }
 
 record() {
-  full || return 0
-  case $3 in *"$tab"* | *'
-'*) fail "$4" 'tab or newline in provider path' ;; esac
-  sum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
-  lines "$1$tab$2$tab$3$tab$sum$tab$4$tab${5--}" || exit
+ full || return 0
+ case $3 in *"$tab"* | *'
+'*) fail "$4" 'tab or newline in provider path';; esac
+ sum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
+ lines "$1$tab$2$tab$3$tab$sum$tab$4$tab${5--}" || exit
 }
 
 manifest() {
-  awk -F '\t' -v name="$1" "$schema"'
+ awk -F '\t' -v name="$1" "$schema"'
 NR==1{if($0!="skill" FS name) exit 1;print;next}
 seen[$1 FS $2]++{exit 1}
 $1~/^(required|candidate)$/&&NF==2&&skill($2)||
@@ -147,31 +147,31 @@ $1=="core"&&NF==5&&skill($2)&&$3~/^[1-9][0-9]*$/&&
 ($4=="standalone"&&file($5)||$4=="shared"&&skill($5)){print;next}
 {exit 1}
 END{if(!NR) exit 1}
-  ' "$dir/dependencies.tsv" 2>/dev/null
+ ' "$dir/dependencies.tsv" 2>/dev/null
 }
 
 capability() (
-  idx=
-  chain="$1 -> $key"
-  wanted="requires $key interface $ver"
-  mismatch() { reject "$wanted, $1"; }
-  if [ "$mode" = shared ]; then
-    wanted="$wanted from $entry"
-    add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
-    dir=$(provider "$entry" "$chain ($wanted)") || exit
-    idx=$(payload capabilities.tsv capabilities.tsv) &&
-    entry=$(awk -F '\t' -v name="$key" "$schema"'
+ idx=
+ chain="$1 -> $key"
+ wanted="requires $key interface $ver"
+ mismatch() { reject "$wanted, $1"; }
+ if [ "$mode" = shared ]; then
+  wanted="$wanted from $entry"
+  add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
+  dir=$(provider "$entry" "$chain ($wanted)") || exit
+  idx=$(payload capabilities.tsv capabilities.tsv) &&
+  entry=$(awk -F '\t' -v name="$key" "$schema"'
 $1==name{if(NF!=2||!file($2)) exit 1;print $2;n++}
 END{if(n!=1) exit 1}
-    ' "$idx") || mismatch "capability index is missing, malformed or ambiguous"
-    case $key in work-loop|worklock|verify-run)
-      [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$idx" ||
-        reject 'shared helpers must adjoin the resolver' ;;
-    esac
-    record file "$key" "$idx" "$chain"
-  fi
-  file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
-  offered=$(awk -v name="$key" '
+  ' "$idx") || mismatch "capability index is missing, malformed or ambiguous"
+  case $key in work-loop|worklock|verify-run)
+   [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$idx" ||
+    reject 'shared helpers must adjoin the resolver';;
+  esac
+  record file "$key" "$idx" "$chain"
+ fi
+ file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
+ offered=$(awk -v name="$key" '
 $1=="#"&&$2=="skill-capability:"&&$3==name{
 n++
 if(NF<4) exit 1
@@ -181,43 +181,43 @@ printf " %s",$i
 }
 }
 END{if(n!=1) exit 1}
-  ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
-  case "$offered " in *" $ver "*) ;; *) mismatch "observed$offered" ;; esac
-  [ "$ver" = "$api" ] || mismatch "incompatible runtime"
-  case $key/$ver in resolve-config/[34])
-    command -p grep -Fqs " --core-only=$ver)" "$checker" ||
-      fail "$1" 'incompatible dependency checker' ;;
-  esac
-  record "$mode" "$key" "$file" "$chain" "$ver"
+ ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
+ case "$offered " in *" $ver "*);; *) mismatch "observed$offered";; esac
+ [ "$ver" = "$api" ] || mismatch "incompatible runtime"
+ case $key/$ver in resolve-config/[34])
+  command -p grep -Fqs " --core-only=$ver)" "$checker" ||
+   fail "$1" 'incompatible dependency checker';;
+ esac
+ record "$mode" "$key" "$file" "$chain" "$ver"
 )
 
 same_entries() (
-  for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
-    [ "${file##*/}" = evals ] || ! present "$file" || [ "$file" -ef "$2/${file##*/}" ] || exit 1
-  done
+ for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+  [ "${file##*/}" = evals ] || ! present "$file" || [ "$file" -ef "$2/${file##*/}" ] || exit 1
+ done
 )
 
 provider() (
-  chain=$2 found=
-  while IFS= read -r root; do
-    [ -n "$root" ] || continue
-    path=$root/$1
-    present "$path" || continue
-    dir=$(abspath "$path") || reject 'incomplete installation'
-    : "${found:=$dir}"
-    [ "$found" = "$dir" ] && continue
-    same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
-  done << EOF
+ chain=$2 found=
+ while IFS= read -r root; do
+  [ -n "$root" ] || continue
+  path=$root/$1
+  present "$path" || continue
+  dir=$(abspath "$path") || reject 'incomplete installation'
+  : "${found:=$dir}"
+  [ "$found" = "$dir" ] && continue
+  same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
+ done << EOF
 $scopes
 EOF
-  [ -n "$found" ] || reject "provider is missing${add-}"
-  lines "$found"
+ [ -n "$found" ] || reject "provider is missing${add-}"
+ lines "$found"
 )
 
 visit() (
   dir=$1 chain=$3
   [ -n "$dir" ] || dir=$(provider "$2" "$chain") || exit
-  case $4 in *"|$2|"*) reject 'required cycle' ;; esac
+  case $4 in *"|$2|"*) reject 'required cycle';; esac
   skill "$2"
   spec=$(payload dependencies.tsv) &&
     rows=$(manifest "$2") || reject 'dependency declaration is missing or malformed'
@@ -260,18 +260,18 @@ EOF
     case $kind/$only in
     core/*)
       case $key in
-        resolve-config) api=4; need= ;;
-        work-loop|worklock) api=4 ;;
-        verify-run) api=1 ;;
-        *) full || continue; api=$ver ;;
+        resolve-config) api=4; need=;;
+        work-loop|worklock) api=4;;
+        verify-run) api=1;;
+        *) full || continue; api=$ver;;
       esac
       full || [ "$mode/$entry" = "standalone/templates/$key.sh" ] ||
         invalid 'bundled capability binding'
-      capability "$chain" || exit ;;
+      capability "$chain" || exit;;
     file/)
       file=$(payload "$key") || reject "incomplete installation, $key is missing"
-      record file "$2" "$file" "$chain" ;;
-    required/) visit '' "$key" "$chain -> $key" "$4$2|" || exit ;;
+      record file "$2" "$file" "$chain";;
+    required/) visit '' "$key" "$chain -> $key" "$4$2|" || exit;;
     esac
   done << EOF
 $rows
@@ -290,38 +290,38 @@ extra=
 required=$plan
 normalize() {
 lines "$@" | awk -F '\t' -v mode="$runtime" '
-($1=="skill" && $2~/-issue-queue$/) ||
+($1=="skill" && $2~/(-issue|^recover-ci)-queue$/) ||
 ($1=="file" && ($3~/\/worker-guard\.py$/ ||
- ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand|captain)$/))) {
- marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
- # Units moved it to COORDINATION.md.
- moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
- current=0
- while ((ok=getline line < $3)>0) {
-  sub(/\r$/, "", line)
-  if(line==marker){current=1;break}
-  if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
- }
- close($3)
- if (ok<0 || (moved ? current : (!current && mode=="current") || (launch && current!=protocol))) {
-  rejected=1
-  print $5 ": incompatible worker guard"
-  exit 1
- }
- if (!moved) { launch=1; protocol=current }
+($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand|captain|recover-ci)$/))) {
+marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
+# Units moved it to COORDINATION.md.
+moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
+current=0
+while ((ok=getline line < $3)>0) {
+ sub(/\r$/, "", line)
+ if(line==marker){current=1;break}
+ if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
+}
+close($3)
+if (ok<0 || (moved ? current : (!current && mode=="current") || (launch && current!=protocol))) {
+ rejected=1
+ print $5 ": incompatible worker guard"
+ exit 1
+}
+if (!moved) { launch=1; protocol=current }
 }
 $1=="shared"{
- if($2 in path&&path[$2]!=$3){
-  print via[$2],"and",$5 ": conflicting bindings for",$2,"interfaces",v[$2],"and",$6
-  exit 1
- }
- path[$2]=$3;via[$2]=$5;v[$2]=$6
+if($2 in path&&path[$2]!=$3){
+ print via[$2],"and",$5 ": conflicting bindings for",$2,"interfaces",v[$2],"and",$6
+ exit 1
+}
+path[$2]=$3;via[$2]=$5;v[$2]=$6
 }
 NF&&!seen[$1 FS $2 FS $3 FS $4 FS $6]++{print}
 '
 }
 plan=$(normalize "$required" "$extra") ||
-  fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
+ fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
 [ -z "$prior" ] || [ "$prior" = "$plan" ] ||
-  fail "$name" 'a validated provider changed during the run'
+ fail "$name" 'a validated provider changed during the run'
 lines "$plan"

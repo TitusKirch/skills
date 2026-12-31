@@ -175,7 +175,7 @@ describe('one run holds a lock, and only that run gives it back', () => {
     });
   });
 
-  for (const name of ['review:7', 'supervisor']) {
+  for (const name of ['review:7', 'supervisor', 'recover-ci']) {
     it(`of eight starts contesting ${name}, exactly one wins`, async () => {
       const dir = makeRepo();
       try {
@@ -190,7 +190,7 @@ describe('one run holds a lock, and only that run gives it back', () => {
                     SCRIPT,
                     'acquire',
                     name,
-                    name === 'supervisor' ? `run-${n % 2}` : `run-${n}`
+                    name !== 'review:7' ? `run-${n % 2}` : `run-${n}`
                   ],
                   {
                     cwd: dir,

@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkoutRuntime, ROOT } from './helpers.ts';
+import {
+  bindRuntime,
+  checkoutRuntime,
+  copyStandalone,
+  ROOT
+} from './helpers.ts';
 
 const sha = (digit: number) => String(digit).repeat(40);
 const epoch = 1767225600;
@@ -69,11 +81,12 @@ function boundedLandingRecipe() {
   return recipe('supervise-repo', 'bounded-landing');
 }
 
-function recipe(skill: string, name: string) {
-  const reference = readFileSync(
-    join(ROOT, 'skills/work', skill, 'REFERENCE.md'),
-    'utf8'
-  );
+function recipe(
+  skill: string,
+  name: string,
+  registry = join(ROOT, 'skills/work')
+) {
+  const reference = readFileSync(join(registry, skill, 'REFERENCE.md'), 'utf8');
   const start = reference.indexOf(`# ${name}:begin`);
   const end = reference.indexOf(`# ${name}:end`);
   assert.ok(start !== -1 && end > start, `Missing ${name} recipe markers`);
@@ -99,7 +112,10 @@ case "$*" in
     printf '%s\n' '{"id":19,"full_name":"acme/shop","html_url":"https://github.com/acme/shop","clone_url":"https://github.com/acme/shop.git","fork":false}'
     exit 0 ;;
 esac
-[ "$*" = 'api --hostname github.com --method POST graphql --input -' ] || exit 99
+[ "$*" = 'api --hostname github.com --method POST graphql --input -' ] || {
+  echo unexpected >> "$(dirname "$0")/mutations"
+  exit 99
+}
 request=$(cat)
 pr=$(printf '%s\n' "$request" | jq -r '.variables.pr // (.variables.input.pullRequestId | sub("^PR_"; "") | tonumber)')
 tip="${options.tip ?? sha(9)}"
@@ -130,6 +146,7 @@ receipt=$(printf '%s\n' "$request" | jq -ce --arg id "PR_$pr" --arg head "$head"
       mergeQueue:{id:"MQ_dev"},pullRequest:{id:$id}
     }}}} end') || exit $?
 printf '%s\n' "$receipt" > "$(dirname "$0")/entry-$pr"
+[ ! -f "$(dirname "$0")/lose-reply" ] || exit 1
 printf '%s\n' "$receipt"
 [ "$pr" != "${options.refuse ?? ''}" ]
 `,
@@ -203,6 +220,298 @@ function taskFixture() {
     journal: [],
     limitAvailable: true
   };
+}
+
+for (const name of ['deliver-issue', 'supervise-repo']) {
+  for (const layout of ['shared', 'standalone']) {
+    function install(cwd: string) {
+      const skill = join(cwd, name);
+      const core = 'tituskirch-skills-core';
+      if (layout === 'shared') {
+        cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
+        cpSync(join(ROOT, 'cores', core), join(cwd, core), {
+          recursive: true
+        });
+      } else copyStandalone('work/' + name, skill);
+      const bindings = layout === 'shared' ? bindRuntime(skill) : {};
+      const loop = join(
+        skill,
+        'templates',
+        name === 'deliver-issue' ? 'landing.sh' : 'work-loop.sh'
+      );
+      const execute = (args: string[], input: object) => {
+        const result = spawnSync('sh', args, {
+          cwd,
+          input: JSON.stringify(input),
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            ...bindings,
+            PATH: `${cwd}:${process.env.PATH}`,
+            loop,
+            ledger: cwd,
+            FIXTURE_ADMISSION_AT: new Date(epoch * 1000).toISOString()
+          }
+        });
+        assert.equal(result.status, 0, result.stderr);
+        return JSON.parse(result.stdout);
+      };
+      const decide = (input: object) =>
+        execute(['-c', recipe(name, 'bounded-landing', cwd)], input);
+      const landing = (mode: string, evidence: object) =>
+        execute([loop, 'landing', mode], evidence);
+      const submit = (evidence: object) =>
+        execute(
+          ['-c', recipe(name, 'bounded-landing', cwd), 'delivery', 'submit'],
+          evidence
+        );
+      return { execute, decide, landing, submit };
+    }
+
+    test(`${name} (${layout}) retries a refused head once after fresh acceptance`, () => {
+      withForge((cwd, mutations) => {
+        const { landing, submit } = install(cwd);
+        const snapshot = taskFixture();
+        const first = snapshot.members[0]!;
+        const input = { ...snapshot, members: [first], requests: [51] };
+        const historical = landing('preview', input).scope;
+        const attempt = {
+          pr: 51,
+          sha: first.sha,
+          queue: protection.queue,
+          startedAt: epoch - 20,
+          observedAt: epoch - 10,
+          active: false,
+          refusal: 'A required check failed'
+        };
+        const prior = landing('reconcile', {
+          confirmed: historical,
+          attempts: [attempt],
+          now: epoch
+        }).records[0];
+        assert.equal(prior.outcome, 'refused');
+
+        const head = sha(3);
+        writeFileSync(join(cwd, 'refs'), snapshot.tip + ' ' + head + '\n');
+        const corrected = {
+          ...first,
+          sha: head,
+          verdict: { ...first.verdict, id: 'new', sha: head, at: epoch - 1 },
+          checks: first.checks.map((check) => ({ ...check, sha: head })),
+          integration: { ...first.integration, head },
+          retry: true
+        };
+        const current = { ...input, members: [corrected] };
+        const confirmed = landing('preview', current).scope;
+        const command = {
+          ...current,
+          confirmed,
+          destination: confirmed.destination,
+          grant: { ...snapshot.grant, destination: confirmed.destination },
+          pr: 51,
+          clear: true,
+          retry: true,
+          journal: [{ ...prior, issue: 31 }],
+          attempts: [attempt],
+          now: epoch
+        };
+        for (const invalid of [
+          { retry: false },
+          { confirmed: historical },
+          { journal: [] },
+          { journal: [{ ...prior, issue: 31, outcome: 'queued' }] },
+          {
+            journal: [{ ...prior, issue: 31, outcome: 'merged', merge: sha(4) }]
+          },
+          { attempts: [{ ...attempt, active: true }] },
+          { journal: [{ ...prior, issue: 31, outcome: 'unknown' }] },
+          { journal: [{ ...prior, issue: 31, sha: head }] },
+          {
+            journal: [{ ...prior, issue: 31, sha: head }],
+            attempts: [{ ...attempt, sha: head, refusal: null }]
+          }
+        ])
+          assert.equal(submit({ ...command, ...invalid }).action, 'manual');
+        assert.deepEqual(mutations(), []);
+        assert.deepEqual(
+          readdirSync(cwd).filter((file) => file.startsWith('51-')),
+          []
+        );
+        assert.equal(submit(command).outcome, 'queued');
+        for (const now of [epoch + 1, epoch + 2])
+          assert.equal(submit({ ...command, now }).outcome, 'unknown');
+        assert.deepEqual(mutations(), ['51']);
+        assert.deepEqual(
+          readdirSync(cwd).filter((file) => file.startsWith('51-')),
+          ['51-1']
+        );
+        const saved = JSON.parse(
+          readFileSync(join(cwd, '51-1', 'request'), 'utf8')
+        );
+        assert.deepEqual(saved.confirmed, confirmed);
+        assert.deepEqual(saved.journal, command.journal);
+        assert.deepEqual(saved.attempts, command.attempts);
+      });
+    });
+
+    test(`${name} (${layout}) makes one protected decision in isolation`, () => {
+      withForge((cwd, mutations) => {
+        const { execute, decide, landing, submit } = install(cwd);
+        const snapshot = taskFixture();
+        const first = snapshot.members[0]!;
+        const input = { ...snapshot, members: [first], requests: [51] };
+        assert.equal(
+          decide({ ...input, grant: null }).action,
+          'acceptance-only'
+        );
+        for (const invalid of [
+          { authority: { ...snapshot.authority, active: false } },
+          { members: [{ ...first, sha: sha(3) }] },
+          { tip: sha(8), advancedFrom: snapshot.tip },
+          { protection: { ...snapshot.protection, queue: null } }
+        ])
+          assert.equal(
+            decide({ ...input, ...invalid }).records[0].outcome,
+            'blocked'
+          );
+        assert.equal(decide(input).records[0].outcome, 'enqueue');
+        assert.deepEqual(mutations(), []);
+        const tip = sha(8);
+        writeFileSync(join(cwd, 'refs'), tip + ' ' + first.sha + '\n');
+        const refreshed = {
+          ...input,
+          tip,
+          advancedFrom: snapshot.tip,
+          candidate: { tip, protected: true },
+          members: [{ ...first, integration: { ...first.integration, tip } }]
+        };
+        const confirmed = landing('preview', refreshed).scope;
+        const proposed = {
+          ...refreshed,
+          confirmed,
+          pr: 51,
+          clear: true,
+          attempts: [],
+          now: epoch
+        };
+        writeFileSync(join(cwd, 'lose-reply'), '');
+        const accepted = decide(refreshed).records[0];
+        assert.equal(accepted.outcome, 'enqueue');
+        const command = {
+          ...proposed,
+          destination: confirmed.destination,
+          grant: { ...proposed.grant, destination: confirmed.destination }
+        };
+        for (const invalid of [
+          { grant: null },
+          { authority: { ...snapshot.authority, active: false } },
+          { limitAvailable: false },
+          { tip: snapshot.tip },
+          { members: [{ ...first, sha: sha(3) }] },
+          { protection: { ...snapshot.protection, queue: null } }
+        ]) {
+          assert.equal(submit({ ...command, ...invalid }).action, 'manual');
+        }
+        assert.deepEqual(mutations(), []);
+        assert.equal(submit(command).outcome, 'unknown');
+        const saved = JSON.parse(
+          readFileSync(join(cwd, '51-0', 'request'), 'utf8')
+        );
+        assert.deepEqual(saved.confirmed, confirmed);
+        const attempt = {
+          pr: 51,
+          sha: first.sha,
+          startedAt: epoch,
+          observedAt: epoch + 1,
+          queue: 'MQ_dev'
+        };
+        const resume = (extra: object) =>
+          landing('reconcile', {
+            confirmed: saved.confirmed,
+            attempts: [{ ...attempt, ...extra }],
+            now: epoch + 1
+          }).records[0];
+        writeFileSync(join(cwd, 'refs'), tip + ' ' + sha(3) + '\n');
+        for (const now of [epoch + 1, epoch + 2]) {
+          assert.equal(submit({ ...command, now }).outcome, 'unknown');
+          const prior = { issue: 31, ...resume({}) };
+          assert.equal(
+            decide({ ...refreshed, journal: [prior] }).records[0].outcome,
+            'blocked'
+          );
+        }
+        const receipt = JSON.parse(readFileSync(join(cwd, 'entry-51'), 'utf8'))
+          .data.enqueuePullRequest.mergeQueueEntry;
+        const queued = resume({
+          active: true,
+          admission: { id: receipt.id, at: epoch }
+        });
+        assert.equal(queued.outcome, 'queued');
+        assert.equal(queued.merge, undefined);
+        assert.equal(
+          decide({ ...refreshed, journal: [{ ...queued, issue: 31 }] })
+            .records[0].outcome,
+          'queued'
+        );
+        const merge = sha(4);
+        const record = resume({
+          active: false,
+          merge: { oid: merge, at: epoch + 1 }
+        });
+        const merged = { target, pr: 51, head: first.sha, merge };
+        const run = {
+          name: 'push gate',
+          repoId: target.repoId,
+          event: 'push',
+          branch: 'dev',
+          sha: merge,
+          result: 'success',
+          url: 'https://example.test/run/1'
+        };
+        const observe = (runs: object[], proof: object = merged) =>
+          execute(['-c', recipe(name, 'delivery-result', cwd)], {
+            confirmed: saved.confirmed,
+            record,
+            merged: proof,
+            required: ['push gate'],
+            runs
+          });
+        for (const proof of [
+          { ...merged, target: { ...target, trunk: 'main' } },
+          { ...merged, head: sha(3) },
+          { ...merged, merge: sha(3) }
+        ])
+          assert.equal(observe([run], proof).outcome, 'unknown');
+        for (const runs of [
+          [],
+          [{ ...run, sha: sha(2) }],
+          [{ ...run, repoId: 20 }],
+          [{ ...run, result: 'pending' }],
+          [{ ...run, event: 'pull_request' }]
+        ]) {
+          const pending = observe(runs);
+          assert.equal(pending.merge, merge);
+          assert.equal(pending.ci, 'pending');
+          assert.ok(pending.until.includes(merge));
+        }
+        const red = observe([{ ...run, result: 'failure' }]);
+        assert.equal(red.merge, merge);
+        assert.equal(red.ci, 'red');
+        assert.equal(red.stop, true);
+        assert.deepEqual(red.failures, [run.url]);
+        assert.deepEqual(observe([run]), {
+          outcome: 'merged',
+          merge,
+          ci: 'green'
+        });
+        assert.deepEqual(
+          readdirSync(cwd).filter((file) => file.startsWith('51-')),
+          ['51-0']
+        );
+        assert.deepEqual(mutations(), ['51']);
+      });
+    });
+  }
 }
 
 test('only an explicit bounded dev request permits landing the same accepted heads', () => {

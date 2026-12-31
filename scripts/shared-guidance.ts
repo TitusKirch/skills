@@ -26,6 +26,7 @@ import { documentNames } from './skill-dependencies.ts';
 import { checkerRuntime, selectRuntime } from './shared-work-helpers.ts';
 
 const occasions: Readonly<Record<string, string>> = {
+  delivery: 'For each protected dev delivery or resume',
   config: 'Before config or attendance',
   authority: 'Before outside input',
   'authority-reduced': 'Before outside input',
@@ -62,14 +63,14 @@ const guidedFiles = [
 
 /** The shell command that prints a consumer's paths and checksums from the contract. */
 const guidanceFiles = (consumer: string, contract: string) =>
-  String.raw`command -p awk -F '\t' -v key="${consumer}" '
+  String.raw`command -p awk -F '\t' -v id="${consumer}" '
 $1!="# guidance-files"{next}
-!n{n=split($0,path);next}
-$2==key{
- if(NF!=n||seen++) exit 1
- for(i=3;i<=n;i++) if(i<7||$i!="-") print path[i] FS $i
+!n{n=split($0,p);next}
+$2==id{
+ if(NF!=n||hits++) exit 1
+ for(i=3;i<=n;i++) if(i<7||$i!="-")print p[i] FS $i
 }
-END{if(seen!=1) exit 1}
+END{if(hits!=1) exit 1}
 ' "${contract}"`;
 
 function localRecipe(skill: string, reference: string) {
@@ -84,13 +85,13 @@ function localRecipe(skill: string, reference: string) {
       'Verify private bindings via trusted `--project` on resume and before I/O. Hold on doubt or change.'
     );
   instructions.push(
-    'Keep `--scope ROOT`, sources, refusals, order and fallbacks.'
+    'Keep scopes (`--scope ROOT`), sources, refusals and fallbacks in order.'
   );
   return `# Shared guidance
 
 \`\`\`sh
 ${String.raw`skill=/absolute/path/to/this/skill
-sys=$(command -p getconf PATH 2>/dev/null) || sys=$PATH
+sys=$(command -p getconf PATH) || sys=$PATH
 rules() { PATH=$sys sh "$skill/${checkerPath}" "$skill" "$@"; }
 plan=$(rules) || exit
 binding() {
@@ -206,19 +207,20 @@ function sharedChecker(checker: string) {
   return checker.replace(
     firstRecord,
     String.raw`if full && {
-  command -p grep -Fq '](${recipe})' "$skill_file" ||
-  lines "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
-  command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
+ command -p grep -Fq '](${recipe})' "$skill_file" ||
+ lines "$rows"|command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
+ command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
 }; then
-  core=$(provider ${configCore} "$chain -> read-guidance") || exit
-  spec=$(provider_file "$core" ${reader} capabilities.tsv) &&
-    files=$(${guidanceFiles('$2', '$spec')}) ||
-    reject 'incomplete guidance contract'
-  while IFS="$tab" read -r path wanted; do
-    file=$(payload "$path") && [ "$(command -p cksum < "$file")" = "$wanted" ] ||
-      reject "mixed guidance installation, check $path"
-  done <<EOF
-$files
+ core=$(provider ${configCore} "$chain -> read-guidance") || exit
+ reader=$(provider_file "$core" ${reader} capabilities.tsv) &&
+  sums=$(${guidanceFiles('$2', '$reader')}) ||
+  reject 'incomplete guidance contract'
+ while IFS="$tab" read -r path wanted; do
+  file=$(payload "$path") &&
+  [ "$(command -p cksum < "$file")" = "$wanted" ] ||
+   reject "mixed guidance installation, check $path"
+ done<<EOF
+$sums
 EOF
 fi
 ${firstRecord}`

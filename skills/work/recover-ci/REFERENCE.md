@@ -1,5 +1,7 @@
 # recover-ci reference
 
+<!-- worker-preflight: task-v4 -->
+
 ## Config
 
 Use `language` for the report and `verify` and `verifyRefs` for isolated checks. Leave tracker selection to `issue`.
