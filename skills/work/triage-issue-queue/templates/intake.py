@@ -87,6 +87,8 @@ result = live.get("result")
 labels = mapped and live["grants"].get("labels") is True
 pending = record.get("pending")
 missing = pending and live.get("missing") == {"attempt": record["attempt"], "effect": pending}
+retry_restore = (missing and pending == "labels" and state == "triaging"
+                 and record["to"] == record["from"] and "verdict" not in record)
 if missing and pending in ("claim", "labels", "comment"):
     if state != ("triaging" if record.get("claim") else record["from"]) or live.get("comment") != comment:
         finish("hold")
@@ -113,7 +115,8 @@ if pending == "claim":
     pending = None
 if state == "triaging" and (not event or record.get("claim") != event):
     finish("hold")
-no_start = pending == "assessment" and not result and live.get("noStart") == record["attempt"]
+no_start = ((pending == "assessment" or retry_restore) and not result
+            and live.get("noStart") == record["attempt"])
 if (not same or no_start) and state == "triaging" and pending not in ("comment", "labels"):
     if not labels or pending == "assessment" and not no_start and (not result or result["attempt"] != record["attempt"]):
         finish("reconcile")

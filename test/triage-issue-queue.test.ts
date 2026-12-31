@@ -367,3 +367,26 @@ test('only a settled no-start frees a failed assessment for another admission', 
   assert.equal(step(result(feature)).action, 'reconcile');
   assert.equal(step(result(feature, 'two')).add, 'needsRefinement');
 });
+
+test('a failed restore after a settled no-start retries only the owned label swap', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
+  const step = (changes: object = {}) => wake(dir.path, changes);
+  assert.equal(step({ claim: true }).add, 'triaging');
+  const claimed = { states: ['triaging'], event: 'claim:10' };
+  assert.equal(step(claimed).action, 'assess');
+  const stopped = { ...claimed, noStart: 'one' };
+  const restore = { action: 'labels', remove: 'triaging', add: 'needsTriage' };
+  assert.deepEqual(step(stopped), restore);
+  const retry = { ...stopped, missing: { attempt: 'one', effect: 'labels' } };
+  assert.equal(step(stopped).action, 'reconcile');
+  assert.equal(step({ ...retry, noStart: 'other' }).action, 'reconcile');
+  assert.equal(step({ ...retry, grants: {} }).action, 'reconcile');
+  assert.equal(step({ ...retry, event: 'foreign' }).action, 'hold');
+  assert.deepEqual(step(retry), restore);
+  assert.equal(step({ ...stopped, attempt: 'two' }).action, 'reconcile');
+  const restored = { event: 'restore:11' };
+  assert.equal(step(restored).action, 'hold');
+  const next = { ...restored, attempt: 'two' };
+  assert.equal(step(next).action, 'assess');
+  assert.equal(step(next).action, 'reconcile');
+});
