@@ -70,6 +70,7 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
   );
   for (const section of [
     'config',
+    'delivery',
     'authority',
     'authority-reduced',
     'verify',

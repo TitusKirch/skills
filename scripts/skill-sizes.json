@@ -6,6 +6,7 @@
     "authority-block.md": 6266,
     "config-block.md": 2225,
     "decision-block.md": 8275,
+    "delivery-block.md": 13115,
     "docs-url-block.md": 976,
     "forge-block.md": 5023,
     "journey-block.md": 1687,
@@ -138,6 +139,10 @@
       "skillMd": 8724,
       "markdown": 19757
     },
+    "work/deliver-issue": {
+      "skillMd": 2072,
+      "markdown": 2130
+    },
     "work/handoff": {
       "skillMd": 10493,
       "markdown": 30514
@@ -188,7 +193,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 8164,
-      "markdown": 44712
+      "markdown": 39685
     },
     "work/supervise-workspace": {
       "skillMd": 2116,
