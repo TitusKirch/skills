@@ -48,7 +48,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0038](/adr/0038-keep-the-local-tracker-in-one-tree-without-a-review-lease)            | Keep the local tracker in one tree, without a review lease             | accepted   | 2026-11-23 |
 | [ADR-0039](/adr/0039-pin-effort-on-the-unit-skills-never-the-queues)                       | Put any effort pin on the unit skills, never the queues                | accepted   | 2026-11-23 |
 | [ADR-0040](/adr/0040-never-reclaim-a-lock-and-lock-the-local-store)                        | Never reclaim a lock, and lock the local store                         | accepted   | 2026-11-24 |
-| [ADR-0041](/adr/0041-renumber-a-migrated-log-once-and-keep-a-protocol)                     | Renumber a migrated log once, and keep a protocol                      | accepted   | 2026-11-24 |
+| [ADR-0041](/adr/0041-renumber-a-migrated-log-once-and-keep-a-protocol)                     | Renumber a migrated log once, and keep a protocol                      | superseded | 2026-12-31 |
 | [ADR-0042](/adr/0042-keep-one-instruction-file-agents-md)                                  | Keep one instruction file, AGENTS.md                                   | accepted   | 2026-11-24 |
 | [ADR-0043](/adr/0043-grant-a-request-as-one-exact-command)                                 | Grant a request as one exact command                                   | accepted   | 2026-11-26 |
 | [ADR-0044](/adr/0044-a-read-only-skill-pre-approves-nothing-that-writes)                   | A read-only skill pre-approves nothing that writes                     | accepted   | 2026-11-26 |
@@ -84,11 +84,14 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0074](/adr/0074-accept-t3-setup-and-subscription-sign-ins)                            | Accept T3 Code setup and subscription sign-ins for worker starts       | accepted   | 2026-12-23 |
 | [ADR-0075](/adr/0075-migrate-configs-by-content-and-continue-from-disk)                    | Migrate configs by content and continue from disk                      | accepted   | 2026-12-23 |
 | [ADR-0076](/adr/0076-keep-coordination-rules-in-a-second-file)                             | Keep coordination rules in a second file                               | accepted   | 2026-12-23 |
+| [ADR-0080](/adr/0080-keep-published-adr-identifiers-stable)                                | Keep published ADR identifiers stable                                  | accepted   | 2026-12-31 |
 | [ADR-0081](/adr/0081-keep-product-skills-with-the-products-they-describe)                  | Keep product skills with the products they describe                    | accepted   | 2026-12-30 |
 
 ## Look up an older decision number
 
-If a link predates the December 2026 migration, check the title before following the number. Numbers 0001–0031 kept their meaning. For the former 0039–0075, look up the `renumber` rows in the [migration log](https://github.com/TitusKirch/skills/blob/dev/docs/99.adr/migration.tsv).
+If a link predates the December 2026 migration, check the title before following the number. Numbers 0001–0031 kept their meaning. For the former 0039–0079, look up the `renumber` rows in the [migration log](https://github.com/TitusKirch/skills/blob/dev/docs/99.adr/migration.tsv).
+
+For example, at base `d42738cd548c`, 0079 became [ADR-0072](/adr/0072-separate-review-acceptance-from-delivery-authority). The former 0072 became 0065 in the same pass. If a citation says only 0072, ask for its source revision before choosing between those decisions.
 
 The seven numbers below now identify different decisions. [Commit a4fc5b3](https://github.com/TitusKirch/skills/commit/a4fc5b34c9c1bb78f2c95a615a79676fc4b88478) moved their original rationale into each skill's design file, as described in [ADR-0037](/adr/0037-keep-a-skills-rationale-in-its-own-design-file).
 
