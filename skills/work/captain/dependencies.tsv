@@ -1,0 +1,9 @@
+skill	captain
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/index.py
+required	implement-issue
+required	supervise-repo
+optional	implement-issue-queue	implement-issue-queue	sibling
+optional	refine-issue-queue	refine-issue-queue	sibling
+optional	review-issue-queue	review-issue-queue	sibling

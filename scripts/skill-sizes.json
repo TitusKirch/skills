@@ -10,7 +10,7 @@
     "forge-block.md": 5023,
     "journey-block.md": 1687,
     "outcome-block.md": 1438,
-    "plan-block.md": 1201,
+    "plan-block.md": 736,
     "records-block.md": 6476,
     "result-block.md": 9335,
     "tldr-block.md": 1915,
@@ -125,6 +125,10 @@
     "repo/write-devcontainer": {
       "skillMd": 15536,
       "markdown": 52967
+    },
+    "work/captain": {
+      "skillMd": 5172,
+      "markdown": 13665
     },
     "work/catch-up": {
       "skillMd": 4495,

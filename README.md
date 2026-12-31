@@ -75,6 +75,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 
 | Skill                                                                 | Description                                                                                                                                               |
 | :-------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`captain`](skills/work/captain/SKILL.md)                             | Supervises independent T3 Code queue threads from one conversation.                                                                                       |
 | [`catch-up`](skills/work/catch-up/SKILL.md)                           | Tells you what a session you lost track of is about, where it stands, what waits on you and what to do next.                                              |
 | [`decide`](skills/work/decide/SKILL.md)                               | Asks named decisions in dependency order while letting independent work continue.                                                                         |
 | [`handoff`](skills/work/handoff/SKILL.md)                             | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
