@@ -1,0 +1,193 @@
+# Which limits stop authorized work?
+
+**Initial inventory for [#1050]. Final conclusion pending.** On [dev at e296aefc](https://github.com/TitusKirch/skills/tree/e296aefc3ccf2a5ae5ce04bea2549e8491c5a051), an ordinary implementation drain refuses the eleventh start. The same helper completes a selected list of twelve in one drain. An explicit ten-start request leaves exactly two items pending, even after restart. A successful batch alone would miss both distinctions.
+
+This snapshot changes no policy or runtime. The overlapping changes below have separate owners. No later proposal, approval or accepted review counts as behavior on this revision. The [parent plan][#1038] requires verified host capabilities, portable fallbacks and the same authority, privacy, cost, review and ownership checks throughout.
+
+## What was checked
+
+[Discovery](../../scripts/gen-skills.ts#L369) returned **57 skills**. I searched their entry points, references, tracker recipes, templates, shared sources, [settings](../../tituskirch-skills.schema.json), [records](../../tituskirch-skills.records.schema.json), examples and tests for numbers, written counts, time units, retries and ordering terms such as “one at a time”, “before”, “until” and “serial”. I followed selection through admission, settlement and resume. Links below resolve within the checkout. Use the pinned tree for historical line numbers.
+
+**Replay** denotes a local experiment or test against the pinned source. **Trace** denotes inspection of a path or a worked example, including instructions that have no executable enforcement. No live provider load, launch, merge, paid eval or publication was needed. **Keep** states what the bound protects and what permits progress. An issue link identifies remaining work, with gaps called out separately.
+
+## Admission and recovery
+
+- **Ordinary versus selected work.** [Implementation](../../skills/work/implement-issue-queue/SKILL.md#L56), [review](../../skills/work/review-issue-queue/SKILL.md#L81) and [refinement](../../skills/work/refine-issue-queue/SKILL.md#L178) call [rolling admission](../../skills/work/implement-issue/COORDINATION.md#L62). [Preview](../../scripts/work-loop.sh#L2490) can return `finish` with candidates still waiting at the supplied cap. [Reporting](../../scripts/work-loop.sh#L2354) takes the smaller of ten and the stage ceiling. [Admission](../../scripts/work-loop.sh#L2603) applies that drain limit only to unbound selection. Replay in [task-allowance](../../test/task-allowance.test.ts#L323) and [the renewal case](../../test/task-allowance.test.ts#L1319) gives `drainLimit` for item 11, then cumulative use 11 under a new drain on the same task. The [paired replay below](#paired-replay) binds the whole ordered list. [#1037] owns removing the implicit stop in both callers and helper. Recheck arrivals separately from finite scope, including a late return after a quiet query.
+- **Triage.** [Batch selection](../../skills/work/triage-inbox/SKILL.md#L47) feeds [the inbox walk](../../skills/work/triage-inbox/REFERENCE.md#L234) and the same `task admit`. One directly named issue bypasses the batch. The tenth assessment consumes the ordinary walk allowance, including report-only work. [Replay](../../test/task-allowance.test.ts#L553) preserves the drain across interruptions. [Cursor cases](../../test/triage-inbox-recipes.test.ts) resume on the saved page, skip covered revisions and wrap. Exit 4 signals remaining discovery. Zero and preview preserve the cursor. [#1037] owns the default ten, [#1032] concurrent assessments. Keep revision coverage and the one restart from newest on a rejected saved cursor. A second read failure leaves the position available for recovery.
+- **Explicit limits and costs — keep.** [Schema](../../tituskirch-skills.schema.json#L165) and [task transaction](../../scripts/work-loop.sh#L2734) distinguish absent `taskAllowance` from the request, `work.cap` per stage and `triageInbox.cap`. The tightest applicable balance governs. Reopening the ledger narrows ceilings and retains charges. [Tests](../../test/task-allowance.test.ts#L620) cover disabled stages and stricter committed limits. A slot becoming free grants no new allowance. Reconcile outstanding IDs, honor holds and require authority for any expansion. [Effort replay](../../test/work-loop-effort.test.ts#L419) stops on a failed proof repeated unchanged, permits “fixed lockfile” once and rejects the same evidence after another failure. Unknown prior use under a hard limit also stops. Resume with verified history or authorized renewal and fresh evidence.
+- **Pressure — mixed.** [Pressure checks](../../scripts/work-loop.sh#L2405) run at preview and [reservation](../../scripts/work-loop.sh#L2531). [Rolling tests](../../test/rolling-admission.test.ts) distinguish a fresh numeric zero (blocked), unknown or expired capacity (one single start only from reconciled idle within known limits) and a successful provider read without a count. Only the implementation/review queue exception uses the latter to allow up to two occupied slots, subject to tighter caps and current local resources. [Linked queues](../../test/task-allowance.test.ts#L884) compete for the last slot. Keep mutexes, atomic pairs and all member proofs. Unknown telemetry supplies no spare capacity. Wait for fresh measurements, released occupancy or reconciliation. A throttle requires retry time or explicit clearance, fresh samples and a successful idle probe. A [failed probe](../../test/task-allowance.test.ts#L1094) keeps the hold.
+- **Missing adaptive behavior.** Trace of that same branch shows no successful-overlap history keyed by provider **and** account. Expiring a capacity sample only makes it unknown. The throttle probe cannot demonstrate probing on history expiry. [#1037] OQ-1 **b**, decided 2026-12-31 at 01:29:56 UTC, supersedes a fixed fallback. Recheck matching fresh overlap, mismatched account/provider, expiry and cold probing against present headroom, pressure, throttling and explicit limits. [#1031] owns fitting work across queues and [#1032] the refinement and triage paths. [#1026] is escalated. Its shared resource policy remains unresolved here.
+- **Dependency submissions.** [merge-deps](../../skills/repo/merge-deps/SKILL.md#L51) also runs under [maintenance](../../skills/repo/maintain-repo/SKILL.md#L119). [Creation and target narrowing](../../scripts/work-loop.sh#L2740) each substitute five when [the cap](../../tituskirch-skills.schema.json#L686) is absent. Replay with a disposable Git repository and six distinct patch assessments, one submission ID each, used `task begin`, `admit`, `reserve-merge` against the full target SHA, duplicate reserve, `resolve-merge queued`, then `merged` and `finish`. Omitted local/target caps gave 6 assessments and 5 submissions, local 6 with target omitted gave 6 and 5, both 6 gave 6 and 6. Replays returned `pending` before settlement. [Keep](../../test/task-allowance.test.ts#L1252) uncertain reservations until reconciled, count queued through landed once and free a proved refusal. [#1037] owns both substitutions. Assessment and remaining capacity never authorize a merge.
+
+## Guidance and scheduling
+
+- **Refinement.** Trace the [evidence rounds](../../skills/work/refine-issue/REFERENCE.md#L227) with four independent open decisions, each unlocked by settling the preceding one. After three productive rounds the fourth still goes to the human. Repeating unchanged evidence stops on the first unproductive round. [Consensus](../../skills/work/refine-issue/COORDINATION.md#L44) stops after two crosses or two draft checks even if a discrepancy shrinks each time. [#1037] owns progress and cycle detection in all three paths. A → B → A can fit the numeric limit without proving cycle recognition. Keep independent confirmation and withhold mismatches. By contrast [four questions](../../skills/work/refine-issue/REFERENCE.md#L267) in a [decision round](../../skills/work/decide/SKILL.md#L56) only group the interview. A fifth waits for the next round and prerequisites, with free answers and deferral preserved.
+- **Review — keep.** [Review history](../../skills/work/review-issue/REFERENCE.md#L491) deduplicates head and blocker set. Trace A → B → A over distinct heads under unchanged scope. Returning A escalates even if other defects disappeared. A same-head poll supplies no progress. Distinct remaining defects may continue after independently verified fixes within effort. Unreadable history needs proof. [Retired settings](../../scripts/resolve-config.sh#L579) hold for explicit reconciliation. [#1049] owns compatibility work.
+- **Maintenance.** [One step at a time](../../skills/repo/maintain-repo/SKILL.md#L115) and [one worker](../../skills/repo/maintain-repo/REFERENCE.md#L351) serialize even an independent read and an isolated major trial. This is a prose trace. No timing experiment establishes safe overlap. [#1041] owns removing unnecessary order. Keep dependency order, shared lockfile exclusion, post-merge refresh and a clean, verified commit before integrating the next write. Missing commit capability leaves the first changing step uncommitted. [Schedule](../../skills/repo/maintain-repo/templates/schedule.sh#L86) uses 7 days for dependency work and 30 otherwise. [Replay](../../test/maintain-schedule.test.ts) distinguishes held work from failures still due and keeps updates eligible when merges exhaust. Keep this opt-in cadence. A relevant commit, elapsed interval or explicit forced step can make work due.
+- **Repository supervision.** [Rounds](../../skills/work/supervise-repo/REFERENCE.md#L98) prioritize review, implementation and refinement. [The caller](../../skills/work/supervise-repo/SKILL.md#L83) serializes when measurement or individual completion events are missing. Keep one owner and a safe fallback until isolation and observations are verified. Refill after settlement. [#1031] and [#1037] own the blanket fallback. [#1014] tracks the wider effort, [#1022] owns watcher integration and [#1023] comparative trials. There is no Captain entry in this catalog. Competing supervisors, migration and cross-host recovery remain unverified.
+- **Workspace visits.** [Preview](../../skills/work/supervise-workspace/REFERENCE.md#L30) suggests 10 starts and 14,400 seconds per repository and 72 hours overall. [Validation](../../skills/work/supervise-workspace/templates/workspace.py#L176) expects confirmed inputs. [Dispatch](../../skills/work/supervise-workspace/templates/workspace.py#L417) and [visit preflight](../../skills/work/supervise-repo/templates/visit.py#L200) preserve the tightest limits across restarts. [Five-repo replay](../../test/workspace-mixed.test.ts) resumes without replaying a charge. [Ceiling cases](../../test/workspace-ceiling.test.ts) permit due upkeep at a start ceiling before expiry. Keep one pass or due step per turn, yield with remaining work, reconcile survivors and require fresh authority for expansion. [#1037] owns the suggestions. OQ-2 **a** retains sequential visits under [ADR-0068](../../docs/99.adr/0068-confirm-one-sequential-workspace-run.md) pending [#1048] proof of cross-clone ownership and shared capacity. [#1033] isolation alone cannot supply it.
+
+## Waiting, sampling and safety
+
+- **Review CI.** [The reducer](../../skills/work/review-issue/templates/ci-state.jq#L8) takes the earliest of anchor plus timeout (600 seconds by default), previous deadline and current deadline. [The CLI](../../scripts/work-loop.sh#L3589) also uses 600. [Review](../../skills/work/review-issue/REFERENCE.md#L939) waits on missing or pending evidence. [Late CI](../../skills/work/review-issue/REFERENCE.md#L995) requires a matching timeout-only escalation and fresh evidence. Replay with the offline `review-fresh-ci` fixture distinguishes a new attempt and moved head from progress on the existing one. [#1037] owns resumable observation past 600. Recheck delayed green at 601 seconds with an unchanged head and a moved-head control. Silence proves no check result.
+- **Release.** [Discovery](../../skills/repo/release/SKILL.md#L81) polls about every 20 seconds. [Checks](../../skills/repo/release/REFERENCE.md#L294) preserve the earlier end across resume. [Publication](../../skills/repo/release/REFERENCE.md#L179) needs positive tag and release evidence for each component. [Each wait](../../tituskirch-skills.schema.json#L650) defaults to 600 seconds. Keep explicit timeouts, earlier operator deadlines and revalidation. Trace a wake on a changed SHA. The old observation cannot authorize a merge. [#1043] owns event support and restart for release checks, [#1037] the broader waits. Verify discovery, check and publication separately after landing, including unsupported watches and lost replies.
+- **Locks — keep.** [Wait](../../scripts/worklock.sh#L98) yields after at most 27 sleeps of up to 20 seconds so the [caller](../../skills/work/implement-issue/REFERENCE.md#L955) can refresh locks and repeat with the same start. [Watch](../../scripts/worklock.sh#L342) samples at most ten seconds apart. [Supervisor observation](../../skills/work/supervise-repo/REFERENCE.md#L172) caps a slice at 300 seconds. Wake on movement, release or the earlier deadline. [Store edits](../../skills/work/issue/trackers/local.md#L77) serialize through a short wait of about a minute for a confirmed change. [Replay](../../test/worklock.test.ts#L299) distinguishes a held one-hour stamp, an orphan at five hours under the 14,400-second default and unreadable stamps held live. A stale record alone never proves exit. Only witnessed matching recovery or authorized cleanup can release ownership. [Push overtaking](../../test/worklock.test.ts#L708) after a window names affected gates for rerun. A gate cannot force past a push.
+- **Launch and reads — keep.** [The guard](../../scripts/worker-guard.py#L519) checks for a receipt every second for up to 240 seconds by default. [Late and lost replies](../../test/worker-acceptance.test.ts#L61) require binding and settlement. Giving up before acceptance requires a fresh authorized start after reconciliation. Trace [guard subprocesses](../../scripts/worker-guard.py#L182) (60 seconds), [visit discovery](../../skills/work/supervise-repo/templates/visit.py#L87) (30), [installation Git inspection](../../skills/meta/update-tituskirch-skills/templates/installation.py#L308) (5) and [alert inspection](../../skills/repo/triage-security/templates/alerts.py#L33) (60 and 10). These bound individual reads. Resolve the unavailable input and reread it before relying on it. No elapsed time establishes an empty list or grants another write.
+- **History and reporting.** [Commit](../../skills/repo/atomic-commit/REFERENCE.md#L13) and [PR](../../skills/repo/pull-request/REFERENCE.md#L99) observations expire at 259,200 seconds. [Replay](../../test/atomic-commit-recipes.test.ts#L102) drops history at three days while retaining a matching rule hint. The surrounding guidance still requires current rules, HEAD and window checks. Keep advisory windows (80 subjects for scope use, 200 for vocabulary), fresh templates and explicit refresh. [#1045] owns replacing age alone with actual input invalidation. [#947] investigates duplicate writing. A cache hit cannot show which draft a host used. Mixed-host generation counts remain unmeasured. Keep the separate [issue catalog](../../skills/work/issue/REFERENCE.md#L183) refresh at about three days, binding change or explicit refresh. [Loop reports](../../skills/work/report-loop/SKILL.md#L33) default to the preceding seven days and [CI analysis](../../skills/repo/optimize-ci/REFERENCE.md#L267) shows a 20-run sample. Change the reporting period or comparison set to answer a wider question.
+- **Exploration and verification — keep.** [Direct exploration](../../skills/repo/explore-behavior/SKILL.md#L18) budgets 50 attempted actions or five minutes including controls and replay. [Supervised admission](../../skills/work/supervise-repo/templates/explore.py#L91) clamps both to tighter limits. [Replay](../../test/supervise-repo-explore.test.ts) holds interrupted attempts until cleanup and reuses a completed build/scope. [Model checking](../../skills/repo/model-check/SKILL.md#L18) requires a finite claim and reports exhaustion separately from cutoff. [Isolation](../../scripts/verify-run.sh#L31) defaults to 900 wall seconds, 1,800 CPU seconds, 32,768 MiB address space, 4,096 processes/threads and 1,024 MiB per file. An overrun needs a suitably provisioned isolated rerun. [Test timing](../../test/run.ts#L19) rechecks slow unlisted files alone against 10 seconds in CI. Speed up or explicitly classify the slow path. Neither limit proves product failure.
+- **Storage inspection — keep.** The [scratch evidence reader](../../scripts/work-loop.sh#L1504) skips files larger than 8 MiB when looking for run records. This bounds parsing costs. A larger file supplies no proof of completion or safe deletion. Retain the data until ownership and completion can be verified separately.
+- **Other scope controls — keep.** [Dependency age](../../skills/repo/update-deps/REFERENCE.md#L272) follows project policy (4,320 minutes here). Wait for eligibility and reassess. [Branch age](../../skills/repo/prune-branches/SKILL.md#L55) over 90 days changes classification only. Deletion still requires protection checks and consent. [One self-update](../../skills/meta/update-tituskirch-skills/SKILL.md#L76) avoids recursive replacement. Reload on the next run. [Repository records](../../skills/meta/update-tituskirch-skills/REFERENCE.md#L68) serialize shared state. Recheck before the next write. [Discovery](../../skills/meta/update-tituskirch-skills/templates/installation.py#L512) inspects three levels beneath hidden roots plus explicit client paths. Deeper nonstandard layouts remain unverified. [#1046] concerns reminders and [#1049] migrations. Neither establishes exhaustive discovery.
+
+## Pagination and gaps without a verified fix
+
+Keep the 100-row page size with complete traversal in [selection](../../scripts/work-loop.sh#L420) and [approval history](../../scripts/work-loop.sh#L2153). The former checks nested label totals. A failed or truncated required read needs reacquisition. [Refinement fixtures](../../test/refine-issue-recipes.test.ts#L2833) include failure after a successful page. [Dependency discovery](../../skills/repo/merge-deps/SKILL.md#L59) reports a full 1,000-row list as incomplete and [release discovery](../../skills/repo/release/REFERENCE.md#L571) stops at saturation. Keep the completeness check until a full inventory is available.
+
+The following paths need explicit follow-up. [#1039] covers transport and complete reads generally, [#1044] PR creation and [#1042] issue authorization. I could not verify an owner for each of these exact boundaries.
+
+- **Nested or partial lists — trace.** [Prerequisites](../../skills/work/implement-issue/REFERENCE.md#L1100) read the first 50 edges. [Inbox labels](../../skills/work/triage-inbox/trackers/github.md#L21) read the first 100 even when the outer issue cursor advances. A sole blocker or lifecycle label after the prefix would escape the illustrated filter if the provider permits that cardinality. [Parent discovery](../../skills/repo/pull-request/REFERENCE.md#L172) reports a full 100 and permits an explicit ordinary base. [Branch protection inputs](../../skills/repo/prune-branches/REFERENCE.md#L191) include a 1,000-head listing. Recheck saturated pages against complete reads before inferring absence. Provider cardinalities and larger live listings were not exercised.
+- **Repeated cursor — replay.** Extract the [walk](../../skills/work/triage-inbox/REFERENCE.md#L257) between its `walk` markers. With no saved cursor, return issue 7 and next cursor A on every successful page, let `take` succeed, and fail the fifth read. `walk_inbox github 10 preview` requested the initial page then A four times. It emitted 7 once and returned 1 only on the injected error. Item deduplication alone did not stop the cycle. Test a repeated cursor and a longer cycle with a preserved resume point before crediting safe termination.
+- **Local issue allocation — replay.** Run the [committed tracker recipe](../../skills/work/issue/trackers/local.md#L50) in a disposable empty Git repository. After each of the first 50 directory listings, simulate a competing creator taking the next numbered `.claim` before noclobber. Attempt 51 never ran. The recipe exited 1, preserved all 50 claims and the next invocation wrote `0051-audit.md`. Keep exclusive creation and interrupted drafts. The retry ceiling bounds contention but also stops on changing evidence. The appropriate fairness and backoff policy remains open.
+
+## Catalog and installations
+
+The lists below cover the entry points once per category. Where no separate stop emerged, output sizes, formats, protocol values and examples constrain the artifact or illustrate an input. They did not impose another work quota in this inspection.
+
+- [Work](../../skills/work) (16). Admission, waits and interviews above cover `implement-issue`, `implement-issue-queue`, `review-issue`, `review-issue-queue`, `refine-issue`, `refine-issue-queue`, `issue`, `triage-inbox`, `decide`, `report-loop`, `supervise-repo` and `supervise-workspace`. No additional quota found in `catch-up`, `handoff`, `solve-problem` or `tldr`.
+- [Repo](../../skills/repo) (27). The rows above cover `atomic-commit`, `pull-request`, `release`, `maintain-repo`, `merge-deps`, `update-deps`, `prune-branches`, `triage-security`, `optimize-ci`, `explore-behavior` and `model-check`. No additional work quota found in `address-review`, `create-formal-verification-skill`, `create-verification-skill`, `explain-why`, `maintain-formal-verification-skill`, `maintain-verification-skill`, `modernize-pr`, `optimize`, `prevent-regressions`, `prune-comments`, `review-external-pr`, `sync-manifest-links`, `sync-template`, `unslop`, `verify-behavior` or `write-devcontainer`. Preserve stage ordering where a read-only assessment gates later execution.
+- [Docs](../../skills/docs) (11). Keep [paired design critique](../../skills/docs/design-brand/SKILL.md#L16) for independent proposals under explicit authorization and selection. [README highlights](../../skills/docs/compact-readme/SKILL.md#L44) and [instruction budgets](../../skills/docs/write-agent-instructions/SKILL.md#L78) trigger editing or justification. Demo sleeps pace recording. No further work quota found in `design-brand`, `compact-readme`, `write-agent-instructions`, `record-demo`, `build-brand`, `prune-adrs`, `prune-instructions`, `write-adr`, `write-contributing`, `write-docs` or `write-readme`.
+- [Meta](../../skills/meta) (3). See `update-tituskirch-skills` above. No additional quota found in `report-skill-friction` or `validate-skills`. Keep [packaging bounds](../../skills/README.md#size) for install cost and conformance. Shrink the source or follow the documented maintainer approval path for budget changes.
+
+[ADR-0062](../../docs/99.adr/0062-share-work-loop-helpers-through-the-core.md) separates shared dispatch from [standalone export](../../scripts/shared-work-helpers.ts#L83). On this pin `pnpm skills:check` passed. The paired replay compared the 57 entry files and **87 helper declarations** with canonical sources, accounting for removal of dispatch during export. No differences appeared in these comparisons. The [shared helper tests](../../test/shared-work-helpers.test.ts) additionally cover lock contention and binding loss. Only the implementation entry was exercised in both modes by the paired task replay. Byte comparisons cannot establish every host's behavior.
+
+- [work-loop](../../scripts/work-loop.sh) (11) serves all six issue units and queues, `maintain-repo`, `merge-deps`, `report-loop`, `supervise-repo` and `triage-inbox`.
+- [worklock](../../scripts/worklock.sh) (8) serves the same six, `supervise-repo` and `sync-manifest-links`.
+- [verify-run](../../scripts/verify-run.sh) (20) serves `implement-issue`, `review-issue`, `solve-problem` and 17 repo skills — `address-review`, `create-verification-skill`, `maintain-formal-verification-skill`, `maintain-repo`, `maintain-verification-skill`, `merge-deps`, `modernize-pr`, `optimize-ci`, `optimize`, `prevent-regressions`, `prune-comments`, `review-external-pr`, `sync-manifest-links`, `unslop`, `update-deps`, `verify-behavior` and `write-devcontainer`.
+- [resolve-config](../../scripts/resolve-config.sh) is shared by the union above (27). Another 21 bundle it directly — `compact-readme`, `design-brand`, `prune-adrs`, `write-adr`, `write-agent-instructions`, `write-contributing`, `write-docs`, `write-readme`, `report-skill-friction`, `update-tituskirch-skills`, `atomic-commit`, `explain-why`, `prune-branches`, `pull-request`, `release`, `sync-template`, `triage-security`, `decide`, `handoff`, `issue` and `tldr`.
+
+## Paired replay
+
+From the pinned checkout with locked dependencies, run the following in offline isolation. Both modes returned 12 charges and no pending items without a request limit, then 10 charges and exactly `local:11`, `local:12` pending with a request of ten. The tenth wake returned `outstanding` before settlement and `finished` after. The trace observes admissions. It never dispatches external workers.
+
+<details>
+<summary>Compare generated helpers and repeat the same one-slot backlog across restarts</summary>
+
+```bash
+pnpm skills:check
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { execFileSync as run } from 'node:child_process';
+import { mkdtempDisposableSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { discoverSkills, paths } from './scripts/gen-skills.ts';
+import { selectRuntime } from './scripts/shared-work-helpers.ts';
+import { checkoutRuntime } from './test/helpers.ts';
+
+using scratch = mkdtempDisposableSync(resolve(tmpdir(), 'audit-'));
+const out = resolve(scratch.path, 'bundle');
+run('pnpm', ['skills:sync', '--standalone', out]);
+const catalog = discoverSkills(paths(process.cwd()));
+assert.deepEqual(readdirSync(out).sort(), catalog.map(s => s.name).sort());
+const read = file => readFileSync(file, 'utf8');
+const counts = {};
+for (const { name, path } of catalog) {
+  const skill = resolve('skills', path);
+  assert.equal(read(out + '/' + name + '/SKILL.md'), read(skill + '/SKILL.md'));
+  for (const row of read(skill + '/dependencies.tsv').split('\n')) {
+    const [kind, helper, , mode] = row.split('\t');
+    if (kind !== 'core') continue;
+    const file = helper + '.sh';
+    const src = read('scripts/' + file);
+    const shared = mode === 'shared';
+    if (shared) assert.equal(read('cores/tituskirch-skills-core/' + file), src);
+    assert.equal(read(skill + '/templates/' + file),
+      shared ? read('scripts/shared-helper-entry.sh') : src);
+    assert.equal(read(out + '/' + name + '/templates/' + file),
+      shared ? selectRuntime(src, { dispatch: false }) : src);
+    const key = mode + '/' + helper;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+}
+console.log(catalog.length, counts);
+
+const items = Array.from({ length: 12 }, (_, i) => 'local:' + (i + 1));
+for (const skill of [resolve('skills/work/implement-issue'), out + '/implement-issue']) {
+  const env = { ...process.env, ...checkoutRuntime(skill) };
+  for (const request of [[], ['10']]) {
+    using clone = mkdtempDisposableSync(resolve(scratch.path, 'clone-'));
+    const cwd = clone.path;
+    run('git', ['init', '-q', cwd]);
+    const task = (verb, ...args) => JSON.parse(run('sh',
+      [skill + '/templates/work-loop.sh', 'task', verb, 't', ...args], { cwd, env }));
+    task('begin', ...request);
+    const drain = (...args) => task('drain', 'implement', 'd', ...args).drain;
+    drain(JSON.stringify(items));
+    const started = [];
+    for (const [i, item] of items.entries()) {
+      const id = 'p' + (i + 1);
+      const now = Math.floor(Date.now() / 1000);
+      const signal = { available: 1, observedAt: now, expiresAt: now + 60 };
+      const reservation = { workers: [id], reconciled: true, deadline: now + 60,
+        needs: { cpu: 1, memory: 1, disk: 1, provider: 1 },
+        telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal } };
+      const wake = () => task('admit', id, 'implement', item, 'rev', 'd', '[]',
+        JSON.stringify(reservation));
+      const first = wake();
+      if (request.length && i >= 10) {
+        assert.equal(first.state, 'exhausted');
+        assert.equal(first.limit, 'request');
+        break;
+      }
+      assert.equal(first.state, 'admitted');
+      started.push(first.admission.item);
+      if (i === 9) {
+        const resumed = task('continue');
+        assert.equal(resumed.used, 10);
+        assert.deepEqual(resumed.outstanding.map(r => r.id), ['p10']);
+        assert.equal(wake().state, 'outstanding');
+      }
+      task('finish', id, 'complete', JSON.stringify([{ id, state: 'ended', proof: 'fixture' }]));
+      if (i === 9) assert.equal(wake().state, 'finished');
+    }
+    const n = request.length ? 10 : 12;
+    const saved = drain();
+    assert.deepEqual(started, items.slice(0, n));
+    assert.deepEqual(saved.attempts.map(r => r.item), started);
+    assert.deepEqual(saved.remainingItems, items.slice(n));
+    const state = task('continue');
+    assert.equal(state.used, n);
+    assert.deepEqual(state.outstanding, []);
+    console.log(n, saved.remainingItems);
+  }
+}
+JS
+```
+
+</details>
+
+## Recheck before closing the audit
+
+Run `pnpm skills:check`, the paired replay, the linked Node tests and `pnpm evals:check` offline at each affected landed revision. Record the new SHA, unchanged inputs, old and new results, remaining item and charge IDs and any skipped paths. On interruption retain partial evidence and rerun affected cases from the original ledger. Recheck installed consumers after regeneration, including any moved helpers. Roll back coupled source and generated changes together without erasing charges, pending work or existing grants.
+
+The 2026-12-31 recheck still found `e296aefc` at the tip of `dev`. No later revision was available to credit. Required post-landing rechecks, the unowned gaps above, actual host capabilities and model-driven outcomes are **open**. This inventory provides the baseline for those checks.
+
+[#947]: https://github.com/TitusKirch/skills/issues/947
+[#1014]: https://github.com/TitusKirch/skills/issues/1014
+[#1022]: https://github.com/TitusKirch/skills/issues/1022
+[#1023]: https://github.com/TitusKirch/skills/issues/1023
+[#1026]: https://github.com/TitusKirch/skills/issues/1026
+[#1031]: https://github.com/TitusKirch/skills/issues/1031
+[#1032]: https://github.com/TitusKirch/skills/issues/1032
+[#1033]: https://github.com/TitusKirch/skills/issues/1033
+[#1037]: https://github.com/TitusKirch/skills/issues/1037
+[#1038]: https://github.com/TitusKirch/skills/issues/1038
+[#1039]: https://github.com/TitusKirch/skills/issues/1039
+[#1041]: https://github.com/TitusKirch/skills/issues/1041
+[#1042]: https://github.com/TitusKirch/skills/issues/1042
+[#1043]: https://github.com/TitusKirch/skills/issues/1043
+[#1044]: https://github.com/TitusKirch/skills/issues/1044
+[#1045]: https://github.com/TitusKirch/skills/issues/1045
+[#1046]: https://github.com/TitusKirch/skills/issues/1046
+[#1048]: https://github.com/TitusKirch/skills/issues/1048
+[#1049]: https://github.com/TitusKirch/skills/issues/1049
+[#1050]: https://github.com/TitusKirch/skills/issues/1050
