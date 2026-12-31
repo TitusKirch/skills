@@ -1045,7 +1045,7 @@ With `branch:<name>` integrate serially. Admission and locks apply to either str
 
 ### Cleaning up worktrees
 
-Except for [contributor trees](COORDINATION.md#integrating-contributions), each new checkout, including runner, scratch and recovery trees, uses `git worktree add` at `tituskirch-skills/work/implement-<ref>` or `tituskirch-skills/work/review-<ref>` under the absolute `git rev-parse --git-common-dir`. Use the path-safe tracker ref. Other checkouts may be reused, but are outside cleanup.
+T3 manages delegated worktrees, including [contributor trees](COORDINATION.md#integrating-contributions). Never sweep them. Keep dirty trees, unpublished work, drafts and uncertain claims. Other new runner, scratch and recovery checkouts use `git worktree add` at `tituskirch-skills/work/implement-<ref>` or `tituskirch-skills/work/review-<ref>` under the absolute `git rev-parse --git-common-dir`. Use the path-safe tracker ref. Other checkouts may be reused, but are outside cleanup.
 
 **Under lock**, re-read the registration, full `HEAD` and evidence below. Implement holds the candidate's `tree`, then `implement:<ref>`, review only `review:<ref>`. A direct worker keeps its locks. A held or probably orphaned lock keeps the tree. Report the path and lock details.
 

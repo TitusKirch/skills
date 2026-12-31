@@ -86,38 +86,24 @@ Apply symmetric mutexes in parallel implementation under either branch strategy.
 
 ## Queue state
 
-A queue reports one state to its driver. Keep the task ID across drains.
+After the last worker, check the cap and query again. Exclude withheld, held, deferred, skipped and self-returned issues until head or brief changes. Hard errors and `gate unavailable` stop the drain. Release locks before reporting one state or waiting between drains. Keep the task ID.
 
-- `exhausted`: eligible work remains at a shared or stage ceiling. A repeating driver stops the affected scope.
-- `work remaining`: the next drain can take an eligible issue or late CI result. Run again with the same task ID.
-- `backpressure`: nothing eligible now, but the counterpart loop can still produce this loop's input. **Wait, then re-check** (below).
-- `quiescent`: nothing eligible, and nothing anywhere can still become eligible. **Stop**.
-
-1. **Settle the cap first.** Cap reached is not queue empty.
-2. **Requery before waiting** after the last worker finishes. Wait only without eligible work. Exclude withheld, held, deferred, skipped and self-returned issues unless head or brief changed. Hard errors and `gate unavailable` stop the drain.
-3. **An empty query right after a finished issue is expected**, never evidence for `quiescent`. Only a check that follows a **wait** is.
-4. **Report the state after the lock is released.** Waits happen between drains and hold nothing.
+- `exhausted` — eligible work at a shared or stage ceiling. Stop the affected scope.
+- `work remaining` — drain eligible issues or late CI again.
+- `backpressure` — no eligible work yet. Wait for possible input and recheck.
+- `quiescent` — only after waiting and confirming no current or possible input. Stop.
 
 ### What counts as backpressure
 
-> Wait while any issue sits in a state that can still transition **into this loop's own input state**.
+Implementation takes `approved` and `changesRequested`, waiting on `awaitingReview` and `reviewing`. Review takes `awaitingReview`, waiting on `approved`, `changesRequested` and `implementing`.
 
-- **implement** takes `approved` and `changesRequested` and waits on `awaitingReview` and `reviewing`.
-- **review** takes `awaitingReview` and waits on `approved`, `changesRequested` and `implementing`.
-
-`accepted`, `blocked` and `escalated` are **terminal for both loops** and, a late CI result aside, keep none alive. A [held](REFERENCE.md#the-hold) lease counts only while [reconcile](#reconcile) would not reclaim it.
+Ignore terminal `accepted`, `blocked` and `escalated` except for late CI. Count [held](REFERENCE.md#the-hold) leases only while [reconcile](#reconcile) would keep them.
 
 ### The bound is the counterpart's heartbeat, not a round count
 
-Read the **counterpart's** lock: its drain lock (`review` for the implement loop, `implement` for the review loop) **or any of its issue locks**, since a direct run holds only that one. It is readable when any one is, advancing when any one's `refreshed` advances, and absent only when there is none.
+Check the other loop's drain and issue locks, including direct runs. Wait locally if any `refreshed` advances. If all readable heartbeats freeze past the stale window, stop and report probable orphans with removal commands.
 
-- **Readable**, `refreshed` advancing: backpressure, **local**. **Wait** within the deadline.
-- **Readable**, `refreshed` frozen past the stale window: the counterpart **crashed**. **Stop** and report the probably orphaned lock with its removal command.
-- **Absent**, issues in the waited-on states with fresh `updatedAt`: backpressure, a **restart gap or other clone**. **Wait**.
-- **Absent**, issues in the waited-on states with `updatedAt` frozen past the stale window: **orphaned**. **Stop** and report how many sit unattended.
-- **Absent**, terminal states only and no late CI result: `quiescent`. **Stop**.
-
-**An absent lock only means that nobody runs the counterpart here**; report it in those words, never as "the other loop is dead". A capped counterpart releases its lock before its restart, and one in a second clone (unsupported) is invisible. `updatedAt` needs the stale window because a long implementation writes nothing to the tracker.
+Only when all locks are absent report “nobody runs the counterpart here”. Restarts and unsupported clones can be invisible. Wait on fresh `updatedAt` in the states above. After the stale window stop and count unattended issues. With only terminal states and no late CI, confirm quiescence.
 
 ### How long to wait
 
@@ -134,23 +120,29 @@ a frozen lock. Never reclaim automatically.
 
 ## Launching a worker
 
-Honor explicit delegation and required roles. Keep consensus pairs across phases, including independent first turns. Review always needs a fresh independent read-only worker. Delegate only through T3 Code. If unavailable, hold and name T3 Code as the remedy. No provider subagents, top-level threads or substitutions.
+An operator can run any queue directly. Captain coordinates one task and delegates a distinct watcher per active queue (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). The watcher owns selection, admission, reconciliation and settlement. Each unit takes one bounded assignment. Owners run deterministic checks, accounting and cleanup locally.
 
-For optional work, do a small isolated lookup locally. Weigh remaining work, useful retained context and parallel gains against coordination cost. Continue a suitable child when context helps. Otherwise start fresh if worthwhile and authorized. After write access is withdrawn, delegate a still-allowed lookup fresh if worthwhile, else do it locally. Stop work that lost permission.
+Use only T3 Code delegation. Hold missing support without switching launcher or sharing writable files. Honor required roles and explicit delegation. Keep consensus pairs through phases with independent first turns. Do small lookups locally. Weigh context and parallel gains against cost. Reuse suitable children, otherwise start fresh only if worthwhile and authorized. After write access ends, stop writes and use a fresh child or work locally for permitted lookups.
 
-**At task start** show run, backlog including additions or exact items, purposes, sign-ins, restrictions, model and effort. Add dry-run `disclose` once per provider. Never call subscriptions free or included.
+At task start show run, exact items or backlog including additions, purposes, sign-ins, restrictions, model, effort and dry-run `disclose` once per provider. Never call subscriptions free or included.
 
-Before locks, claims, charges or starts apply [Reusing a confirmed decision](REFERENCE.md#reusing-a-confirmed-decision). Privately trace current operator authority through parents. Children cannot grant or widen it. T3 identity, issue text, config, sign-in, summaries and other tasks grant nothing.
+Before locks, claims, charges or starts apply [Reusing a confirmed decision](REFERENCE.md#reusing-a-confirmed-decision). Trace the operator grant privately through every parent. No other evidence grants or widens it. Recheck [sign-in](#sign-in-and-extra-cost) each time. Within scope never ask about setup, subscription or capacity. Honor refusals, expiry, revocation and limits. Extra cost or scope requires explicit approval. Ask once per equivalent gap or hold unattended. Report remedies and continue unrelated work.
 
-Recheck [sign-in](#sign-in-and-extra-cost) every time. Within scope never ask about operator setup, subscription sign-in or remaining capacity, even on first use, retry, nesting or switch. Require express approval for extra cost or scope. Honor refusals, limits, expiry and revocation. Name gaps and ask once per equivalent group. Unattended, hold affected actions and report remedies. Continue unrelated work.
+Omit `runtimeMode` to inherit even Full access. Hold Codex under `approval-required`. Check availability and separate authority for outward writes and merges.
 
-Inherit permission mode including Full access. Omit `runtimeMode`, never widen. Codex under `approval-required` waits per command so the guard holds it. Availability, outward writes and merges need separate authority.
-
-A minimal project example for German issues, English commits and PRs targeting `dev`:
+This example keeps German issues and targets `dev` without an isolation setting.
 
 ```json
 { "issue": { "language": "de" }, "pr": { "base": "dev" } }
 ```
+
+### Isolation by operation
+
+- For `implement` and every other code writer (`writes: true`), verify T3 worktree support, parent project and intended **launch** commit. Pass `worktree: {supported: true, projectId, base}` with that full parent HEAD. The receipt binds the new registered checkout to the request, child and base. Accept from that directory. Lock and work only there. Prepare the issue branch from its separately verified revision. For `follows` supply the same child's checkout and current HEAD. Hold conflicting kept work.
+- Share a stable checkout for coordination or tracker analysis without mutable project inputs. Run generators, tests and cache writes only in owned isolated scratch or a worktree. Keep [verification isolation](REFERENCE.md#separate-verification-from-operator-authority) even there.
+- Delegate review fresh, independent and read-only. Pin the artifact in `reviewed`. Verify its exact snapshot and any required shared tip separately. Never issue a verdict on another head.
+
+Hold missing proof and name what would resolve it. Roll back only after stopping starts and reconciling and settling outstanding attempts.
 
 ### Choosing provider and model
 
@@ -193,9 +185,9 @@ Build one private JSON `selection` per member and pipe it to `python3 -I "$guard
 - `follows`: the settled assignment of this worker's previous phase
 - `private`, `input`, `storedOutput`: see below
 
-Build the shortest sufficient role brief from current authorized sources. Use `prompt` for ordinary work. Include task reference, revision, owner, scope, decisions, exclusions, permissions, limits, required fresh reads, result format and caller requirements (skill, attendance, queue context and notice suppression). Point to supporting evidence on demand. Never copy the discussion. Omit unrelated history. Name missing decisions and stop dependent work. Refresh changed inputs every phase. Retained context never replaces fresh reads.
+Refresh the authorized brief each phase. Include task, revision, owner, scope, decisions, exclusions, permissions, limits, fresh reads, result format, skill, attendance, queue and notice requirements. Link evidence on demand. Omit discussion. Hold missing decisions.
 
-T3 stores tasks, tool output and results. For private work require operator consent to stored output (`storedOutput: true`). Set `private: true`, omit `prompt`, use `input` for the brief and `result` for the answer. End with a neutral alias. Keep private details out of prompts, names, logs and receipts.
+T3 stores tasks, output and results. Use `prompt` unless private. Require consent (`private: true`, `storedOutput: true`) for private work, omit `prompt`, use `input` and `result`, end with a neutral alias. Exclude secrets and private details from prompts, names, logs and receipts.
 
 ### Which worker an issue gets
 
@@ -203,33 +195,30 @@ Check [approval](REFERENCE.md#which-revision-the-label-approved) and authorized 
 
 ### Start, accept, wait, read
 
-After any restart reconcile `guard status`, threads, scheduled wakes, locks, charges and tracker claims before any start. Report outstanding work. Before continuing match the settled assignment, receipt and last result to the idle child, task, role and checkout. Recheck scope and restrictions. For an unsuitable child start fresh only if permitted, else report the blocker.
+On restart compare the private run index (if managed) in the coordinating clone with live T3 parentage, descendants, wakes, `guard status`, task reservations, locks, claims and revisions. Recheck grants and restrictions. Report survivors and reattach only matching owners. For a new phase match the settled assignment, receipt, task, role, checkout and result to the idle child. Paused queues admit nothing. Admitted work can settle under existing grants. Use per-run reporting intervals or queue deadlines and report changes only.
 
-Each hop needs all gates, charges, assignment and receipt. Launch one at a time.
+Apply all gates and charges per hop, one launch at a time.
 
-1. Pipe `selection` to `python3 -I "$guard" preflight`. It repeats every check, stores an owner-only assignment and prints `{assignment, tool, arguments}`.
-2. Call exactly as returned, `delegate_task` for new workers or `t3_thread_send` for the verified child.
-3. Pipe the unchanged reply immediately to `python3 -I "$guard" receipt "$assignment"`.
-4. The worker first runs `accept` to match receipt, thread, run, parent, provider, model, effort, mode, checkout and project binding. Begin each shell call with `enter` for checkout, attendance, bindings and revocation checks.
+1. Pipe `selection` to `python3 -I "$guard" preflight` for the checked private assignment.
+2. Use returned arguments unchanged with the named tool, `delegate_task` or `t3_thread_send`.
+3. Immediately pipe its unchanged reply to `python3 -I "$guard" receipt "$assignment"`.
+4. The child first runs `accept` to verify receipt, run, parent, provider, model, effort, mode, project and checkout. Begin every shell with `enter` to recheck ownership, attendance, bindings and revocation.
 
-Each coordinator parents its children. Thread listings, titles and request IDs cannot prove starts.
+**Lost or doubtful reply.** Freeze the item and `revoke-assignment`. This races atomically with acceptance. Keep charge, slots, locks and work even on late receipt until proven completion or non-start and `settle`. Search `t3_thread_list` by `clientRequestId` for leads only. A phase takes one successor. Retry requires fresh authority, settlement and a new attempt. Treat refusal as missing result without automatic retry.
 
-**Lost or doubtful reply.** Pause starts for that item and run `revoke-assignment`. Exactly one of `accept` and `revoke-assignment` wins. The provider may still have started and charged. Keep charge, capacity, locks and work until completion or non-start is proven, then run `settle`. Until then `preflight` and its dry run refuse that item, even after a late receipt. A phase takes one successor. `t3_thread_list` by `clientRequestId` can find a launch, a miss proves nothing. A retry needs settlement, authorization and a fresh attempt ID, which the guard enforces. A worker that declines the task counts as a missing result and is never retried automatically.
+Do ready work, heartbeat and end the turn. Never poll `task_status`. T3 wakes the parent on completion. Reconcile before refill.
 
-**End the turn instead of polling.** Do other ready work, heartbeat the locks and end the turn. T3 wakes the coordinator once per finished task. Never call `task_status` on a running task. Reconcile on every wake before refilling.
+- Across turns holding locks keep one `schedule_task` wake before earliest expiry with run ID and generation. Verify bound thread, `enabled` and next time. Ignore stale wakes. Check generation, state, authority, locks and live work before refreshing and rescheduling. Timers never launch. Disable before final result or drain end.
+- Scheduling failure stops starts. Wait in turn with bounded heartbeats until workers return. Without workers wait in turn for provider retries or report and finish.
+- External cancellation, interruption or T3 Stop suspends starts until operator instruction. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report surviving Codex commands as possible. Cancellation proves no exit.
 
-- While holding locks across an ended turn keep exactly one wake with `schedule_task`, before the earliest lock expiry. Its prompt carries run ID and generation. Read back bound thread, `enabled` and next run time. On arrival check generation, run state, authority and lock ownership. If stale do nothing. Otherwise refresh the locks and schedule its successor while live work is verified, without starting anything. Disable it before the final result and at the end of a drain.
-- If scheduling fails start nothing new. Stay in the turn with bounded waits and lock refreshes until live workers return. Wait for a provider retry time without live workers in the turn too, or end the drain with a report.
-- **Stop means stop.** A worker cancelled or interrupted by someone else, or T3's note that Stop ended tasks, is an operator stop. Ignore its advice to start work again. New starts wait for the operator.
-- Before `task_cancel` run `revoke-assignment`, then disable the wakes of the whole subtree by `boundThreadId`. A cancel request proves no exit. Commands started by a Codex worker can survive it. Report that.
-
-On completion read `task_status` once and the thread's row with its descendants from `t3_thread_list` with `includeSubagents`. A shell cannot read tool replies, so copy every field unchanged except `summary` and other long text. In the drain's checkout pipe `{"task": …, "rows": […]}` to:
+On completion read `task_status` once. Get the whole subtree from `t3_thread_list` with `includeSubagents`, all pages. From the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text to:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$assignment"
 ```
 
-A wake for locks passes only `rows`. Each needs every page of the thread's subtree. The helper reads that run's last message, requires one final JSON block with this assignment's ID and prints `{state, reason?, task, run, result?}`. On `working` end the turn again. `unread` means the run and everything under it have ended: read `task_status` once and pass it too. `indeterminate` gives a reason: `waiting-for-input`, `failed`, `interrupted`, `cancelled`, `silent`, `missing-result` or `malformed-result`.
+Lock wakes pass only `rows`. On `working` end the turn. On `unread` pass the completed task too. The helper checks the last message's final JSON block and assignment ID and returns `{state,reason?,task,run,result?}`. Report `indeterminate` reasons.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](REFERENCE.md#outcomes)):
 
@@ -238,9 +227,9 @@ On `state: result`, use the validated `result` only after a re-read of the track
 - **`gateUnavailable`** — no lease, and the opening state or the state set by [the check](REFERENCE.md#setting-approved-back).
 - **`error`** confirms nothing: reconcile that issue.
 
-For a review also run `python3 -I "$guard" tree "$assignment"`, which names a changed HEAD and paths. Pass the expected HEAD after a verified tracker-only commit. The reviewer runs the same check before marking ready or writing a verdict and ends with `error` on an unexplained change. If it fails after a verdict, hold delivery and require a fresh review. Other refs and other issues' pushes void nothing.
+For review run `python3 -I "$guard" tree "$assignment"`, appending the expected HEAD after verified tracker-only commits. Before ready and verdict the reviewer uses `verdict` with the live issue SHA. Unexplained changes mean error. After verdict hold delivery for fresh review. Unrelated refs invalidate nothing.
 
-Reconcile unconfirmed, indeterminate or unreadable results before moving on. `gateUnavailable` and `error` stop the drain. A missing reply grants no retry. Once evidence is saved run `settle`. A later phase and any retry need it. Report thread link, issue or phase and disposition. `handoff` resumes no worker.
+Reconcile gaps before continuing. `gateUnavailable` and `error` stop the drain. Save evidence before the parent runs `settle`. Confirm one outcome per admission, ignoring duplicates and holding conflicts. Report thread link, item or phase and disposition. `handoff` resumes no worker.
 
 ### Worker usage records
 
@@ -259,19 +248,13 @@ Keep aggregates in common Git, transcripts private. Report collection gaps.
 
 ### What a worker needs
 
-**Permissions stay in each client's own configuration**: Claude Code's settings, Codex's profiles in `config.toml`, OpenCode's agent definitions. Grant each worker what its station needs, and no more:
+Grant least privilege in client settings. Both roles need repository reads, forge CLI and gate access. Implementers also need network and push.
 
-- `implement`: network, `git push` to the remote, the forge CLI (`gh`, or `glab` on GitLab) and the repo's gate
-- `review`: read access to the repo, the forge CLI and the repo's gate
+For unattended Claude cleanup the operator merges [these settings](templates/claude-worker-settings.json) into `~/.claude/settings.json`. Launch passes none. Project settings support the hook but ignore `autoMode`. Never disable the hook, classifier or permission checks.
 
-**A Claude Code worker also needs the settings in [`templates/claude-worker-settings.json`](templates/claude-worker-settings.json) to clean up unattended.** In auto mode a plain `rm` on a literal path inside the checkout or the session's scratchpad runs unprompted. A deletion in a `-c` script the client cannot read prompts despite allow rules and is denied after two minutes. The settings refuse every `-c` script that deletes, naming the form that runs, and any deletion outside those two directories, shared temp included.
+The hook only refuses. It rejects deletion through `-c` and absolute `rm` or `rmdir` outside checkout and session scratchpad, including shared temp. Quoted data, comments and heredocs are data. Auto mode permits plain literal removal inside. Ambiguous forms go through `hard_deny`, `classifyAllShell` and `$defaults`.
 
-- **The operator merges them into the worker's user settings** (`~/.claude/settings.json`). Claude Code ignores `autoMode` in a repo's `.claude/settings.json`; the hook alone may be committed there. A launch passes neither.
-- **Deletion elsewhere keeps stopping, whatever the allow rules say.** The hook refuses `rm` or `rmdir` on an absolute path outside before every allow rule. What it cannot place (a variable, a relative path, `find -delete`, an inline script) goes to the auto-mode classifier under `hard_deny`. `classifyAllShell` keeps a narrow allow rule from approving it first, at one classifier decision per command. `$defaults` keeps the built-in rules.
-- **The hook only ever refuses, and reads commands, not text**: `rm` inside quotes, a heredoc or a comment is data.
-- **Never lift the check instead**, through `CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT` or a bypass mode.
-
-Checked on Claude Code 2.1.337 against [permissions](https://code.claude.com/docs/en/permissions), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks). Re-check when the client changes. The hook needs `jq`, and 2.1.257 or later for `scratchpad_dir`, else only the checkout counts as inside.
+Recheck [permissions](https://code.claude.com/docs/en/permissions), [auto mode](https://code.claude.com/docs/en/auto-mode-config) and [hooks](https://code.claude.com/docs/en/hooks) on changes since Claude Code 2.1.337. Require `jq`. Before 2.1.257 only checkout qualifies.
 
 ### Worker effort
 
@@ -281,13 +264,15 @@ For [Task effort](REFERENCE.md#task-effort) reserve initial consensus together w
 
 ## Integrating contributions
 
-Only the claim owner integrates, publishes and hands off. Before reserving effort or leasing, record task, issue, owner and contributor runs, base and source revisions, parts, owners, interfaces, dependencies, shared sources, outputs and consumers. Plan the first small end-to-end example. Work solo if isolation or delegation is unsafe.
+Only the claim owner integrates, publishes and hands off. Before reservations or lease record task, issue, owner and contributor runs, base, sources, parts, owners, interfaces, dependencies, shared outputs and consumers. Plan a small end-to-end example. Stay solo if splitting is unsafe.
 
-Before preflight, resolve `common=$(git rev-parse --path-format=absolute --git-common-dir) || exit`. For each part run `git worktree add --detach "$common/tituskirch-skills/work/part-<ref>-<contributor-run>" <base>` with path-safe tracker and run IDs. Check the owner's live claim before each start. Contributors acquire, refresh and release only `tree` there under their run ID. On collision or restart verify registration, path, run, assignment, HEAD and locks. Never reuse a foreign tree. Exclude part trees from automatic cleanup. Retain them through integration and recovery.
+Follow **Launching a worker**, **Task effort** and **Rolling admission**. Reserve all starts together via `effort reserve` without `parent` or `coordinator`. Contributors need `extra: true` and distinct questions. Never expand solo reservations. Reconcile refusals before fallback. Admit the owner once. After lease and authority checks reserve the auxiliary group with `task reserve` and stable `item` such as issue plus `:parts`.
 
-Follow **Launching a worker**, **Task effort** and **Rolling admission**. Reserve all implementation starts in one initial `effort reserve` without `parent` or `coordinator`. Each contributor needs `extra: true` and a distinct question. Never expand a solo reservation. Reconcile refusals before fallback. Admit the claim owner once. After verifying the lease and authority, use `task reserve` for the whole auxiliary group with stable `item` such as the qualified issue plus `:parts`. Recheck limits, grants, mutexes, parent and reservations at dispatch. Bound each source assignment. Contributors return commits, never claim, push or hand off.
+Before each start recheck owner's claim, grants, mutexes, limits, parent and reservations. Assign bounded sources in separate T3 worktrees at the agreed base. Contributors hold, refresh and release only their own `tree` lock. They return commits privately, never claim, push or hand off. Keep trees outside sweeps through integration and recovery.
 
-Contributors return privately. Only units use `worker-result` and tracker outcomes. Verify task, issue, owner, run, part, base and checkout against each assignment. Confirm each finished task independently. Reopen the tree and check HEAD against the return, parent, scope and component checks. Record evidence, UTC receipt, disposition and snapshot privately. After a lost reply recover from the same evidence or hold. Settle each effort separately. Finish the group only with every finished task or proven no-start and reconciled work. Keep recoverable commits. A finished patch absent from the verified snapshot is **awaiting integration**. Reconcile on every return, finding, decision, handoff, restart and bounded wake. Consume eligible results before optional starts or another wait. For each deferral name owner and clearing event.
+Independently verify each return against task, issue, owner, run, part, assignment, parent, registered checkout, base, HEAD, scope and component checks. Keep UTC receipt, evidence, disposition and snapshot private. Only units use `worker-result` and tracker outcomes. Settle efforts individually and the group only after every exit or proven non-start and reconciliation.
+
+On collision, lost reply, return, finding, decision, handoff, restart or bounded wake recheck locks and reconcile from that evidence. Hold gaps and keep recoverable commits. A finished patch outside the verified snapshot is **awaiting integration**. Consume eligible results before optional starts or waits. Name owner and clearing event for deferrals.
 
 ### Incorporate once
 

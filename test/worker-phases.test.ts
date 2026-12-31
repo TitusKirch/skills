@@ -45,6 +45,44 @@ describe('later phases and a worker’s own workers', () => {
     h.held(start(own), /revoked/);
   });
 
+  it('keeps watcher authority on its original task and leaves settlement to its parent', () => {
+    using h = harness();
+    const watcher = h.begin({
+      use: 'watch',
+      skill: 'implement-issue-queue',
+      issue: 'queue:implement',
+      phase: 'drain',
+      nested: true,
+      authorization: { ...h.selection().authorization, uses: ['watch'] }
+    });
+    h.ok(h.accept(watcher.id, watcher.child));
+    const vars = { TITUSKIRCH_ASSIGNMENT: watcher.id };
+    h.held(
+      dry(
+        h,
+        {
+          task: 'other',
+          authorization: { ...h.selection().authorization, run: 'other' }
+        },
+        watcher.child,
+        vars
+      ),
+      /task/
+    );
+    const worker = h.begin({}, watcher.child, vars);
+    h.ok(h.accept(worker.id, worker.child));
+    h.held(h.call(worker.child, ['settle', worker.id]), /parent/);
+    h.ok(h.call('main', ['revoke-assignment', watcher.id]));
+    h.held(dry(h, { attempt: 'late' }, watcher.child, vars), /revoked/);
+    const status = h
+      .ok(h.call('main', ['status']))
+      .assignments.find((a: { id: string }) => a.id === worker.id);
+    assert.deepEqual(
+      [status.task, status.parent, status.cwd],
+      [h.selection().task, watcher.child, h.t3.get(worker.child).worktreePath]
+    );
+  });
+
   it('starts independent review on a fresh thread even after settlement', () => {
     using h = harness();
     const owner = h.begin();
@@ -79,7 +117,11 @@ describe('later phases and a worker’s own workers', () => {
     h.ok(h.accept(first.id, first.child));
     h.t3.change(first.child, { activeRunId: null });
     h.ok(h.call('main', ['settle', first.id]));
-    const next = { phase: 'check', follows: first.id };
+    const next = {
+      phase: 'check',
+      follows: first.id,
+      checkout: h.t3.get(first.child).worktreePath
+    };
     for (const change of [
       { use: 'maintenance' },
       {
@@ -98,7 +140,11 @@ describe('later phases and a worker’s own workers', () => {
     h.ok(h.accept(first.id, first.child));
     h.t3.change(first.child, { activeRunId: null });
     h.ok(h.call('main', ['settle', first.id]));
-    const next = h.selection({ phase: 'check', follows: first.id });
+    const next = h.selection({
+      phase: 'check',
+      follows: first.id,
+      checkout: h.t3.get(first.child).worktreePath
+    });
     h.t3.change(first.child, { runtimeMode: 'approval-required' });
     h.held(h.call('main', ['preflight'], next), /permission mode/);
     h.t3.change(first.child, {

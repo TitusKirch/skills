@@ -291,8 +291,11 @@ test('the ordinary route accepts the clean control once every worker has left', 
 
   // Interrupted between the two ledgers. The restarted reviewer finishes this exit.
   await answer('compatibility');
-  const { id } = d.launches().find((a) => a.attempt === by.compatibility);
-  d.h.ok(d.h.call('main', ['settle', id]));
+  const { id, parent } = d
+    .launches()
+    .find((a) => a.attempt === by.compatibility);
+  d.h.held(d.h.call('main', ['settle', id]), /parent/);
+  d.h.ok(d.h.call(parent, ['settle', id]));
   const resumed = d.session(review.id);
   assert.deepEqual(states(resumed), ['finished', 'exited', 'running']);
   assert.equal(resumed.start('compatibility').state, 'exited');

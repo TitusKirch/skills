@@ -20,6 +20,9 @@ import {
   ROOT
 } from './helpers.ts';
 
+import { harness, issue } from './fixtures/t3.ts';
+import { block, verdict } from './fixtures/worker-result.ts';
+
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
 
 const scratch = mkdtempSync(join(tmpdir(), 'task-allowance-'));
@@ -108,6 +111,131 @@ function readTask(dir: string, ...args: string[]) {
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
+
+for (const managed of [false, true])
+  test(`recovers one writer after losing the launch acknowledgement (${managed ? 'managed' : 'standalone'})`, () => {
+    using h = harness();
+    const { task: taskId, run, attempt, authorization } = h.selection();
+    const read = (op: string, ...args: string[]) =>
+      readTask(h.clone, op, taskId, ...args);
+    read('begin', '1');
+    read('drain', 'implement', run, JSON.stringify([issue]));
+    const watcher = managed
+      ? h.begin({
+          use: 'watch',
+          issue: 'queue:implement',
+          skill: 'implement-issue-queue',
+          phase: 'drain',
+          attempt: 'watch-a',
+          nested: true,
+          authorization: { ...authorization, uses: ['watch'] }
+        })
+      : null;
+    if (watcher) h.ok(h.accept(watcher.id, watcher.child));
+    const owner = watcher?.child ?? 'main';
+    const revision = h.git(h.launch, 'rev-parse', 'HEAD');
+    const admit = (id: string) =>
+      read('admit', id, 'implement', issue, revision, run, '[]');
+    assert.equal(admit(attempt).state, 'admitted');
+    const plan = h.preflight({}, owner, { TITUSKIRCH_ASSIGNMENT: watcher?.id });
+    const reply = h.t3.start(plan, owner);
+    // The reply reached the receipt writer. The watcher lost the acknowledgement.
+    assert.equal(h.call(owner, ['receipt', plan.assignment], reply).status, 0);
+    h.ok(h.accept(plan.assignment, reply.childThreadId));
+    const status = () => h.ok(h.call(owner, ['status'])).assignments;
+    const live = read('continue');
+    const [worker] = status().filter(
+      (row: { issue: string }) => row.issue === issue
+    );
+    assert.equal(status().length, managed ? 2 : 1);
+    assert.deepEqual(
+      [worker.task, worker.run, worker.parent, worker.head, worker.attempt],
+      [
+        taskId,
+        run,
+        owner,
+        live.outstanding[0].revision,
+        live.outstanding[0].workers[0]
+      ]
+    );
+    const child = worker.receipt.thread;
+    assert.equal(worker.cwd, h.t3.get(child).worktreePath);
+    const wake = h.ok(
+      spawnSync('sh', [script, 'admit'], {
+        cwd: h.clone,
+        env: h.env,
+        encoding: 'utf8',
+        input: JSON.stringify({
+          cap: 2,
+          scope: null,
+          now: 1,
+          deadline: 30,
+          stopped: 'paused',
+          candidates: [{ ref: 'github:org/project#826' }],
+          attempts: [{ ref: worker.issue, state: 'live' }]
+        })
+      })
+    );
+    assert.equal(wake.start, null);
+    assert.equal(wake.waiting[0].reason, 'paused');
+    assert.equal(admit('replacement').state, 'outstanding');
+    assert.equal(live.used, 1);
+    const result = {
+      ...verdict,
+      assignment: worker.id,
+      station: 'implement',
+      head: revision,
+      outcome: 'awaitingReview'
+    };
+    h.t3.say(child, block(result));
+    const row = h.t3.change(child, { activeRunId: null });
+    const delivery = (busy: boolean) =>
+      h.ok(
+        spawnSync('sh', [script, 'worker-result', worker.id], {
+          cwd: h.clone,
+          env: h.env,
+          encoding: 'utf8',
+          input: JSON.stringify({
+            task: {
+              ...reply,
+              status: 'completed',
+              workState: 'result_available',
+              latestTerminalRunId: reply.childRunId,
+              latestTerminalStatus: 'completed',
+              hasPendingChildRuns: false,
+              hasPendingQuestion: false,
+              pendingApproval: null
+            },
+            rows: [
+              {
+                ...row,
+                waitingForInput: false,
+                pendingBackgroundTasks: busy ? [{ taskId: 'build' }] : []
+              }
+            ]
+          })
+        })
+      );
+    assert.equal(delivery(true).state, 'working');
+    assert.equal(read('continue').outstanding.length, 1);
+    for (let i = 0; i < 2; i++) {
+      const seen = delivery(false);
+      assert.deepEqual(seen.result, result);
+      if (read('continue').outstanding.length) {
+        h.ok(h.call(owner, ['settle', worker.id]));
+        read('finish', attempt, seen.result.outcome, proof(attempt));
+      }
+    }
+    assert.equal(read('continue').used, 1);
+    assert.deepEqual(
+      read('drain', 'implement', run).drain.attempts.map(
+        (row: { outcome: string }) => row.outcome
+      ),
+      ['awaitingReview']
+    );
+    assert.equal(status().length, managed ? 1 : 0);
+    h.held(h.call(child, ['enter', worker.id]), /finished/);
+  });
 
 test('reserves an entire worker group with the task charge and restores its occupancy', async () => {
   await inClone(async (dir) => {

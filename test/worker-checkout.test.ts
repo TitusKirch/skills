@@ -4,10 +4,13 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { harness } from './fixtures/t3.ts';
@@ -23,21 +26,63 @@ const review = {
 };
 
 describe('directories and private work', () => {
+  it('gives two writers different working directories even with a dirty coordinator', async () => {
+    using h = harness();
+    const read = (cwd: string) => readFileSync(join(cwd, 'file.txt'), 'utf8');
+    writeFileSync(join(h.clone, 'file.txt'), 'draft');
+    const writers = [
+      h.begin(),
+      h.begin({ issue: 'github:org/project#826', attempt: 'second' })
+    ];
+    const paths = writers.map(({ id, child }) => h.ok(h.accept(id, child)).cwd);
+    assert.equal(new Set(paths).size, 2);
+    await Promise.all(
+      writers.map(async ({ id, child }, i) => {
+        const { stdout } = await promisify(execFile)(
+          'sh',
+          [
+            '-ec',
+            'enter=$(python3 -I "$guard" enter "$id"); eval "$enter"; pwd; printf %s "$id" >file.txt'
+          ],
+          {
+            cwd: h.t3.get(child).worktreePath,
+            env: { ...h.env, T3CODE_THREAD_ID: child, guard: h.guard, id }
+          }
+        );
+        assert.equal(stdout.trim(), paths[i]);
+      })
+    );
+    assert.deepEqual(
+      paths.map(read),
+      writers.map((w) => w.id)
+    );
+    assert.deepEqual([read(h.clone), read(h.launch)], ['draft', 'one\n']);
+  });
+
   it('stops a worker whose checkout was replaced at the same path', () => {
     using h = harness();
     const w = h.begin();
     h.ok(h.accept(w.id, w.child));
     const enter = () => h.call(w.child, ['enter', w.id]);
-    h.git(h.clone, 'commit', '-q', '--allow-empty', '-m', 'work');
+    const dir = h.t3.get(w.child).worktreePath!;
+    h.git(dir, 'commit', '-q', '--allow-empty', '-m', 'work');
     assert.equal(enter().status, 0);
-    renameSync(h.clone, h.clone + '-moved');
-    mkdirSync(h.clone);
-    h.seed(h.clone);
+    renameSync(dir, dir + '-moved');
+    mkdirSync(dir);
+    h.seed(dir);
     h.held(enter(), /checkout moved/);
     // The original directory is still the assigned one once it is back.
-    renameSync(h.clone, h.clone + '-foreign');
-    renameSync(h.clone + '-moved', h.clone);
+    renameSync(dir, dir + '-foreign');
+    renameSync(dir + '-moved', dir);
     assert.equal(enter().status, 0);
+  });
+
+  it('rejects a checkout redirected to a sibling index in the same clone', () => {
+    using h = harness();
+    const w = h.begin();
+    const dir = h.ok(h.accept(w.id, w.child)).cwd;
+    writeFileSync(join(dir, '.git'), readFileSync(join(h.launch, '.git')));
+    h.held(h.call(w.child, ['enter', w.id]), /checkout moved/);
   });
 
   it('names no private path when nobody shows that the operator set the run up', () => {
@@ -57,6 +102,25 @@ describe('directories and private work', () => {
       h.held(r, storedOutput ? /operator/ : /store private/);
       assert.ok(!(r.stdout + r.stderr).includes(h.clone));
     }
+  });
+
+  it('shares a stable checkout for tracker analysis without creating a worktree', () => {
+    using h = harness();
+    const before = h.git(h.clone, 'worktree', 'list', '--porcelain');
+    const w = h.begin({
+      use: 'refine',
+      skill: 'refine-issue',
+      worktree: undefined
+    });
+    assert.equal(h.ok(h.accept(w.id, w.child)).cwd, h.clone);
+    assert.equal(h.git(h.clone, 'worktree', 'list', '--porcelain'), before);
+    const write = h.selection({
+      use: 'refine',
+      writes: true,
+      worktree: undefined,
+      attempt: 'tool'
+    });
+    h.held(h.call('main', ['preflight'], write), /worktree/);
   });
 
   it('accepts a design folder without Git only inside the owned scratch root', () => {
@@ -79,6 +143,36 @@ describe('directories and private work', () => {
     );
     const w = h.begin({ ...design, scratch });
     assert.equal(h.ok(h.accept(w.id, w.child)).head, null);
+  });
+
+  it('checks a pinned snapshot and refuses a verdict on a newer source head', () => {
+    using h = harness();
+    const reviewed = h.git(h.clone, 'rev-parse', 'HEAD');
+    const w = h.begin({ ...review, reviewed, treeHeld: true });
+    const accepted = h.ok(h.accept(w.id, w.child));
+    const verdict = (sha: string) => h.call(w.child, ['verdict', w.id, sha]);
+    h.ok(verdict(reviewed));
+    writeFileSync(join(h.clone, 'file.txt'), 'newer');
+    h.git(h.clone, 'commit', '-qam', 'next revision');
+    const scratch = join(h.base, 'isolated');
+    h.git(
+      h.clone,
+      'worktree',
+      'add',
+      '-q',
+      '--detach',
+      scratch,
+      accepted.reviewed
+    );
+    execFileSync(
+      'sh',
+      ['-ec', 'test "$(cat file.txt)" = one; echo cache > file.txt'],
+      { cwd: scratch }
+    );
+    assert.equal(readFileSync(join(h.clone, 'file.txt'), 'utf8'), 'newer');
+    h.held(verdict(h.git(h.clone, 'rev-parse', 'HEAD')), /reviewed/);
+    h.ok(h.call('main', ['revoke-assignment', w.id]));
+    h.held(verdict(reviewed), /revoked/);
   });
 
   it('names what a reviewer changed and ignores other refs and expected tracker commits', () => {

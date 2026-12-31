@@ -23,6 +23,8 @@ export interface Thread {
   createdBy: string;
   creationSource: string;
   projectId: string;
+  worktreePath?: string;
+  branch?: string;
   activeRunId: string | null;
   latestRunId?: string | null;
   status?: string;
@@ -124,12 +126,28 @@ exit 9
   function start(launch: Launch, parent: string): Reply {
     assert.equal(launch.tool, 'delegate_task');
     const { target, clientRequestId, mode, isolation } = launch.arguments;
-    assert.deepEqual([mode, isolation], ['async', 'shared']);
+    assert.equal(mode, 'async');
+    assert.ok(['shared', 'worktree'].includes(isolation));
     assert.ok(!('runtimeMode' in launch.arguments));
     const id = `thread:delegated-task:command%3Amcp%3A${++next}%3A${clientRequestId}`;
+    const owner = threads.get(parent)!;
+    const branch = 't3/child-' + next;
+    const worktreePath = join(home, 'child-' + next);
+    const isolated = isolation === 'worktree';
+    if (isolated)
+      execFileSync('git', [
+        '-C',
+        owner.worktreePath!,
+        'worktree',
+        'add',
+        '-qb',
+        branch,
+        worktreePath
+      ]);
     put(
       {
-        ...threads.get(parent)!,
+        ...owner,
+        ...(isolated ? { branch, worktreePath } : {}),
         threadId: id,
         parentThreadId: parent,
         relationshipToParent: 'subagent',
@@ -242,7 +260,7 @@ export function harness(provider = worker) {
   }
   const reference = join(guard, '../../COORDINATION.md');
   const t3 = server(bin, home);
-  t3.root('main');
+  t3.root('main', { worktreePath: launch });
   const env = {
     PATH: bin + ':' + process.env.PATH,
     HOME: home,
@@ -253,7 +271,7 @@ export function harness(provider = worker) {
     args: string[],
     input?: unknown,
     vars: Record<string, string | undefined> = {},
-    cwd = clone
+    cwd = t3.get(thread)?.worktreePath ?? clone
   ) {
     return spawnSync('python3', ['-I', guard, ...args], {
       cwd,
@@ -285,6 +303,11 @@ export function harness(provider = worker) {
     billing: 'subscription',
     signIn,
     paid: null as Approval | null,
+    worktree: {
+      supported: true,
+      projectId: 'project-a',
+      base: git(launch, 'rev-parse', 'HEAD')
+    },
     checkout: clone,
     launch,
     skill: 'implement-issue',
@@ -324,7 +347,7 @@ export function harness(provider = worker) {
     return { ...plan, reply, id: plan.assignment, child: reply.childThreadId };
   }
   const accept = (id: string, thread: string, wait = '0') =>
-    call(thread, ['accept', id, wait], undefined, {}, launch);
+    call(thread, ['accept', id, wait]);
   const record = (id: string) =>
     JSON.parse(
       readFileSync(
