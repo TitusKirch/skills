@@ -1192,15 +1192,68 @@ test('another order, a lost limit and a profile value stay questions while other
   );
 });
 
+test('YML cleanup preserves the committed cap, refusal and provenance across rollback', (t) => {
+  const box = migration(t);
+  const source = box.paths.repo + '.yml';
+  const keep = 'work:\n  cap: 1\n  diagnosingBugs: false\n';
+  const original = keep + '  parallel: true\n';
+  const report = () => {
+    const run = resolve(box, {}, box.resolver, ['--with-provenance']);
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout);
+  };
+  writeFileSync(source, original);
+  box.commit();
+  const before = report();
+  assert.deepEqual(before.notices, ['work.parallel']);
+  assert.deepEqual(before.holds, {});
+  assert.equal(before.config.work.cap, 1);
+  assert.equal(before.config.work.diagnosingBugs, false);
+  assert.ok(
+    before.keys.some(
+      ({ path, layer }: { path: string[]; layer: string }) =>
+        path.join('.') === 'work.cap' && layer === 'repo'
+    )
+  );
+  writeFileSync(box.candidate, keep);
+  const consent = token(box.submit('preview').stdout);
+  assert.equal(readFileSync(source, 'utf8'), original);
+
+  const refusal = keep + '  parallel: false\n';
+  writeFileSync(source, refusal);
+  assert.notEqual(box.submit('confirm', consent).status, 0);
+  assert.doesNotMatch(box.submit('preview').stdout, /Confirm:/);
+  assert.equal(readFileSync(source, 'utf8'), refusal);
+  box.commit();
+  assert.deepEqual(report().holds, { work: ['work.parallel'] });
+  assert.equal(resolve(box, {}, box.resolver, ['--check', 'work']).status, 14);
+
+  writeFileSync(source, original);
+  box.commit();
+  const confirmed = box.submit('confirm', token(box.submit('preview').stdout));
+  assert.equal(confirmed.status, 0, confirmed.stderr);
+  const receipt = /^Read-back: (\w+)$/m.exec(confirmed.stdout)![1]!;
+  writeFileSync(source, keep);
+  assert.equal(box.submit('read-back', receipt).status, 0);
+  box.commit();
+  assert.deepEqual(report(), { ...before, notices: [] });
+  assert.match(box.preview(), /^Config is current\.$/m);
+  assert.equal(readFileSync(source, 'utf8'), keep);
+  execFileSync('git', ['revert', '--no-edit', 'HEAD'], { cwd: box.repo });
+  assert.deepEqual(report(), before);
+  assert.equal(readFileSync(source, 'utf8'), original);
+});
+
 test('an unknown key holds the whole config even beside automatic changes', (t) => {
   const box = migration(t);
-  const original = '{"work":{"parallel":true,"paralel":true}}';
+  const original = '{"work":{"parallel":true,"paralel":"private-sentinel"}}';
   writeFileSync(box.source, original);
-  writeFileSync(box.candidate, '{"work":{"paralel":true}}');
+  writeFileSync(box.candidate, '{"work":{"paralel":"private-sentinel"}}');
   const held = box.submit('preview');
   assert.equal(held.status, 1);
   assert.match(held.stderr, /no migration rule for work\.paralel/);
-  assert.doesNotMatch(held.stdout, /Confirm:/);
+  assert.match(held.stderr, /unchanged.*schema.*preview/);
+  assert.doesNotMatch(held.stdout + held.stderr, /Confirm:|private-sentinel/);
   assert.equal(readFileSync(box.source, 'utf8'), original);
 });
 
@@ -1391,7 +1444,10 @@ test('mixed setup and resolver versions stop after preview, before conversion or
     )
   );
   assert.notEqual(box.run('apply', 'repo', 'yaml', consent).status, 0);
-  assert.notEqual(box.submit('confirm', migrationToken).status, 0);
+  const held = box.submit('confirm', migrationToken);
+  assert.notEqual(held.status, 0);
+  assert.match(held.stderr, /installation.*unchanged.*doctor/);
+  assert.doesNotMatch(held.stdout, /Read-back:/);
   assert.equal(readFileSync(box.source, 'utf8'), original);
   assert.equal(existsSync(box.paths.repo + '.yaml'), false);
   assert.equal(existsSync(join(box.repo, '.git/tituskirch-skills')), false);
@@ -1530,6 +1586,11 @@ test('retiring offer history needs equal validated records and cannot retire the
   assert.match(box.submit('preview').stderr, /changes decisions/);
   const row = rowOf(box.preview(), 'featuresOffered');
   writeFileSync(box.answers, JSON.stringify({ [row]: 'take' }));
-  assert.match(box.submit('preview').stdout, /^Confirm:/m);
+  const consent = token(box.submit('preview').stdout);
+  // After the owner wrote the destination, another client edited the source.
+  writeFileSync(box.source, doc('0.32.0'));
+  assert.notEqual(box.submit('confirm', consent).status, 0);
+  assert.doesNotMatch(box.submit('preview').stdout, /Confirm:/);
+  assert.equal(readFileSync(box.source, 'utf8'), doc('0.32.0'));
   assert.equal(readFileSync(records, 'utf8'), JSON.stringify(current));
 });
