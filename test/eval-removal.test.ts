@@ -761,13 +761,19 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
 test('a shared occurrence reaches every installed consumer through reformatted Markdown', (t) => {
   const root = snapshot(t);
   const target = 'skills/work/solve-problem/REFERENCE.md';
-  const text = '- State the decision requested or **no decision needed**.\n';
-  const wrapped = text.replace('requested or', 'requested\n  or');
-  const before = readFileSync(join(root, target), 'utf8').replace(
-    text,
-    wrapped
+  // Give the snapshot its own occurrence so edits to the live report prose
+  // cannot silently turn the wrapping step into a no-op.
+  const block = 'scripts/tldr-block.md';
+  const source = join(root, block);
+  const text = '- State the requested decision for this fixture.\n';
+  const wrapped = text.replace('requested decision', 'requested\n  decision');
+  writeFileSync(
+    source,
+    readFileSync(source, 'utf8').replace(
+      '<!-- tldr:body -->',
+      `<!-- tldr:body -->\n\n${text}`
+    )
   );
-  writeFileSync(join(root, target), before);
 
   const hosts = readdirSync(join(root, 'skills'), {
     recursive: true,
@@ -784,9 +790,17 @@ test('a shared occurrence reaches every installed consumer through reformatted M
   const retained = hosts.map((name) => {
     const file = `skills/${name}`;
     const location = join(root, file);
-    writeFileSync(location, readFileSync(location, 'utf8') + `\n${guidance}\n`);
+    const occurrence = file === target ? wrapped : text;
+    const body = readFileSync(location, 'utf8').replace(
+      '<skills-tldr>\n',
+      `<skills-tldr>\n\n${occurrence}`
+    );
+    writeFileSync(location, body + `\n${guidance}\n`);
     return { id: name, file, text: guidance };
   });
+  const before = readFileSync(join(root, target), 'utf8');
+  assert.notEqual(wrapped, text);
+  assert.ok(before.includes(wrapped));
   const allPaths = hosts.map((name) => {
     const entry = name.split('/').slice(0, 2).join('/');
     return {
@@ -818,7 +832,7 @@ test('a shared occurrence reaches every installed consumer through reformatted M
   const declared = {
     version: 1,
     rule: 'Name the decision in the report.',
-    occurrence: { file: 'scripts/tldr-block.md', text },
+    occurrence: { file: block, text },
     retained,
     paths: allPaths
   };
@@ -861,10 +875,7 @@ test('a shared occurrence reaches every installed consumer through reformatted M
   assert.equal(current.digest, cut.digest);
   const { bundles } = report.cases[0].comparison.removal;
   assert.notEqual(bundles.current, bundles.cut);
-  assert.equal(
-    readFileSync(join(root, target), 'utf8'),
-    before + `\n${guidance}\n`
-  );
+  assert.equal(readFileSync(join(root, target), 'utf8'), before);
 
   writeFileSync(
     join(root, planPath),
