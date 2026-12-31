@@ -2540,7 +2540,7 @@ def throttle(conn, pool=None):
   return row and dict(retryAt=row[0], manual=bool(row[1]), probe=row[2])
 
 
-def reserve(conn, record, row, req):
+def reserve(conn, record, row, req, policy, task):
   stage = row["stage"]
   kind = "checks" if stage == "check" else "workers"
   ids = row[kind] = words(req[kind])
@@ -2579,9 +2579,17 @@ def reserve(conn, record, row, req):
   require(req.get("queue", stage) == stage, "queue mismatch")
   req["throttle"] = throttle(conn)
   req["enrolled"] = record["version"] == 2
-  wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
+  cap = record["limits"]["work"]
+  wait = pressure(req, row, active, int(time.time()), cap)
   if wait:
     return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
+  if policy and "workers" in row:
+    try:
+      wait = grant(conn, policy, task, row, req, cap)
+    except Exception:
+      sys.exit("provider unavailable: reconcile binding and attempt")
+    if wait:
+      return wait
   work = stage in STAGES
   if req.get("queue") in QUEUES and req["throttle"]:
     conn.execute("UPDATE throttle SET probe=?", ids)
@@ -2607,7 +2615,7 @@ def bounded_drain(record, args):
         remainingItems=[i for i in binding["scope"] if i not in attempted])
 
 
-def admit(conn, record, args, disabled):
+def admit(conn, record, args, disabled, policy, task):
   ident = args[0]
   prior = all_rows(record).get(ident)
   aux = len(args) == 2
@@ -2631,7 +2639,7 @@ def admit(conn, record, args, disabled):
   row = dict(id=ident, stage=stage, item=item, finished=False)
   if aux:
     row["mutex"] = words(req.get("mutex", []))
-    return reserve(conn, record, row, req)
+    return reserve(conn, record, row, req, policy, task)
   if key in disabled:
     return dict(state="disabled", stage=stage)
   if binding is not None:
@@ -2660,7 +2668,7 @@ def admit(conn, record, args, disabled):
     if stop:
       return dict(state="stopped", admission=stop)
     row["mutex"] = words(json.loads(args[5]))
-    return reserve(conn, record, row, req)
+    return reserve(conn, record, row, req, policy, task)
   record["admissions"][ident] = row
   return dict(state="admitted", admission=row)
 
@@ -2736,8 +2744,6 @@ def resolve_merge(record, args):
 
 
 def owner(sql, path):
-  # Both files live on the owner. One rollback journal transaction covers
-  # local task limits, every pool and the receipt for the whole group.
   file = Path(path)
   require(file.is_absolute() and file.parent.stat().st_uid == os.getuid()
       and not file.parent.stat().st_mode & 0o077 and file.resolve() == file, "private owner required")
@@ -2750,6 +2756,11 @@ def owner(sql, path):
   require(word(policy["owner"]), "invalid owner")
   policy["owner"] = json.dumps([policy["owner"],file.stat().st_ino])
   return policy
+
+
+def fresh(limit, now):
+  start, end = map(limit.get, ("observedAt","expiresAt"))
+  return not limit.get("conflict") and count(start) and count(end) and start <= now < end
 
 
 def grant(conn, policy, task, row, req, cap):
@@ -2802,13 +2813,18 @@ def grant(conn, policy, task, row, req, cap):
         return wait("recovery","successful probe from idle")
       if not count(observed) or observed < retry:
         return wait("unknown")
-      sql("UPDATE budget.pauses SET probe=? WHERE pool=?", (ident,alias))
     if limit.get("failed") or "retryAt" in limit:
       return wait("unavailable")
-    if limit.get("conflict") or not (all(map(count,(observed,end,ceiling))) and observed <= now < end
+    if not (fresh(limit, now) and count(ceiling)
         and (slots or count(reset) and now < reset)):
       return wait("unknown")
     wake = min(wake, end, reset or end)
+    if reset:
+      # Zero awaits the first trustworthy reset after settlement.
+      for i,h in holds.items():
+        if h["windows"].get(alias) == 0:
+          h["windows"][alias] = reset
+          sql("UPDATE budget.holds SET data=? WHERE id=?", (json.dumps(h),i))
     active = {i:h["amounts"][alias] for i,h in holds.items() if alias in h["amounts"]
          and (not h["ended"] or not slots and h["windows"][alias] > now)}
     used = sum(active.values())
@@ -2823,17 +2839,29 @@ def grant(conn, policy, task, row, req, cap):
       return wait("unknown")
     if need > left:
       return wait("exhausted", "settlement or refresh" if slots else "refresh or reset", max(0,left))
+  for alias in amounts:
+    sql("UPDATE budget.pauses SET probe=? WHERE pool=?", (ident,alias))
   row["grant"] = os.urandom(16).hex()
   hold = dict(grant=row["grant"],workers=workers,amounts=amounts,windows=windows,ended=False)
   sql("INSERT INTO budget.holds VALUES (?,?)", (ident,json.dumps(hold)))
 
 
-def settle(sql, row):
+def settle(sql, row, limits):
   ident = row["id"]
   hold = json.loads(sql("SELECT data FROM budget.holds WHERE id=?", (ident,)).fetchone()[0])
   require(row["grant"] == hold["grant"] and members(row) == hold["workers"], "wrong receipt")
+  if hold["ended"]:
+    return
   if all(p["state"] == "noStart" for p in row["settlements"]):
     hold["amounts"] = {}
+  else:
+    now = int(time.time())
+    for alias, reset in hold["windows"].items():
+      if reset and reset <= now:
+        limit = limits.get(alias, {})
+        end = limit.get("resetAt")
+        valid = fresh(limit, now) and not limit.get("failed") and "retryAt" not in limit
+        hold["windows"][alias] = end if valid and count(end) and now < end else 0
   hold["ended"] = True
   sql("UPDATE budget.holds SET data=? WHERE id=?", (json.dumps(hold),ident))
 
@@ -2890,22 +2918,13 @@ def run(directory, config, target, action, task, args):
     if action == "drain":
       result = {"drain": bounded_drain(record, args)}
     elif action in ("admit", "reserve"):
-      result = admit(conn, record, args, disabled)
-      if policy and result["state"] in ("admitted","reserved") and result["admission"].get("workers"):
-        try:
-          wait = grant(conn, policy, task, result["admission"], json.loads(args[-1]), record["limits"]["work"])
-        except Exception:
-          sys.exit("provider unavailable: reconcile binding and attempt")
-        if wait:
-          conn.rollback()
-          print(json.dumps(wait))
-          return
+      result = admit(conn, record, args, disabled, policy, task)
     elif action == "finish":
       done = finish(record, args)
       success = done.get("outcome") in ("complete", "awaitingReview", "accepted", "changesRequested")
       if "grant" in done:
         try:
-          settle(execute, done)
+          settle(execute, done, policy["limits"])
         except Exception:
           sys.exit("provider unavailable: reconcile receipt")
         sql = "DELETE FROM budget.pauses" if success else "UPDATE budget.pauses SET manual=1, probe=NULL"
