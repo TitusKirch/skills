@@ -1,7 +1,7 @@
 // What an accepted worker may still do after a Stop, in its next phase and as a coordinator itself.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { dry, harness } from './fixtures/t3.ts';
+import { dry, harness, parent } from './fixtures/t3.ts';
 
 describe('later phases and a worker’s own workers', () => {
   it('stops a worker that wakes again after it was cancelled or settled', () => {
@@ -81,6 +81,57 @@ describe('later phases and a worker’s own workers', () => {
       [status.task, status.parent, status.cwd],
       [h.selection().task, watcher.child, h.t3.get(worker.child).worktreePath]
     );
+  });
+
+  it('lets the task owner settle a revoked watcher’s worker only after reconciled exit', () => {
+    using h = harness();
+    const watcher = parent(h, {
+      use: 'watch',
+      skill: 'implement-issue-queue',
+      issue: 'queue:implement',
+      phase: 'drain',
+      authorization: { ...h.selection().authorization, uses: ['watch'] }
+    });
+    const worker = h.begin({}, watcher.child, watcher.vars);
+    h.ok(h.accept(worker.id, worker.child));
+    const args = ['settle', worker.id];
+    const proof = {
+      watcher: watcher.id,
+      task: h.selection().task,
+      reconciled: true,
+      survivors: [],
+      proof: 'exit-record'
+    };
+    const recover = (change = {}) =>
+      h.call('main', args, { ...proof, ...change });
+    h.held(recover());
+    for (const w of [watcher, worker])
+      h.ok(h.call('main', ['revoke-assignment', w.id]));
+    h.t3.change(watcher.child, { activeRunId: null });
+    h.held(recover());
+    h.t3.change(worker.child, { activeRunId: null, status: 'cancelled' });
+    h.t3.change(worker.child, { pendingBackgroundTasks: ['build'] });
+    h.held(recover(), /idle/);
+    h.t3.change(worker.child, { pendingBackgroundTasks: [] });
+    h.held(recover({ survivors: ['build'] }));
+    h.held(recover({ watcher: worker.id }));
+    h.held(recover({ proof: '' }));
+    h.held(recover({ reconciled: false }));
+    h.held(recover({ task: 'other' }));
+    h.t3.root('other');
+    h.held(h.call('other', args, proof));
+    h.held(dry(h, { attempt: 'retry' }), /unresolved/);
+    h.ok(recover());
+    h.ok(recover());
+    const outstanding = () => h.ok(h.call('main', ['status'])).assignments;
+    assert.deepEqual(
+      outstanding().map((a: { id: string }) => a.id),
+      [watcher.id]
+    );
+    h.ok(h.call('main', ['settle', watcher.id]));
+    assert.deepEqual(outstanding(), []);
+    h.held(h.call(worker.child, ['enter', worker.id]), /revoked/);
+    h.ok(dry(h, { attempt: 'retry' }));
   });
 
   it('starts independent review on a fresh thread even after settlement', () => {

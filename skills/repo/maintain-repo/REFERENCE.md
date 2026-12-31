@@ -331,15 +331,15 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before a worker starts
 
-For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and sign-in. Explain client, model and effort. Ask only as that recipe says. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
+Before locks, claims, charges and each start or retry (including resume), follow **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s COORDINATION. Recheck task, restrictions and sign-in. Explain client, model and effort. Follow its questions. Hold on failure or missing guidance and give the remedy. Never substitute.
 
-Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
+Use `maintenance` with launch proof. Preview with empty `path` and flag the pending check. Before each start repeat with the [pass worktree](#the-maintenance-worktree) or major trial as `path`. Use that checkout and `writes: true` for dispatch. Skip held steps.
 
 ```sh
 # pass-worker:begin
 # $selection is one worker's private JSON.
 checkout=${path:-$(git rev-parse --show-toplevel)}
-printf '%s' "$selection" | jq --arg checkout "$checkout" '.checkout = $checkout' |
+printf '%s' "$selection" | jq --arg checkout "$checkout" --arg path "${path:-}" '.checkout = $checkout | .writes = ($path != "")' |
   python3 -I "$guard" preflight --dry-run
 # pass-worker:end
 ```
@@ -348,17 +348,16 @@ Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` on
 
 ### Starting and reading a worker
 
-The worker runs in the maintenance worktree or a major's `$try`, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
+Run one worker at a time in the pass worktree or major trial. Follow **Start, accept, wait, read** in the same COORDINATION. Keep one drain run and fresh attempt IDs. Use the step as `phase`. Recheck HEAD and attendance before writes.
 
-- the **skill** and the **request** from the step table;
-- all **limits** from the request and [scheduled run](#unattended), the pass’s base as the only target for bot requests and any safe, reusable aggregate result;
-- the worktree, HEAD, task ID, inherited attendance and the instruction to leave commits to the pass;
-- [`approved: routine`](#routine-and-held-work) as its direct parent and the instruction to return held work instead of asking, or `confirm each plan`;
-- its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
+Ask it to run the step's skill. Pass the following data.
 
-Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue`'s COORDINATION says, with the step as `phase`. Recheck HEAD and attendance before writes.
+- Step request, limits including [schedule](#unattended), safe reusable results and pass base (sole bot target).
+- Worktree, HEAD, task ID, attendance. Leave commits to the pass.
+- [`approved: routine`](#routine-and-held-work) from the parent (return held work without asking) or `confirm each plan`.
+- Role, order, prior attempt and [escalation](#escalation) criteria for both workers.
 
-**The worker ends with a step result**, the last thing in its output:
+Require this final step result.
 
 ```json
 {
@@ -377,21 +376,19 @@ Use one drain run and a fresh attempt ID per worker. Start and read it as **Star
 }
 ```
 
-| `outcome`  | The worker                                                             |
-| :--------- | :--------------------------------------------------------------------- |
-| `done`     | did what it was asked, or found nothing to do                          |
-| `declined` | the human said no to a confirmation the request asked for              |
-| `handOn`   | first of an escalation: assessed the task as hard and changed nothing  |
-| `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
-| `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
+- `done` — finished or nothing due.
+- `declined` — human refused a requested confirmation.
+- `handOn` — first worker assessed hard work without edits.
+- `blocked` — unfinished. Give the cause in `reason`.
+- `failed` — command failure. Set `failed` to command, exit and safe tail, e.g. `{"command":"pnpm verify","exit":1,"output":"2 failures"}`. Otherwise use null.
 
-`held` lists all work left for a human, `[]` for none. Use `failed: null` or supply the command, exit status and last safe output lines, such as `{"command": "pnpm verify", "exit": 1, "output": "2 tests failed: …"}`. For an identified bot request add its number as `request` and the full `head` SHA. Never include alert payloads or diagnostics.
+List all human work in `held` or use `[]`. Include identified bot request number (`request`) and full `head` SHA. Omit alert payloads and diagnostics.
 
-**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's thread for the operator.
+The pass inspects the tree and gates every worker as for local steps, including reuse rules. Missing, malformed or indeterminate results trigger no escalation or outcome. Stop, report tree state and leave the thread for the operator.
 
 ### A worker that asks
 
-A worker asks where each step is to be confirmed, or as an older copy that does not know the handover. Before stopping on an indeterminate result, look at its open request or last message:
+Before stopping, check open requests and the last message for plan confirmation, including from older workers.
 
 ```sh
 # pass-asks:begin
@@ -404,16 +401,16 @@ printf '%s' "$reply" | jq -er --arg asked "$asked" --argjson attended "$attended
 # pass-asks:end
 ```
 
-On `forward` put the question to the operator unchanged and take the answer back to the same thread, as a follow-up phase if its turn ended. Then read its result again. On `hold` end the worker and hold the step.
+On `forward` ask unchanged, relay the answer in-thread (new phase if idle) and reread the result. On `hold` end the worker and hold the step.
 
 ### Escalation
 
 Only `merge-deps` and `update-deps` may plan a second attempt. Keep the same base and limits. Retry failures only with a fresh reservation carrying `retry:{id,authorized:true,evidence}` for the last failure and verified progress or changed conditions. Without authority or progress, stop.
 
-1. Before planning or changing anything, the first worker assesses difficulty. Do routine patch or minor work. Hand hard cases such as breaking changes, many packages or known trouble spots to the second worker immediately (`handOn`).
-2. Apply the retry rule to a red gate, failed command or `blocked` outcome. A bot request whose own head verifies red counts as `failed` even on a clean pass tree. Keep it unmerged and include the request, head, command and safe output. Conflicts follow the step’s own rules. A held item, a [requested major](#requested-majors) or a decline does not escalate. Missing results stop the pass.
-3. Give the second worker the same tree, diff, untracked files, failures and completed merges. It may build on the first attempt or start over. Keep merges and hold affected requests until reassessment clears them.
-4. A second failure or `blocked` result [stops the pass](SKILL.md#4-stop--and-leave-it-readable) for a human even with a clean tree and green gate. Identify any failing request, head and check. Report both attempts and the reason for escalation. Log only the final outcome.
+1. Before planning or edits, assess difficulty. Handle routine patches and minors. Immediately return `handOn` for hard cases (breaking changes, many packages or known trouble).
+2. Apply retry rules on red gates, command failures or `blocked`. A bot head failing verification counts as `failed` even on a clean tree. Keep it unmerged. Include request, head, command and safe output. Follow step conflict rules. Never escalate holds, [requested majors](#requested-majors) or declines. Stop on missing results.
+3. Pass the same tree, diff, untracked files, failures and merges. Allow continuation or restart. Preserve merges and hold affected requests pending reassessment.
+4. On another failure or `blocked`, [stop](SKILL.md#4-stop--and-leave-it-readable) for human help even if clean and green. Identify failing request, head and check. Report both attempts and escalation reason. Log final outcome only.
 
 ## The report
 

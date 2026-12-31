@@ -32,6 +32,7 @@ export interface Thread {
   model: string;
   runtimeMode: string;
   pendingRequestCount: number;
+  pendingBackgroundTasks?: string[];
   updatedAt: string;
 }
 interface Launch {

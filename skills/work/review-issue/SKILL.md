@@ -133,7 +133,7 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 **Send back an unrecorded human `Decided` block** for [confirmation](REFERENCE.md#a-decided-block-after-the-push), including on a head that meets it. An exhausted entry ceiling escalates.
 
-Immediately before ready and again before verdict, reread the body including new `Decided` blocks. Match the live issue head to the full SHA reviewed in steps 5–6. Delegated reviewers run `python3 -I "$TITUSKIRCH_WORKER_GUARD" verdict "$TITUSKIRCH_ASSIGNMENT" "$live_head"` with that fresh SHA. On failure publish nothing. Unexplained tree changes mean `error`.
+Before ready and again before verdict reread the body and `Decided` blocks. Match the live issue SHA to steps 5–6. Delegates run `python3 -I "$TITUSKIRCH_WORKER_GUARD" verdict "$TITUSKIRCH_ASSIGNMENT" "$live_head"`. With `reviewed: null` only, pass `blocked` or `escalated` instead of a SHA and explain why no head was judged. Never mark ready then. On failure publish nothing. Unexplained tree changes mean `error`.
 
 - **Merged or closed**, read after any CI wait and immediately before the first write, hints included → [that act may decide](REFERENCE.md#a-request-no-longer-open) in place of the review.
 - **Moved or unreadable** → keep the draft. Reserve before reviewing a new head or return to `awaitingReview`. [Escalate exhaustion](REFERENCE.md#effort-stop).

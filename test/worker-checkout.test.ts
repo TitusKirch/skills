@@ -59,6 +59,56 @@ describe('directories and private work', () => {
     assert.deepEqual([read(h.clone), read(h.launch)], ['draft', 'one\n']);
   });
 
+  it('delivers serial maintenance edits to the advanced pass or its major trial', () => {
+    using h = harness();
+    const pass = join(h.clone, '.git/tituskirch-skills/work/maintain-1');
+    const trial = pass + '.major.123456';
+    h.git(h.clone, 'worktree', 'add', '-qb', 'maintain/1', pass);
+    writeFileSync(join(pass, 'file.txt'), 'earlier step');
+    h.git(pass, 'commit', '-qam', 'earlier step');
+    const head = h.git(pass, 'rev-parse', 'HEAD');
+    h.git(pass, 'worktree', 'add', '-q', '--detach', trial);
+    const step = {
+      use: 'maintenance',
+      writes: true,
+      phase: 'deps',
+      skill: 'update-deps'
+    };
+    for (const [i, checkout] of [pass, trial].entries()) {
+      const w = h.begin({ ...step, checkout, attempt: 'step-' + i });
+      const accepted = h.ok(h.accept(w.id, w.child));
+      assert.deepEqual([accepted.cwd, accepted.head], [checkout, head]);
+      const overlap = h.selection({
+        ...step,
+        checkout,
+        attempt: 'overlap',
+        issue: 'maintenance:docs'
+      });
+      h.held(h.call('main', ['preflight'], overlap), /owns/);
+      const entered = h.call(w.child, ['enter', w.id]);
+      assert.equal(entered.status, 0, entered.stderr);
+      execFileSync('sh', [
+        '-ec',
+        entered.stdout +
+          'test "$(cat file.txt)" = "earlier step"; echo edit >file.txt'
+      ]);
+      assert.equal(readFileSync(join(checkout, 'file.txt'), 'utf8'), 'edit\n');
+      assert.equal(h.git(checkout, 'rev-parse', 'HEAD'), head);
+      h.git(checkout, 'commit', '-qam', 'pass advances');
+      h.held(h.call(w.child, ['enter', w.id]), /worktree changed/);
+      h.t3.change(w.child, { activeRunId: null });
+      h.ok(h.call('main', ['settle', w.id]));
+    }
+    assert.equal(readFileSync(join(h.launch, 'file.txt'), 'utf8'), 'one\n');
+    h.held(
+      h.call(
+        'main',
+        ['preflight'],
+        h.selection({ ...step, checkout: h.launch })
+      )
+    );
+  });
+
   it('stops a worker whose checkout was replaced at the same path', () => {
     using h = harness();
     const w = h.begin();
@@ -145,6 +195,26 @@ describe('directories and private work', () => {
     assert.equal(h.ok(h.accept(w.id, w.child)).head, null);
   });
 
+  it('allows only blocked or escalated verdicts without a reviewed head', () => {
+    using h = harness();
+    const w = h.begin({ ...review, reviewed: null });
+    h.ok(h.accept(w.id, w.child));
+    const verdict = (...args: string[]) =>
+      h.call(w.child, ['verdict', w.id, ...args]);
+    for (const args of [
+      [],
+      [head],
+      ['accepted'],
+      ['changesRequested'],
+      ['blocked', head]
+    ])
+      h.held(verdict(...args));
+    for (const outcome of ['blocked', 'escalated'])
+      assert.equal(h.ok(verdict(outcome)).outcome, outcome);
+    h.ok(h.call('main', ['revoke-assignment', w.id]));
+    h.held(verdict('blocked'), /revoked/);
+  });
+
   it('checks a pinned snapshot and refuses a verdict on a newer source head', () => {
     using h = harness();
     const reviewed = h.git(h.clone, 'rev-parse', 'HEAD');
@@ -152,6 +222,7 @@ describe('directories and private work', () => {
     const accepted = h.ok(h.accept(w.id, w.child));
     const verdict = (sha: string) => h.call(w.child, ['verdict', w.id, sha]);
     h.ok(verdict(reviewed));
+    h.held(verdict('blocked'), /reviewed/);
     writeFileSync(join(h.clone, 'file.txt'), 'newer');
     h.git(h.clone, 'commit', '-qam', 'next revision');
     const scratch = join(h.base, 'isolated');

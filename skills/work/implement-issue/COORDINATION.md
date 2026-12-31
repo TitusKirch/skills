@@ -120,15 +120,15 @@ a frozen lock. Never reclaim automatically.
 
 ## Launching a worker
 
-An operator can run any queue directly. Captain coordinates one task and delegates a distinct watcher per active queue (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). The watcher owns selection, admission, reconciliation and settlement. Each unit takes one bounded assignment. Owners run deterministic checks, accounting and cleanup locally.
+Run queues directly or under Captain. Captain delegates one watcher per active queue within one task (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). Watchers select, admit, reconcile and settle bounded units. Owners check, account and clean up locally.
 
-Use only T3 Code delegation. Hold missing support without switching launcher or sharing writable files. Honor required roles and explicit delegation. Keep consensus pairs through phases with independent first turns. Do small lookups locally. Weigh context and parallel gains against cost. Reuse suitable children, otherwise start fresh only if worthwhile and authorized. After write access ends, stop writes and use a fresh child or work locally for permitted lookups.
+Delegate only through T3 Code. Hold missing support. Honor requested roles and delegation. Keep consensus pairs across phases with independent first turns. Reuse suitable children. Weigh context and parallel gains against cost before authorized starts. Keep small lookups local. When write access ends stop writes and use fresh children or local reads for permitted lookups.
 
 At task start show run, exact items or backlog including additions, purposes, sign-ins, restrictions, model, effort and dry-run `disclose` once per provider. Never call subscriptions free or included.
 
-Before locks, claims, charges or starts apply [Reusing a confirmed decision](REFERENCE.md#reusing-a-confirmed-decision). Trace the operator grant privately through every parent. No other evidence grants or widens it. Recheck [sign-in](#sign-in-and-extra-cost) each time. Within scope never ask about setup, subscription or capacity. Honor refusals, expiry, revocation and limits. Extra cost or scope requires explicit approval. Ask once per equivalent gap or hold unattended. Report remedies and continue unrelated work.
+Before locks, claims, charges or starts privately trace operator authority through parents per [confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision). Recheck [sign-in](#sign-in-and-extra-cost) each time. Respect refusals, expiry, revocation and limits. Require explicit approval for extra cost or scope. Ask once per gap, never for in-scope setup, subscription or capacity. Hold unattended. Give remedies and continue independent work.
 
-Omit `runtimeMode` to inherit even Full access. Hold Codex under `approval-required`. Check availability and separate authority for outward writes and merges.
+Inherit permissions (omit `runtimeMode`). Hold Codex under `approval-required`. Verify availability and separate outward and merge grants.
 
 This example keeps German issues and targets `dev` without an isolation setting.
 
@@ -138,28 +138,29 @@ This example keeps German issues and targets `dev` without an isolation setting.
 
 ### Isolation by operation
 
-- For `implement` and every other code writer (`writes: true`), verify T3 worktree support, parent project and intended **launch** commit. Pass `worktree: {supported: true, projectId, base}` with that full parent HEAD. The receipt binds the new registered checkout to the request, child and base. Accept from that directory. Lock and work only there. Prepare the issue branch from its separately verified revision. For `follows` supply the same child's checkout and current HEAD. Hold conflicting kept work.
-- Share a stable checkout for coordination or tracker analysis without mutable project inputs. Run generators, tests and cache writes only in owned isolated scratch or a worktree. Keep [verification isolation](REFERENCE.md#separate-verification-from-operator-authority) even there.
-- Delegate review fresh, independent and read-only. Pin the artifact in `reviewed`. Verify its exact snapshot and any required shared tip separately. Never issue a verdict on another head.
+- For `implement` and other writers (`writes: true`) verify T3 `worktree: {supported: true, projectId, base}` against parent project and full launch HEAD. Lock and work only in the new registered checkout bound by receipt to child, request and base. Accept there. Prepare issue branches from verified revisions. Hold conflicting kept work. For `follows` reuse that child's checkout and current HEAD.
+- Serial `maintenance` writers use the pass's exclusive registered worktree or major trial. T3 shares launch context. `enter` selects the assigned checkout at its own HEAD.
+- Share stable checkouts for coordination or tracker reads without mutable inputs. Confine generators, tests and cache writes to isolated scratch or worktrees. Keep [verification isolation](REFERENCE.md#separate-verification-from-operator-authority).
+- Review fresh, independent and read-only. Verify the pinned snapshot and required shared tip separately.
 
-Hold missing proof and name what would resolve it. Roll back only after stopping starts and reconciling and settling outstanding attempts.
+Hold and name missing proof. Before rollback stop starts, reconcile and settle attempts.
 
 ### Choosing provider and model
 
-Read `orchestrator_capabilities` per start. Search missing models with `search`. Hold disabled providers and absent models. Take live `driverKind` (`codex` → `codex`, `claudeAgent` → `claude`, else hold), instance ID, full model ID and listed effort. Listings prove availability only.
+Check `orchestrator_capabilities` each start. Use `search` for missing models. Require enabled provider, live `driverKind` (`codex` → `codex`, `claudeAgent` → `claude`), instance, full model ID and effort. Availability grants nothing.
 
 ### Sign-in and extra cost
 
-Before each start prove the route of the provider instance in the `launch` folder, under its config directory. Read names and states, never values. `providerInstances` in T3 Code's `userdata/settings.json` holds home path, `launchArgs` and variable names.
+Verify instance routing in `launch` under its config directory each start. Read names and states only. See `providerInstances` in T3 Code’s `userdata/settings.json` for home, `launchArgs` and variable names.
 
 - **Claude** is `subscription` when `claude auth status --json` shows `loggedIn: true`, `authMethod: "claude.ai"`, `apiProvider: "firstParty"` and a `subscriptionType`. Also look for `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY` or `_MANTLE`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_PROFILE`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN`, `apiKeyHelper` and a gateway.
 - **Codex** is `subscription` when `codex login status` shows `Logged in using ChatGPT` and the effective config keeps the built-in OpenAI provider without `env_key`, token, credential command, gateway or other base URL. Also look for `OPENAI_API_KEY`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`.
-- Look in the instance, the T3 Code server's environment (this shell's may differ) and the user, project, local and managed settings. List every find in `overrides`. The route is then `api` if known to be paid, else `unknown`, as for failed or unreadable evidence.
+- Inspect instance, T3 server environment (may differ from shell) and user, project, local and managed settings. List finds in `overrides`. Any override means `api` if paid, else `unknown`. Failed reads mean `unknown`.
 - `overage` is `on` if the operator, the client or T3 Code says so, Claude's cached profile has `hasExtraUsageEnabled: true` or fast mode is on. Otherwise it is `unseen`.
 
-For `api`, `unknown` or `overage` ask once per run. Name account, uses and limit, and for Codex say that the account cannot be verified. Keep the answer only in the run's private records as `paid`: `{id,provider,instance,account,billing,uses,limit,message}` with that route as `billing` and a reference to the operator's words as `message`. `limit` is `{"starts":N}`, counted by the guard across the run, `"provider"` for one set in the account or `"none"`, stated openly in the question. Nothing here can enforce an amount of money. Any change or the end of the run voids it.
+For `api`, `unknown` or `overage` ask once per run. State account, uses, limit and Codex account uncertainty. Store consent privately as `paid: {id,provider,instance,account,billing,uses,limit,message}`. Use route as `billing` and answer reference as `message`. State `limit` explicitly, either `{"starts":N}` counted across the run, `"provider"` (account limit) or `"none"`. No monetary enforcement. Changes or run end void consent.
 
-A worker reads its approval with `python3 -I "$guard" paid "$assignment"` and passes on exactly that or none. A trust prompt or usage limit holds the affected work. Name client, folder or account, and remedy. Never move to a paid route yourself.
+Pass on exactly `python3 -I "$guard" paid "$assignment"` or none. Hold on trust prompts or usage limits. Report client, folder or account and remedy. Never switch to paid yourself.
 
 ### Before any issue is claimed
 
@@ -167,15 +168,15 @@ On preflight failure report assignment, source, check and remedy. Never substitu
 
 - Require resolver `--check launch` and each affected action check. Keep `TITUSKIRCH_SKILLS_UNATTENDED=0` (1 only by explicit request) through retries and restarts regardless of CI.
 - Before reservations verify matching `task-v4` recipes and installed [guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately in the coordinating clone. Restrictions cover its common Git directory and linked worktrees only. They grant nothing. Only on direct operator instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, T3 model ID, canonical issue, run or attempt ID. Use `-` for any but specify provider or model. Expiry is epoch seconds, `today` (verify operator's local midnight) or `-` until revoked. Read back privately. Never publish. Existing workers continue unless stopped.
-- In `callers` list checked absolute paths from origin through nested calls including this recipe. Use `SKILL.md` for queues, `COORDINATION.md` for implement-, review- and refine-issue including direct review, else `REFERENCE.md`. Require `worker-preflight: task-v4` throughout. Verify chain and original checksums at admission and start. Hold missing, changed or unverifiable links.
-- The guard accepts the operator's top T3 project clone and linked worktrees or exactly the clones a confirmed workspace run names. Otherwise ask once per run and pass `setup` as `{run,clone,message}` (task, common Git directory, answer reference). Never write trust entries. Without trust Claude ignores project `permissions.allow` and Codex ignores project `.codex/`.
+- Verify `callers` chain and original checksums at admission and start. Require absolute paths from origin through this recipe, all `worker-preflight: task-v4`. Use `SKILL.md` for queues, `COORDINATION.md` for issue units including direct review, else `REFERENCE.md`.
+- Use operator’s T3 clone, linked trees or confirmed workspace clones. Otherwise ask once per run. Pass `setup: {run,clone,message}` (task, common Git dir, answer reference). Never write trust entries. Without trust Claude ignores project `permissions.allow`, Codex ignores project `.codex/`.
 - For private work read `sh "$resolver" --project` privately. Pass exactly the verified `state,binding,tool` as `project` with canonical installed `project-store.py` as tool. For recorded refusal add `projectMode:"ordinary"`. Guard and worker independently resolve and hold on differences.
 
-Build one private JSON `selection` per member and pipe it to `python3 -I "$guard" preflight --dry-run` in the coordinating clone before claims, locks and charges, including on resume. A hold stops both members of a pair.
+Pipe each private JSON `selection` to `python3 -I "$guard" preflight --dry-run` in the coordinating clone before claims, locks or charges, even on resume. Holds stop both partners.
 
 - `task`, `issue`, `run`, `attempt`, `use`: stable task, canonical item (or scoped key), drain run, fresh worker run and purpose, exactly `review` for review
 - `authorization`: `run` (the task), `issues` (`"backlog"` or exact list), `uses`, `until` (epoch or null) and `current: true` only after rechecking scope and limits
-- `driver`, `instance`, `model`, `effort`, `catalog`: the choice above and all model IDs T3 lists for this instance, with one `search` per restricted name. A restriction naming a model outside `catalog` holds until the operator records it again
+- `driver`, `instance`, `model`, `effort`, `catalog` (all instance model IDs). Run `search` per restricted name. Missing restricted models hold starts until operator records the restriction again.
 - `capability`, `effortSupported`: `true` once checked
 - `billing`, `signIn`, `paid`: the route above, `{login,account,overrides,overage}` and the approval or null. `login` is `claude.ai`, `chatgpt`, `local` or what the client reports. `account` is a digest of Claude's login method and organization ID or of Codex's config directory
 - `checkout`, `launch`, `callers`: as above, with `launch` as the coordinator's T3 project folder. Outside Git add the owned `scratch` root containing `checkout`
@@ -195,7 +196,7 @@ Check [approval](REFERENCE.md#which-revision-the-label-approved) and authorized 
 
 ### Start, accept, wait, read
 
-On restart compare the private run index (if managed) in the coordinating clone with live T3 parentage, descendants, wakes, `guard status`, task reservations, locks, claims and revisions. Recheck grants and restrictions. Report survivors and reattach only matching owners. For a new phase match the settled assignment, receipt, task, role, checkout and result to the idle child. Paused queues admit nothing. Admitted work can settle under existing grants. Use per-run reporting intervals or queue deadlines and report changes only.
+On restart match the coordinating clone’s private index (if managed) to live T3 parentage, descendants, wakes, `guard status`, reservations, locks, claims and revisions. Recheck grants and restrictions. Report survivors. Reattach only matching owners. Match settled assignment, receipt, task, role, checkout and result to idle child before follow-up. Pause blocks starts. Settle under existing grants. Report changes at run intervals or queue deadlines.
 
 Apply all gates and charges per hop, one launch at a time.
 
@@ -204,13 +205,14 @@ Apply all gates and charges per hop, one launch at a time.
 3. Immediately pipe its unchanged reply to `python3 -I "$guard" receipt "$assignment"`.
 4. The child first runs `accept` to verify receipt, run, parent, provider, model, effort, mode, project and checkout. Begin every shell with `enter` to recheck ownership, attendance, bindings and revocation.
 
-**Lost or doubtful reply.** Freeze the item and `revoke-assignment`. This races atomically with acceptance. Keep charge, slots, locks and work even on late receipt until proven completion or non-start and `settle`. Search `t3_thread_list` by `clientRequestId` for leads only. A phase takes one successor. Retry requires fresh authority, settlement and a new attempt. Treat refusal as missing result without automatic retry.
+**Lost or doubtful reply.** Freeze item and `revoke-assignment` (atomic against acceptance). Even with late receipt keep charges, slots, locks and work until proven exit or non-start and `settle`. Search `t3_thread_list` by `clientRequestId` for leads only. One successor per phase. Retry needs fresh authority, settlement and new attempt. Refusal means missing result, no automatic retry.
 
 Do ready work, heartbeat and end the turn. Never poll `task_status`. T3 wakes the parent on completion. Reconcile before refill.
 
 - Across turns holding locks keep one `schedule_task` wake before earliest expiry with run ID and generation. Verify bound thread, `enabled` and next time. Ignore stale wakes. Check generation, state, authority, locks and live work before refreshing and rescheduling. Timers never launch. Disable before final result or drain end.
 - Scheduling failure stops starts. Wait in turn with bounded heartbeats until workers return. Without workers wait in turn for provider retries or report and finish.
-- External cancellation, interruption or T3 Stop suspends starts until operator instruction. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report surviving Codex commands as possible. Cancellation proves no exit.
+- On cancellation, interruption or Stop suspend starts until operator instruction. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report possible surviving Codex commands. Cancellation proves no exit.
+- If watcher and child are revoked, only the watcher's original parent can settle the child. Verify both exits including commands and descendants, reconcile as above and save proof. From the clone pipe `{"watcher":"<assignment>","task":"<task>","survivors":[],"reconciled":true,"proof":"<locator>"}` to `python3 -I "$guard" settle "$child_assignment"`. Settle watcher last. This grants no lock recovery or restart.
 
 On completion read `task_status` once. Get the whole subtree from `t3_thread_list` with `includeSubagents`, all pages. From the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text to:
 
@@ -227,9 +229,9 @@ On `state: result`, use the validated `result` only after a re-read of the track
 - **`gateUnavailable`** — no lease, and the opening state or the state set by [the check](REFERENCE.md#setting-approved-back).
 - **`error`** confirms nothing: reconcile that issue.
 
-For review run `python3 -I "$guard" tree "$assignment"`, appending the expected HEAD after verified tracker-only commits. Before ready and verdict the reviewer uses `verdict` with the live issue SHA. Unexplained changes mean error. After verdict hold delivery for fresh review. Unrelated refs invalidate nothing.
+For review run `python3 -I "$guard" tree "$assignment"`, appending expected HEAD after verified tracker-only commits. Use `verdict` with live SHA before ready and verdict (with null pin only `blocked` or `escalated`, never ready). Ignore unrelated refs. Unexplained changes mean error. After verdict hold delivery for fresh review.
 
-Reconcile gaps before continuing. `gateUnavailable` and `error` stop the drain. Save evidence before the parent runs `settle`. Confirm one outcome per admission, ignoring duplicates and holding conflicts. Report thread link, item or phase and disposition. `handoff` resumes no worker.
+Reconcile gaps first. Stop drains on `gateUnavailable` or `error`. Save evidence before parent settlement. Count one outcome per admission. Ignore duplicates, hold conflicts. Report thread link, item or phase and disposition. `handoff` resumes no worker.
 
 ### Worker usage records
 
@@ -258,7 +260,7 @@ Recheck [permissions](https://code.claude.com/docs/en/permissions), [auto mode](
 
 ### Worker effort
 
-Explain the available client, model and reasoning effort chosen for this assignment. Weigh complexity, impact and confidence. Favor high effort for risky implementations and reviews. Old effort markers are context. They confer no access.
+Justify client, model and effort by complexity, impact and confidence. Favor high effort for risky work and reviews. Old markers grant nothing.
 
 For [Task effort](REFERENCE.md#task-effort) reserve initial consensus together with the first ID as `coordinator`. Only the refine coordinator reserves further starts. The launcher settles queued starts.
 

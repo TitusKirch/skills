@@ -190,7 +190,7 @@ def common_dir(cwd):
     return git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
-def thread(key, settled=False):
+def thread(key, settled=False, recovery=False):
     require(token(key), "no T3 Code thread. Start the task in T3 Code")
     try:
         t = json.loads(output("t3", "thread", "show", key, "--json", "--messages", "1"))["thread"]
@@ -198,7 +198,9 @@ def thread(key, settled=False):
         sys.exit("Hold: T3 Code cannot show this thread.")
     require(t["threadId"] == key and token(t["runtimeMode"]))
     if settled:
-        require(t["activeRunId"] is None and t["status"] == "completed" and not t.get("pendingRequestCount"),
+        ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
+        require(t["activeRunId"] is None and t["status"] in ends and not t.get("pendingRequestCount")
+                and t.get("pendingBackgroundTasks", []) == [],
                 "the previous child is no longer idle")
     else:
         require(token(t["activeRunId"]), "T3 Code shows no active run for this thread")
@@ -387,10 +389,14 @@ def preflight(common):
         require(scratch is None and proof.get("supported") is True and token(me["projectId"]) and
                 proof.get("projectId") == me["projectId"] and common_dir(source) == common,
                 "verify T3 worktree support and project")
-        if not p.get("follows"):
-            trees = worktrees(source)
-            head = git(source, "rev-parse", "HEAD")
-        require(proof.get("base") == head, "T3 worktree base differs")
+        base = head if p.get("follows") else git(source, "rev-parse", "HEAD")
+        require(proof.get("base") == base, "T3 worktree base differs")
+        if use == "maintenance":
+            require(cwd not in (launch, source) and cwd in worktrees(source) and
+                    re.fullmatch(r"tituskirch-skills/work/maintain-[1-9]\d*(\.major\.\w+)?",
+                                 os.path.relpath(cwd, common)), "verify the maintenance worktree")
+        elif not p.get("follows"):
+            trees, head = worktrees(source), base
     return dict(
         {k: p.get(k) for k in ("skill", "prompt", "input", "reviewed", "phase", "ref", "follows")},
         provider=provider, driver=p["driver"], instance=instance, model=model, effort=effort,
@@ -401,6 +407,7 @@ def preflight(common):
         projectMode=p.get("projectMode", "external"), unattended=signal, nested=p.get("nested") is True,
         # Someone else may hold a shared tree and change it during the review.
         tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
+        watcher=own["id"] if own and own["use"] == "watch" else None,
         head=head, trees=trees, writer=writer, projectId=me["projectId"])
 
 
@@ -439,7 +446,7 @@ def records(folder):
 
 def outstanding(common):
     found = records(vault())
-    return [{k: a.get(k) for k in ("id", "task", "parent", "projectId", "cwd", "head", "reviewed", "issue",
+    return [{k: a.get(k) for k in ("id", "task", "parent", "watcher", "projectId", "cwd", "head", "reviewed", "issue",
                                    "use", "run", "attempt", "created", "receipt", "accepted", "revoked", "gaveUp")}
             for a in found if a["common"] == common and not a["settled"]]
 
@@ -447,9 +454,12 @@ def outstanding(common):
 def assign(plan, dry):
     folder = vault()
     fcntl.flock(folder, fcntl.LOCK_EX)
-    # A receipt that came after the worker gave up or was revoked settles nothing.
+    active = outstanding(plan["common"])
     require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
-                    for a in outstanding(plan["common"])), "an earlier launch for this item is unresolved")
+                    for a in active), "an earlier launch for this item is unresolved")
+    if plan["writer"] and plan["use"] == "maintenance":
+        require(not any(a["cwd"] == plan["cwd"] for a in active),
+                "another assignment owns the worktree")
     key, before = secrets.token_hex(12), None
     if not plan["follows"]:
         # The attempt names the lock owner, so two workers with one attempt would share the lock.
@@ -505,7 +515,7 @@ def assign(plan, dry):
             "threadId": a["thread"], "mode": "queue", "clientRequestId": "w-" + key, "message": text}}
     return {"assignment": key, "tool": "delegate_task", "arguments": {
         "title": a["use"] + " " + (key[:8] if a["private"] else a["issue"]),
-        "role": ROLES.get(a["use"], "general"), "mode": "async", "isolation": "worktree" if a["writer"] else "shared",
+        "role": ROLES.get(a["use"], "general"), "mode": "async", "isolation": "worktree" if a["trees"] is not None else "shared",
         "clientRequestId": "w-" + key, "task": text, "target": {
             "providerInstanceId": a["instance"], "model": a["model"],
             "options": {DRIVERS[a["driver"]][1]: a["effort"]}}}}
@@ -525,7 +535,10 @@ def live(key):
 def check_context(a, t):
     require(t["projectId"] == a["projectId"] and t["parentThreadId"] == a["parent"] and
             t["relationshipToParent"] == "subagent", "T3 Code shows another parent or project")
-    if a["writer"]:
+    if a["writer"] and a["use"] == "maintenance":
+        require(a["cwd"] in worktrees(a["cwd"]) and git(a["cwd"], "rev-parse", "HEAD") == a["head"],
+                "maintenance worktree changed")
+    elif a["writer"]:
         require(t.get("worktreePath") == a["cwd"] and a["cwd"] in worktrees(a["cwd"]),
                 "T3 worktree changed")
 
@@ -536,7 +549,7 @@ def verify_child(a, settled=False):
     require(settled or (t["threadId"] == receipt["thread"] and t["activeRunId"] == receipt["run"]),
             "the assignment belongs to another thread or run")
     check_context(a, t)
-    require(settled or not a["writer"] or os.getcwd() == a["cwd"], "wrong T3 worktree")
+    require(settled or not a["writer"] or a["use"] == "maintenance" or os.getcwd() == a["cwd"], "wrong T3 worktree")
     chosen = json.loads(output("t3", "thread", "configure", t["threadId"], "--json"))
     options = {o["id"]: o["value"] for o in chosen.get("options", [])}
     require(t["providerInstanceId"] == chosen["instanceId"] == a["instance"] and
@@ -592,11 +605,12 @@ def receipt(a, folder):
     require(a["parent"] == os.getenv("T3CODE_THREAD_ID"), "only the coordinator records a receipt")
     require(not any(got[k] == b["receipt"][k] for b in records(folder) if b["id"] != a["id"] and b["receipt"]
                     for k in ("task", "run")), "this receipt belongs to another assignment")
+    if a["writer"] and not a["follows"] and not (a["revoked"] or a["gaveUp"]):
+        require(got["thread"].endswith("w-" + a["id"]), "the T3 child belongs to another request")
     if a["trees"] is not None and not a["receipt"] and not (a["revoked"] or a["gaveUp"]):
         settled_place(a)
         t = thread(got["thread"])
         cwd = t.get("worktreePath")
-        require(got["thread"].endswith("w-" + a["id"]), "the T3 child belongs to another request")
         require(t["projectId"] == a["projectId"] and t["parentThreadId"] == a["parent"] and
                 t["activeRunId"] == got["run"] and cwd and cwd not in a["trees"] and
                 os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"]) and
@@ -635,13 +649,36 @@ def unchanged(a, head=None):
         then["head"], now["head"], json.dumps(sorted(paths | landed))))
 
 
+def settle(a, folder):
+    caller = os.getenv("T3CODE_THREAD_ID")
+    w = recall(folder, a["watcher"]) if a.get("watcher") else None
+    if not w or not w["revoked"]:
+        require(a["parent"] == caller, "only the parent settles a worker")
+    else:
+        require(w["parent"] == caller and w["receipt"]["thread"] == a["parent"] and
+                w["task"] == a["task"] and w["common"] == a["common"] == common_dir(".") and
+                w["projectId"] == thread(caller)["projectId"] and a["revoked"])
+        evidence = json.load(sys.stdin, object_pairs_hook=distinct)
+        require(evidence["watcher"] == w["id"] and evidence["task"] == a["task"] and
+                evidence["reconciled"] is True and evidence["survivors"] == [] and token(evidence["proof"]))
+        for worker in (w, a):
+            settled_place(worker)
+            check_context(worker, thread(worker["receipt"]["thread"], settled=True, recovery=True))
+        a.setdefault("exitProof", evidence["proof"])
+    a["settled"] = a["settled"] or int(time.time())
+
+
 def assignment(cmd, args):
     key, *rest = args
     if cmd == "accept":
         return accept(key, *rest)
     if cmd == "verdict":
         a = live(key)
-        require(a["use"] == "review" and rest == [a["reviewed"]], "the reviewed head differs")
+        require(a["use"] == "review")
+        if a["reviewed"] is None:
+            require(rest in (["blocked"], ["escalated"]))
+            return dict(unchanged(a), outcome=rest[0])
+        require(rest == [a["reviewed"]], "the reviewed head differs")
         return unchanged(a)
     if cmd == "tree":
         return unchanged(recall(vault(), key), *rest)
@@ -656,11 +693,10 @@ def assignment(cmd, args):
         update(key, lambda a, _: a.update(result=value))
     elif cmd == "receipt":
         update(key, receipt)
+    elif cmd == "settle":
+        update(key, settle)
     else:
-        field = {"revoke-assignment": "revoked", "settle": "settled"}[cmd]
-        if field == "settled":
-            require(recall(vault(), key)["parent"] == os.getenv("T3CODE_THREAD_ID"), "only the parent settles a worker")
-        update(key, lambda a, _: a.update({field: a[field] or int(time.time())}))
+        update(key, lambda a, _: a.update(revoked=a["revoked"] or int(time.time())))
     return {cmd: key}
 
 
