@@ -881,6 +881,137 @@ function queued(
   ];
 }
 
+// A fresh drain would hide the ordinary cutoff. Keep the same task and drain
+// while a restarted caller reconciles its last worker and sees new arrivals.
+for (const caller of ['standalone', 'supervised']) {
+  for (const intake of ['continuous', 'finite', 'capped']) {
+    test(`${caller} one-slot continuation with ${intake} intake`, async () => {
+      await inClone((dir) => {
+        const standalone = caller === 'standalone';
+        const skill = standalone
+          ? join(dir, 'queue')
+          : join(ROOT, 'skills/work/supervise-repo');
+        if (standalone) copyStandalone('work/implement-issue-queue', skill);
+        const env = { ...process.env, ...checkoutRuntime(skill) };
+        const run = (args: string[], input?: object) =>
+          JSON.parse(
+            execFileSync(
+              'sh',
+              [join(skill, 'templates/work-loop.sh'), ...args],
+              {
+                cwd: dir,
+                env,
+                encoding: 'utf8',
+                input: JSON.stringify(input)
+              }
+            )
+          );
+        const ledger = (action: string, ...args: string[]) =>
+          run(['task', action, 't', ...args]);
+        const item = (n: number) => `gitlab:org/repo#${n}`;
+        const initial = Array.from({ length: 12 }, (_, i) => i + 1);
+        const capped = intake === 'capped';
+        const finite = intake === 'finite';
+        ledger('begin', ...(capped ? ['3'] : []));
+        if (finite)
+          ledger('drain', 'implement', 'd', JSON.stringify(initial.map(item)));
+
+        const admit = (n: number) =>
+          ledger(
+            'admit',
+            `p${n}`,
+            'implement',
+            item(n),
+            'rev',
+            'd',
+            '[]',
+            JSON.stringify({
+              ...reservation([`p${n}`]),
+              queue: 'implement',
+              slotLimit: 1
+            })
+          );
+        const starts: string[][] = [];
+        const start = (n: number) => {
+          const result = admit(n);
+          assert.equal(result.state, 'admitted', `${item(n)}: ${result.state}`);
+          const { id, item: ref } = result.admission;
+          starts.push([id, ref]);
+          assert.equal(result.used, starts.length);
+          assert.deepEqual(result.outstanding, [result.admission]);
+        };
+        const finish = (n: number) => {
+          const done = ledger('finish', `p${n}`, 'complete', proof(`p${n}`));
+          assert.equal(done.used, starts.length);
+          assert.deepEqual(done.outstanding, []);
+        };
+
+        const boundary = capped ? 3 : 10;
+        for (let n = 1; n <= boundary; n++) {
+          start(n);
+          if (n === 1) assert.equal(admit(2).state, 'capacity');
+          if (n < boundary) finish(n);
+        }
+
+        for (const wake of ['restart', 'duplicate']) {
+          const resumed = ledger('continue');
+          assert.equal(resumed.task, 't', wake);
+          assert.equal(resumed.requestLimit, capped ? 3 : null, wake);
+          assert.equal(resumed.used, boundary, wake);
+          assert.equal(resumed.remaining, capped ? 0 : null, wake);
+          const replay = admit(boundary);
+          assert.equal(replay.state, 'outstanding', wake);
+          assert.equal(replay.admission.id, `p${boundary}`, wake);
+          assert.deepEqual(replay.admission.workers, [`p${boundary}`], wake);
+          assert.deepEqual(resumed.outstanding, [replay.admission], wake);
+          assert.equal(replay.used, boundary, wake);
+        }
+        finish(boundary);
+        assert.equal(admit(boundary).state, 'finished');
+
+        const arrivals = run(
+          ['partition'],
+          [
+            { iid: 13, labels: ['ai: approved'] },
+            { iid: 14, labels: ['ai: approved', 'ai: awaiting approval'] }
+          ]
+        );
+        const ids = (rows: { iid: number }[]) => rows.map((row) => row.iid);
+        assert.deepEqual(ids(arrivals.withheld), [14]);
+        assert.deepEqual(ids(arrivals.queue), [13]);
+        const pending = initial.slice(boundary);
+        if (capped) {
+          for (const n of [pending[0]!, ...ids(arrivals.queue)]) {
+            const denied = admit(n);
+            assert.equal(denied.state, 'exhausted');
+            assert.equal(denied.limit, 'request');
+            assert.equal(denied.used, 3);
+          }
+        } else {
+          if (finite) assert.equal(admit(13).state, 'outsideScope');
+          else pending.push(...ids(arrivals.queue));
+          for (const n of pending) {
+            start(n);
+            finish(n);
+          }
+        }
+
+        const expected = initial.slice(0, capped ? 3 : 12);
+        if (intake === 'continuous') expected.push(13);
+        assert.deepEqual(
+          starts,
+          expected.map((n) => [`p${n}`, item(n)])
+        );
+        const final = ledger('continue');
+        assert.equal(final.used, expected.length);
+        assert.equal(final.stages.implement.used, expected.length);
+        assert.equal(final.remaining, capped ? 0 : null);
+        assert.deepEqual(final.outstanding, []);
+      });
+    });
+  }
+}
+
 test('linked queues race for one unreported slot across tasks and resume without double charging', async () => {
   await inClone(async (dir) => {
     writeFileSync(join(dir, '.tituskirch-skills.json'), '{}');
