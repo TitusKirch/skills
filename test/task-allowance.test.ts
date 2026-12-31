@@ -1857,7 +1857,7 @@ test('a lost grant reply retains survivor demand and rejects conflicting reuse',
   });
 });
 
-test('interruption on either side of the ledger commit leaves a conservative hold until reconciliation', async () => {
+test('interrupted writes retain capacity until reconciliation, even after a remount', async () => {
   await inClone((dir) => {
     const other = mkdtempSync(join(scratch, 'peer-'));
     execFileSync('git', ['init', '-q', other]);
@@ -1893,7 +1893,15 @@ replace=os.replace
 def interrupt(*args):
     if os.getenv("AFTER")=="yes": replace(*args)
     os._exit(79)
-os.replace=interrupt
+if os.getenv("AFTER"): os.replace=interrupt
+if os.getenv("REMOUNT"):
+    original=os.stat
+    def remounted(path,*args,**kwargs):
+        st=original(path,*args,**kwargs)
+        if str(path).endswith("/tituskirch-skills/work"):
+            return os.stat_result((*st[:2],st.st_dev+1,*st[3:]))
+        return st
+    os.stat=remounted
 if sys.argv[1]=="-":
     sys.argv=sys.argv[1:]
     exec(sys.stdin.read())
@@ -1902,16 +1910,20 @@ else:
 `,
       { mode: 0o700 }
     );
-    const crash = (args: string[], after: string) => {
-      const result = spawnSync('sh', [script, 'task', ...args], {
+    let remount = false;
+    const replay = (args: string[], after?: string) =>
+      spawnSync('sh', [script, 'task', ...args], {
         cwd: dir,
         env: {
           ...process.env,
           PATH: bin + ':' + process.env.PATH,
-          AFTER: after
+          AFTER: after,
+          REMOUNT: remount ? '1' : ''
         },
         encoding: 'utf8'
       });
+    const crash = (args: string[], after: string) => {
+      const result = replay(args, after);
       assert.equal(result.status, 79, result.stderr);
       assert.equal(result.stdout, '');
     };
@@ -1920,6 +1932,10 @@ else:
     assert.equal(readTask(dir, 'continue', 't').used, 0);
     assert.equal(readTask(dir, ...args).state, 'admitted');
     assert.equal(readTask(other, ...args).state, 'capacity');
+    remount = true;
+    const resumed = replay(['continue', 't']);
+    assert.equal(resumed.status, 0, resumed.stderr);
+    assert.deepEqual(JSON.parse(resumed.stdout).outstanding[0].workers, ['id']);
     crash(settle, 'no');
     assert.equal(readTask(other, ...args).state, 'capacity');
     const done = readTask(dir, 'continue', 't');

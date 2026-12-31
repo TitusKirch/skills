@@ -2462,8 +2462,7 @@ def capacity(conn, folder):
     conn.commit()
     conn.execute("BEGIN IMMEDIATE")
   require(owner[0] == store, HOLD)
-  st = folder.stat()
-  key = digest([owner, st.st_dev, st.st_ino])
+  key = digest([owner, folder.stat().st_ino])
   local = {}
   for task, raw in conn.execute("SELECT id,record FROM tasks"):
     peer = json.loads(raw)
