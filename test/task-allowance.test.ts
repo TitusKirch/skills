@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
+  appendFileSync,
   cpSync,
   mkdirSync,
   mkdtempDisposableSync,
@@ -955,6 +956,19 @@ test('linked queues race for one unreported slot across tasks and resume without
   });
 });
 
+function raceAdmissions(dir: string, requests: string[][]) {
+  return Promise.all(
+    requests.map(async (args) => {
+      const { stdout } = await promisify(execFile)(
+        'sh',
+        [script, 'task', ...args],
+        { cwd: dir }
+      );
+      return JSON.parse(stdout);
+    })
+  );
+}
+
 test('refinement and triage race for the same last slot beside implementation', async () => {
   await inClone(async (dir) => {
     for (const name of ['old', 'refine', 'triageInbox'])
@@ -963,16 +977,7 @@ test('refinement and triage race for the same last slot beside implementation', 
     const requests = ['refine', 'triageInbox'].map((stage) =>
       queued(stage, stage, stage)
     );
-    const results = await Promise.all(
-      requests.map(async (args) => {
-        const result = await promisify(execFile)(
-          'sh',
-          [script, 'task', ...args],
-          { cwd: dir }
-        );
-        return JSON.parse(result.stdout);
-      })
-    );
+    const results = await raceAdmissions(dir, requests);
     assert.deepEqual(results.map((r) => r.state).sort(), [
       'admitted',
       'capacity'
@@ -990,7 +995,7 @@ test('refinement and triage race for the same last slot beside implementation', 
 });
 
 test('a surviving assessment owns intake through verified handoff and duplicate wakes', async () => {
-  await inClone((dir) => {
+  await inClone(async (dir) => {
     const queue = readFileSync(
       join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
       'utf8'
@@ -1005,63 +1010,144 @@ test('a surviving assessment owns intake through verified handoff and duplicate 
       discussion: 'reply',
       decision: 'adopted'
     };
-    const check = (patch: object) =>
-      execFileSync('jq', ['-r', filter], {
-        encoding: 'utf8',
-        input: JSON.stringify({
-          eligible: true,
-          current,
-          assessed: current,
-          verified: true,
-          routed: true,
-          pending: false,
-          ...patch
-        })
-      }).trim();
-    for (const name of ['inbox', 'brief']) readTask(dir, 'begin', name);
-    const assessment = queued('inbox', 'writer', 'triageInbox', '42');
-    const brief = queued('brief', 'handoff', 'refine', '42');
-    const start = (...args: string[]) => readTask(dir, ...args).state;
-    assert.equal(start(...assessment), 'admitted');
+    // The tracker accepts every write, including duplicates. Lose the reply
+    // after publishing so recovery has to find the original effect on disk.
+    const tracker = join(dir, 'effects.jsonl');
+    writeFileSync(tracker, '');
+    const publish = (owner: string, kind: string) => {
+      const row = { owner, kind, item: 'local:42', revision: 'rev' };
+      appendFileSync(tracker, JSON.stringify(row) + '\n');
+    };
+    const readback = () =>
+      readFileSync(tracker, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    const contenders = (stage: string) =>
+      ['left', 'right'].map((task) => queued(task, task + stage, stage, '42'));
+    for (const task of ['left', 'right']) readTask(dir, 'begin', task);
+    const assessments = contenders('triageInbox');
+    const briefs = contenders('refine');
+    const starts = await raceAdmissions(dir, assessments);
+    for (const start of starts)
+      if (start.state === 'admitted') publish(start.admission.id, 'comment');
+    assert.equal(readback().length, 1);
+    assert.deepEqual(starts.map((row) => row.state).sort(), [
+      'admitted',
+      'outstanding'
+    ]);
+
+    const resume = () =>
+      ['left', 'right'].map((task) => readTask(dir, 'continue', task));
+    const [survivor] = resume().flatMap((task) => task.outstanding);
+    const writer = survivor.id;
+    const assessment = assessments.find((args) => args[2] === writer)!;
+    const owner = assessment[1]!;
     const legacy = [
       'admit',
-      'brief',
+      owner,
       'old',
       'triageInbox',
       'local:42',
       'rev',
       'old'
     ];
-    assert.equal(start(...legacy), 'outstanding');
-    // A tracker effect landed but the owner has yet to confirm it.
-    assert.equal(
-      readTask(dir, 'continue', 'inbox').outstanding[0].id,
-      'writer'
-    );
-    assert.equal(start(...assessment), 'outstanding');
-    assert.equal(start(...brief), 'outstanding');
-    assert.equal(check({ verified: false }), 'hold');
-    const finish = ['finish', 'inbox', 'writer', 'complete', proof('writer')];
-    for (let wake = 0; wake < 2; wake++) {
-      assert.equal(readTask(dir, ...finish).used, 1);
-      assert.equal(start(...assessment), 'finished');
-      assert.equal(check({ eligible: false }), 'hold');
-      assert.equal(
-        check({ current: { ...current, decision: 'withdrawn' } }),
-        'reassess'
-      );
-      assert.equal(
-        check({ current: { ...current, discussion: 'reply edited' } }),
-        'reassess'
-      );
-      assert.equal(check({ pending: true }), 'hold');
-      assert.equal(check({ current: null, assessed: null }), 'hold');
-      assert.equal(check({ routed: false }), 'hold');
-      assert.equal(check({}), 'refine');
-      assert.equal(start(...brief), wake ? 'outstanding' : 'admitted');
+    assert.equal(readTask(dir, ...legacy).state, 'outstanding');
+    const blocked = await raceAdmissions(dir, [
+      queued('left', 'new-assessment', 'triageInbox', '42'),
+      ...briefs
+    ]);
+    for (const row of blocked) {
+      assert.equal(row.state, 'outstanding');
+      assert.equal(row.admission.id, writer);
     }
-    assert.equal(readTask(dir, 'continue', 'brief').used, 1);
-    assert.equal(start(...legacy), 'outstanding');
+
+    const check = (patch: object = {}) => {
+      const effects = readback();
+      const matches = (kind: string) =>
+        effects.filter(
+          (row) =>
+            row.owner === writer &&
+            row.kind === kind &&
+            row.item === survivor.item &&
+            row.revision === survivor.revision
+        ).length === 1;
+      return execFileSync('jq', ['-r', filter], {
+        encoding: 'utf8',
+        input: JSON.stringify({
+          eligible: true,
+          current,
+          assessed: current,
+          verified: matches('comment') && matches('handoff'),
+          routed: matches('handoff'),
+          pending: effects.some((row) => row.kind === 'proposal'),
+          ...patch
+        })
+      }).trim();
+    };
+    assert.equal(check({ routed: true }), 'hold');
+    assert.deepEqual(readback(), [
+      { owner: writer, kind: 'comment', item: 'local:42', revision: 'rev' }
+    ]);
+    const recover = () => {
+      const task = readTask(dir, 'continue', owner);
+      if (!task.outstanding.some((row: { id: string }) => row.id === writer))
+        return;
+      if (!readback().some((row) => row.kind === 'handoff'))
+        publish(writer, 'handoff');
+      assert.equal(check(), 'refine');
+    };
+    recover();
+    // Restart after the handoff landed but before settling its writer.
+    recover();
+    assert.equal(check({ eligible: false }), 'hold');
+    assert.equal(
+      check({ current: { ...current, decision: 'withdrawn' } }),
+      'reassess'
+    );
+    assert.equal(
+      check({ current: { ...current, discussion: 'reply edited' } }),
+      'reassess'
+    );
+    assert.equal(check({ current: null, assessed: null }), 'hold');
+    assert.equal(check({ routed: false }), 'hold');
+    assert.equal(check(), 'refine');
+    const finish = ['finish', owner, writer, 'complete', proof(writer)];
+    readTask(dir, ...finish);
+    const refine = async (requests: string[][]) => {
+      if (check() !== 'refine') return;
+      const results = await raceAdmissions(dir, requests);
+      for (const row of results) {
+        if (row.state !== 'admitted') continue;
+        const id = row.admission.id;
+        publish(id, 'proposal');
+        publish(id, 'edit');
+        assert.equal(readTask(dir, ...legacy).state, 'outstanding');
+        readTask(dir, 'finish', row.task, id, 'awaitingAnswers', proof(id));
+      }
+    };
+    await refine(briefs);
+    for (const wake of ['restart', 'late']) {
+      recover();
+      readTask(dir, ...finish);
+      assert.equal(readTask(dir, ...assessment).state, 'finished');
+      await refine([queued('left', wake, 'refine', '42')]);
+      assert.equal(check(), 'hold');
+    }
+    const settled = resume();
+    assert.deepEqual(
+      settled.flatMap((task) => task.outstanding),
+      []
+    );
+    for (const stage of ['triageInbox', 'refine'])
+      assert.equal(
+        settled.reduce((n, task) => n + task.stages[stage].used, 0),
+        1
+      );
+    assert.deepEqual(
+      readback().map((row) => row.kind),
+      ['comment', 'handoff', 'proposal', 'edit']
+    );
   });
 });
 
