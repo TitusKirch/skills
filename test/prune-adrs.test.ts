@@ -947,7 +947,12 @@ test('a survivor with a conflicting heading or no default record stops the batch
 test('closing a migration preserves external citations across locales and a fresh clone', () => {
   const routes = ['/adr/0003-feature-c', '/de-DE/adr/0003-feature-c'];
   const citation = repo({ 'release.txt': routes.join('\n') });
-  const dir = repo({ ...FILES, 'routes.md': routes.join('\n') });
+  const previous = 'legacy\tabc\t0009\tdrop\t\t'; // No final newline.
+  const dir = repo({
+    ...FILES,
+    'routes.md': routes.join('\n'),
+    'docs/99.adr/migration.tsv': previous
+  });
   const map = '0002\tmerge\t0001\n0004\tmove\t/concepts/d\tthe d concept\n';
   const base = git(dir, 'rev-parse', '--short=12', 'HEAD').stdout.trim();
   const applied = run(dir, map, '--batch=retire', '--apply');
@@ -957,13 +962,12 @@ test('closing a migration preserves external citations across locales and a fres
   dirs.push(clone);
   assert.equal(git(dir, 'clone', '-q', dir, clone).status, 0);
   const protocol = read(clone, 'docs/99.adr/migration.tsv');
-  assert.deepEqual(
-    protocol.split('\n').filter((line) => line && !line.startsWith('#')),
-    [
-      `retire\t${base}\t0002\tmerge\t0001\t`,
-      `retire\t${base}\t0004\tmove\t/concepts/d\tthe d concept`
-    ]
-  );
+  assert.deepEqual(protocol.split('\n'), [
+    previous,
+    `retire\t${base}\t0002\tmerge\t0001\t`,
+    `retire\t${base}\t0004\tmove\t/concepts/d\tthe d concept`,
+    ''
+  ]);
   assert.equal(read(clone, 'routes.md'), read(citation, 'release.txt'));
   for (const route of read(citation, 'release.txt').split('\n')) {
     const file = 'docs' + route.replace('/adr/', '/99.adr/') + '.md';

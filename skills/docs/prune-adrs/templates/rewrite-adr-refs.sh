@@ -731,7 +731,10 @@ protocol_append() {
   # Built beside the protocol and renamed over it: a run cut short leaves the old protocol
   # or the new one, never half of a row.
   pending="$protocol.rewrite-tmp.$$"
-  if [ -s "$protocol" ]; then cat "$protocol"; else
+  if [ -s "$protocol" ]; then
+    # Terminate even a legacy last row that lacks its newline.
+    awk '1' "$protocol"
+  else
     echo "# Permanent ADR migration history. Keep committed, including after sign-off."
     printf '# batch\tbase\tid\taction\ttarget\tlabel\n'
   fi > "$pending" && cat "$work/new-rows" >> "$pending" && mv -f "$pending" "$protocol" || {
