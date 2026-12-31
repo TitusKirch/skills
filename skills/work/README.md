@@ -4,6 +4,7 @@
 
 Issues, the two AI work loops (implement and review), handing work between sessions, and summarising or catching up on one.
 
+- **[captain](./captain/SKILL.md)** — Supervises independent T3 Code queue threads from one conversation.
 - **[catch-up](./catch-up/SKILL.md)** — Tells you what a session you lost track of is about, where it stands, what waits on you and what to do next.
 - **[decide](./decide/SKILL.md)** — Asks named decisions in dependency order while letting independent work continue.
 - **[handoff](./handoff/SKILL.md)** — Hands off in-progress work to another agent or session via a committed handoff document.

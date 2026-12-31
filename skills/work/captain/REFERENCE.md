@@ -1,0 +1,41 @@
+# Captain reference
+
+<!-- worker-preflight: task-v4 -->
+
+## Preflight
+
+Use installed paths only. Verify the coordinating clone with `git rev-parse --path-format=absolute --git-common-dir`. From it run `sh "$captain/templates/check-dependencies.sh" "$captain"`, also with `--optional NAME` per selected queue. Keep each plan and repeat with identical flags and `--recheck "$plan"` before use. Verify each bound skill's own runtime as instructed. Apply supervise-repo's **Reading the config**, **Attended or not**, **Private coordination** and **Installation freshness**. Follow queue preflights, pushed policy, disabled parts, mappings, forge and account checks. Require work, launch, labels and applicable action checks. Use only gh for GitHub. Let owners verify tracker evidence. Require supported human approval before enabling refinement.
+
+Check current T3 project, environment, parent, checkout, guard versions, authorization, remaining task and effort limits, modes, subscriptions and restrictions across both hops. Verify nested starts, receipts, continuation on the same thread, descendant inspection, completion delivery and wake ownership. Use checked records or authorized isolated simulations. Withhold an unproven operation and explain the gap.
+
+Discover native Captain support by operation. Send `adapters` with `verified` booleans for `threads`, `status`, `interaction` and an `uncertain` list of operation names. Mark true only on evidence of equivalent parentage, guard calls, receipts, visibility, controls and permissions for that operation. Prefer `native` where verified. Otherwise use ordinary T3 delegation, inspection and this conversation. On `hold` reconcile the original effect before switching or retrying. Never infer support from a name.
+
+## Run index
+
+From the clone pipe one private JSON object to `python3 -I "$captain/templates/index.py"`. Require success. Except for adapters pass `task`, `op`, `supervisor` (verified lock ID for every mutation) and the last returned `version` (0 initially). The owner-only index in the Git common directory serializes changes across worktrees. On `hold`, conflict or missing evidence, reread `status` and reconcile. Never blindly replay. A missing index on restart requires reconstruction from verified records before any action. Keep grants and issue text out of the index.
+
+- `begin` once with `roles` (review, implement, refine or subset), `owner` (captain thread ID), epoch seconds `now`, optional boolean `continuous` and optional positive `health` and `report` seconds. Retain the task and supervisor lock ID together in private run context.
+- `status` returns the run, roles, outstanding attempts and owned wakes. Match owner and project live before mutations. `pause` or `resume` takes `role`. `route` takes a verified `outcome` of `awaitingReview`, `changesRequested`, `needsTriage` or `awaitingApproval`. Only a selected active role becomes pending. Requery on resume.
+- Run the transitions below against evidence from the bound helpers. The index never proves authorization, settlement or capacity.
+
+## Watcher turns
+
+Use **Start, accept, wait, read** in implement-issue's COORDINATION on both hops. One guarded phase runs one queue drain. Keep the thread across drains. Give it this protocol, its own queue, checkout, original task, filters, deadline, endpoint and controls. Require fresh issue workers, queue-specific attendance, effort and independent review. An unattended queue sends decisions here. Each turn reports assignment, role, task, drain, queue state, handoffs with heads, survivors, decisions, next event and evidence in the guard's final object.
+
+1. For a watcher set selection `issue` to stable `queue:ROLE`, `use` to `watch`, `phase` to `drain`, `skill` to its queue name, `nested:true`, `run` to the drain and `attempt` to a new worker ID. Cover the queue purpose and key explicitly under the original grant. Include this reference, queue SKILL and unit COORDINATION in checked callers. Use the same T3 project and coordinating clone. Pass the settled assignment as `follows` on continuation. Dry-run guard preflight before reservation.
+2. Record `start` with `role,attempt`. Only on `reserve` request atomic `task reserve TASK ATTEMPT JSON` with stable item `queue:ROLE`, workers [attempt] and rolling admission inputs. Count all active watchers, checks, workers and outside use. Require `reserved`. On proven nonstart after reconciliation and settlement use `abort` with role, attempt, `settled:true,noStart:true`.
+3. Recheck stops before every start. Use exact preflight output, delegate_task or t3_thread_send and immediate receipt. Verify acceptance. Record `bind` with `role,attempt,assignment,thread`. Require this tuple for all child and finish events. On a lost reply freeze the attempt and follow the guard recovery procedure.
+4. The watcher checks live controls before every admission and launch. Register `child` with its unique `id` and `eligible:true` only after a fresh queue eligibility check before each reservation, including rework. Use the original task's atomic admit for issues and reserve for auxiliaries. Recheck the index after reservation. On pause or stop withhold launch and settle proven nonstarts. Record `release` with the same id and `settled:true` only after verified settlement. Signal handoffs promptly. Route active controls via the index and verified non-launch messaging. Never queue another turn to interrupt live work.
+5. After [recovery](#recovery) and confirmed queue release, record `finish` with `settled:true` and `state` from Queue state. Only after proven exit, settlement and safe reclaim may a lost owner finish with `state:"failed",reclaimed:true`. A replacement needs new preflight, retry authority, evidence and reservation.
+
+## Recovery
+
+Recheck operator authority, bindings and lock ownership. Match task continue, drains, effort and guard status to every assignment, receipt, project, thread, run and descendant across all pages. Inspect schedules, pending decisions, locks, claims, tracker transitions, CI and exact PR heads through the responsible queue. Compare the union with the index. Count each reservation once. Preserve all uncertain work and capacity. Resolve discrepancies before continuing.
+
+A busy descendant or pending input can outlive a turn. Silence, cancellation, stale heartbeat or a duplicate result proves no exit. Treat external interruption as stop. Follow queue recovery and orphan rules. Never reap automatically. On completion validate worker-result once with all descendants and read back effects. Require member exit or no-start proofs, cleanup, guard settlement and task finish before releasing ownership. Prefer continuing an idle verified owner with fresh assignment and receipt. After compaction or restart retain the same task and parent. A changed parent cannot inherit an old thread by name.
+
+## Monitoring
+
+Keep one verified schedule per live lock owner under the guard wake rules. Record `schedule` with `id,thread` after readback. Match generation, task, enabled state, binding, next run, ownership and grant on every wake. Ignore stale deliveries. Use `tick` with that pair, `now`, earliest queue, lock or run `deadline`, optional evidenced `waitingUntil` and `stale` flag. Honor the earliest of returned `next`, wait expiry and report deadline. Report on `reportDue`. Check progressing heartbeats, CI and provider waits before calling a stall. Inspect overdue or idle owners and reconcile stale ones. Health wakes only refresh and report. Never start work from them. Follow the in-turn fallback on scheduler failure.
+
+After a post-wait joint recheck use `quiet` with `waited:true,clear:true`. On `watch` continue within limits. Otherwise, or on `stop` with reason `stopped`, `exhausted` or `blocked`, freeze starts first. Reconcile survivors, settle and verify removal or disabling of only owned schedules and subscriptions, including descendants. Record `remove` with each indexed pair and `disabled:true` after readback. Preserve unresolved ownership and report any gaps. Use `end` with `clear:true` only after confirmed cleanup. Report disposition, limits, remaining work, decisions and owners. Release the supervisor lock last.
