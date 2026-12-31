@@ -66,7 +66,7 @@ Use `error` for config failure (including migration hold), failed required reads
 
 ### Recorded
 
-Only `refine` with `recommendReady` or `awaitingAnswers` and the brief stored in the body records `awaitingApproval` when enabled. Confirm the write before setting `recorded`. Failed readback means `error`. Otherwise `null` means no entry into the approval inbox, including disabled state or returned claim. Never infer this field from `outcome`.
+Only `refine` with `recommendReady` or `awaitingAnswers` and the brief in the body (or a verified GitHub plan for `recommendReady`) records `awaitingApproval` when enabled. Confirm the write before setting `recorded`. Failed readback means `error`. Otherwise `null` means no entry into the approval inbox, including disabled state or returned claim. Never infer this field from `outcome`.
 
 ### Pending write
 

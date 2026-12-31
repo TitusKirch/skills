@@ -94,6 +94,95 @@ Recheck the tip before verdict. Pacing cannot exclude humans, other clones or ov
 
 Follow **Private project store** in `update-tituskirch-skills` for confirmed `resolve.issues`. Hold unresolved storage. Take `store` last per mutation including allocation, holds, reviews and linkage. Use station run for claim and store. Verify separate `treeRun` if present. Under lock recheck owners, binding, authority, expected hash, state and hold. Use verified transition tool through atomic replacement, readback, journal completion and operational checkpoint. Release on every exit. Keep long work and publication outside. Never use private Git or tracker commits. On interruption preserve work and pending proposals including drafts. Use setup’s locked recovery, reread and hold outside edits or missing history. Never replay.
 
+## GitHub plan comments
+
+Check selection at intake, under lock and just before publication, readiness, push,
+handoff, marking ready and verdict, including recovery. Read `pages` in order.
+
+```sh
+# github-pages:begin
+raw=$(gh api --hostname "$host" "repos/$repository/issues/$n/comments" --paginate) || exit 1
+printf '%s\n' "$raw" | jq -ces 'select(length>0 and all(type=="array"))' || exit 1
+# github-pages:end
+```
+
+Pipe verified private JSON to the lookup.
+
+- Bound issue `url`, REST `issue`, `pages` above, `revision` joining latest body edit node ID
+  (initially issue node ID) and latest rename event ID (initially zero) with a slash.
+  Verify history and pagination.
+- `maintainers` lists numeric human IDs verified now under [Author authority](#author-authority).
+  Map marked comment IDs to GraphQL `userContentEdits.totalCount` in `edits`. Verify node IDs,
+  no deleted history and no edits including restored text. Hold known former markers.
+- `stage` is `refine`, `implement` or `review`. For selected work supply `approved` (actor `id`, time `at`) from the last
+  verified human approved-label event covering this pair (UTC, no fallback to rework).
+  Pass `expected` from intake on repeats and from the head’s brief record on review.
+
+```sh
+# github-plan:begin
+python3 -I -c '
+import datetime,hashlib,json,sys
+def digest(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+def require(ok,why):
+    if not ok:
+        sys.exit(why)
+def emit(**result):
+    print(json.dumps(result))
+    sys.exit()
+x=json.load(sys.stdin)
+i,stage=x["issue"],x["stage"]
+rows=sum(x["pages"],[])
+require(x["pages"] and len(rows)==i["comments"]==len({c["id"] for c in rows}),"incomplete comments")
+require(i["html_url"]==x["url"] and x["revision"],"wrong report")
+report=digest(json.dumps([x["url"],i["node_id"],i["title"],i["body"],x["revision"]]))
+plans=[c for c in rows if c["body"].startswith("[skills-plan:")]
+choices=[c for c in rows if c["body"].startswith("[skills-selection:")]
+def verify(c):
+    u,t=c["user"],c["created_at"]
+    require(x["edits"].get(str(c["id"]))==0,"missing or changed plan history")
+    require(type(c["id"])==int and c["id"]>0 and
+            c["html_url"]==x["url"]+"#issuecomment-"+str(c["id"]) and
+            u["type"]=="User" and u["id"] in x["maintainers"] and
+            c["performed_via_github_app"] is None and t and t==c["updated_at"],
+            "unverified plan comment")
+    return str(c["id"])+" "+str(u["id"])
+marker="[skills-plan:v1] "+report
+if not plans and not choices:
+    require(x.get("expected") is None,"missing selection")
+    if stage=="prepare":
+        emit(marker=marker)
+    require(stage in ("refine","implement","review"),"missing plan")
+    emit(binding=None,text=i["body"])
+require(len(plans)==1 and len(choices)==int(stage!="confirm"),"missing or ambiguous selection")
+p=plans[0]
+header,_,text=p["body"].partition("\n")
+require(header==marker and text.strip(),"report or plan changed")
+line="[skills-selection:v1] "+report+" "+verify(p)+" "+digest(p["body"])
+if stage=="confirm":
+    emit(confirmation=line)
+s=choices[0]
+require(s["body"]==line and s["id"]>p["id"],"selection mismatch")
+binding=line+" "+verify(s)
+if stage!="refine":
+    approval=x.get("approved")
+    utc=datetime.datetime.fromisoformat
+    require(stage in ("implement","review") and approval and
+            approval["id"] in x["maintainers"] and utc(s["created_at"])<utc(approval["at"]),"need fresh approval")
+require(x.get("expected",None if stage=="review" else binding)==binding,"selection differs from handoff or intake")
+emit(binding=binding,text=text)
+'
+# github-plan:end
+```
+
+Require adoption of an external report for a selection. With a binding use only `text` for
+scope, decisions and acceptance. Keep the report as context. Verify the binding in any
+existing handoff for that work.
+Otherwise apply ordinary body and discussion rules. Never infer selection from recency.
+On failure, missing evidence, drift or withdrawn support, preserve work, report the mismatch
+and pause for human reconciliation. Never substitute another comment or the report. Require
+fresh approval for changed work. Read back each transition. GitHub cannot exclude a final race.
+
 ## Repeated inputs
 
 At refinement intake and publication, implementation handoff and review requirements and verdict,
