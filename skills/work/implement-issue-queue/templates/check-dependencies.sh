@@ -6,7 +6,7 @@ usage() {
   exit 2
 }
 [ "$#" -ge 1 ] || usage
-consumer=${1%/}
+root=${1%/}
 shift
 tab=$(printf '\t')
 fail() {
@@ -15,7 +15,7 @@ fail() {
 }
 
 lines() { printf '%s\n' "$@"; }
-real_path() { command -p readlink -f "$1"; }
+real() { command -p readlink -f "$1"; }
 if [ "${1-}" = --shared-helper ]; then
   helper=$2
   shift 2
@@ -24,16 +24,16 @@ if [ "${1-}" = --shared-helper ]; then
   unavailable() { fail "$helper" "unavailable — $1" "$status"; }
   if [ "$helper ${1-}" = 'resolve-config --bind' ]; then
     shift
-    exec sh "$0" "$consumer" "$@"
+    exec sh "$0" "$root" "$@"
   fi
   bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
   [ -n "$bindings" ] || unavailable 'validate the shared runtime with templates/resolve-config.sh --bind'
   bound() { lines "$bindings" | command -p awk -F '\t' "$@"; }
   entry=$(bound -v key="$helper" '
-    $1 == "shared" && $2 == key && !seen[$3]++ { print $3; found++ }
-    END { if (found != 1) exit 1 }
+$1=="shared"&&$2==key&&!seen[$3]++{print $3;n++}
+END{if(n!=1) exit 1}
   ') || unavailable 'missing shared runtime binding'
-  sh "$0" "$consumer" --recheck "$bindings" >/dev/null || case $helper/${1-} in
+  sh "$0" "$root" --recheck "$bindings" >/dev/null || case $helper/${1-} in
     worklock/heartbeat | worklock/release)
       # Cleanup requires both original providers.
       originals=$(bound '
@@ -42,7 +42,7 @@ if [ "${1-}" = --shared-helper ]; then
         END { if (count != 2) exit 1 }
       ') || exit 1
       while IFS="$tab" read -r path checksum; do
-        [ "$(real_path "$path")" = "$path" ] &&
+        [ "$(real "$path")" = "$path" ] &&
           [ "$(cksum < "$path")" = "$checksum" ] || exit 1
       done << EOF
 $originals
@@ -53,53 +53,52 @@ EOF
   case $helper in
     resolve-config | verify-run) ;;
     work-loop | worklock)
-      checker=$(real_path "$0") || unavailable 'dependency checker is missing'
+      checker=$(real "$0") || unavailable 'dependency checker is missing'
       checker_sum=$(bound -v path="$checker" '
         $1 == "file" && $3 == path { print $4; found = 1; exit }
         END { exit !found }
       ') || unavailable 'dependency checker not bound'
-      case $consumer in /*) ;; *) consumer=$PWD/$consumer ;; esac
-      export TITUSKIRCH_RUNTIME_CHECKER="$consumer/templates/check-dependencies.sh"
+      case $root in /*) ;; *) root=$PWD/$root ;; esac
+      export TITUSKIRCH_RUNTIME_CHECKER="$root/templates/check-dependencies.sh"
       export TITUSKIRCH_RUNTIME_CHECKER_SUM="$checker_sum"
       ;;
     *) unavailable 'unsupported helper' ;;
   esac
   exec sh "$entry" "$@"
 fi
-scopes=${consumer%/*}
-[ "$scopes" != "$consumer" ] || scopes=.
+scopes=${root%/*}
+[ "$scopes" != "$root" ] || scopes=.
 scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
-core_only= optional= previous=
+only= opt= prior=
 while [ "$#" -gt 0 ]; do
   case $1 in
     --core-only | --core-only=4)
-      # PATH may lack awk.
       awk() { command -p awk "$@"; }
-      core_only=1; shift; continue ;;
+      only=1; shift; continue ;;
   esac
   [ "$#" -ge 2 ] || usage
   case $1 in
     --scope) scopes="$scopes
 $2" ;;
-    --optional) optional=$2 ;;
-    --recheck) previous=$2 ;;
+    --optional) opt=$2 ;;
+    --recheck) prior=$2 ;;
     *) usage ;;
   esac
   shift 2
 done
 
-full() { [ -z "$core_only" ]; }
+full() { [ -z "$only" ]; }
 present() { [ -e "$1" ] || [ -L "$1" ]; }
 reject() { fail "$chain" "$1"; }
-physical_dir() { cd -P "$1" 2>/dev/null && pwd -P; }
+abspath() { cd -P "$1" 2>/dev/null && pwd -P; }
 
 schema='
 function skill(s){return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
 function file(s){return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
 '
 
-entry_name() {
+name_of() {
   awk "$schema"'
 NR==1{if($0!="---") exit 1;next}
 /^---$/{closed=1;exit}
@@ -112,16 +111,16 @@ END{if(!closed||count!=1||!skill(name)) exit 1;print name}
   ' "$dir/SKILL.md" 2>/dev/null
 }
 
-skill_entry() {
-  skill_file=$(payload SKILL.md) && [ "$(entry_name)" = "$1" ] ||
+skill() {
+  skill_file=$(payload SKILL.md) && [ "$(name_of)" = "$1" ] ||
     reject 'SKILL.md is missing, malformed or misnamed'
 }
 
 provider_file() (
   file=$1/$2
   [ -f "$file" ] && [ -r "$file" ] || exit 1
-  if [ -L "$file" ] || [ "$(physical_dir "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real_path "$1/${3:-SKILL.md}") && file=$(real_path "$file") &&
+  if [ -L "$file" ] || [ "$(abspath "${file%/*}")" != "${file%/*}" ]; then
+    source=$(real "$1/${3:-SKILL.md}") && file=$(real "$file") &&
       [ "$file" = "${source%/*}/$2" ] || exit 1
   fi
   lines "$file"
@@ -141,9 +140,8 @@ manifest() {
   awk -F '\t' -v name="$1" "$schema"'
 NR==1{if($0!="skill" FS name) exit 1;print;next}
 seen[$1 FS $2]++{exit 1}
-    $1 ~ /^(required|candidate)$/ && NF == 2 && skill($2) ||
-    $1 == "optional" && NF == 4 && $2 ~ /^[A-Za-z][A-Za-z0-9.-]*$/ &&
-      skill($3) && $4 ~ /^(sibling|external)$/ ||
+$1~/^(required|candidate)$/&&NF==2&&skill($2)||
+$1=="optional"&&NF==4&&$2~/^[A-Za-z][A-Za-z0-9.-]*$/&&skill($3)&&$4~/^(sibling|external)$/||
 $1=="file"&&NF==2&&file($2)||
 $1=="core"&&NF==5&&skill($2)&&$3~/^[1-9][0-9]*$/&&
 ($4=="standalone"&&file($5)||$4=="shared"&&skill($5)){print;next}
@@ -153,49 +151,44 @@ END{if(!NR) exit 1}
 }
 
 capability() (
-  index=
+  idx=
   chain="$1 -> $key"
-  wanted="requires $key interface $version"
+  wanted="requires $key interface $ver"
   mismatch() { reject "$wanted, $1"; }
-  if [ "$binding" = shared ]; then
+  if [ "$mode" = shared ]; then
     wanted="$wanted from $entry"
     add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
     dir=$(provider "$entry" "$chain ($wanted)") || exit
-    index=$(payload capabilities.tsv capabilities.tsv) &&
+    idx=$(payload capabilities.tsv capabilities.tsv) &&
     entry=$(awk -F '\t' -v name="$key" "$schema"'
-      $1 == name {
-        if (NF != 2 || !file($2)) exit 1
-        print $2; count++
-      }
-      END { if (count != 1) exit 1 }
-    ' "$index") || mismatch "capability index is missing, malformed or ambiguous"
-    case $key in
-      work-loop|worklock|verify-run)
-        [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
-          reject 'shared helpers must adjoin the resolver' ;;
+$1==name{if(NF!=2||!file($2)) exit 1;print $2;n++}
+END{if(n!=1) exit 1}
+    ' "$idx") || mismatch "capability index is missing, malformed or ambiguous"
+    case $key in work-loop|worklock|verify-run)
+      [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$idx" ||
+        reject 'shared helpers must adjoin the resolver' ;;
     esac
-    record file "$key" "$index" "$chain"
+    record file "$key" "$idx" "$chain"
   fi
-  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
-  versions=$(awk -v name="$key" '
+  file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
+  offered=$(awk -v name="$key" '
 $1=="#"&&$2=="skill-capability:"&&$3==name{
-count++
+n++
 if(NF<4) exit 1
 for(i=4;i<=NF;i++){
 if($i!~/^[1-9][0-9]*$/ ||seen[$i]++) exit 1
 printf " %s",$i
 }
 }
-END{if(count!=1) exit 1}
+END{if(n!=1) exit 1}
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
-  case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
-  [ "$version" = "$current" ] || mismatch "incompatible runtime"
-  case $key/$version in
-    resolve-config/[34])
-      command -p grep -Fqs " --core-only=$version)" "$checker" ||
-        fail "$1" 'incompatible dependency checker' ;;
+  case "$offered " in *" $ver "*) ;; *) mismatch "observed$offered" ;; esac
+  [ "$ver" = "$api" ] || mismatch "incompatible runtime"
+  case $key/$ver in resolve-config/[34])
+    command -p grep -Fqs " --core-only=$ver)" "$checker" ||
+      fail "$1" 'incompatible dependency checker' ;;
   esac
-  record "$binding" "$key" "$file" "$chain" "$version"
+  record "$mode" "$key" "$file" "$chain" "$ver"
 )
 
 same_entries() (
@@ -208,9 +201,9 @@ provider() (
   chain=$2 found=
   while IFS= read -r root; do
     [ -n "$root" ] || continue
-    candidate=$root/$1
-    present "$candidate" || continue
-    dir=$(physical_dir "$candidate") || reject 'incomplete installation'
+    path=$root/$1
+    present "$path" || continue
+    dir=$(abspath "$path") || reject 'incomplete installation'
     : "${found:=$dir}"
     [ "$found" = "$dir" ] && continue
     same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
@@ -222,84 +215,84 @@ EOF
 )
 
 visit() (
-  dir=$1 expected=$2 chain=$3
-  [ -n "$dir" ] || dir=$(provider "$expected" "$chain") || exit
-  case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
-  skill_entry "$expected"
-  declaration=$(payload dependencies.tsv) &&
-    rows=$(manifest "$expected") || reject 'dependency declaration is missing or malformed'
+  dir=$1 chain=$3
+  [ -n "$dir" ] || dir=$(provider "$2" "$chain") || exit
+  case $4 in *"|$2|"*) reject 'required cycle' ;; esac
+  skill "$2"
+  spec=$(payload dependencies.tsv) &&
+    rows=$(manifest "$2") || reject 'dependency declaration is missing or malformed'
   entries=$(lines "$rows" | awk -F '\t' '
-$4=="shared"{core[$2]=$5}
-$4=="standalone"{bundled[$2]=$5}
-$1=="file"{files[$2]=1}
+$4=="shared"{src[$2]=$5}
+$4=="standalone"{own[$2]=$5}
+$1=="file"{file[$2]=1}
 END{
-split("resolve-config work-loop worklock verify-run",key," ")
-main=core[key[1]]
-shared=core[key[2]] core[key[3]] core[key[4]]||main&&"templates/resolve-config.sh" in files
+split("resolve-config work-loop worklock verify-run",k," ")
+main=src[k[1]]
+shared=src[k[2]] src[k[3]] src[k[4]]||main&&"templates/resolve-config.sh" in file
 for(i=1;i<=4;i++){
-k=key[i]
-if(core[k]&&core[k]!=main) exit 1
-path="templates/" k ".sh"
-print k,path,(path in files),(core[k]&&shared),(!shared&&bundled[k]==path)
+key=k[i]
+if(src[key]&&src[key]!=main) exit 1
+p="templates/" key ".sh"
+print key,p,(p in file),(src[key]&&shared),(!shared&&own[key]==p)
 }
 }') || fail "$chain -> resolve-config" 'shared helpers must use the resolver provider'
   checker=$dir/templates/check-dependencies.sh
-  incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
+  invalid() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
-    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"
+    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$entry"
   }
   while IFS=' ' read -r key path declared bound bundled; do
-    installed=$dir/$path
+    entry=$dir/$path
     if [ "$bound" = 1 ]; then
-      [ "$declared" = 1 ] && dispatch || incompatible 'shared helper entry'
+      [ "$declared" = 1 ] && dispatch || invalid 'shared helper entry'
       [ "$key" != resolve-config ] || grep -Fxqs 'if [ "${1-}" = --shared-helper ]; then' "$checker" ||
         reject 'incompatible shared dependency checker'
-    elif present "$installed" || [ "$declared" = 1 ]; then
-      [ "$bundled" = 1 ] && ! dispatch || incompatible 'helper binding'
+    elif present "$entry" || [ "$declared" = 1 ]; then
+      [ "$bundled" = 1 ] && ! dispatch || invalid 'helper binding'
     fi
   done << EOF
 $entries
 EOF
-  record skill "$expected" "$skill_file" "$chain"
-  record file "$expected" "$declaration" "$chain"
-  need_resolver=$core_only
-  while IFS="$tab" read -r kind key version binding entry; do
-    case $kind/$core_only in
-      core/*)
-        case $key in
-          resolve-config) current=4; need_resolver= ;;
-          work-loop | worklock) current=4 ;;
-          verify-run) current=1 ;;
-          *) full || continue; current=$version ;;
-        esac
-        full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
-          incompatible 'bundled capability binding'
-        capability "$chain" || exit ;;
-      file/)
-        file=$(payload "$key") || reject "incomplete installation, $key is missing"
-        record file "$expected" "$file" "$chain" ;;
-      required/) visit '' "$key" "$chain -> $key" "$4$expected|" || exit ;;
+  record skill "$2" "$skill_file" "$chain"
+  record file "$2" "$spec" "$chain"
+  need=$only
+  while IFS="$tab" read -r kind key ver mode entry; do
+    case $kind/$only in
+    core/*)
+      case $key in
+        resolve-config) api=4; need= ;;
+        work-loop|worklock) api=4 ;;
+        verify-run) api=1 ;;
+        *) full || continue; api=$ver ;;
+      esac
+      full || [ "$mode/$entry" = "standalone/templates/$key.sh" ] ||
+        invalid 'bundled capability binding'
+      capability "$chain" || exit ;;
+    file/)
+      file=$(payload "$key") || reject "incomplete installation, $key is missing"
+      record file "$2" "$file" "$chain" ;;
+    required/) visit '' "$key" "$chain -> $key" "$4$2|" || exit ;;
     esac
   done << EOF
 $rows
 EOF
-  [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
+  [ -z "$need" ] || fail "$chain -> resolve-config" 'bundled resolver is undeclared'
 )
 
 
-dir=$(physical_dir "$consumer") || fail consumer 'incomplete installation'
+dir=$(abspath "$root") || fail consumer 'incomplete installation'
 runtime=current
-name=$(entry_name) || fail consumer 'SKILL.md is missing or malformed'
+name=$(name_of) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 extra=
-[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
+[ -z "$opt" ] || fail "$name" 'optional binding is undeclared'
 required=$plan
-normalize_plan() {
+normalize() {
 lines "$@" | awk -F '\t' -v mode="$runtime" '
 ($1=="skill" && $2~/-issue-queue$/) ||
 ($1=="file" && ($3~/\/worker-guard\.py$/ ||
- ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand)$/))) {
+ ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand|captain)$/))) {
  marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
  # Units moved it to COORDINATION.md.
  moved = $3~/REFERENCE\.md$/ && $2~/-issue$/
@@ -317,20 +310,18 @@ lines "$@" | awk -F '\t' -v mode="$runtime" '
  }
  if (!moved) { launch=1; protocol=current }
 }
-$1 == "shared" {
- if ($2 in provider && provider[$2] != $3) {
-  print chain[$2], "and", $5 ": conflicting bindings for", $2, "interfaces", version[$2], "and", $6
+$1=="shared"{
+ if($2 in path&&path[$2]!=$3){
+  print via[$2],"and",$5 ": conflicting bindings for",$2,"interfaces",v[$2],"and",$6
   exit 1
  }
- provider[$2]=$3
- chain[$2]=$5
- version[$2]=$6
+ path[$2]=$3;via[$2]=$5;v[$2]=$6
 }
-NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
+NF&&!seen[$1 FS $2 FS $3 FS $4 FS $6]++{print}
 '
 }
-plan=$(normalize_plan "$required" "$extra") ||
+plan=$(normalize "$required" "$extra") ||
   fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
-[ -z "$previous" ] || [ "$previous" = "$plan" ] ||
+[ -z "$prior" ] || [ "$prior" = "$plan" ] ||
   fail "$name" 'a validated provider changed during the run'
 lines "$plan"

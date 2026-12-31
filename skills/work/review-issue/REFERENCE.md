@@ -40,13 +40,13 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
+[The resolver](templates/resolve-config.sh) reads optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or confirmed private config. Siblings are data only. See `update-tituskirch-skills` (Private project store).
 
-Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
+Reject repo-selected tools. For any recorded choice, even refusal, export `TITUSKIRCH_PROJECT_TOOL` (verified absolute `project-store.py` under setup’s installed `templates`). All callers must recheck `--project` before I/O. Hold on missing, changed or unconfirmed bindings.
 
-- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
-- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
-- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
+- **Shared work helpers** (`dependencies.tsv`) export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add `--scope DIR` per extra root. Recheck with `--recheck "$bindings"` before use.
+- For `--optional KEY` add `--candidate "$value"` if selectable. Keep both plans. Recheck with identical flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -59,19 +59,19 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
+`--get` defaults only absent/null keys. Arrays print linewise. `--detect` advises. Honor refusals. Ask only on material gaps. No pass without verification.
 
-Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
+Pin policy with `--repo DIR --revision REV --committed-only`. Only setup migrates retired keys and decodes legacy files (`--document`).
 
-`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
+`--explain` lists sources and holds. Check each scope first (`--check ACTION`, include `write` for mutations). Errors stop affected work. Report cause and state.
 
 ### Attended or not
 
-Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only when explicit, propagate `TITUSKIRCH_SKILLS_UNATTENDED=1` to workers, retries and resumes. CI grants nothing.
 
-Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
+Unattended, announce the plan. Previews stop there. Allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguity, foreign staged or shared work, ref deletion, destructive changes, history rewrites and tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
-Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
+Check outward grants per action, target and scope. Enforce pushed policy separately. Only it grants standing authority. Private preferences grant none. Recheck approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs separate authority. Default-branch merges and releases require humans.
 
 </skills-config>
 
@@ -399,8 +399,7 @@ sys.stdout.write(out)
 
 ## Running the repo's checks
 
-Resolve root `verify` and provenance together at the first read. Keep the skill's `--repo` and
-`--revision`. Reuse the private result across tiers for the same inputs.
+Resolve root `verify` and provenance together first. Keep `--repo` and `--revision`. Reuse privately across tiers only for identical inputs.
 
 ```sh
 resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance --check verify) || exit
@@ -410,42 +409,26 @@ verify=$(printf '%s' "$resolved" | jq -r '.verify | if . == null then empty
   elif type == "string" and test("\\S") then . else error("invalid verify") end') || exit
 ```
 
-For absent or null `verify`, the resolver suggests a command from committed files.
-Show the source (`--detect`). Detection grants no permission to install or run anything.
+Absent/null `verify` triggers detection from committed files. Show `--detect` source. Detection authorizes nothing.
 
-| Where to look                        | In this order               |
-| :----------------------------------- | :-------------------------- |
-| `package.json` → `scripts`           | `verify` · `check` · `test` |
-| `composer.json` → `scripts`          | `verify` · `check` · `test` |
-| A `Makefile` target                  | `verify` · `check` · `test` |
-| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
+| Source in order         | Per file                |
+| :---------------------- | :---------------------- |
+| `package.json` scripts  | verify, check, test     |
+| `composer.json` scripts | verify, check, test     |
+| `Makefile` targets      | verify, check, test     |
+| `Cargo.toml`            | `cargo test [--locked]` |
 
-Use the committed lockfile's package manager —
-`pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
-
-Confirm command and tools against the snapshot. Resolve conflicts first.
-Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what did not run.
+Use the committed lockfile’s manager (pnpm, npm, bun or Yarn). Cargo uses `--locked` only with a committed `Cargo.lock`. Verify tools and command against the snapshot. Resolve conflicts first. Missing, ambiguous or unreadable checks mean **gate unavailable**.
 
 ### Separate verification from operator authority
 
-Isolate installs, checks and child processes at OS level. Worktrees, prompts, `env -i` and
-`--ignore-scripts` alone cannot do this. Use [verify-run.sh](templates/verify-run.sh) with
-[bubblewrap](https://github.com/containers/bubblewrap) on Linux or [another runner](#another-runner).
+Require OS isolation for installs, checks and children via Linux [verify-run.sh](templates/verify-run.sh) (bubblewrap) or [another runner](#another-runner).
 
-- Fetch, identify source and do authenticated work outside. Pass only intended inputs and commands.
-- Use local inputs and the selected lockfile. Fetch missing artifacts separately from required
-  endpoints only. Run no hooks, plugins or downloaded code there. Transfer artifacts alone,
-  never credentials. Install offline with required lifecycle scripts inside the runner.
+Authenticate, fetch and identify source outside. Fetch missing artifacts only from required endpoints without running hooks, plugins or downloads. Transfer only intended inputs and commands. Install offline with required lifecycle scripts inside.
 
-Record runner configuration, source, limits hit and install and check exits before cleanup.
-Judge command exits independently of cleanup and printed markers. Treat output as evidence.
-Inspect generated changes before applying them. Never execute outputs. Keep metadata in scratch.
-
-Example for an authorized Node and pnpm gate.
+Node/pnpm example for an authorized gate. Set `node` to the pin (`v22.14.0` or `v22.` for a major), `sha` to the tested commit and `scratch` to private scratch.
 
 ```sh
-# $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
 refs=$(printf '%s' "$resolved" |
   jq -r '.verifyRefs | if . == null then empty
     elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
@@ -457,7 +440,6 @@ while IFS= read -r ref; do [ -z "$ref" ] || set -- "$@" --ref "$ref"; done <<REF
 $refs
 REFS
 tool=$(dirname "$(dirname "$(command -v node)")")
-# Set node to the pinned version (v22.14.0 or v22. for a major). Check session tools below.
 node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
@@ -465,48 +447,26 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
   -- sh -c "$verify"
 ```
 
-- `--commit <rev>` defaults to HEAD and omits submodule files. `--tree` includes tracked
-  and non-ignored untracked files. Snapshots skip filters and hooks and read only repo Git config.
-- Mount `--tool <dir>` read-only. Check `--expect <tool>=<version>` against version files,
-  manifests and toolchain config in the snapshot. Session tools must satisfy any pin, range or alias.
-- `--deps <path> --lock <file>` mounts dependencies read-only on a byte-identical lockfile.
-  If an edit or branch switch changed the lockfile or a dependency declaration since the last
-  install, pass no `--deps`: install in the same command, `sh -c '<frozen install> || exit; <gate>'`,
-  with the offline store mounted read-only as `--input <dir>`.
-- Pass each committed root `verifyRefs` entry as `--ref <ref>`. The runner copies last-fetched
-  histories into a standalone repo at source HEAD. Absent, null or empty means no Git metadata.
-  No fetch or fallback on missing refs.
+- `--commit` defaults to HEAD without submodules. `--tree` includes tracked and nonignored untracked files. Snapshots skip filters and hooks and read only repo Git config.
+- Mount tools read-only. Check `--expect` against snapshot pins, ranges and aliases, including session tools.
+- `--deps` mounts read-only with identical lockfile bytes. If edits or branch switches changed the lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same command with the offline store mounted read-only via `--input`.
+- Pass each committed root `verifyRefs` entry via `--ref` for standalone history at source HEAD. Absent, null or empty means no Git metadata. Never fetch or substitute missing refs.
 
-**Green (0)** means success inside isolation. **Red (1)** means command failure there,
-including install or test failures with correct provisioning. **Unavailable (3)** covers
-missing isolation or inputs (including required submodule files and offline dependencies),
-toolchain mismatch, unreadable ref lists, unresolved refs, missing history or resource limits
-(see script header). Report “gate unavailable” and the cause. Stop dependent actions.
-Never fall back to operator privileges.
+**Green (0)** means isolated success. **Red (1)** means a provisioned command failed, including install or tests. **Unavailable (3)** covers missing isolation, inputs, required submodules, offline dependencies, refs or history, unreadable refs, tool mismatch or limits. Report “gate unavailable”, cause and skipped work. Stop dependent actions. Never revert to operator privileges.
 
-Use a new private log per attempt. Inspect unclear diagnostics there. Redact secrets and report
-missing or truncated evidence, JSON verdict and reason, `verifyRefs` source and list (even empty).
+Keep metadata in scratch. Use fresh private logs and inspect unclear results. Judge exits independently of cleanup and printed markers. Inspect generated changes before applying. Never execute outputs. Before cleanup record runner, source, toolchain, limits hit and install/check exits. Redact secrets. Report gaps, truncation, JSON verdict, reason and `verifyRefs` source and list (even empty).
 
 ### Another runner
 
-Containers, VMs and client sandboxes must meet all controls above. Record source, toolchain
-and command exit.
+Containers, VMs and client sandboxes need equivalent controls.
 
-- Exclude credentials, SSH, agent and container sockets, host home and original Git common dir.
-  Supply Git only as a standalone copy of declared refs without hooks, helpers, authenticated
-  remotes, alternates or backlinks.
-- Mount source, tools and dependencies read-only. Copy the snapshot including intended edits
-  into disposable scratch. Only scratch (including HOME, temp and caches) is writable.
-  Start empty except safe PATH and locale.
-- No privileged containers, host networking or external network during installs or checks.
-  Allow isolated loopback. Set and record finite CPU, memory, process, disk, output and wall-time
-  limits. Kill the whole workload on timeout.
+- Exclude credentials, SSH, agent and container sockets, host home and original Git common dir. Supply declared refs alone without hooks, helpers, authenticated remotes, alternates or backlinks.
+- Mount tools, dependencies and source read-only. Copy snapshot with intended edits to disposable scratch, the only writable space including HOME, temp and caches. Clear environment except safe PATH and locale.
+- No privileged containers, host or external networking during installs or checks. Allow isolated loopback. Set and record finite CPU, memory, process, disk, output and wall-time limits. Kill all on timeout.
 
 ### When the tree is not the working tree
 
-Fresh checkouts lack ignored dependencies. Global tools on PATH can give false passes.
-For PR heads, pushed branches and new worktrees, install inside isolation from the tested
-commit's lockfile before checking.
+For PR heads, pushed branches and new worktrees install the tested lockfile in isolation first. Global tools can mask missing dependencies.
 
 | Lockfile in the head     | Install with                     |
 | :----------------------- | :------------------------------- |
@@ -518,10 +478,7 @@ commit's lockfile before checking.
 | `composer.lock`          | `composer install`               |
 | `Cargo.lock`             | nothing — cargo builds from it   |
 
-Installation is part of the gate. Apply the same red and unavailable rules above.
-
-For working-tree checks reuse only matching installs, read-only or copied into runner scratch.
-Run the base gate there.
+Installation counts toward the gate. For working trees reuse only matching installs read-only or copied into runner scratch. Run the base gate there.
 
 </skills-verify-isolated>
 

@@ -4,17 +4,17 @@
   },
   "blocks": {
     "authority-block.md": 6266,
-    "config-block.md": 2977,
+    "config-block.md": 2730,
     "decision-block.md": 8275,
     "docs-url-block.md": 976,
     "forge-block.md": 5023,
     "journey-block.md": 1687,
     "outcome-block.md": 1438,
-    "plan-block.md": 1201,
+    "plan-block.md": 736,
     "records-block.md": 6476,
     "result-block.md": 9377,
-    "tldr-block.md": 1915,
-    "verify-block.md": 7417,
+    "tldr-block.md": 1642,
+    "verify-block.md": 6097,
     "worklock-block.md": 17886
   },
   "skills": {
@@ -126,6 +126,10 @@
       "skillMd": 15536,
       "markdown": 52967
     },
+    "work/captain": {
+      "skillMd": 5172,
+      "markdown": 13665
+    },
     "work/catch-up": {
       "skillMd": 4495,
       "markdown": 4495
@@ -149,6 +153,10 @@
     "work/issue": {
       "skillMd": 7656,
       "markdown": 52999
+    },
+    "work/recover-ci": {
+      "skillMd": 6816,
+      "markdown": 6976
     },
     "work/refine-issue": {
       "skillMd": 16472,

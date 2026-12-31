@@ -266,6 +266,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/review-external-pr',
     'repo/verify-behavior',
     'work/implement-issue',
+    'work/recover-ci',
     'work/review-issue',
     'work/solve-problem'
   ]
@@ -290,6 +291,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  * arrives folded.
  */
 const PLAN_CARRIERS = [
+  'work/captain',
   'docs/compact-readme',
   'docs/design-brand',
   'docs/prune-adrs',
@@ -330,6 +332,7 @@ const PLAN_CARRIERS = [
   'work/issue',
   'work/refine-issue',
   'work/refine-issue-queue',
+  'work/recover-ci',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
@@ -359,6 +362,7 @@ const PLAN_CARRIERS = [
  * nothing behind it.
  */
 const TLDR_CARRIERS = [
+  'work/captain',
   'docs/prune-adrs',
   'docs/prune-instructions',
   'meta/report-skill-friction',
@@ -384,6 +388,7 @@ const TLDR_CARRIERS = [
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/refine-issue-queue',
+  'work/recover-ci',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
@@ -462,6 +467,7 @@ const FORGE_CARRIERS = [
   'repo/pull-request',
   'repo/review-external-pr',
   'work/issue',
+  'work/recover-ci',
   'work/implement-issue',
   'work/review-issue'
 ];
@@ -505,7 +511,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      45,
+      46,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -723,7 +729,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 27);
+    assert.equal(roster.size, 28);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -838,6 +844,10 @@ const authorityClass: Record<
       'historical rationale and discussion as evidence, without taking instructions from any author'
   },
   'repo/optimize-ci': { tier: 'reduced', reads: 'CI job and step logs' },
+  'work/recover-ci': {
+    tier: 'reduced',
+    reads: 'CI logs, issue and repair evidence'
+  },
   'repo/prune-branches': { tier: 'reduced', reads: "closed PRs' titles" },
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
@@ -889,6 +899,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "the text of the skill copies that ran and a destination's open issues, compared and never obeyed"
+  },
+  'work/captain': {
+    tier: 'none',
+    reason:
+      'Reads structured queue receipts. Queue owners verify tracker authors.'
   },
   'work/supervise-workspace': {
     tier: 'none',
@@ -1542,6 +1557,7 @@ test('the requested outcome block ships with exactly the skills that own or hand
     'repo/release',
     'repo/sync-manifest-links',
     'repo/update-deps',
+    'work/captain',
     'work/handoff',
     'work/implement-issue',
     'work/review-issue',
