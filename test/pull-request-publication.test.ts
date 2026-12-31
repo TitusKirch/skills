@@ -66,7 +66,7 @@ function world(targetUrl = url) {
       links.set(target, thread);
     }
   };
-  const publish = (p = plan) => {
+  const publish = (p: typeof plan & { autoLink?: boolean } = plan) => {
     const code = reference
       .split('// publish:begin')[1]
       ?.split('// publish:end')[0];
@@ -103,6 +103,48 @@ it('recovers a lost reply on a later page without repeating creation or linking'
   assert.deepEqual(w.calls, ['combined']);
   assert.deepEqual(w.pulls, [request]);
   assert.equal(w.links.get(url), 'origin');
+});
+
+it('keeps the draft and stops on denial even when a separate link was planned', () => {
+  for (const combined of [true, false]) {
+    const w = world();
+    const create = w.host.create;
+    w.host.create = (...args) => {
+      create(...args);
+      w.links.clear();
+      throw Object.assign(Error('denied'), { url, code: 'PERMISSION_DENIED' });
+    };
+    const partial = w.publish({ ...plan, combined });
+    assert.deepEqual(w.calls, combined ? ['combined'] : ['push', 'native']);
+    assert.deepEqual(w.pulls, [request]);
+    assert.equal(w.links.size, 0);
+    assert.equal(partial.url, url);
+    assert.equal(partial.pending, 'thread link');
+  }
+});
+
+it('leaves a missing implicit link pending until a newly approved reuse', () => {
+  for (const lostReply of [false, true]) {
+    const w = world();
+    const create = w.host.create;
+    w.host.create = (...args) => {
+      create(...args);
+      w.links.clear();
+      if (lostReply) throw Error('reply lost');
+      return url;
+    };
+    const partial = w.publish();
+    assert.deepEqual(w.calls, ['combined']);
+    assert.equal(partial.url, url);
+    assert.equal(partial.pending, 'thread link');
+    assert.equal(
+      w.publish({ ...plan, existing: request, tip: draft.sha }),
+      url
+    );
+    assert.deepEqual(w.calls, ['combined', 'link']);
+    assert.deepEqual(w.pulls, [request]);
+    assert.equal(w.links.get(url), 'origin');
+  }
 });
 
 it('requires a new preview after concurrent edits, then preserves them on owned reuse', () => {
@@ -178,6 +220,7 @@ it('treats a raced create result as live data and never overwrites it', () => {
     { source: 3 }
   ]) {
     const w = world();
+    const noImplicitLink = { ...plan, autoLink: false };
     const raced = { ...request, ...change };
     w.host.create = () => {
       w.calls.push('combined');
@@ -186,10 +229,10 @@ it('treats a raced create result as live data and never overwrites it', () => {
       return url;
     };
     if (Object.keys(change).length) {
-      assert.throws(() => w.publish(), /replan/);
+      assert.throws(() => w.publish(noImplicitLink), /replan/);
       assert.deepEqual(w.calls, ['combined']);
     } else {
-      assert.equal(w.publish(), url);
+      assert.equal(w.publish(noImplicitLink), url);
       assert.deepEqual(w.calls, ['combined', 'link']);
     }
     assert.deepEqual(w.pulls, [raced]);

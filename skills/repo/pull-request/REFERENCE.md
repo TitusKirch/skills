@@ -144,7 +144,7 @@ Apply [the forge rules](#the-forge-and-its-host) per operation. Count a route as
 
 Before each write repeat destination, actor, local and remote ref checks and [complete ownership lookup](#existing-pr--mr-and-who-owns-it). Verify IDs from details, including the source behind a fork name. Stop on automation, another owner, multiple matches or incomplete reads. Compare live metadata with the preview. On concurrent edits preserve them and replan. Push once and verify the remote tip. A rejected push stops publication.
 
-Use this decision recipe per approved request or layer. Map verified capabilities to flags and the existing snapshot to `existing` (null for create). `read` repeats the checks above, reading a supplied URL first and returning fresh detail pages for all affected open requests. On recovery without an ID include closed requests across **all** pages. Fail on missing evidence. Normalize an uncertain create to its returned URL if known. The last create argument disables stack joining. A raced existing result must pass the same checks. Replan mismatches under the owned update rules.
+For each approved request or layer, set capability flags and `existing` (snapshot or null). `read` repeats these checks, reading a given URL first, then all affected open requests. Include closed requests on **all** pages for recovery without an ID. Fail on missing evidence. Normalize create errors with any known URL and denials as `PERMISSION_DENIED`. The final argument disables stack joining. Check raced results identically. Replan mismatches under owned update rules.
 
 ```js
 // publish:begin
@@ -202,6 +202,7 @@ function publish(p, h) {
   )
     throw Error('replan');
   let url = existing?.url;
+  let mayLink = true;
   check(p.tip, existing, url);
   if (p.tip !== sha && (existing || route !== 'combined')) {
     h.push(sha);
@@ -210,16 +211,18 @@ function publish(p, h) {
   if (existing) {
     if (existing.body !== body) h.edit(url, body);
   } else {
+    mayLink = !(p.autoLink ?? route === 'combined');
     try {
       url = h.create(route, fields, false);
     } catch (e) {
       url = e.url;
+      if (e.code === 'PERMISSION_DENIED') mayLink = false;
     }
   }
   const pr = check(sha, fields, url, !url);
   if (thread) {
     let linked = h.linked(pr.url, thread);
-    if (linked === false) {
+    if (mayLink && linked === false) {
       check(sha, fields, pr.url);
       try {
         h.link(pr.url, thread);
@@ -235,9 +238,9 @@ function publish(p, h) {
 // publish:end
 ```
 
-Set `thread` only for required, supported and authorized association with the originating thread. Check automatic association once. Link the verified full URL for each applicable reused or CLI-created PR too. Treat unknown association as pending (`linked` returns null). On failure report verified progress, PR URL and unresolved link separately. Association grants no visibility change, stack membership, monitoring, ready transition or merge.
+Set `thread` only for required, supported and authorized links to the originating thread. Set `autoLink` from the chosen create operation (assumed for combined only). Link each verified URL once, including reuse and CLI. After denial or an implicit attempt, only read back. Report missing or unknown (`null`) links separately with the verified PR URL. Linking grants no visibility change, stack membership, monitoring, readiness or merge.
 
-On any failure follow [After an uncertain write](#after-an-uncertain-write), including for implicit effects. Preserve pushed branches and drafts. Report old and new SHAs on drift. Never recreate for a missing link, replay a stack or switch routes on ambiguity. Retry only a proven missing effect after fresh approval and revision checks. Independent review applies to the current head.
+Follow [After an uncertain write](#after-an-uncertain-write) on failure. Preserve pushes and drafts. Report both SHAs on drift. Never recreate for a missing link, replay a stack or switch routes on ambiguity. Retry only proven missing effects with fresh approval and revision checks. Require independent review of the current head.
 
 **CLI examples** (qualify a fork head with its owner on GitHub, verify source project on GitLab)
 
