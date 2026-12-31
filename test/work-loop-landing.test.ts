@@ -330,6 +330,7 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
               issues: [31, 32, 33],
               destination: confirmed.destination
             },
+            incidents: [],
             health: {
               required: ['build'],
               runs: [
@@ -353,10 +354,65 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
               decision: decide(input)
             });
           };
+          assert.throws(
+            () => drain({ incidents: undefined }),
+            /incident history/
+          );
           const first = drain();
           assert.equal(first.next.issue, 31);
           assert.deepEqual(mutations(), []);
+          // An unrelated push has no merged row in this task's journal.
+          const external = drain({
+            health: {
+              required: ['build'],
+              runs: [{ ...snapshot.health.runs[0], result: 'failure' }]
+            }
+          });
+          assert.equal(external.next, null);
+          assert.equal(external.incident.tip, base.tip);
+          assert.deepEqual(external.incidents, [external.incident]);
+          const restart = { incidents: external.incidents };
+          const rerun = drain(restart);
+          assert.equal(rerun.next, null);
+          const successor = sha(8);
+          const afterPush = {
+            tip: successor,
+            advancedFrom: base.tip,
+            incidents: rerun.incidents,
+            members: members.map((m) => ({
+              ...m,
+              integration: { ...m.integration, tip: successor }
+            })),
+            health: {
+              required: ['build'],
+              runs: [{ ...snapshot.health.runs[0], sha: successor }]
+            }
+          };
+          assert.deepEqual(rerun.incidents, restart.incidents);
+          assert.equal(drain(afterPush).next, null);
+          const repair = {
+            ...afterPush,
+            health: {
+              ...afterPush.health,
+              recovered: { [base.tip]: successor }
+            }
+          };
+          assert.equal(drain(repair).next.issue, 31);
           assert.equal(lock(queue, 'acquire', 'drain'), 0);
+          assert.equal(drain(restart).next, null);
+          assert.equal(
+            drain({
+              ...restart,
+              health: {
+                ...snapshot.health,
+                recovered: { [base.tip]: base.tip }
+              }
+            }).next,
+            null
+          );
+          assert.equal(drain(afterPush).next, null);
+          assert.equal(drain(repair).next.issue, 31);
+          assert.deepEqual(mutations(), []);
           assert.equal(lock(name, 'acquire', 'direct'), 10);
           const queued = {
             issue: 31,
@@ -464,7 +520,12 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
             journal: [failed, waiting],
             health: { ...health, runs: [run('build', 'failure')] }
           };
-          const incident = drain(red);
+          const journalOnly = drain({ ...next, health, journal: red.journal });
+          assert.equal(journalOnly.next, null);
+          assert.deepEqual(journalOnly.incidents, [
+            { tip, failures: ['run/build'], issues: [31, 32, 33] }
+          ]);
+          const incident = drain({ ...red, ...restart });
           assert.equal(incident.next, null);
           assert.equal(incident.merged[0].merge, tip);
           assert.deepEqual(incident.incident, {
@@ -482,6 +543,7 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
               null
             );
           }
+          // A separate control where the merge passed on its first run.
           const green = {
             ...next,
             health,
@@ -499,7 +561,7 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
                 run('build', 'success', fixed),
                 run('test', 'success', fixed)
               ],
-              recovered: [tip]
+              recovered: { [tip]: fixed }
             },
             members: next.members.map((m) => ({
               ...m,
@@ -508,6 +570,38 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
           };
           assert.equal(drain({ ...recovered, health }).next, null);
           assert.equal(drain(recovered).next.issue, 32);
+          // Both failures must survive a restart even if the journal now reports green.
+          const resumed = {
+            ...recovered,
+            journal: green.journal,
+            incidents: incident.incidents
+          };
+          assert.equal(resumed.incidents.length, 2);
+          assert.equal(drain(resumed).next, null);
+          for (const proof of [
+            { [base.tip]: fixed },
+            { [base.tip]: successor, [tip]: fixed }
+          ]) {
+            assert.equal(
+              drain({
+                ...resumed,
+                health: { ...recovered.health, recovered: proof }
+              }).next,
+              null
+            );
+          }
+          const complete = {
+            ...resumed,
+            health: {
+              ...recovered.health,
+              recovered: { [base.tip]: fixed, [tip]: fixed }
+            }
+          };
+          assert.equal(
+            drain({ ...complete, members: next.members }).next,
+            null
+          );
+          assert.equal(drain(complete).next.issue, 32);
           assert.deepEqual(mutations(), ['53']);
           const withheld = drain({
             ...green,
