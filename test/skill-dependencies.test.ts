@@ -352,6 +352,7 @@ for (const variant of ['standalone', 'shared'] as const) {
   for (const [category, caller, requiredWorker] of [
     ['work', 'implement-issue-queue', 'implement-issue'],
     ['work', 'review-issue-queue', 'implement-issue'],
+    ['work', 'recover-ci-queue', 'implement-issue'],
     ['work', 'review-issue', 'implement-issue'],
     ['work', 'refine-issue'],
     ['work', 'supervise-repo'],
@@ -373,6 +374,10 @@ for (const variant of ['standalone', 'shared'] as const) {
         });
       }
       if (caller === 'review-issue-queue') add('work', 'review-issue');
+      if (caller === 'recover-ci-queue') {
+        add('work', 'review-issue');
+        add('work', 'recover-ci');
+      }
       const consumer = add(category, caller);
       const worker = requiredWorker ?? 'implement-issue';
       const provider = add('work', worker);
@@ -393,6 +398,17 @@ for (const variant of ['standalone', 'shared'] as const) {
       assert.equal(ready.status, 0, ready.stderr);
       for (const file of [join(provider, 'COORDINATION.md'), guard]) {
         assert.ok(ready.stdout.includes(`\t${realpathSync(file)}\t`));
+      }
+      if (caller === 'recover-ci-queue') {
+        for (const path of [
+          join(consumer, 'SKILL.md'),
+          join(install, 'recover-ci/REFERENCE.md')
+        ]) {
+          const original = readFileSync(path, 'utf8');
+          writeFileSync(path, original.replace('task-v4', 'task-v3'));
+          assert.match(preflight(consumer).stderr, /incompatible worker guard/);
+          writeFileSync(path, original);
+        }
       }
       if (caller === 'review-issue') {
         const guide = join(consumer, 'COORDINATION.md');

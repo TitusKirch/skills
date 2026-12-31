@@ -300,9 +300,9 @@ END {
   exit 1
  }
 }
-($1=="skill" && $2~/-issue-queue$/) ||
+($1=="skill" && $2~/(-issue|^recover-ci)-queue$/) ||
 ($1=="file" && ($3~/\/worker-guard\.py$/ ||
- ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand|captain)$/))) {
+ ($3~/\/(REFERENCE|COORDINATION)\.md$/ && $2~/-issue$|^(supervise-(repo|workspace)|maintain-repo|design-brand|captain|recover-ci)$/))) {
  marker = $3~/\.py$/ ? "# worker-preflight: task-v4" : "<!-- worker-preflight: task-v4 -->"
  # Units moved it to COORDINATION.md.
  moved = $3~/REFERENCE\.md$/ && $2~/-issue$/

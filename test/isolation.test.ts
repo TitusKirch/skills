@@ -333,6 +333,7 @@ const PLAN_CARRIERS = [
   'work/refine-issue',
   'work/refine-issue-queue',
   'work/recover-ci',
+  'work/recover-ci-queue',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
@@ -389,6 +390,7 @@ const TLDR_CARRIERS = [
   'repo/write-devcontainer',
   'work/refine-issue-queue',
   'work/recover-ci',
+  'work/recover-ci-queue',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
@@ -674,6 +676,7 @@ describe('the generated config block is self-contained', () => {
       'repo/sync-manifest-links',
       'work/implement-issue',
       'work/implement-issue-queue',
+      'work/recover-ci-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
       'work/review-issue',
@@ -729,7 +732,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 28);
+    assert.equal(roster.size, 29);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -844,6 +847,10 @@ const authorityClass: Record<
       'historical rationale and discussion as evidence, without taking instructions from any author'
   },
   'repo/optimize-ci': { tier: 'reduced', reads: 'CI job and step logs' },
+  'work/recover-ci-queue': {
+    tier: 'reduced',
+    reads: 'diagnoses, repair records and current CI evidence'
+  },
   'work/recover-ci': {
     tier: 'reduced',
     reads: 'CI logs, issue and repair evidence'
@@ -1307,7 +1314,7 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
 });
 
 /**
- * The three queue skills that cannot run alone, and the sibling each requires.
+ * The queue skills that cannot run alone, and the sibling each requires.
  *
  * Installable alone still holds for each — nothing they ship points out of their folder, which
  * the suite above checks. What they do not do is *run* alone: each names its worker and verifies
@@ -1329,6 +1336,10 @@ const DELEGATES_TO_WORKER: Record<string, { worker: string; rules: string[] }> =
         'The single-flight lock',
         'The forge and its host'
       ]
+    },
+    'work/recover-ci-queue': {
+      worker: 'recover-ci',
+      rules: ['Reading the config', 'The forge and its host']
     },
     'work/review-issue-queue': {
       worker: 'review-issue',
