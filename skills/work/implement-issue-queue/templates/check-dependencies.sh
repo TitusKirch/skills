@@ -157,7 +157,7 @@ capability() (
   mismatch() { reject "$wanted, $1"; }
   if [ "$mode" = shared ]; then
     wanted="$wanted from $entry"
-    add=". Run npx skills add TitusKirch/skills --skill $entry (-g for user installs) or update-tituskirch-skills for pinned or other installs"
+    add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
     dir=$(provider "$entry" "$chain ($wanted)") || exit
     idx=$(payload capabilities.tsv capabilities.tsv) &&
     entry=$(awk -F '\t' -v name="$key" "$schema"'
