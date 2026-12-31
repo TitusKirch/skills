@@ -5,7 +5,7 @@ status: 'accepted'
 date: '2026-12-30'
 ---
 
-# ADR-0077 — Keep product skills with the products they describe
+# ADR-0081 — Keep product skills with the products they describe
 
 ## Context
 

@@ -84,7 +84,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0074](/adr/0074-accept-t3-setup-and-subscription-sign-ins)                            | Accept T3 Code setup and subscription sign-ins for worker starts       | accepted   | 2026-12-23 |
 | [ADR-0075](/adr/0075-migrate-configs-by-content-and-continue-from-disk)                    | Migrate configs by content and continue from disk                      | accepted   | 2026-12-23 |
 | [ADR-0076](/adr/0076-keep-coordination-rules-in-a-second-file)                             | Keep coordination rules in a second file                               | accepted   | 2026-12-23 |
-| [ADR-0077](/adr/0077-keep-product-skills-with-the-products-they-describe)                  | Keep product skills with the products they describe                    | accepted   | 2026-12-30 |
+| [ADR-0081](/adr/0081-keep-product-skills-with-the-products-they-describe)                  | Keep product skills with the products they describe                    | accepted   | 2026-12-30 |
 
 ## Look up an older decision number
 

@@ -24,7 +24,7 @@ The maintainer pages on [tituskirch-skills.duxt.page](https://tituskirch-skills.
 
 ## Adding a skill
 
-[Choose the owner first](docs/99.adr/0077-keep-product-skills-with-the-products-they-describe.md). If a product release can change the commands, setup or migration steps, contribute that skill to the product repository. Keep cross-product workflows and editorial policy here. For mixed tasks, [delegate the product step](docs/10.contributing/7.product-skills.md).
+[Choose the owner first](docs/99.adr/0081-keep-product-skills-with-the-products-they-describe.md). If a product release can change the commands, setup or migration steps, contribute that skill to the product repository. Keep cross-product workflows and editorial policy here. For mixed tasks, [delegate the product step](docs/10.contributing/7.product-skills.md).
 
 1. Create `skills/<category>/<skill-name>/SKILL.md` — category `repo/`, `work/`, `docs/` or `meta/`; frontmatter contract in [`skills/README.md`](skills/README.md).
 2. Run `pnpm skills:sync`, which regenerates every derived file. Never hand-edit them; `pnpm skills:check` fails on drift.
