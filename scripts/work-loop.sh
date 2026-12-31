@@ -2275,10 +2275,11 @@ admit|task)
 work-loop.sh task
   limits
   begin|continue TASK [LIMIT]
+  status TASK SNAPSHOT_JSON
   drain TASK STAGE DRAIN [SCOPE_JSON]
   admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON RESERVATION_JSON]
   reserve TASK ID RESERVATION_JSON
-  throttle TASK [RETRY_EPOCH|clear]
+  throttle TASK [--pool ID] [RETRY_EPOCH|clear]
   finish TASK ID [OUTCOME [issue-local]] [MEMBER_PROOFS_JSON]
   reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
   resolve-merge TASK SUBMISSION refused|queued|merged
@@ -2402,7 +2403,22 @@ def group(row):
 	return len(row.get("workers", [])) or row.get("slots", 1)
 
 
-def pressure(run, row, active, now, cap=None):
+def sample(run, row, active, key):
+	pool = row.get("pools", {}).get(key)
+	signal = run.get("telemetry", {}).get(key, {})
+	if pool is not None:
+		require(word(pool), "invalid pool")
+		signal = signal.get(pool, {})
+	peers = [r.get("needs", {}).get(key) for r in active
+			 if not pool or r.get("pools", {}).get(key) in (None, pool)]
+	available = signal.get("available")
+	start, end = signal.get("observedAt"), signal.get("expiresAt")
+	return signal, peers, available, start, end
+
+
+def pressure(run, row, active, now, cap=None, blocked=None):
+	if blocked is None:
+		blocked = []
 	wake = run["deadline"]
 	require(count(wake) and count(now), "invalid deadline")
 	if now >= wake:
@@ -2410,37 +2426,38 @@ def pressure(run, row, active, now, cap=None):
 	if run.get("reconciled") is not True:
 		return "occupancy unconfirmed", "reconcile starts and leases", wake
 	queue = run.get("queue") in QUEUES
-	pause = queue and run.get("throttle")
-	since = pause["retryAt"] if pause else 0
-	if pause:
-		if pause["manual"]:
+	pool = provider(row)
+	holds = run.get("throttles", {})
+	pauses = list(filter(None, (run.get("throttle"), holds.get(pool))))
+	if row.get("needs", {}).get("provider") == 0 and not queue:
+		pauses = []
+	elif holds and not pool:
+		return "provider uncertain", "reconcile provider pools", wake
+	since = max((p["retryAt"] for p in pauses), default=0)
+	if pauses:
+		if any(p["manual"] for p in pauses):
 			return "provider throttled", "explicit clearance", wake
 		if now < since:
 			return "provider throttled", "retry time", min(wake, since)
-		if active or pause.get("probe") or group(row) != 1:
+		if (any(p.get("probe") for p in pauses) or group(row) != 1 or "checks" in row or
+			any(run.get("throttle") or provider(r) in ("", pool)
+				for r in active if r.get("needs", {}).get("provider") != 0)):
 			return "provider recovery", "successful probe from idle", wake
 	occupied = sum(group(r) for r in active if "checks" not in r)
-	if queue and "slotLimit" in run:
+	if "checks" not in row and "slotLimit" in run:
 		limit = run["slotLimit"]
 		require(count(limit), "invalid slot limit")
 		if occupied + group(row) > limit:
+			blocked.append("slots")
 			return f"slot limit {occupied}/{limit}", "free slot or new limit", wake
-	blocked, unknown = [], []
+	unknown = []
 	for key in "cpu", "memory", "disk", "provider":
 		need = row.get("needs", {}).get(key)
 		if amount(need) and need == 0 and not (queue and key == "provider"):
 			continue
-		pool = row.get("pools", {}).get(key)
-		signal = run.get("telemetry", {}).get(key, {})
-		if pool is not None:
-			require(word(pool), "invalid pool")
-			signal = signal.get(pool, {})
-		peers = [r.get("needs", {}).get(key) for r in active
-				 if not pool or r.get("pools", {}).get(key) in (None, pool)]
-		available = signal.get("available")
-		start, end = signal.get("observedAt"), signal.get("expiresAt")
+		signal, peers, available, start, end = sample(run, row, active, key)
 		fallback = queue and key == "provider" and available == "unreported"
-		if not (count(start) and count(end) and since <= start <= now < end and (amount(available) or fallback)):
+		if signal.get("failed") or not (count(start) and count(end) and since <= start <= now < end and (amount(available) or fallback)):
 			unknown.append(key)
 			continue
 		wake = min(wake, end)
@@ -2449,6 +2466,7 @@ def pressure(run, row, active, now, cap=None):
 			if "retryAt" in signal or any(r.get("state") == "unresolved" for r in active):
 				return "provider or ownership uncertain", "reconcile", wake
 			if occupied + group(row) > limit:
+				blocked.append("slots")
 				return f"provider fallback {occupied}/{limit}", "worker settlement", wake
 			if not (amount(need) and need == 1 and all(map(amount, peers))):
 				unknown.append(key)
@@ -2463,7 +2481,7 @@ def pressure(run, row, active, now, cap=None):
 			unknown.append(key)
 	if blocked:
 		return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake
-	if unknown and (active or group(row) > 1 or pause):
+	if unknown and (active or group(row) > 1 or pauses):
 		return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
 
 
@@ -2529,12 +2547,150 @@ def members(row):
 	return row.get("workers", row.get("checks", []))
 
 
-def throttle(conn):
-	row = conn.execute("SELECT retry, manual, probe FROM throttle").fetchone()
-	return row and dict(retryAt=row[0], manual=bool(row[1]), probe=row[2])
+def provider(row):
+	return row.get("pools", {}).get("provider", "")
 
 
-def reserve(conn, record, row, req):
+def throttles(conn):
+	rows = conn.execute("SELECT pool,retry,manual,probe FROM throttle")
+	return {p: dict(retryAt=t, manual=bool(m), probe=i) for p,t,m,i in rows}
+
+
+def turns(conn):
+	load = conn.execute("SELECT data FROM turns").fetchone()
+	pending, served = json.loads(load[0]) if load else ([], [])
+	def eligible(job):
+		row = job["row"]
+		owner = job["key"][0]
+		record = json.loads(conn.execute("SELECT record FROM tasks WHERE id=?", (owner,)).fetchone()[0])
+		if row["id"] in all_rows(record) or job["deadline"] <= time.time():
+			return False
+		if "drain" not in row:
+			return True
+		stage, drain = row["stage"], row["drain"]
+		budget = report(record)
+		scope = budget["stages"][stage]
+		rows = drain_rows(record, stage, drain)
+		bound = drain in record.get("drains", {}).get(stage, {})
+		return (0 not in (budget["remaining"], scope["remaining"]) and not stopping_attempt(rows)
+				and (all(r["item"] != row["item"] for r in rows) if bound else len(rows) < scope["drainLimit"]))
+	return [j for j in pending if eligible(j)], served
+
+
+def schedule(conn, task, row, req, active, cap, write=True):
+	now = int(time.time())
+	wait = pressure(req, row, active, now, cap)
+	pending, served = turns(conn)
+	key = [task, row["id"], row.get("revision", req.get("revision"))]
+	ready = req.get("ready")
+	require(count(req.get("priority", 1)), "invalid priority")
+	current = dict(key=key, row=row, cap=cap, deadline=req["deadline"])
+	for k in ("queue", "slotLimit", "priority"):
+		if k in req:
+			current[k] = req[k]
+	waiting, fitting, competing = [], [], []
+	for job in pending:
+		other = job["row"]
+		if job["key"] in req.get("withdrawn", []):
+			continue
+		if ready is not None and job["key"][:2] == key[:2]:
+			if job["key"] == key and other == row:
+				current["passed"] = job.get("passed", False)
+				waiting.append(current)
+			continue
+		if any(other["item"] == r["item"] or set(other["mutex"]).intersection(r["mutex"]) for r in active):
+			continue
+		if not ready or job["key"] not in ready:
+			return "pending requests", "recheck eligible owners", job["deadline"]
+		waiting.append(job)
+		if wait:
+			continue
+		snapshot = dict(job, telemetry=req.get("telemetry", {}), reconciled=True,
+						throttle=req["throttle"], throttles=req["throttles"])
+		blocked = []
+		if not pressure(snapshot, other, active, now, job["cap"], blocked):
+			fitting.append(job)
+		elif blocked and not pressure(snapshot, other, [], now, job["cap"]):
+			competing.append((job, blocked))
+
+	def conflicts(candidate, job, keys):
+		r = candidate["row"]
+		pools = job["row"]["pools"]
+		return any(("checks" not in r if k == "slots" else r["needs"].get(k) != 0
+					and (not pools.get(k) or r["pools"].get(k) in (None, pools[k]))) for k in keys)
+
+	if current not in waiting:
+		waiting.append(current)
+	if req.get("wait") is not None or req.get("stopped") is not None:
+		reason = req.get("wait") or dict(reason=req["stopped"], until="reconciliation")
+		wait = reason["reason"], reason["until"], req["deadline"]
+		waiting.remove(current)
+	elif not wait:
+		protected = None
+		for job, keys in competing:
+			if job.get("passed"):
+				fitting = [j for j in fitting if j.get("passed") or not conflicts(j, job, keys)]
+				if conflicts(current, job, keys):
+					protected = job
+		fitting.append(current)
+		if all(j["row"]["stage"] in served for j in fitting):
+			served = []
+		def rank(job):
+			stage = job["row"]["stage"]
+			return (not job.get("passed"), stage in served, job.get("priority", 1 if stage == "review" else 2))
+		winner = min((j for j in waiting if j in fitting), key=rank)
+		if protected and not current.get("passed"):
+			winner = protected
+		if winner != current:
+			wait = ("capacity for " + winner["row"]["item"], "waiting start or eligibility change",
+					min(req["deadline"], winner["deadline"]))
+		else:
+			served.append(row["stage"])
+			for job, keys in competing:
+				if conflicts(current, job, keys):
+					job["passed"] = True
+			waiting.remove(current)
+	if write and ready is not None and req.get("reconciled") is True and now < req["deadline"]:
+		conn.execute("DELETE FROM turns")
+		conn.execute("INSERT INTO turns VALUES (?)", (json.dumps([waiting, served]),))
+	return wait
+
+
+def occupancy(conn, ids=()):
+	for raw, in conn.execute("SELECT record FROM tasks"):
+		peer = json.loads(raw)
+		require(peer["version"] in (1, 2), "unknown task version")
+		for r in all_rows(peer).values():
+			require(set(ids).isdisjoint(members(r)), "member ID already reserved")
+			if not r["finished"] and r["stage"] not in ("triageInbox", "mergeDeps"):
+				yield r
+
+
+def status(conn, req):
+	active = list(occupancy(conn))
+	now = int(time.time())
+	resources, waiting = {}, []
+	for key in "cpu", "memory", "disk", "provider":
+		signal, peers, available, start, end = sample(req, req, active, key)
+		if not (count(start) and count(end) and start <= now < end and amount(available) and not signal.get("failed")):
+			available = None
+		used = sum(peers) if all(map(amount, peers)) else None
+		resources[key] = dict(available=available, reserved=used,
+							  headroom=balance(available, used) if used is not None else None)
+	holds = throttles(conn)
+	for job in turns(conn)[0]:
+		key, row = job["key"], job["row"]
+		run = dict(job, telemetry=req.get("telemetry", {}), ready=req.get("ready"),
+				   reconciled=req.get("reconciled"), revision=key[2],
+				   throttle=holds.get(""), throttles={k:v for k,v in holds.items() if k})
+		wait = schedule(conn, key[0], row, run, active, job["cap"], False)
+		reason, until, wake = wait or (None, None, None)
+		waiting.append(dict(key=key, item=row["item"], stage=row["stage"], drain=row.get("drain"),
+							reason=reason, until=until, wakeAt=wake))
+	return dict(resources=resources, waiting=waiting, occupied=sum(group(r) for r in active if "checks" not in r))
+
+
+def reserve(conn, task, record, row, req):
 	stage = row["stage"]
 	kind = "checks" if stage == "check" else "workers"
 	ids = row[kind] = words(req[kind])
@@ -2557,27 +2713,21 @@ def reserve(conn, record, row, req):
 		row["progress"] = proof
 	elif "retry" in req:
 		return dict(state="retryDenied")
-	active = []
-	for raw, in conn.execute("SELECT record FROM tasks"):
-		peer = json.loads(raw)
-		require(peer["version"] == 1, "unknown task version")
-		for prior in all_rows(peer).values():
-			require(set(ids).isdisjoint(members(prior)), "member ID already reserved")
-			if prior["finished"] or prior["stage"] in ("triageInbox", "mergeDeps"):
-				continue
-			if row["item"] == prior["item"]:
-				return dict(state="outstanding", admission=prior)
-			if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
-				return dict(state="mutex", admission=prior)
-			active.append(prior)
+	active = list(occupancy(conn, ids))
+	for prior in active:
+		if row["item"] == prior["item"]:
+			return dict(state="outstanding", admission=prior)
+		if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
+			return dict(state="mutex", admission=prior)
 	require(req.get("queue", stage) == stage, "queue mismatch")
-	req["throttle"] = throttle(conn)
-	wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
+	holds = req["throttles"] = throttles(conn)
+	req["throttle"] = holds.pop("", None)
+	wait = schedule(conn, task, row, req, active, record["limits"]["work"])
 	if wait:
 		return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
 	work = stage in STAGES
-	if req.get("queue") in QUEUES and req["throttle"]:
-		conn.execute("UPDATE throttle SET probe=?", ids)
+	if row["needs"].get("provider") != 0:
+		conn.execute("UPDATE throttle SET probe=? WHERE pool IN ('',?)", (ids[0], provider(row)))
 	record.setdefault("admissions" if work else "reservations", {})[row["id"]] = row
 	return dict(state="admitted" if work else "reserved", admission=row)
 
@@ -2600,7 +2750,7 @@ def bounded_drain(record, args):
 				remainingItems=[i for i in binding["scope"] if i not in attempted])
 
 
-def admit(conn, record, args, disabled):
+def admit(conn, task, record, args, disabled):
 	ident = args[0]
 	prior = all_rows(record).get(ident)
 	aux = len(args) == 2
@@ -2624,7 +2774,7 @@ def admit(conn, record, args, disabled):
 	row = dict(id=ident, stage=stage, item=item, finished=False)
 	if aux:
 		row["mutex"] = words(req.get("mutex", []))
-		return reserve(conn, record, row, req)
+		return reserve(conn, task, record, row, req)
 	if key in disabled:
 		return dict(state="disabled", stage=stage)
 	if binding is not None:
@@ -2653,7 +2803,7 @@ def admit(conn, record, args, disabled):
 		if stop:
 			return dict(state="stopped", admission=stop)
 		row["mutex"] = words(json.loads(args[5]))
-		return reserve(conn, record, row, req)
+		return reserve(conn, task, record, row, req)
 	record["admissions"][ident] = row
 	return dict(state="admitted", admission=row)
 
@@ -2729,8 +2879,8 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-	sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,),
-			 "finish": (1, 2, 3, 4), "reserve-merge": (3,), "resolve-merge": (2,), "throttle": (0, 1)}
+	sizes = {"status": (1,), "begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,),
+			 "finish": (1, 2, 3, 4), "reserve-merge": (3,), "resolve-merge": (2,), "throttle": (0, 1, 2, 3)}
 	require(task and all(args) and len(args) in sizes[action], "see task help")
 	request = None
 	if action in ("begin", "continue") and args:
@@ -2741,12 +2891,19 @@ def run(directory, config, target, action, task, args):
 	folder = Path(directory) / "tituskirch-skills" / "work"
 	if action == "begin":
 		folder.mkdir(parents=True, exist_ok=True)
-	mode = "rwc" if action == "begin" else "rw"
+	mode = {"begin":"rwc", "status":"ro"}.get(action, "rw")
 	db = (folder / "task-allowance.sqlite3").as_uri()
 	with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
 		execute = conn.execute
-		execute("BEGIN IMMEDIATE")
-		execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT)")
+		if action == "status":
+			execute("BEGIN")
+		else:
+			execute("BEGIN IMMEDIATE")
+			execute("CREATE TABLE IF NOT EXISTS turns(data TEXT)")
+			execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT, pool TEXT PRIMARY KEY)")
+			if len(execute("PRAGMA table_info(throttle)").fetchall()) == 3:
+				execute("ALTER TABLE throttle ADD COLUMN pool TEXT NOT NULL DEFAULT ''")
+				execute("CREATE UNIQUE INDEX pool_id ON throttle(pool)")
 		if action == "begin":
 			execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
 			record = dict(version=1, limits=config, request=request, admissions={}, merges={})
@@ -2755,30 +2912,35 @@ def run(directory, config, target, action, task, args):
 			row = execute("SELECT record FROM tasks WHERE id=?", (task,)).fetchone()
 			require(row, "unknown task")
 			record = json.loads(row[0])
-			require(record["version"] == 1, "unsupported task version")
+			require(record["version"] in (1, 2), "unsupported task version")
 			for key, limit in config.items():
 				record["limits"][key] = minimum(record["limits"][key], limit)
 			record["request"] = minimum(record["request"], request)
 
 		result = {}
-		if action == "drain":
+		if action == "status":
+			result = status(conn, json.loads(args[0]))
+		elif action == "drain":
 			result = {"drain": bounded_drain(record, args)}
 		elif action in ("admit", "reserve"):
-			result = admit(conn, record, args, disabled)
+			result = admit(conn, task, record, args, disabled)
 		elif action == "finish":
 			done = finish(record, args)
-			if done["stage"] in QUEUES and done.get("workers"):
+			if len(done.get("workers", [])) == 1:
 				success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested")
 				sql = "DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
 				execute(sql + " WHERE probe=?", members(done))
 		elif action == "throttle":
-			prior = throttle(conn) or dict(retryAt=0, manual=False)
+			pool = ""
+			if len(args) > 1:
+				flag, pool, *args = args
+				require(flag == "--pool" and word(pool), "invalid pool")
+			prior = throttles(conn).get(pool, dict(retryAt=0, manual=False))
 			clear = args == ["clear"]
 			retry = int(time.time()) if clear or not args else int(args[0])
 			require(count(retry) and (not clear or prior["manual"]), "invalid throttle update")
-			execute("DELETE FROM throttle")
-			execute("INSERT INTO throttle VALUES (?,?,NULL)",
-					(max(retry, prior["retryAt"]), not args or prior["manual"] and not clear))
+			execute("INSERT OR REPLACE INTO throttle VALUES (?,?,NULL,?)",
+					(max(retry, prior["retryAt"]), not args or prior["manual"] and not clear, pool))
 		elif action == "reserve-merge":
 			if "mergeDeps" in target["disabled"]:
 				raise ValueError("merge submissions are disabled on the governing target")
@@ -2786,8 +2948,11 @@ def run(directory, config, target, action, task, args):
 			result = reserve_merge(record, report(record), args, disabled)
 		elif action == "resolve-merge":
 			resolve_merge(record, args)
-		result = dict(report(record), task=task, throttle=throttle(conn), **result)
-		execute("UPDATE tasks SET record=? WHERE id=?", (json.dumps(record), task))
+		holds = throttles(conn)
+		result = dict(report(record), task=task, throttle=holds.pop("", None), throttles=holds, **result)
+		if action != "status":
+			record["version"] = 2
+			execute("UPDATE tasks SET record=? WHERE id=?", (json.dumps(record), task))
 	print(json.dumps(result))
 
 
