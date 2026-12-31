@@ -40,7 +40,7 @@ Follow [config and tracker selection](REFERENCE.md#config). Check the [posting a
 
 For `local` start with [binding](trackers/local.md). With private issues use its report-only route throughout, skipping ordinary ledger, posting and file recipes.
 
-If `triageInbox.comment` is unset, say once _"`triageInbox.comment` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Assess and report without asking. Include the notice in unattended reports.
+Keep posting diagnostics. Give a next step once if requested posting is blocked, including unattended. Never offer `triageInbox.comment` for routine assessment or after a decline.
 
 ### 2. Build the inbox
 

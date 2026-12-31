@@ -79,7 +79,7 @@ The request covers ordinary updates and automatic config changes, here and in ev
 5. **Migrate each config** in its own worktree and commit. Show one complete diff, then ask every open question of the run at once, manual copies and missing siblings included. Apply directly if there is none.
 6. **Report** what is done, failed and pending, what was left alone and why, settings without effect, lost limits and [steps outside the config](REFERENCE.md#steps-outside-the-config). Skills already loaded keep their old text until a reload.
 
-Scheduled and unattended runs and the `maintain-repo` step touch no installation. They apply automatic config changes and report questions, drift and undecided features.
+Scheduled and unattended runs and the `maintain-repo` step skip installation. Apply automatic config changes and report questions and drift. In routine upkeep follow the [caller rule](REFERENCE.md#features--offer-what-the-repo-has-not-decided) for undecided features.
 
 ## Recovery
 

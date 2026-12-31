@@ -53,7 +53,7 @@ At first GitHub access bind the verified repository, host and account ID (`gh ap
 
 Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Check issue state and closure reason. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
 
-Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Report detection sources and one line per omission. Propagate invocation flag `TITUSKIRCH_SKILLS_UNATTENDED=1` through calls, retries and restarts when set.
+Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Report detection sources and skipped parts. Propagate invocation flag `TITUSKIRCH_SKILLS_UNATTENDED=1` through calls, retries and restarts when set.
 
 Before scheduling, recovery or delivery, apply [private coordination](REFERENCE.md#private-coordination) when external storage is possible.
 
@@ -64,7 +64,7 @@ Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain.
 3. Refine via **Optional** `refine-issue-queue` when `work.labels.awaitingApproval` is on and exists on the tracker.
 4. Upkeep via **Optional** `maintain-repo` only for enabled `maintainRepo.schedule` steps.
 
-- If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
+Explain when `superviseRepo.closeAccepted` or scheduling prevents a requested outcome. Respect declines without another offer. Recheck each target’s preferences, policy and scope across queues and upkeep. Report each blocker and remedy once per request with all targets, also unattended. Always flag missing authority, unsafe conditions and conflicts. Keep no reminder history.
 
 ### 2. Announce, then start
 

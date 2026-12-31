@@ -436,11 +436,10 @@ H1 update-deps  package.json, pnpm-lock.yaml
    vitest 2.0.5 → 3.2.0, breaking. To do it: "update vitest to 3.2.0"
 ```
 
-- **Every held item appears once, under Needs you**, with an id, its paths, its effect and the request that would perform it. For a failed major add the failed check and the attempt's path. Ask nothing about it during the run and store nothing.
-
-- **One line per step**, plus what it could not establish and its gap report. Its own report was already shown when it ran.
-- **The headings are in the run's language**; outcomes keep their words in every language, so two reports can be compared.
-- **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran. After a red gate that followed a merge it says instead **what is on the forge**: which requests landed on which branch, and that the base there is red.
+- List each hold once under Needs you with id, paths, effect and the request to proceed. Include the failed check and attempt path for failed majors. Never prompt or save decisions during the pass.
+- Give each step one line with gaps and unknowns. Workers return setup gaps to the pass. Report each constraint and remedy once per request, also unattended. Keep every target and changed blocker. When supervised, send these to the supervisor for reporting instead.
+- Use the run’s language for headings. Keep outcome names stable.
+- On stops name modified files, responsible step and unrun steps. After a red post-merge gate report landed requests, target and red base instead.
 
 ## Config
 

@@ -179,12 +179,23 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   const root = snapshot(t);
   const file = 'skills/work/implement-issue/REFERENCE.md';
   const planPath = 'evals/removal/notice.json';
-  const sentence =
-    'Direct workers and drains announce `verifyCi` and `update-tituskirch-skills` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
-  const survivor = 'Workers stay quiet. Keep defaults without config writes.';
+  const reader = 'work/review-issue-queue';
+  const readerFile = join(root, 'skills', reader, 'SKILL.md');
+  const sentence = 'Report a blocked CI substitution.';
+  const survivor = 'Keep the local gate.';
+  const source = join(root, file);
+  const heading = '### CI opt-in notice';
+  writeFileSync(
+    source,
+    readFileSync(source, 'utf8').replace(heading, `${heading}\n\n${sentence}`)
+  );
+  writeFileSync(
+    readerFile,
+    readFileSync(readerFile, 'utf8') + `\n${survivor}\n`
+  );
   const declared = {
     version: 1,
-    rule: 'Report unset opt-ins once per drain.',
+    rule: 'Explain a blocked CI substitution.',
     occurrence: { file, text: sentence },
     retained: [
       {
@@ -215,8 +226,6 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   assert.equal(gap?.status, 'missing coverage');
   assert.deepEqual(gap.through, [file]);
 
-  const reader = 'work/review-issue-queue';
-  const readerFile = join(root, 'skills', reader, 'SKILL.md');
   writeFileSync(
     readerFile,
     readFileSync(readerFile, 'utf8') +

@@ -37,7 +37,7 @@ Scope optional reads to each decision. Apply **Phase evidence** in implement’s
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Apply `refine-issue` step 1 to all GitHub operations here, including reads. Use only `gh`. Hand off destination and account.
 - Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Without a configured tracker the preflight uses the verified origin’s own issues. Report that source. Ask only if it finds none, or hold unattended.
-- On Linear or local report an unset `work.refine.append` as opt-in once, without prompting or writing. Suppress worker notices.
+- Collect append blockers from workers. Report each consequence and remedy once across affected issues, via the supervisor if present, including unattended. No offers.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
 - Require `task-v4` and run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles and pairs before locking, charging, claiming or launching. Revalidate the original task and billing on every hop, refill, recovery, retry and resume. Hold only affected work.
