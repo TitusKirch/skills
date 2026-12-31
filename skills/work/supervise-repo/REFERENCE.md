@@ -550,21 +550,31 @@ An authorized merge reconciled as accepted proves ordinary acceptance. For nativ
 
 ## Requested exploration
 
-Bind and recheck **Optional** `explore-behavior` now. If the skill, build, isolation or allowance cannot be verified, report why the run was withheld.
+Set `requested=yes` only on direct opt-in. Bind **Optional** `explore-behavior` as `probeBinding`. Withhold and explain if provider, build, isolation or limits are unverified.
 
-Pipe JSON to `python3 -I "$skill/templates/explore.py" <mode>` in the coordinating clone. It keeps one private receipt per build digest and scope.
+In the coordinating clone send JSON to `python3 -I "$skill/templates/explore.py" <mode>`.
 
-- **`plan`** — preview without a lock or record, also before `admit`. Pass `build` (real absolute path), `scope` and `limits`. `scope` holds `property` in the operator's words, `start` (environment and initial state), `actions` and `probe` (SHA-256 of the bound `explore-behavior/SKILL.md` and tool versions). If a scope under `known` with this `probe` means the same, reuse it verbatim. `limits` holds the `actions` and `seconds` left under the tightest limit.
-- **`admit`** — under the supervisor lock add `owner` (`$supervisor`). Explore only on `start`, within the returned `limits` for discovery and replay together, on a disposable copy. On `done` report the stored result. Changed limits never repeat it. On `held` stop and report the open attempt.
-- **`finish`** — pass `key`, `owner` and `result` with `stop` (`completed`, `limit`, `timeout`, `error` or `cancelled`), `cleanup` (`clean` or `failed`), `leftovers`, `used`, `findings` and `untested`. Each finding has `status` (`confirmed` or `inconclusive`), `expected`, `actual` and redacted `replay` steps. Record every exit, including the open attempt of an ended supervisor. `gaps` say why a run is `incomplete`.
+- **`plan`** before admission or preview (no lock or record). Pass real absolute `build`, remaining `limits` (`actions`, `seconds`, tightest apply) and `scope` with the operator's `property`, `start` (environment and initial state), `actions` and `probe` (bound SKILL.md SHA-256 and tool versions). Reuse equivalent `known` scopes verbatim for that probe. Replan if changed.
+- **`admit`** under lock. Add plan `key` and `owner` (`$supervisor`) to JSON `input`. Replan on mismatch. On `done` report the stored result even if limits changed. On `held` stop and report the attempt. Only on `start` explore a disposable copy within returned `limits` across discovery and replay.
 
-Retry only if the operator asks again. Finish this supervisor's own open attempt first. Once the former runner has ended and its leftovers are gone, add `retry` with the reconciled `attempt` number and `cleanup: "clean"`.
+```sh
+# explore-admit:begin
+if [ "$entry_mode/${requested-}" = direct/yes ]; then
+  sh "$skill/templates/check-dependencies.sh" "$skill" --optional explore-behavior --recheck "${probeBinding:?}" >/dev/null &&
+    printf '%s\n' "$input" | python3 -I "$skill/templates/explore.py" admit
+fi
+# explore-admit:end
+```
 
-Report build, scope, limits used, findings with replay steps, stopping reason, cleanup and untested scope to the operator. An incomplete run proves nothing. Never publish, write to a tracker, fix or merge because of a finding.
+- **`finish`** every exit with current `owner`, original `start`’s `key` and `attempt`, and `result` with `stop` (completed, limit, timeout, error, cancelled), `cleanup` (clean, failed), `leftovers`, `used`, `findings` and `untested`. Findings need `status` (confirmed, inconclusive), `expected`, `actual` and redacted `replay` steps. Recover a departed owner’s open attempt by number (1-based). Never retarget results.
+
+Retry only on explicit request after exit and cleanup. Finish your own attempt first. Add `retry` with reconciled `attempt` and `cleanup: "clean"`.
+
+Report build, scope, result and incomplete `gaps` privately. Incomplete runs prove nothing. Never publish, update trackers, fix or merge from findings.
 
 ## Progress updates
 
-Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status. Apply **Delivery status** in the implementer's REFERENCE on every request. Lead with the next blocker. Give each issue's elapsed time, owner, next step and clearing event. Separate execution, returned commits awaiting integration, waits and reviewable handoffs. Count eligible idle per step as in report-loop. Without helpers or evidence, report only proven facts and mark gaps unknown.
+Before launch or wait lead with the next blocker. Per issue give PR, revision or proposal, elapsed time, owner, changed evidence, blockers, decisions, impact, next step and clearing event. Report uncertainty, conflicts, stalls and resolutions. Deduplicate proven repeats across observers and rounds even out of order. On restart or status refresh tracker and locks. Keep progress. Apply **Delivery status** in implement’s REFERENCE on every request. Separate execution, commits awaiting integration, waits and reviewable handoffs. Count eligible idle per report-loop step. Mark unproven facts unknown.
 
 ## The report
 
