@@ -43,67 +43,108 @@ fi
 
 A repo migrated between forges often keeps both directories. **Read the current forge's first, and the other's only when it yields nothing.**
 
-- **GitHub** — `.github/pull_request_template.md` → `.github/PULL_REQUEST_TEMPLATE.md` → `.github/PULL_REQUEST_TEMPLATE/*.md` (several → pick by name or ask) → `PULL_REQUEST_TEMPLATE.md` / `docs/PULL_REQUEST_TEMPLATE.md` → repo root.
+- **GitHub** — `.github/pull_request_template.md` → `.github/PULL_REQUEST_TEMPLATE.md` → `.github/PULL_REQUEST_TEMPLATE/*.md` (list via `ls .github/PULL_REQUEST_TEMPLATE`, pick by name or ask) → `PULL_REQUEST_TEMPLATE.md` / `docs/PULL_REQUEST_TEMPLATE.md` → repo root.
 - **GitLab** — `.gitlab/merge_request_templates/*.md` (several → pick by name or ask) → `.gitlab/merge_request_templates/Default.md`, which GitLab itself treats as the default.
 
 ### Title convention
 
-Read the active checkout's request-title rules (such as semantic-title CI), then the selected template's title requirements. Preserve a literal prefix once and draft the remainder. Apply compatible project guidance and `pr.title.convention` next, then infer from commit conventions. Default to Conventional. Existing PR and MR title samples play no part.
+Apply active title rules (including CI), then template requirements. Preserve literal prefixes once. Follow compatible guidance and `pr.title.convention`, then commit conventions. Default to Conventional. Ignore past PR/MR titles.
 
-For commit conventions, resolve applicable commitlint rules including presets and overrides (`node_modules/.bin/commitlint --print-config json` when available). Check release rules and the effective header length when the title serves as the squash subject. When the CLI is unavailable, inspect applicable config and presets. If the requirements cannot be established or satisfied, show the conflict and stop before writing the title.
+Resolve commitlint presets and overrides via `node_modules/.bin/commitlint --print-config json` or inspect them directly. For squash subjects check release rules and header length. Report unknown or conflicting requirements and stop before writing.
 
-When using Conventional format, decide scope presence first. Enforced `scope-empty` outranks compatible project guidance and `commit.scopes`. With about 10 conventional subjects in the last 80, use scopes at ≥ ~60% scoped and omit at ≤ ~40%. Thin, unavailable or mixed history leaves the choice open. Otherwise omit unless a bounded area or an active enum guides the choice. Filter names through active rules. An enum restricts names without requiring a scope. Prefer a legal established alias, then a fitting configured extra or current skill, package, app or other bounded area. Drop forbidden candidates and omit optional scopes when needed. Report unresolved requirements before writing.
+For Conventional titles, apply `scope-empty`, then compatible guidance and `commit.scopes`. With about 10 conventional subjects in the last 80, use scopes at ≥ ~60% scoped and omit at ≤ ~40%. Thin, unavailable or mixed history leaves this open. Otherwise omit unless a bounded area or enum guides choice. An enum limits names without requiring one. Prefer legal aliases, then configured extras or fitting skill, package or app names. Filter against active rules. Omit optional scopes if necessary.
 
-Use these freshness checks for shared advisory observations.
+At repo root pass `--refresh` as `$1` on request. Without Python 3.8+ or complete counts inspect `git log -200 --format=%s` (pipe to `head -80` for scope usage). Counts are advisory.
 
 ```bash
 # convention-cache:begin
-cache="$(git rev-parse --git-common-dir)/tituskirch-skills/conventions"
-mkdir -p "$(dirname "$cache")"
-now=$(date +%s)
-
-# The commitlint config, by NAME — no glob. A pattern that matches nothing is an error in
-# zsh and takes the whole command with it: with `commitlint.config.js` present and no
-# `.commitlintrc*`, a globbing `ls` found neither.
-cfg=
+common=$(git rev-parse --git-common-dir) || exit 1
+cache=$common/tituskirch-skills/conventions
+mkdir -p "$(dirname "$cache")" || exit 1
+hint=
 for f in commitlint.config.js commitlint.config.cjs commitlint.config.mjs \
   commitlint.config.ts commitlint.config.cts commitlint.config.mts \
   .commitlintrc .commitlintrc.json .commitlintrc.yaml .commitlintrc.yml \
   .commitlintrc.js .commitlintrc.cjs .commitlintrc.mjs \
-  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts; do
-  if [ -f "$f" ]; then
-    cfg=$f
-    break
+  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts package.json; do
+  [ -f "$f" ] || continue
+  if [ "$f" != package.json ] || grep -q '"commitlint"' "$f"; then
+    hint=$(cksum < "$f" | cut -d' ' -f1)
   fi
+  break
 done
-if [ -n "$cfg" ]; then
-  hash=$(cksum "$cfg" | cut -d' ' -f1)
-elif grep -q '"commitlint"' package.json 2>/dev/null; then
-  hash=$(cksum package.json | cut -d' ' -f1)
-else
-  hash=none
-fi
+GIT_NO_LAZY_FETCH=1 python3 -I - "${1-}" "$cache" "$hint" "$(date +%s)" <<'PYTHON'
+import os, sys, hashlib, json, re, subprocess as sp
+from collections import Counter
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-# (`history` is a read-only parameter in zsh — hence the longer names.)
-from_config=miss
-from_history=miss
-if [ -f "$cache" ]; then
-  detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
-  cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  case $detected_at in
-    '' | *[!0-9]*) detected_at=0 ;;
-  esac
-  age=$((now - detected_at))
-  # A matching hash is a freshness hint, including for old samples.
-  if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
-  # History observations expire after three days.
-  if [ "$hash" = "$cached_hash" ] && [ "$age" -ge 0 ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
-fi
-echo "rules=$from_config history=$from_history"
+def miss():
+    print('rules=miss history=miss')
+    sys.exit()
+
+def git(*args):
+    cmd = ['git', '-c', 'core.commitGraph=false', '-c', 'log.showSignature=false']
+    try:
+        return sp.check_output(cmd + list(args), encoding='utf8').splitlines()
+    except (sp.CalledProcessError, UnicodeError):
+        miss()
+
+usage, window = 80, 200
+source = ['--encoding=UTF-8', '--format=%H %s']
+selection = ['-n', str(window), 'HEAD', '--']
+pattern = r'^([a-z]+)(?:\(([^)]+)\))?(!?:)?'
+
+def identity():
+    return [git('rev-list', *selection), git('replace', '-l', '--format=long'),
+            os.getenv('GIT_NO_REPLACE_OBJECTS'), usage, selection, source, pattern, 1]
+
+ids = identity()
+if not ids[0]:
+    miss()
+
+_, mode, path, hint, now = sys.argv
+cache = Path(path)
+
+def snapshot(config, counts, when):
+    tag = hashlib.sha256(json.dumps([ids, config, counts, when]).encode()).hexdigest()
+    return json.dumps([config, tag, counts, when]).encode()
+
+old = hit = None
+if mode != '--refresh':
+    try:
+        raw = cache.read_bytes()
+        old, _, data, when = json.loads(raw)
+        hit = (raw == snapshot(old, data, when) and isinstance(data, dict)
+               and data.keys() == {'scoped', 'total', 'types', 'scopes'}
+               and 0 <= data['scoped'] <= data['total'] <= min(usage, len(ids[0])))
+    except (OSError, ValueError, TypeError, RecursionError):
+        pass
+if not hit:
+    lines = git('log', *source, *selection)
+    if [s.partition(' ')[0] if ' ' in s else '' for s in lines] != ids[0]:
+        miss()
+    rows = [re.match(pattern, s.partition(' ')[2]) for s in lines]
+    conventional = [m for m in rows[:usage] if m and m[3]]
+    data = dict(scoped=sum(bool(m[2]) for m in conventional), total=len(conventional),
+                types=Counter(m[1] for m in rows if m),
+                scopes=Counter(m[2] for m in rows if m and m[2]))
+    with NamedTemporaryFile(dir=cache.parent, delete=False) as f:
+        f.write(snapshot(hint, data, now))
+    temp = Path(f.name)
+    try:
+        if ids != identity():
+            miss()
+        temp.replace(cache)
+    finally:
+        temp.unlink(missing_ok=True)
+print('rules=hit' if hint and hint == old else 'rules=miss', 'history=hit' if hit else 'history=miss')
+print(json.dumps(data))
+PYTHON
 # convention-cache:end
 ```
 
-A hash hit still requires checking current rules. Reuse complete history observations only with matching `history_head` and an unexpired sample. On fresh detection, either consumer may atomically refresh the same fields: `detected_at`, `history_head`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`. Read title rules, templates and preferences fresh. Resolve title and body languages independently.
+`rules=hit` is a hint. Recheck templates, preferences, changed paths, effective rules and release constraints. Version policy changes in `identity`. Resolve title and body languages independently.
 
 ### Existing PR / MR (and who owns it)
 
@@ -277,7 +318,7 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 `pr.instructions` never overrides the template or detection either. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
-**Tool grants.** The allowlist covers reads and helpers for the config and convention cache (`jq`, `printf`, `mkdir`, `date`, `ls`, `head`, `cksum`, `cut` and `grep`). `git branch` is scoped to `--show-current` because the bare subcommand can change refs. Request writes and pushes stay off it because they leave the machine, fetch and remote-ref checks because transport flags can invoke a command. A prompt for one of them belongs to the client and replaces no approval in [step 5](SKILL.md).
+**Tool grants.** Cache execution needs normal client permission. Only `git branch --show-current` is listed because bare `branch` can change refs. Push and request writes leave the machine. Fetch and remote checks may execute commands. Client prompts never replace [approval](SKILL.md).
 
 **API calls use the verified host.** Identity reads and API writes use the client’s normal permission prompt. The API method can change the effect of a command with the same prefix.
 
