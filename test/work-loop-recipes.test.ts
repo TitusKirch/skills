@@ -32,6 +32,7 @@ import { after, describe, it } from './farm.ts';
 import {
   belowFirstLine,
   checkoutRuntime,
+  checkoutScopes,
   forgeIdentity,
   ROOT
 } from './helpers.ts';
@@ -6229,7 +6230,7 @@ describe('a printed helper command runs from the repository being worked on', ()
   const skills = join(ROOT, 'skills');
   const CALL = /\bsh +["']?([^\s`"']*)templates\/([a-z-]+)\.sh/g;
   /** The other scripts need a boundary, a schedule or a migration: their own suites run them. */
-  const RUN = ['resolve-config', 'work-loop', 'worklock'];
+  const RUN = ['check-dependencies', 'resolve-config', 'work-loop', 'worklock'];
   /** What a run has set before it, beside `$skill`. */
   const VARS =
     "run=r1 worker=w1 text=brief base=dev remote=origin resolved='{}' kind=style lock=review maxWait=1 " +
@@ -6490,6 +6491,8 @@ set -e -- ready\n${handoff}${triage}${supervisor}${filled}`,
               encoding: 'utf8',
               env: {
                 ...bare(dir),
+                // A caller without its own resolver can still require shared providers.
+                TITUSKIRCH_RUNTIME_SCOPES: checkoutScopes.join('\n'),
                 ...checkoutRuntime(join(skills, skill)),
                 PATH: `${join(dir, 'bin')}:${process.env.PATH}`
               }
