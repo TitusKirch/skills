@@ -30,8 +30,10 @@ Take one above the highest assignment in this log. Include the working tree, ful
 
 Reserve parallel drafts together in one plan before writing. Before landing, refresh the integration branch and check each reserved id, file and index row again. On collision keep the landed decision and all other reservations. Allocate a fresh id for the colliding draft alone and update its filename, heading, links and row.
 
+Run this setup before either operation, then run the relevant block in the same shell.
+
 ```sh
-# adr-next-id:begin
+# adr-setup:begin
 root=$(git rev-parse --show-toplevel) || exit 1
 rel=docs/99.adr
 log=$root/$rel
@@ -76,23 +78,35 @@ assignments() {
     }
   '
 }
+# adr-setup:end
+```
+
+**Allocate a new id**
+
+```sh
+# adr-next-id:begin
 all=$(assignments --all) || exit 1
 max=$(printf '%s\n' "$all" | awk -F- 'length($1)==4 && $1+0 > high {high=$1+0} END {print high+0}') || exit 1
 [ "$max" -lt 9999 ] || { echo "no four-digit id left" >&2; exit 1; }
 next=$(printf '%04d' "$((max + 1))")
 echo "next=$next"
 # adr-next-id:end
+```
 
+**Check an existing reservation** (even 9999)
+
+```sh
 # adr-landing-check:begin
 # Set next to the reserved four digits and integration to the refreshed base ref.
 landed=$(assignments "${integration:?}") || exit 1
-files=$(printf '%s\n' "$all" | grep "^$next-" | sort -u)
-if [ ! -f "$log/$files" ] || printf '%s\n' "$landed" | grep -E "^$next(-|$)" >/dev/null; then
+set -- "$log/$next"-*.md
+if [ "$#" -ne 1 ] || [ ! -f "$1" ] || printf '%s\n' "$landed" | grep -E "^$next(-|$)" >/dev/null; then
   echo "check ADR-$next for a draft collision" >&2
   exit 1
 fi
-printf '%s\n' "$files"
-awk -v id="$next" -v file="$files" '
+file=${1##*/}
+printf '%s\n' "$file"
+awk -v id="$next" -v file="$file" '
   /^\|/ && (index($0, "[ADR-" id "]") || $0 ~ ("\\]\\(([^)]*/)?" id "-")) {
     n++; row=$0
     label="[ADR-" id "]("

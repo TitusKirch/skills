@@ -26,6 +26,8 @@ const recipe = (name: string) => {
   return reference.slice(from, to);
 };
 
+const allocation = `${recipe('adr-setup')}\n${recipe('adr-next-id')}`;
+
 const dirs: string[] = [];
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -50,7 +52,7 @@ function log() {
     git('commit', '-q', '-m', message);
   };
   const allocate = () =>
-    spawnSync('sh', ['-c', recipe('adr-next-id')], {
+    spawnSync('sh', ['-c', allocation], {
       cwd: dir,
       encoding: 'utf8'
     });
@@ -147,10 +149,7 @@ describe('the next id is one no record ever carried', () => {
     w.commit('docs: retire the third');
     const journal = join(w.adr, 'migration.tsv.pending');
     writeFileSync(journal, 'in flight\n');
-    const out = spawnSync('sh', ['-c', recipe('adr-next-id')], {
-      cwd: w.dir,
-      encoding: 'utf8'
-    });
+    const out = w.allocate();
     assert.equal(out.stdout, '');
     assert.equal(out.status, 1);
     assert.match(out.stderr, /restore the tree with git/);
@@ -169,7 +168,7 @@ describe('the next id is one no record ever carried', () => {
     const clone = join(w.dir, 'clone');
     w.git('clone', '-q', '--depth=1', `file://${w.dir}`, clone);
     const ask = () =>
-      spawnSync('sh', ['-c', recipe('adr-next-id')], {
+      spawnSync('sh', ['-c', allocation], {
         cwd: clone,
         encoding: 'utf8'
       });
@@ -188,7 +187,7 @@ describe('the next id is one no record ever carried', () => {
       encoding: 'utf8'
     }).stdout.trim();
     if (shallow === 'true') return t.skip('this checkout is shallow');
-    const said = spawnSync('sh', ['-c', recipe('adr-next-id')], {
+    const said = spawnSync('sh', ['-c', allocation], {
       cwd: ROOT,
       encoding: 'utf8'
     }).stdout.trim();
@@ -208,7 +207,7 @@ describe("the check before landing finds the record's one row", () => {
       'sh',
       [
         '-c',
-        `${recipe('adr-next-id')}\nnext=$reserved\n${recipe('adr-landing-check')}`
+        `${recipe('adr-setup')}\nnext=$reserved\n${recipe('adr-landing-check')}`
       ],
       {
         cwd: dir,
@@ -227,7 +226,7 @@ describe("the check before landing finds the record's one row", () => {
     );
     const done = check(w.dir, '0002');
     assert.equal(done.status, 0, done.stderr);
-    return done.stdout.trim().split('\n').slice(1);
+    return done.stdout.trim().split('\n');
   };
 
   for (const link of [
@@ -242,6 +241,52 @@ describe("the check before landing finds the record's one row", () => {
       assert.match(row as string, /ADR-0002/);
       assert.deepEqual(rest, []);
     });
+
+  it('accepts a committed draft rename but rejects two live files with its id', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    w.git('switch', '-qc', 'draft');
+    const draft = (slug: string, title: string) => {
+      const file = `0002-${slug}.md`;
+      writeFileSync(join(w.adr, file), `# ADR-0002 — ${title}\n`);
+      writeFileSync(
+        join(w.adr, 'index.md'),
+        `| [ADR-0002](${file}) | ${title} |\n`
+      );
+      w.commit(title);
+    };
+    draft('keep-history', 'Keep history');
+    assert.equal(check(w.dir, '0002').status, 0);
+    rmSync(join(w.adr, '0002-keep-history.md'));
+    draft('preserve-history', 'Preserve history');
+    const renamed = check(w.dir, '0002');
+    assert.equal(renamed.status, 0, renamed.stderr);
+    assert.match(renamed.stdout, /^0002-preserve-history\.md$/m);
+
+    w.record('0002');
+    const duplicate = check(w.dir, '0002');
+    assert.equal(duplicate.status, 1);
+    assert.match(duplicate.stderr, /draft collision/);
+  });
+
+  it('checks the last reservation even when no further id is available', () => {
+    const w = log();
+    w.record('9998');
+    w.commit('original');
+    assert.equal(w.next(), 'next=9999');
+    w.record('9999');
+    writeFileSync(
+      join(w.adr, 'index.md'),
+      '| [ADR-9999](9999-decide-9999.md) |\n'
+    );
+    const exhausted = w.allocate();
+    assert.equal(exhausted.status, 1);
+    assert.equal(exhausted.stdout, '');
+    assert.match(exhausted.stderr, /no four-digit id left/);
+    const reserved = check(w.dir, '9999');
+    assert.equal(reserved.status, 0, reserved.stderr);
+  });
 
   it('detects a collision on another branch and keeps the other draft reservation', () => {
     const w = log();
