@@ -1,0 +1,10 @@
+skill	recover-ci-queue
+core	resolve-config	4	shared	tituskirch-skills-core
+core	worklock	4	shared	tituskirch-skills-core
+file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
+file	templates/worklock.sh
+required	implement-issue
+required	recover-ci
+required	review-issue
+optional	issue	issue	sibling

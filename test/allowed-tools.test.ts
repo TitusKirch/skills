@@ -571,12 +571,16 @@ const READ_ONLY = [
   'repo/release',
   'repo/triage-security',
   'repo/verify-behavior',
+  'work/captain',
   'work/catch-up',
+  'work/recover-ci',
+  'work/recover-ci-queue',
   'work/report-loop',
   'work/supervise-repo',
   'work/supervise-workspace',
   'work/tldr',
-  'work/triage-inbox'
+  'work/triage-inbox',
+  'work/triage-issue'
 ];
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */

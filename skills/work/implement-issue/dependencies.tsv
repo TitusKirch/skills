@@ -28,6 +28,7 @@ optional	work.resolveConflicts	resolving-merge-conflicts	external
 candidate	address-review
 candidate	atomic-commit
 candidate	build-brand
+candidate	captain
 candidate	catch-up
 candidate	compact-readme
 candidate	create-formal-verification-skill
@@ -55,6 +56,8 @@ candidate	prune-comments
 candidate	prune-instructions
 candidate	pull-request
 candidate	record-demo
+candidate	recover-ci
+candidate	recover-ci-queue
 candidate	refine-issue
 candidate	refine-issue-queue
 candidate	release
@@ -70,6 +73,7 @@ candidate	sync-manifest-links
 candidate	sync-template
 candidate	tldr
 candidate	triage-inbox
+candidate	triage-issue
 candidate	triage-security
 candidate	unslop
 candidate	update-deps

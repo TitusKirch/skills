@@ -1553,7 +1553,20 @@ it('keeps ambiguous installed excerpts out of both routing and content credit', 
 });
 
 it('preserves a possible target excerpt beside another complete skill', (t) => {
-  const shared = 'his skill puts in front of a human to de';
+  // Take an interior 40-character excerpt from a line common to both bodies.
+  const body = (name: string) => {
+    const text = readFileSync(
+      join(ROOT, 'skills/repo', name, 'SKILL.md'),
+      'utf8'
+    );
+    return text.slice(skillFrontmatter(text).length).split('\n');
+  };
+  const peer = new Set(body('update-deps'));
+  const line = body('merge-deps').find(
+    (value) => peer.has(value) && /^.[A-Za-z].{39}./u.test(value)
+  );
+  assert.ok(line);
+  const shared = Array.from(line).slice(1, 41).join('');
   deliveryReports(
     t,
     (cwd, text) => {
@@ -1581,7 +1594,7 @@ it('preserves a possible target excerpt beside another complete skill', (t) => {
       }
       return evidence;
     },
-    '\n\nT' + shared + 'cide.\n'
+    `\n\n${line}\n`
   );
 });
 
