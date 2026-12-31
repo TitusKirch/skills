@@ -46,6 +46,7 @@
         "implement-issue-queue",
         "issue",
         "recover-ci",
+        "recover-ci-queue",
         "refine-issue",
         "refine-issue-queue",
         "report-loop",

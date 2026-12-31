@@ -46,6 +46,7 @@
     "./skills/work/implement-issue-queue",
     "./skills/work/issue",
     "./skills/work/recover-ci",
+    "./skills/work/recover-ci-queue",
     "./skills/work/refine-issue",
     "./skills/work/refine-issue-queue",
     "./skills/work/report-loop",

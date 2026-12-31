@@ -58,6 +58,7 @@ candidate	prune-instructions
 candidate	pull-request
 candidate	record-demo
 candidate	recover-ci
+candidate	recover-ci-queue
 candidate	refine-issue
 candidate	refine-issue-queue
 candidate	release

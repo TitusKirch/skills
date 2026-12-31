@@ -19,7 +19,7 @@ stop() {
 }
 
 resolver_dir=.
-case $0 in */*) resolver_dir=${0%/*} ;; esac
+case $0 in */*) resolver_dir=${0%/*};; esac
 case ${resolver_dir##*/} in
  templates)
   [ -r "$resolver_dir/check-dependencies.sh" ] || stop 15 "missing checker. Restore the standalone skill."
@@ -30,12 +30,12 @@ esac
 
 gh_error() {
  jq -Rs "$@" --arg host "$host" '
- def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
- ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
+ def http($n):test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
+ ascii_downcase|gsub("https?://\\S+";"")|"gh \($host): "+
  if http("404") or http("410") then (if http("404") then "404" else "410" end)+" absent or hidden, check path and access"
  elif http("401") then "401, authenticate"
- elif http("429") or test("(?:^|\\n)retry-after: *[0-9]+\\b|secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
-  ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
+ elif http("429") or test("(?:^|\\n)retry-after: *[0-9]+\\b|secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset"+
+  ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.)//"")
  elif http("403") then "403, request permission"
  elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
  else "unknown state, check network" end'
@@ -56,49 +56,49 @@ only() {
 }
 while :; do
  case ${1:-} in
- --project | --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
+ --project|--detect|--explain|--with-provenance|--grant-evidence|--task-limits|--document|--comment-lines|--attended|--forge)
   only "${1#--}"
   shift
   ;;
  --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
   [ -n "${2:-}" ] || usage "$1 needs a value"
   if [ "$1" = --get ]; then only get; key=$2; else eval "${1#--}=\$2"; fi
-  shift 2 ;;
- --single-url) single_url=true; shift ;;
- --no-remote) no_remote=true; shift ;;
- --implicit-write) implicit_write=true; shift ;;
- --committed-only) committed_only=true; shift ;;
+  shift 2;;
+ --single-url) single_url=true; shift;;
+ --no-remote) no_remote=true; shift;;
+ --implicit-write) implicit_write=true; shift;;
+ --committed-only) committed_only=true; shift;;
  --default)
   [ $# -ge 2 ] || usage "$1 needs a value"
   default=$2 defaulted=1
-  shift 2 ;;
+  shift 2;;
  --check)
   case ${2:-} in
    all|work|launch|review|refine|labels|maintenance|release|merge|triage|verify|prune|docs|write)
-    checks="$checks $2" ;;
-   *) usage "$1 needs a known action" ;;
+    checks="$checks $2";;
+   *) usage "$1 needs a known action";;
   esac
-  shift 2 ;;
+  shift 2;;
  --format)
-  case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "$1 needs json, yaml or yml" ;; esac
-  shift 2 ;;
- -*) usage "unknown option $1" ;;
- *) break ;;
+  case ${2:-} in json|yaml|yml) format=$2;; *) usage "$1 needs json, yaml or yml";; esac
+  shift 2;;
+ -*) usage "unknown option $1";;
+ *) break;;
  esac
 done
 [ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default needs --get"
 [ -z "$revision" ] || [ -z "${1:-}" ] || usage "choose --revision or a path"
 case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in
- 0) attended=true ;;
- 1) attended=false ;;
- *) usage "TITUSKIRCH_SKILLS_UNATTENDED must be 0 or 1" ;;
+ 0) attended=true;;
+ 1) attended=false;;
+ *) usage "TITUSKIRCH_SKILLS_UNATTENDED must be 0 or 1";;
 esac
 [ -z "${TITUSKIRCH_SKILLS_PROFILE+x}" ] ||
  stop 11 "unset TITUSKIRCH_SKILLS_PROFILE."
 if [ "$mode" = forge ]; then
  role=${role:-fetch}
- case $role in fetch|push) ;; *) usage "unknown forge role" ;; esac
- case $provider in ''|github|gitlab) ;; *) usage "unsupported forge provider" ;; esac
+ case $role in fetch|push);; *) usage "unknown forge role";; esac
+ case $provider in ''|github|gitlab);; *) usage "unsupported forge provider";; esac
  if [ "$no_remote" = true ]; then
   [ -z "$remote" ] && [ -n "$target" ] && [ "$role" = fetch ] ||
    usage "--no-remote needs --target without --remote or push"
@@ -128,7 +128,7 @@ conversion_stamp() (
  storage=$common/tituskirch-skills/config-conversion
  [ -d "$storage" ] || return 0
  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_DEFAULT_HASH
- key=$(lines "$root/${1##*/}" | git -C / hash-object --stdin) || return 1
+ key=$(lines "$root/${1##*/}"|git -C / hash-object --stdin) || return 1
  space=$storage/$key
  if [ -f "$space/pending" ]; then lines pending; fi
  for receipt in "$space"/original.*/completed; do
@@ -148,10 +148,10 @@ discover() {
    if [ "$before" != "$after" ] || [ "${after%%"$new_line"*}" = pending ]; then
     echo "resolve-config: repo config at $stem is being switched; inspect its conversion status" >&2
     unreadable
-   fi ;;
-  1) lines "$1" ;;
+   fi;;
+  1) lines "$1";;
   *) printf 'resolve-config: conflicting repo config files:\n  %s\n' "$*" >&2
-   unreadable ;;
+   unreadable;;
  esac
 }
 
@@ -171,10 +171,10 @@ elif commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HE
  paths=$(project_git ls-tree --full-tree "$commit" -- "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
   revision_error "cannot list config"
  case $paths in
-  '') ;;
-  *"$new_line"*) printf 'resolve-config: conflicting repo config files:\n%s\n' "$paths" >&2; unreadable ;;
-  100644*|100755*) config=${revision:-HEAD}:${paths##*[[:space:]]} ;;
-  *) stop 12 "expected a regular committed config file." ;;
+  '');;
+  *"$new_line"*) printf 'resolve-config: conflicting repo config files:\n%s\n' "$paths" >&2; unreadable;;
+  100644*|100755*) config=${revision:-HEAD}:${paths##*[[:space:]]};;
+  *) stop 12 "expected a regular committed config file.";;
  esac
 elif [ -n "$revision" ]; then
  revision_error "cannot resolve repo config revision $revision"
@@ -204,28 +204,28 @@ read_yaml() {
  comments=false diagnostics=3
  if [ "$mode" = comment-lines ]; then comments=true diagnostics=1; fi
  result=$(jq -Rsc --argjson comments "$comments" '
-def has_comment: test("(^|[ \t])#");
+def has_comment:test("(^|[ \t])#");
 def mark($at;$tail):
  if $comments and ($tail|has_comment) then
   . as $value|$at.line|debug|$value
  else . end;
 def fail($line;$column;$reason):
  error({$line,$column,$reason});
-def bad($at;$reason): fail($at.line;$at.indent+1;$reason);
-def space: sub("^[ \t]+";"");
-def uncomment: sub("(^|[ \t]+)#.*$";"")|sub("[ \t]+$";"");
-def single: "\u0027(?:[^\u0027]|\u0027\u0027)*\u0027";
-def double: "\"(?:[^\"\\\\]|\\\\.)*\"";
-def quoted: double+"|"+single;
-def trailing: "(?:[ \t]+#.*)?[ \t]*$";
-def is_quoted: test("^[\"\u0027]");
+def bad($at;$reason):fail($at.line;$at.indent+1;$reason);
+def space:sub("^[ \t]+";"");
+def uncomment:sub("(^|[ \t]+)#.*$";"")|sub("[ \t]+$";"");
+def single:"\u0027(?:[^\u0027]|\u0027\u0027)*\u0027";
+def double:"\"(?:[^\"\\\\]|\\\\.)*\"";
+def quoted:double+"|"+single;
+def trailing:"(?:[ \t]+#.*)?[ \t]*$";
+def is_quoted:test("^[\"\u0027]");
 
-def hex: ascii_downcase|explode|reduce .[] as $c (0;
+def hex:ascii_downcase|explode|reduce .[] as $c (0;
  . * 16+(if $c<=57 then $c - 48 else $c - 87 end));
 def unescape($at):
- if length > 2 then
+ if length>2 then
   (.[2:]|hex) as $cp
-  |if $cp<=1114111 and ($cp < 55296 or $cp > 57343) then [$cp]|implode
+  |if $cp<=1114111 and ($cp<55296 or $cp>57343) then [$cp]|implode
    else bad($at;"invalid Unicode escape") end
  else
   ({
@@ -294,10 +294,10 @@ def value($at):
 
 def entry:
  capture("^(?<key>"+quoted+"|[^\"\u0027].*?):(?<tail>[ \t].*|)$")//null;
-def comment_in_key: .key|test("^[^\"\u0027].*[ \t]#");
-def sequence: test("^-(?:[ \t]|$)");
+def comment_in_key:.key|test("^[^\"\u0027].*[ \t]#");
+def sequence:test("^-(?:[ \t]|$)");
 def compact($at;$text):
- $at+{indent: ($at.indent+($at.text|length) - ($text|length)),text: $text};
+ $at+{indent:($at.indent+($at.text|length) - ($text|length)),text:$text};
 
 def mapping_entry($line;$seen):
  ($line.text|entry)
@@ -321,39 +321,39 @@ def block($lines;$start):
    |$text|space|compact($line;.) as $token
    |if .=="" or startswith("#") then
      mark($line;.)
-     |if $child.indent > $base
+     |if $child.indent>$base
        or (($seq|not) and $child.indent==$base and ($child.text|sequence))
       then block($lines;$next)
       else bad($line;"implicit empty value") end
     elif $seq and (sequence or ((test("^[\\[{]")|not)
        and (entry|.!=null and (comment_in_key|not)))) then
-     block(($lines|.[$idx] = $token);$idx)
+     block(($lines|.[$idx]=$token);$idx)
     else value($token) as $scalar
-     |if $child.indent > $base then bad($child;"multi-line scalar or unexpected indentation")
-      else {next: $next,value: $scalar} end
+     |if $child.indent>$base then bad($child;"multi-line scalar or unexpected indentation")
+      else {next:$next,value:$scalar} end
     end;
   def siblings($idx;$value):
    $lines[$idx] as $line
-   |if $line.indent > $base then bad($line;"unexpected indentation")
-    elif $line.indent!=$base or ($line.text|sequence)!=$seq then {next: $idx,value: $value}
+   |if $line.indent>$base then bad($line;"unexpected indentation")
+    elif $line.indent!=$base or ($line.text|sequence)!=$seq then {next:$idx,value:$value}
     else
-     (if $seq then {key: ($value|length),tail: $line.text[1:]}
+     (if $seq then {key:($value|length),tail:$line.text[1:]}
      else mapping_entry($line;$value) end) as $pair
      |take_value($idx;$pair.tail) as $item
-     |siblings($item.next;$value|.[$pair.key] = $item.value)
+     |siblings($item.next;$value|.[$pair.key]=$item.value)
     end;
   if $at.text|test("^(?:\\[\\]|\\{\\})"+trailing) then
-   {next: ($start+1),value: ($at.text|value($at))}
+   {next:($start+1),value:($at.text|value($at))}
   else siblings($start;if $seq then [] else {} end) end;
 
-def marker($name): .indent==0 and (.text|uncomment)==$name;
+def marker($name):.indent==0 and (.text|uncomment)==$name;
 def document:
  gsub("\r\n?";"\n")|split("\n")|to_entries
  |map((.key+1) as $line|.value
   |if test("[\u0000-\u0008\u000b-\u001f\u007f-\u0084\u0086-\u009f]") then
     fail($line;1;"invalid control character")
    elif test("^ *\t") then fail($line;1;"tab in indentation")
-   else capture("^(?<pad> *)(?<text>.*)$")|{$line,indent: (.pad|length),text}
+   else capture("^(?<pad> *)(?<text>.*)$")|{$line,indent:(.pad|length),text}
    |if .text|startswith("#") then mark(.;.text)|empty else select(.text!="") end end)
  |if .[0]|marker("---") then mark(.[0];.[0].text)|.[1:] else . end
  |if .[-1]|marker("...") then mark(.[-1];.[-1].text)|.[:-1] else . end
@@ -361,27 +361,27 @@ def document:
  |(map(select(.text|test("^(?:---|\\.\\.\\.)(?:[ \t]|$)|^%")))|first//null) as $marker
  |if $marker!=null then bad($marker;"directive or additional document") else . end
  |. as $lines|block($lines;0) as $parsed
- |if $parsed.next < length then bad(.[$parsed.next];"unexpected content after root mapping")
+ |if $parsed.next<length then bad(.[$parsed.next];"unexpected content after root mapping")
   elif ($parsed.value|type)!="object" then bad(.[0];"root must be a mapping")
   else $parsed.value end;
 
 (select(contains("\ufffd"))//null) as $raw
-|try {value: (ltrimstr("\ufeff")|document),raw: $raw}
- catch if type=="object" and has("reason") then {error: .} else {error: null} end
+|try {value:(ltrimstr("\ufeff")|document),raw:$raw}
+ catch if type=="object" and has("reason") then {error:.} else {error:null} end
  ' "$input" 3>/dev/null 2>&"$diagnostics") || result=
- parsed() { lines "$result" | jq -s "$@" 2>/dev/null; }
- if ! parsed -e 'last | has("value")' >/dev/null; then
-  issue=$(parsed -r 'last.error | objects | "\(.line):\(.column): \(.reason)"') || issue=
+ parsed() { lines "$result"|jq -s "$@" 2>/dev/null; }
+ if ! parsed -e 'last|has("value")' >/dev/null; then
+  issue=$(parsed -r 'last.error|objects|"\(.line):\(.column): \(.reason)"') || issue=
   echo "resolve-config: repo config $config:${issue:-1:1: unreadable YAML document}" >&2
   unreadable
  fi
  # jq replaces invalid UTF-8. Accept literal U+FFFD.
- if parsed -e 'last.raw != null' >/dev/null && ! parsed -j 'last.raw' | cmp -s "$input" -; then
+ if parsed -e 'last.raw != null' >/dev/null && ! parsed -j 'last.raw'|cmp -s "$input" -; then
   echo "resolve-config: repo config $config:1:1: invalid UTF-8" >&2
   unreadable
  fi
  if [ "$comments" = true ]; then
-  parsed -r 'map(arrays | .[1] | numbers) | unique[]' || unreadable
+  parsed -r 'map(arrays|.[1]|numbers)|unique[]' || unreadable
  else parsed -c 'last.value'; fi
 }
 
@@ -390,9 +390,9 @@ project() (
  tool=${TITUSKIRCH_PROJECT_TOOL-}
  if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
   common=$(project_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-  main=$(project_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
+  main=$(project_git worktree list --porcelain -z|jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
   root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
-  case $root in /*) ;; *) return 1 ;; esac
+  case $root in /*);; *) return 1;; esac
   d=$root
   while [ ! -e "$d" ] && [ ! -L "$d" ]; do
    d=${d%/*}
@@ -412,7 +412,7 @@ for f in k,k+".selected",f"{s.st_dev}-{s.st_ino}.binding":
   [ "$main" = "$common" ] || { [ ! -e "$main.tkstack" ] && [ ! -L "$main.tkstack" ]; } || return 1
   return 0
  fi
- case $tool in /*/templates/project-store.py) ;; *) return 1 ;; esac
+ case $tool in /*/templates/project-store.py);; *) return 1;; esac
  cd -- "$dir" || return 1
  python3 -I "$tool" settings "$mode" "$checks" </dev/null
 )
@@ -436,7 +436,7 @@ if [ -n "$config" ]; then
     trap 'exit 1' HUP INT TERM
     project_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
    fi
-   data=$(read_yaml) ;;
+   data=$(read_yaml);;
   *)
    json() {
     if [ -n "$commit" ]; then
@@ -444,17 +444,17 @@ if [ -n "$config" ]; then
     else cat -- "$input" || printf '\nfalse\n'; fi
    }
    # The closing event detects repeated containers.
-   if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
-    ! lines "$data" | jq --stream -se '
+   if ! data=$(json|jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
+    ! lines "$data"|jq --stream -se '
   map(if length==1 then .[0][:-1] else .[0] end)
-  | length == (unique | length)' >/dev/null 2>&1; then
+ |length == (unique|length)' >/dev/null 2>&1; then
     echo "resolve-config: $config is not one JSON object with unique keys" >&2
     unreadable
-   fi ;;
+   fi;;
  esac
 fi
 if document_mode; then
- if [ -n "$data" ]; then lines "$data" | jq -c .; fi
+ if [ -n "$data" ]; then lines "$data"|jq -c .; fi
  exit
 fi
 
@@ -468,39 +468,39 @@ detect() (
  remote_name=$(project_git remote 2>/dev/null) || remote_name=
  url= base=
  case $remote_name in
-  ''|*"$new_line"*) ;;
+  ''|*"$new_line"*);;
   *)
    url=$(project_git remote get-url --all -- "$remote_name" 2>/dev/null) || url=
    ref=refs/remotes/$remote_name
-   case $url in ''|*"$new_line"*) ;; *)
+   case $url in ''|*"$new_line"*);; *)
     for base in dev "$(project_git symbolic-ref -q "$ref/HEAD" 2>/dev/null)" ''; do
      base=${base#"$ref"/}
-     case $base in -*|*[!A-Za-z0-9_./-]*) ;; *)
-      project_git rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break ;;
+     case $base in -*|*[!A-Za-z0-9_./-]*);; *)
+      project_git rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break;;
      esac
-    done ;;
-   esac ;;
+    done;;
+   esac;;
  esac
  {
-  lines "$url" | jq -Rs '{url:.}'
-  lines "$files" | while read -r bits type oid path; do
-   case $bits in 100644|100755) ;; *) continue ;; esac
+  lines "$url"|jq -Rs '{url:.}'
+  lines "$files"|while read -r bits type oid path; do
+   case $bits in 100644|100755);; *) continue;; esac
    case $path in
     *.json|Makefile|*.toml|mkdocs.*)
-     project_git cat-file blob "$oid" | jq -Rs --arg path "$path" '{($path):.}' ;;
-    *) printf '{"%s":true}\n' "$path" ;;
+     project_git cat-file blob "$oid"|jq -Rs --arg path "$path" '{($path):.}';;
+    *) printf '{"%s":true}\n' "$path";;
    esac
   done
- } | jq -esc --arg base "$base" '
+ }|jq -esc --arg base "$base" '
 add as $f
-|def manifest($name): $f[$name]|fromjson?|objects;
-def targets: "verify","check","test";
+|def manifest($name):$f[$name]|fromjson?|objects;
+def targets:"verify","check","test";
 def script($name):
  [manifest($name)|.scripts|objects|targets as $key
   |.[$key]|select(if type=="string" then test("\\S")
    else $name=="composer.json" and type=="array" and length>0 end)|$key][0];
-def hint($value;$source): if $value==null then {} else {$value,$source} end;
-def unique_hint: if (map(.value)|unique|length)==1 then .[0] else {} end;
+def hint($value;$source):if $value==null then {} else {$value,$source} end;
+def unique_hint:if (map(.value)|unique|length)==1 then .[0] else {} end;
 [ ({"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
   |to_entries[]|select($f[.key])|hint(.value;.key)),
  (manifest("package.json")|.packageManager|strings
@@ -537,107 +537,107 @@ def unique_hint: if (map(.value)|unique|length)==1 then .[0] else {} end;
 )
 
 case $mode in
- grant-evidence) checks="$checks refine write" ;;
- forge) if [ "$implicit_write" = true ]; then checks="$checks write"; fi ;;
+ grant-evidence) checks="$checks refine write";;
+ forge) if [ "$implicit_write" = true ]; then checks="$checks write"; fi;;
 esac
 facts='{}'
 case $mode:$committed_only in
- detect:true) facts='{"verify":{},"docs.url":{},"pr.base":{},"language":{},"work.branch":{}}' ;;
- forge:*|task-limits:*|attended:*|*:true) ;;
- *) facts=$(detect) ;;
+ detect:true) facts='{"verify":{},"docs.url":{},"pr.base":{},"language":{},"work.branch":{}}';;
+ forge:*|task-limits:*|attended:*|*:true);;
+ *) facts=$(detect);;
 esac
 
 resolve() {
- lines "${data:-null}" "$facts" | jq -nr \
+ lines "${data:-null}" "$facts"|jq -nr \
  --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
  --argjson attended "$attended" --argjson explicit "$committed_only" '
-def present($p): (getpath($p[:-1])? | objects | has($p[-1])) // false;
-def leaves: if type=="object" and length>0
- then to_entries[] | .key as $k | .value | leaves | [$k]+. else [] end;
-def note: (.+"\n") | stderr | empty;
-def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
-(input // {}) as $raw | input as $facts
-| def retired:
- def rule($action;$keys): $keys | split(" ")[] | split(".") as $path
-  | select($raw | present($path)) | {$action,$path};
+def present($p):(getpath($p[:-1])?|objects|has($p[-1]))//false;
+def leaves:if type=="object" and length>0
+ then to_entries[]|.key as $k|.value|leaves|[$k]+. else [] end;
+def note:(.+"\n")|stderr|empty;
+def stop:("resolve-config: exit 14 — "+.+". Stop and report this; never continue on defaults.\n")|halt_error(14);
+(input//{}) as $raw|input as $facts
+|def retired:
+ def rule($action;$keys):$keys|split(" ")[]|split(".") as $path
+  |select($raw|present($path))|{$action,$path};
  rule("";"preset defaultProfile syncTemplate featuresOffered docs.preset docs.render pruneBranches.age work.admission work.loop.mode work.loop.wait forge forgeHost"),
  rule("launch";"agents launcher"),
- ((rule("refine";"grilling"), rule("work";"work.resolveConflicts work.diagnosingBugs"))
-  | .path as $p | select(($raw | getpath($p) | type)!="boolean")),
+ ((rule("refine";"grilling"),rule("work";"work.resolveConflicts work.diagnosingBugs"))
+  |.path as $p|select(($raw|getpath($p)|type)!="boolean")),
  rule("write";"attended"),
  rule("work";"work.concurrency work.loop.maxWait work.lock.staleAfter work.resolveConflictsWith work.diagnoseWith"),
- rule((if .work.parallel? == true then "" else "work" end);"work.parallel"),
+ rule((if .work.parallel?==true then "" else "work" end);"work.parallel"),
  rule("review";"work.review.hardCap work.review.maxRounds work.review.timeout"),
  rule("refine";"work.refine.scope grillWith"),
  rule("release";"release.head release.base"),
  rule("labels";"work.priorityLabels"),
- (.work.labels? | objects | to_entries[]
- | select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
+ (.work.labels?|objects|to_entries[]
+ |select(if .key=="repo" then .value!=false and ((.value|type)!="string" or .value=="")
    else .value!=false or (.key|IN("approved","implementing","awaitingReview","reviewing","changesRequested",
     "escalated","accepted","blocked","needsTriage","refining","awaitingApproval","hold")|not) end)
- | {action:"labels",path:["work","labels",.key]}),
- (.maintainRepo.schedule? | objects | to_entries[]
- | select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
+ |{action:"labels",path:["work","labels",.key]}),
+ (.maintainRepo.schedule?|objects|to_entries[]
+ |select((.value|type)!="boolean" or (.key|IN("triage-security","merge-deps","update-deps",
   "update-tituskirch-skills","sync-manifest-links","write-agent-instructions","write-contributing",
   "compact-readme","write-docs")|not))
- | {action:"maintenance",path:["maintainRepo","schedule",.key]}),
- (rule("all";"profiles") | select($raw.profiles!={}));
- def bad_command: type!="string" or (test("[^[:space:]]") | not);
- (if $raw | any((.verify | select(.!=null)), (.verifyTiers | arrays | .[] | .verify),
-        (.mergeDeps.verify? | select(.!=null)); bad_command)
-  then "Verification command must be a nonblank string." | stop else empty end),
- [$raw | retired] as $retired
-| (reduce $retired[] as $r ({holds:{},notices:[]};
+ |{action:"maintenance",path:["maintainRepo","schedule",.key]}),
+ (rule("all";"profiles")|select($raw.profiles!={}));
+ def bad_command:type!="string" or (test("[^[:space:]]")|not);
+ (if $raw|any((.verify|select(.!=null)),(.verifyTiers|arrays|.[]|.verify),
+        (.mergeDeps.verify?|select(.!=null));bad_command)
+  then "Verification command must be a nonblank string."|stop else empty end),
+ [$raw|retired] as $retired
+|(reduce $retired[] as $r ({holds:{},notices:[]};
   ($r.path|join(".")) as $name
-  | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
-| ($checks | split(" ") | map(select(length>0))) as $actions
-| def checked($a): $actions | index("all") or index($a) or ($a=="all" and length>0);
+  |if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
+|($checks|split(" ")|map(select(length>0))) as $actions
+|def checked($a):$actions|index("all") or index($a) or ($a=="all" and length>0);
  if checked("write") and ([($raw.issue,$raw.work)|objects|.local.dir?|select(.!=null)]|unique|length>1)
- then "conflicting local tracker directories" | stop else . end
-| ($migration.notices[] | "resolve-config: retired \(.) ignored; run update-tituskirch-skills" | note),
- ($migration.holds | to_entries[] | .key as $a
-  | ("HOLD \($a) for \(.value|join(", ")); run update-tituskirch-skills")
-  | if checked($a) then stop else "resolve-config: "+. | note end),
+ then "conflicting local tracker directories"|stop else . end
+|($migration.notices[]|"resolve-config: retired \(.) ignored; run update-tituskirch-skills"|note),
+ ($migration.holds|to_entries[]|.key as $a
+  |("HOLD \($a) for \(.value|join(",")); run update-tituskirch-skills")
+  |if checked($a) then stop else "resolve-config: "+.|note end),
  (
- ($raw | delpaths([$retired[].path]) | del(.profiles) | if (.work|type)=="object" then del(.work.loop,.work.lock) else . end) as $repo
- | if $mode=="forge" then
-   [$raw | to_entries[] | select(.key=="forge" or .key=="forgeHost")
-    | {file:"repo",key,path:[.key],active:true,value}]
+ ($raw|delpaths([$retired[].path])|del(.profiles)|if (.work|type)=="object" then del(.work.loop,.work.lock) else . end) as $repo
+ |if $mode=="forge" then
+   [$raw|to_entries[]|select(.key=="forge" or .key=="forgeHost")
+    |{file:"repo",key,path:[.key],active:true,value}]
   elif $mode=="task-limits" then
    def ceiling($p):
     if $repo|present($p) then $repo|getpath($p)
-    | if type=="number" and .>0 and .==floor and isfinite then .
-     else "\($p|join(".")) must be a positive integer" | stop end
+    |if type=="number" and .>0 and .==floor and isfinite then .
+     else "\($p|join(".")) must be a positive integer"|stop end
     else null end;
-   def stages: "work","triageInbox","mergeDeps";
-   reduce stages as $k ({taskAllowance:ceiling(["taskAllowance"])}; .[$k]=ceiling([$k,"cap"]))
-   + {disabled:[stages | select($repo[.]==false)]}
+   def stages:"work","triageInbox","mergeDeps";
+   reduce stages as $k ({taskAllowance:ceiling(["taskAllowance"])};.[$k]=ceiling([$k,"cap"]))
+   +{disabled:[stages|select($repo[.]==false)]}
   elif $mode=="attended" then $attended
   else
-   def setting: IN("verify","docs.url","pr.base","language","work.branch");
-   ($facts | with_entries((.key | split(".")) as $p
-    | select($repo[$p[0]]!=false)
-    | (try ($repo|getpath($p)) catch null) as $value
-    | if (.key | setting) and $value!=null then .value={$value,source:$layer}
+   def setting:IN("verify","docs.url","pr.base","language","work.branch");
+   ($facts|with_entries((.key|split(".")) as $p
+    |select($repo[$p[0]]!=false)
+    |(try ($repo|getpath($p)) catch null) as $value
+    |if (.key|setting) and $value!=null then .value={$value,source:$layer}
      elif $explicit then empty else . end)) as $resolved
-   | ($migration + {unresolved:[$resolved|to_entries[] | select(.value=={}) | .key]}) as $info
-   | (reduce ($resolved|to_entries[] | select(.value!={} and (.key|setting))) as $r
+   |($migration+{unresolved:[$resolved|to_entries[]|select(.value=={})|.key]}) as $info
+   |(reduce ($resolved|to_entries[]|select(.value!={} and (.key|setting))) as $r
      ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
-   | ($explicit==false and $repo.work!=false and (($repo.issue.tracker? | type=="string") // false)
+   |($explicit==false and $repo.work!=false and (($repo.issue.tracker?|type=="string")//false)
      and ($repo|present(["work","tracker"])|not)) as $inherit
-   | (if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
-   | if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
+   |(if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
+   |if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
     elif $mode=="config" then $out
     elif $mode=="grant-evidence" then {config:$out,committed:(if $layer=="repo" then $repo else {} end)}
     elif $mode=="get" then
      (try ($out|getpath($key|split("."))) catch null)
-     | if .==null then $default | select(.!="")
-      else (if type=="array" then .[] else . end) | if type=="string" then . else tojson end end
-    else $info + {keys:[$out|leaves|select(length>0) as $p
-      | ($resolved[$p|join(".")].source // $layer) as $source
-      | {path:$p,layer:(if $source | IN("default",$layer) then $source else "detected" end)}
-      + (if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
-     + (if $mode=="with-provenance" then {config:$out} else {} end)
+     |if .==null then $default|select(.!="")
+      else (if type=="array" then .[] else . end)|if type=="string" then . else tojson end end
+    else $info+{keys:[$out|leaves|select(length>0) as $p
+      |($resolved[$p|join(".")].source//$layer) as $source
+      |{path:$p,layer:(if $source|IN("default",$layer) then $source else "detected" end)}
+      +(if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
+     +(if $mode=="with-provenance" then {config:$out} else {} end)
     end
   end)
  '
@@ -655,54 +655,54 @@ fail() {
 checkout=$(project_git rev-parse --show-toplevel 2>/dev/null) || checkout=
 default_ports='def default_port($scheme): {http:80, https:443, ssh:22}[$scheme];'
 urls="$default_ports"'
-def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
- and (split("/") | all(. != "." and . != ".."));
+def path_ok:test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
+ and (split("/")|all(.!="." and .!=".."));
 def endpoint:
  (if contains("://") then
   capture("^(?<scheme>(?i:https?|ssh|git\\+ssh|ssh\\+git))://(?:[^/@[:space:]]+@)?(?<host>[A-Za-z0-9.-]+)(?::(?<port>[0-9]+))?/(?<path>[^[:space:]?#]+)\\z")
  else capture("^(?:[^/@:[:space:]]+@)?(?<host>[A-Za-z0-9.-]+):(?<path>[^/][^[:space:]?#]*)\\z")
-  | . + {scheme:"ssh", port:null}
+  |.+{scheme:"ssh",port:null}
  end)
- | .host |= ascii_downcase
- | .scheme |= (ascii_downcase | if contains("+") then "ssh" else . end)
- | .path |= (sub("/$"; "") | sub("\\.git$"; ""))
- | select(.path | path_ok)
- | select(.host | test("^[a-z0-9][a-z0-9.-]*\\z"))
- | .port = (.port | if . == null then null else tonumber | select(. >= 1 and . <= 65535) end)
- | default_port(.scheme) as $default
- | .port |= (if . == $default then null else . end);
-def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":\(.port)" end);
-def qualified: if contains("://") or contains("@") then . else "https://" + . end | endpoint;'
+ |.host|=ascii_downcase
+ |.scheme|=(ascii_downcase|if contains("+") then "ssh" else . end)
+ |.path|=(sub("/$";"")|sub("\\.git$";""))
+ |select(.path|path_ok)
+ |select(.host|test("^[a-z0-9][a-z0-9.-]*\\z"))
+ |.port=(.port|if .==null then null else tonumber|select(.>=1 and .<=65535) end)
+ |default_port(.scheme) as $default
+ |.port|=(if .==$default then null else . end);
+def authority:.host+(if .scheme=="ssh" or .port==null then "" else ":\(.port)" end);
+def qualified:if contains("://") or contains("@") then . else "https://"+. end|endpoint;'
 
 note_legacy() {
- notes=$(lines "$legacy" "$1" | jq -src "$default_ports"'
+ notes=$(lines "$legacy" "$1"|jq -src "$default_ports"'
 def legacy_authority($web):
- if type == "string" then
-  default_port(($web // "" | split("://") | .[0] // "")) as $port
-  | ascii_downcase
-  | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
+ if type=="string" then
+  default_port(($web//""|split("://")|.[0]//"")) as $port
+  |ascii_downcase
+  |if $port==null then . else sub("^(?<host>[^:]+):0*\($port)\\z";"\(.host)") end
  else null end;
-.[1] as $t | .[0] | map(. + {status: (
- if .key == "forgeHost" and .value == null then "previously unset"
+.[1] as $t|.[0]|map(.+{status:(
+ if .key=="forgeHost" and .value==null then "previously unset"
  elif $t==null then "has no verified destination"
- elif (.key == "forge" and .value == $t.provider)
-  or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
- then "matches; removable" else "conflicts with verified destination" end)} | del(.value))')
- lines "$notes" | jq -r '.[] | "\(.file): \(.path | join(".")) \(.status)"' >&2
+ elif (.key=="forge" and .value==$t.provider)
+  or (.key=="forgeHost" and (.value|legacy_authority($t.webUrl))==$t.host)
+ then "matches; removable" else "conflicts with verified destination" end)}|del(.value))')
+ lines "$notes"|jq -r '.[]|"\(.file): \(.path|join(".")) \(.status)"' >&2
 }
 if [ "$no_remote" = false ]; then
  [ -n "$checkout" ] || fail "Missing Git checkout."
  remotes=$(project_git remote) || fail "Cannot list remotes."
  if [ -n "$target" ] &&
-  lines "$remotes" | jq -Rse --arg target "$target" 'split("\n")|index($target)' >/dev/null; then
+  lines "$remotes"|jq -Rse --arg target "$target" 'split("\n")|index($target)' >/dev/null; then
   [ -z "$remote" ] || [ "$remote" = "$target" ] ||
    fail "Use the required remote."
   remote=$target target=
  fi
  if [ -z "$remote$target" ]; then
   case $remotes in *"$new_line"*)
-   lines "$remotes" | jq -Rnc '[inputs]' >&2
-   fail "Select one $role remote." ;;
+   lines "$remotes"|jq -Rnc '[inputs]' >&2
+   fail "Select one $role remote.";;
   esac
  fi
  remotes=${remote:-$remotes}
@@ -713,18 +713,18 @@ fi
 
 snapshot_remotes() {
  if [ -n "$remotes" ]; then
-  lines "$remotes" | while IFS= read -r name; do
+  lines "$remotes"|while IFS= read -r name; do
    fetch=$(project_git remote get-url --all -- "$name" 2>/dev/null) &&
     push=$(project_git remote get-url --push --all -- "$name" 2>/dev/null) ||
     { lines null; continue; }
    # URLs on stdin may contain credentials.
    lines "$fetch" "" "$push" |
     jq -Rsc --arg name "$name" '
-  split("\n\n") | if length != 2 then null else
-  {remote: $name, fetch: (.[0] | split("\n")),
-  push: (.[1] | sub("\n$"; "") | split("\n"))} end'
+  split("\n\n")|if length!=2 then null else
+  {remote:$name,fetch:(.[0]|split("\n")),
+  push:(.[1]|sub("\n$";"")|split("\n"))} end'
   done
- fi | jq -esc 'select(all(.[]; . != null))'
+ fi|jq -esc 'select(all(.[]; . != null))'
 }
 destinations=$(snapshot_remotes) || fail "Cannot read effective Git URL."
 token() {
@@ -733,7 +733,7 @@ token() {
 }
 fingerprint=$(token "$destinations") || fail "Cannot bind Git destination."
 if [ -n "$expect" ]; then
- lines "$expect" | jq -e --arg fingerprint "$fingerprint" '
+ lines "$expect"|jq -e --arg fingerprint "$fingerprint" '
   type == "object" and .fingerprint == $fingerprint' >/dev/null ||
   fail "The effective Git destination changed; confirm a new plan."
  note_legacy "$expect"
@@ -745,22 +745,22 @@ if [ -n "$expect" ]; then
  exit
 fi
 
-normalized=$(lines "$destinations" | jq -c --arg role "$role" "$urls"'
- map({remote, count: (.[$role] | length), endpoints: [.[$role][] | endpoint]})')
+normalized=$(lines "$destinations"|jq -c --arg role "$role" "$urls"'
+ map({remote, count: (.[$role]|length), endpoints: [.[$role][]|endpoint]})')
 if [ -n "$target" ]; then
- candidates=$(lines "$target" | jq -Rce "$urls"'qualified | [{host:authority, path}]') ||
+ candidates=$(lines "$target"|jq -Rce "$urls"'qualified|[{host:authority, path}]') ||
   fail "Use a repository URL or qualified identity."
 else
- candidates=$(lines "$normalized" | jq -c "$urls"'
-  [.[].endpoints[] | {host:authority, path}] | unique')
+ candidates=$(lines "$normalized"|jq -c "$urls"'
+  [.[].endpoints[]|{host:authority, path}]|unique')
 fi
 probes=$(
- lines "$candidates" | jq -r '.[]|.host+" "+.path+" "+(.path|@uri)' |
+ lines "$candidates"|jq -r '.[]|.host+" "+.path+" "+(.path|@uri)' |
  while read -r host path project; do
   for kind in ${provider:-github gitlab}; do
    case $kind in
     github)
-     case ${path#*/} in */*) continue ;; esac
+     case ${path#*/} in */*) continue;; esac
      command -v gh >/dev/null || { echo '"Install missing gh"'; continue; }
      err=$(command -p mktemp) || exit 1
      if ! data=$(GH_DEBUG= gh api "repos/$path" --hostname "$host" 2>"$err"); then
@@ -768,31 +768,31 @@ probes=$(
       command -p rm -f "$err"
       continue
      fi
-     command -p rm -f "$err" ;;
+     command -p rm -f "$err";;
     gitlab)
      glab auth status --hostname "$host" >/dev/null 2>&1 &&
-      data=$(glab api "projects/$project" --hostname "$host" 2>/dev/null) || continue ;;
+      data=$(glab api "projects/$project" --hostname "$host" 2>/dev/null) || continue;;
    esac
    lines "$normalized" "$data" |
     jq -cs --arg provider "$kind" --arg host "$host" --arg repository "$path" \
      --argjson free "$no_remote" --argjson single "$single_url" "$urls"'
-select(length==2) | .[0] as $rs | .[1]
-| if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
+select(length==2)|.[0] as $rs|.[1]
+|if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
  else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
   url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
-| select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
-| (.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
-| [.clones[]|strings|endpoint|select(.path==$repository)] as $urls
-| (if $free then null else $rs[]
-  | select(.count>0 and (.count==1 or ($single|not)) and .count==(.endpoints|length)
-   and all(.endpoints[]; . as $e | $urls|index($e))) | .remote end) as $remote
-| ($host+"/"+$repository) as $qualified
-| {id,fork,$provider,$host,$repository,$qualified,$remote,
+|select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
+|(.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
+|[.clones[]|strings|endpoint|select(.path==$repository)] as $urls
+|(if $free then null else $rs[]
+  |select(.count>0 and (.count==1 or ($single|not)) and .count==(.endpoints|length)
+   and all(.endpoints[];. as $e|$urls|index($e)))|.remote end) as $remote
+|($host+"/"+$repository) as $qualified
+|{id,fork,$provider,$host,$repository,$qualified,$remote,
  webUrl:($web.scheme+"://"+$qualified),project:($repository|@uri)}' 2>/dev/null
   done
- done | jq -sc unique
+ done|jq -sc unique
 )
-result=$(lines "$probes" | jq -ce 'map(objects)|select(length==1)[]') || {
+result=$(lines "$probes"|jq -ce 'map(objects)|select(length==1)[]') || {
  lines "$candidates" "$probes" |
   jq -sr '(.[1][]|strings), {candidates:.[0], verified:[.[1][]|objects|{provider,host,repository,remote}]}' >&2
  fail "The $role target needs one verified repository and remote; check access and clone URLs."
