@@ -54,7 +54,9 @@ test('a lost worker keeps its place, starts nothing twice and leaves its questio
   assert.equal(state, 'started');
   assert.ok(!text.includes('You own this item'));
   assert.ok(text.includes('Start no workers.'));
-  assert.equal(first.start('compatibility', { lost: true }).state, 'started');
+  const delayed = first.start('compatibility', { lost: true });
+  assert.equal(delayed.state, 'started');
+  assert.ok(delayed.deliver);
   await answer('behavior');
 
   // The restarted reviewer knows its assignment ID. The rest comes from the records.
@@ -93,6 +95,10 @@ test('a lost worker keeps its place, starts nothing twice and leaves its questio
   assert.equal(review.settle('compatibility', 'error').state, 'held');
   assert.deepEqual(d.occupied(), [review.attempt, by.compatibility]);
   d.end(by.compatibility);
+  const missing = d.launches().find((a) => a.attempt === by.compatibility);
+  d.h.held(d.h.call(missing.parent, ['settle', missing.id]));
+  assert.deepEqual(d.occupied(), [review.attempt, by.compatibility]);
+  delayed.deliver();
   assert.equal(review.settle('compatibility', 'error').state, 'settled');
 
   assert.equal(review.start('growth').state, 'started');
