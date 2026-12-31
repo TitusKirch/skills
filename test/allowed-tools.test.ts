@@ -574,6 +574,7 @@ const READ_ONLY = [
   'work/captain',
   'work/catch-up',
   'work/recover-ci',
+  'work/recover-ci-queue',
   'work/report-loop',
   'work/supervise-repo',
   'work/supervise-workspace',
