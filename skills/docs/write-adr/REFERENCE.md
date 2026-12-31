@@ -46,34 +46,38 @@ if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
   exit 1
 fi
 
-# Read each protocol blob once. Keep Git failures out of pipelines.
-history=$(git -C "$root" -c core.quotePath=false log --all --full-history -m --no-renames --format= --raw --no-abbrev -- "$rel") || exit 1
-blobs=$(printf '%s\n' "$history" | awk '$6 == "docs/99.adr/migration.tsv" && $5 != "D" && !seen[$4]++ {print $4}') || exit 1
-rows=$(
-  for blob in $blobs; do
-    git cat-file blob "$blob" || exit 1
-    echo
-  done
-  if [ -e "$protocol" ]; then cat "$protocol" || exit 1; fi
-) || exit 1
-ids() {
-  printf '%s\n' "$history" | awk -F '\t' 'sub(/^docs\/99\.adr\//, "", $2) && $2 ~ /^[0-9]+-[^/]+\.md$/ { print $2 }'
-  for file in "$log"/[0-9][0-9][0-9][0-9]-*.md; do
-    [ ! -f "$file" ] || printf '%s\n' "${file##*/}"
-  done
-}
-max=$({ ids; printf '%s\n' "$rows"; } | awk -F '\t' '
-  function count(id) { if (length(id)==4 && id ~ /^[0-9]+$/ && id+0 > high) high=id+0 }
-  NF == 1 && /^....-/ { count(substr($0,1,4)) }
-  NF >= 4 && !/^#/ {
-    count($3)
-    if ($4 ~ /^(renumber|merge|split)$/) {
-      n=split($5, targets, ",")
-      for (i=1; i<=n; i++) count(targets[i])
+# Emit record filenames and protocol ids. Only allocation includes uncommitted drafts.
+assignments() {
+  history=$(git -C "$root" -c core.quotePath=false log "$1" --full-history -m --no-renames --format= --raw --no-abbrev -- "$rel") || return 1
+  blobs=$(printf '%s\n' "$history" | awk '$6 == "docs/99.adr/migration.tsv" && $5 != "D" && !seen[$4]++ {print $4}') || return 1
+  rows=$(
+    for blob in $blobs; do
+      git cat-file blob "$blob" || exit 1
+      echo
+    done
+    if [ "$1" = --all ] && [ -e "$protocol" ]; then cat "$protocol" || exit 1; fi
+  ) || return 1
+  if [ "$1" = --all ]; then
+    for file in "$log"/[0-9][0-9][0-9][0-9]-*.md; do
+      [ ! -f "$file" ] || printf '%s\n' "${file##*/}"
+    done
+  fi
+  printf '%s\n' "$history" | awk -F '\t' '
+    sub(/^docs\/99\.adr\//, "", $2) && $2 ~ /^[0-9]+-[^/]+\.md$/ { print $2 }
+  ' || return 1
+  printf '%s\n' "$rows" | awk -F '\t' '
+    function emit(id) { if (length(id)==4 && id ~ /^[0-9]+$/) print id }
+    NF >= 4 && !/^#/ {
+      emit($3)
+      if ($4 ~ /^(renumber|merge|split)$/) {
+        n=split($5, targets, ",")
+        for (i=1; i<=n; i++) emit(targets[i])
+      }
     }
-  }
-  END { print high+0 }
-') || exit 1
+  '
+}
+all=$(assignments --all) || exit 1
+max=$(printf '%s\n' "$all" | awk -F- 'length($1)==4 && $1+0 > high {high=$1+0} END {print high+0}') || exit 1
 [ "$max" -lt 9999 ] || { echo "no four-digit id left" >&2; exit 1; }
 next=$(printf '%04d' "$((max + 1))")
 echo "next=$next"
@@ -81,10 +85,9 @@ echo "next=$next"
 
 # adr-landing-check:begin
 # Set next to the reserved four digits and integration to the refreshed base ref.
-# Reject even the same filename if it already landed.
-landed=$(git log -1 --format=%H "${integration:?}" -- ":(top,glob)$rel/$next-*.md") || exit 1
-files=$(ids | grep "^$next-" | sort -u)
-if [ -n "$landed" ] || [ ! -f "$log/$files" ]; then
+landed=$(assignments "${integration:?}") || exit 1
+files=$(printf '%s\n' "$all" | grep "^$next-" | sort -u)
+if [ ! -f "$log/$files" ] || printf '%s\n' "$landed" | grep -E "^$next(-|$)" >/dev/null; then
   echo "check ADR-$next for a draft collision" >&2
   exit 1
 fi
@@ -92,8 +95,16 @@ printf '%s\n' "$files"
 awk -v id="$next" -v file="$files" '
   /^\|/ && (index($0, "[ADR-" id "]") || $0 ~ ("\\]\\(([^)]*/)?" id "-")) {
     n++; row=$0
-    link=$0; sub(/^.*\]\(/, "", link); sub(/\).*/, "", link); sub(/^.*\//, "", link)
-    if (!index(row, "[ADR-" id "](") || (link != file && link ".md" != file)) bad=1
+    label="[ADR-" id "]("
+    start=index(row, label)
+    link=substr(row, start + length(label))
+    if (!start || !sub(/\).*/, "", link)) bad=1
+    dir=link
+    sub(/[^/]*$/, "", dir)
+    if (dir != "" && dir != "./" && dir != "../99.adr/" && dir != "/adr/" &&
+        dir != "/docs/99.adr/" && dir != "../../docs/99.adr/") bad=1
+    name=substr(link, length(dir)+1)
+    if (name != file && name ".md" != file) bad=1
   }
   END { if (n != 1 || bad) exit 1; print row }
 ' "$log/index.md" || { echo "check the index row for ADR-$next" >&2; exit 1; }

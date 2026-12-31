@@ -272,6 +272,53 @@ describe("the check before landing finds the record's one row", () => {
     assert.notEqual(check(w.dir, '0004').status, 0);
   });
 
+  it('rejects only reservations assigned in the integration log’s deleted protocol', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    assert.equal(w.next(), 'next=0002');
+    w.git('switch', '-qc', 'drafts');
+    const ids = ['0002', '0003', '0004', '0005'];
+    for (const id of ids) w.record(id);
+    writeFileSync(
+      join(w.adr, 'index.md'),
+      ids.map((id) => `| [ADR-${id}](${id}-decide-${id}.md) |\n`).join('')
+    );
+    w.commit('reserve drafts');
+    w.git('switch', '-q', 'main');
+    const protocol = join(w.adr, 'migration.tsv');
+    writeFileSync(
+      protocol,
+      'batch\tabc\t0002\tdrop\t\t\nrenumber\tdef\t0005\trenumber\t0004\t\n'
+    );
+    w.commit('import legacy history');
+    rmSync(protocol);
+    w.commit('legacy sign-off');
+    w.git('switch', '-q', 'drafts');
+    assert.deepEqual(
+      ids.map((id) => check(w.dir, id).status),
+      [1, 0, 1, 1]
+    );
+  });
+
+  it('checks the ADR link itself against this log, even with other links in the row', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    w.record('0002');
+    const file = '0002-decide-0002.md';
+    const landing = (target: string, extra = '') => {
+      writeFileSync(
+        join(w.adr, 'index.md'),
+        `| [ADR-0002](${target}) | ${extra} |\n`
+      );
+      return check(w.dir, '0002').status;
+    };
+    assert.equal(landing(`../other-log/${file}`), 1);
+    assert.equal(landing(`/other/${file}`, `[also](${file})`), 1);
+    assert.equal(landing(`../99.adr/${file}`, '[notes](../notes.md)'), 0);
+  });
+
   it('pairs each index ID with its own record exactly once, in order', () => {
     const dir = join(ROOT, 'docs/99.adr');
     const records = readdirSync(dir)

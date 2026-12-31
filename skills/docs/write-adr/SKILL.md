@@ -12,7 +12,6 @@ allowed-tools:
   - Bash(jq:*)
   - Bash(grep:*)
   - Bash(git rev-parse:*)
-  - Bash(git log:*)
 ---
 
 # write-adr
