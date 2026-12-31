@@ -54,6 +54,7 @@
     "./skills/work/supervise-workspace",
     "./skills/work/tldr",
     "./skills/work/triage-inbox",
+    "./skills/work/triage-issue",
     "./skills/docs/build-brand",
     "./skills/docs/compact-readme",
     "./skills/docs/design-brand",

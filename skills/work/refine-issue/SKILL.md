@@ -62,6 +62,8 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 Read live body and comments. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
 
+**Explicit evidence-only intake.** For a separately requested `refineEvidence` brief, keep the source unadopted. Verify the authorized human's exact brief and grant under current trust policy, including manual adoption where required. Match qualified issue, triage revision, discussion and tested head live. Independently confirm the expected and actual results from reproduction or code and test references. Hold on drift, missing proof, private storage or mixed scope. Use only those findings for a plan-only pass through steps 4–7. Return the plan separately. Never claim, update, save a proposal against or approve the original on this authority.
+
 **Before any claim**, set `saved` only for explicit publication or recovery of a saved proposal, including direct requests without questions. For saved requests check plans and effort, lock as below and require an open issue with no open child. Run this filter with the configured `refining` label (null if off) and the [publication recipe](REFERENCE.md#publishing-a-saved-proposal) inputs. Follow the returned phase, report, unlock and stop even on failure. Never rebuild or fall through to steps 4–8.
 
 <!-- refinement-entry -->

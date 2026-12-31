@@ -124,6 +124,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `trust`, `triageInbox.*`, `work.*`
+- [`triage-issue`](work/triage-issue/REFERENCE.md#config) — `language`, `issue.*`, `work.*`, `trust.refine`, `trustedBots`
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `trustedBots` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language` (owns no section of its own)
 

@@ -71,6 +71,7 @@ candidate	sync-manifest-links
 candidate	sync-template
 candidate	tldr
 candidate	triage-inbox
+candidate	triage-issue
 candidate	triage-security
 candidate	unslop
 candidate	update-deps

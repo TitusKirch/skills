@@ -31,7 +31,7 @@ const occasions: Readonly<Record<string, string>> = {
   'authority-reduced': 'Before using outside text',
   verify: 'Before choosing, running or judging checks',
   'verify-isolated': 'Before choosing, running or judging checks',
-  worklock: 'Before any lock or lease operation',
+  worklock: 'Before locks or leases',
   'worklock-coordination':
     'Before drains, worker supervision or lease recovery',
   plan: 'Before plans or confirmation',
@@ -84,7 +84,7 @@ function localRecipe(skill: string, reference: string) {
     instructions.push(
       'Recheck private selections on resume and before I/O via the operator-verified resolver (`--project`). Hold if changed or unconfirmed.'
     );
-  instructions.push('Reuse `--bind` roots. Follow links from their source.');
+  instructions.push('Reuse `--bind` roots. Resolve links at source.');
   return `# Shared guidance
 
 Keep opt-outs, fallbacks and sibling order.
@@ -123,9 +123,9 @@ read_config() {
 
 ${instructions.join('\n\n')}
 
-Before acting run \`recheck_guidance\`. On failure stop, report gaps and state, keep ownership through cleanup.
+Run \`recheck_guidance\` before acting. Stop on failure. Report gaps and state. Keep ownership.
 
-Use \`read_guidance SECTION AUTHORITY SCOPE [PROOF]\` with current IDs even on exit. Recheck authority. Reuse text only with a full visible successful read. Omit proof after compaction, worker change or doubt.
+\`read_guidance SECTION AUTHORITY SCOPE [PROOF]\` needs current IDs through exit. Recheck authority. Reuse only complete visible reads. Drop proof on doubt, compaction or worker change.
 
 ${reference}
 `;
@@ -199,7 +199,7 @@ esac
 }
 
 const entrypoint =
-  '[Validate](templates/shared-guidance.md) before config or writes. Check authority before using outside text. On failure stop and restore or use standalone.';
+  '[Validate](templates/shared-guidance.md) before config or writes. Check outside authority. On failure stop and restore or use standalone.';
 const referenceMarker = '<!-- Shared guidance interface 1 -->';
 
 function sharedChecker(checker: string) {

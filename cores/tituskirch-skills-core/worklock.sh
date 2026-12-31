@@ -8,56 +8,29 @@ case $0 in
       sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=4 || exit 15
     fi ;;
 esac
-# The work loops' single-flight lock, as one command per step.
+# worklock.sh commands
+# id                                      new run ID
+# acquire LOCK RUN [ISSUE]                0 acquired, 10 held, 11 orphaned
+# heartbeat LOCK RUN [ISSUE [CLAIM]]      0 refreshed, 12 foreign
+# release LOCK RUN                        0 released, 12 foreign
+# judge LOCK                              0 free, 10 held, 11 orphaned
+# wait LOCK RUN ISSUE [BEGAN]             wait for gate or push
+# watch LOCK SECONDS                      wait for refresh or release
+# reap LOCK RUN                           only after proven local exit
+# Exit 2 for invalid usage or lock I/O failure.
 #
-#   worklock.sh id                               print a new run id
-#   worklock.sh acquire   <lock> <run> [issue]   0 acquired · 10 held · 11 orphaned
-#   worklock.sh heartbeat <lock> <run> [issue [claim]]   0 refreshed · 12 not this run's
-#   worklock.sh release   <lock> <run>           0 released · 12 not this run's
-#   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
-#   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
-#   worklock.sh watch     <lock> <seconds>       0 moved · released · quiet · absent · unreadable
-#   worklock.sh reap      <lock> <worker run>    0 reaped · free · 12 not that worker's
-#
-# <lock> is one of the locks the spec names:
-#   supervisor                          one supervisor per clone
-#   implement | review | refine        a loop's drain lock
-#   implement:<ref> | review:<ref>     a loop's lock on one issue
-#   refine:<ref>                       refine-issue's lock on one issue
-#   tree                               the implement loop's lock on THIS working tree
-#   store                              the `local` tracker's store lock
-#   gate:<branch> | push:<branch>      the two sides of a shared branch's gate lock
-#
-# The last pair is held by several runs at once, one record each. A gate is `held` (10) while
-# a live push waits or lands; a push is `held` (10) while a live gate runs — its record stays
-# and keeps new gates out, so the caller repeats the same call until it is 0. Past one window
-# of waiting that 0 reads `overtaking`. A record past the window holds nobody back; it is
-# reported like any other orphan.
-#
-# `wait` repeats that call for about nine minutes, the most one command of a client may take.
-# Still held, it ends with `began=` and `left=`: call it again with that `began` while `left`
-# is not 0. At 0 the window is over, and a gate gives up.
-#
-# `watch` blocks until another run's lock is stamped anew (`moved`) or is gone (`released`), at
-# most <seconds> (`quiet`). A loop's name watches its drain lock and all its issue locks, and any
-# one of them ends it. With no lock (`absent`), or none with a stamp it can read (`unreadable`),
-# it returns at once. It takes nothing.
-#
-# Print the verdict first. For contention include path, owner, age and window.
-# Exit 2 means invalid arguments or inability to write or remove the lock.
-#
-# Keep atomic mkdir, stamps by rename and owner-only release in one helper.
-# Clients can reject shell recipes that write inside .git during unattended cleanup.
-#
-# A finished T3 turn can wake again, so only the window orphans a lock. `reap` serves
-# clients whose exit after a cancel is proven, on this host. Foreign or replaced records
-# stay (12). Supervisor, drain, tree and store locks cannot be reaped. Report orphan
-# removal commands for a human. Automatic takeover can admit two owners.
+# Drain locks: implement, review, refine. Append :REF for an issue.
+# triage:REF has no drain. Other locks: supervisor, tree, store.
+# gate:BRANCH and push:BRANCH keep one record per run. A waiting push
+# excludes new gates. After one window it reports overtaking. Report
+# orphans to a human. Never infer exit from a finished T3 turn.
+# Repeat wait with returned began while left>0. A gate gives up at zero.
+# watch observes one lock or a drain and its issues without claiming.
 
 set -u
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '11,28p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -141,7 +114,7 @@ base="$common/tituskirch-skills/work"
 issue=
 case $name in
 supervisor | implement | review | refine) lock="$base/$name.lock" ;;
-implement:* | review:* | refine:*)
+implement:* | review:* | refine:* | triage:*)
   issue=${name#*:}
   ref=$(printf '%s' "$issue" | tr -c 'A-Za-z0-9._-' '_')
   # An issue lock without an issue is `…/implement/.lock`: one name every run with a lost
