@@ -93,6 +93,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`supervise-workspace`](skills/work/supervise-workspace/SKILL.md)     | Gives selected repositories one turn each, then resumes unfinished work in order.                                                                         |
 | [`tldr`](skills/work/tldr/SKILL.md)                                   | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
 | [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                   | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
+| [`triage-issue`](skills/work/triage-issue/SKILL.md)                   | Assess one issue and distinguish a confirmed defect, a product decision and a proposal ready for refinement.                                              |
 
 ### Docs & READMEs
 

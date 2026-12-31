@@ -339,6 +339,7 @@ const PLAN_CARRIERS = [
   'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox',
+  'work/triage-issue',
   'work/implement-issue-queue',
   'work/review-issue-queue'
 ];
@@ -394,6 +395,7 @@ const TLDR_CARRIERS = [
   'work/supervise-repo',
   'work/supervise-workspace',
   'work/triage-inbox',
+  'work/triage-issue',
   'work/implement-issue-queue',
   'work/review-issue-queue'
 ];
@@ -511,7 +513,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      46,
+      47,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -678,7 +680,8 @@ describe('the generated config block is self-contained', () => {
       'work/refine-issue-queue',
       'work/review-issue',
       'work/review-issue-queue',
-      'work/supervise-repo'
+      'work/supervise-repo',
+      'work/triage-issue'
     ]);
     const canonical = readFileSync(
       join(ROOT, 'cores/tituskirch-skills-core/worklock.sh'),
@@ -729,7 +732,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 28);
+    assert.equal(roster.size, 29);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -819,6 +822,10 @@ const authorityClass: Record<
     tier: 'full',
     reads:
       "verdict comments and run records on the loop's issues and pull requests, counted only from authorized authors"
+  },
+  'work/triage-issue': {
+    tier: 'full',
+    reads: 'one report, every revision, adoption and discussion'
   },
   'work/triage-inbox': {
     tier: 'full',
@@ -1248,6 +1255,7 @@ const BRANCH_DIRS: Record<string, string> = {
   'work/refine-issue': 'trackers',
   'work/report-loop': 'trackers',
   'work/triage-inbox': 'trackers',
+  'work/triage-issue': 'trackers',
   'work/implement-issue': 'trackers',
   'work/review-issue': 'trackers'
 };

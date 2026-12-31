@@ -4,16 +4,16 @@
   },
   "blocks": {
     "authority-block.md": 6266,
-    "config-block.md": 2730,
+    "config-block.md": 2225,
     "decision-block.md": 8275,
     "docs-url-block.md": 976,
     "forge-block.md": 5023,
     "journey-block.md": 1687,
     "outcome-block.md": 1438,
-    "plan-block.md": 736,
+    "plan-block.md": 659,
     "records-block.md": 6476,
     "result-block.md": 9377,
-    "tldr-block.md": 1642,
+    "tldr-block.md": 1499,
     "verify-block.md": 6097,
     "worklock-block.md": 17886
   },
@@ -159,8 +159,8 @@
       "markdown": 6976
     },
     "work/refine-issue": {
-      "skillMd": 16472,
-      "markdown": 102380
+      "skillMd": 17076,
+      "markdown": 102984
     },
     "work/refine-issue-queue": {
       "skillMd": 18282,
@@ -195,8 +195,12 @@
       "markdown": 11444
     },
     "work/triage-inbox": {
-      "skillMd": 8647,
-      "markdown": 61630
+      "skillMd": 6865,
+      "markdown": 43139
+    },
+    "work/triage-issue": {
+      "skillMd": 3153,
+      "markdown": 14149
     },
     "docs/build-brand": {
       "skillMd": 1190,
