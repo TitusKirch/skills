@@ -22,7 +22,7 @@ destination=$(release_forge) || exit 1
 remote=$(printf '%s\n' "$destination" | jq -er .remote) || exit 1
 release_recheck() { release_forge --expect "$destination" >/dev/null; }
 wait_recheck() {
-  release_recheck && test -n "$actor_id" &&
+  release_recheck && in_time && test -n "$actor_id" &&
     test "$(gh api --hostname "$host" user --jq .id)" = "$actor_id"
 }
 release_push() {
@@ -292,15 +292,25 @@ Show proof and exact head. After explicit confirmation recheck identity, protect
 
 ### Observe a wait
 
-Use these helpers for discovery, checks and merge readback. Verify each host capability within privacy, cost and scope limits. Events only schedule live GitHub reads. Translate these local functions to available host calls, never execute repository input.
+For discovery, checks and merge readback, map these functions to verified host capabilities within scope, privacy and cost limits. Events only schedule live GitHub reads. Never execute repository input.
 
 - Set `events=yes` only with verified support. `subscribe` registers or reuses the given scope before the first read, including on resume. Set `coverage=full` only for all relevant changes, loss notification and timely wake including silent stalls. Otherwise use partial coverage with timed inspection for gaps. `receive` waits for an event or its absolute time argument. On loss return nonzero for immediate reconciliation and bounded fallback. Without events use timers alone, or `wake=no` for manual inspection.
 - Set `owned` only to a proven exclusive registration. On completion, stop or restart recheck ownership before `unsubscribe`. Preserve shared watches and report uncertain cleanup. Across a host yield keep the pending watch and restore it before reading.
-- Carry phase, bindings, target, original end, evidence, watch ownership and pending/completed effects in trusted context. Bound even reads by `timeout` (release.timeout) and `deadline` (earliest operator or saved end in epoch seconds). Never reset on progress, rerun or fallback. Give the next inspection time, evidence and resume path on manual handoff. On shutdown preserve that context. Serialize wakes. On duplicates, late delivery or uncertain responses reconcile first within authority. Never replay a promotion, merge or publication. Hold on lost context or expiry.
+- Carry phase, bindings, target, original end, evidence, watch ownership and pending/completed effects in trusted context. Use `timeout` (release.timeout) and `deadline` (earliest operator or saved end in epoch seconds). Before each operation, including nested reads and pages, run `in_time` and cap execution at `remaining` seconds. Hold if unavailable. Never reset on progress, rerun or fallback. Give the next inspection time, evidence and resume path on manual handoff. On shutdown preserve that context. Serialize wakes. On duplicates, late delivery or uncertain responses reconcile first within authority. Never replay a promotion, merge or publication. Hold on lost context or expiry.
 - On every wake recheck host, repository ID (`repo_id`), actor, number, refs, both SHAs, tool config, opener, metadata and promotion coverage. Rebuild applicable gates before acting. Drift requires fresh validation and confirmation.
 
 ```sh
 # observe:begin
+in_time() {
+  now=$(date +%s) || exit 1
+  remaining=$((end-now))
+  [ "$remaining" -gt 0 ]
+}
+revalidate() {
+  in_time || return 1
+  wait_recheck || { in_time && exit 1; return 1; }
+  in_time
+}
 drop_watch() {
   if [ -n "$owned" ]; then unsubscribe "$owned" >&2 || echo "Check watch cleanup: $owned" >&2; fi
 }
@@ -310,15 +320,16 @@ start_wait() {
   owned= coverage=
   trap drop_watch EXIT
   trap 'exit 1' HUP INT TERM
-  if [ "${events:-}" = yes ] && [ "$(date +%s)" -lt "$end" ]; then
+  if [ "${events:-}" = yes ] && in_time; then
     subscribe "$@" >&2 || coverage=
   fi
 }
 pause_wait() {
-  now=$(date +%s)
+  in_time || return 1
   next=$end
-  if [ "$coverage" != full ] && [ "$next" -gt "$((now+20))" ]; then next=$((now+20)); fi
-  [ "$now" -lt "$next" ] || return 1
+  if [ "$coverage" != full ] || [ "${1:-}" = retry ]; then
+    if [ "$next" -gt "$((now+20))" ]; then next=$((now+20)); fi
+  fi
   if [ -n "$coverage" ]; then
     receive "$next" >&2 || coverage=
   elif [ "${wake:-yes}" = yes ] && sleep "$((next-now))"; then :
@@ -348,8 +359,7 @@ previous=$(printf '%s\n' "${previous:-}" | jq -sc --argjson a "$assessed" 'flatt
 decision=checks
 start_wait checks "$qualified" "$n"
 while :; do
-  [ "$(date +%s)" -lt "$end" ] || { echo "$1 timed out: $decision" >&2; exit 1; }
-  wait_recheck || exit 1
+  revalidate || { echo "$1 timed out: $decision" >&2; exit 1; }
   snapshot=$(check_snapshot "$1") || { echo "unreadable $1 checks" >&2; exit 1; }
   now=$(date +%s)
   decision=$(printf '%s\n' "$snapshot" | jq -serc --arg kind "$1" --argjson assessed "$assessed" \
@@ -395,7 +405,7 @@ while :; do
         else result("insufficient"; "unexplained merge summary \($s.summary)") end
       end
     end') || exit 1
-  [ "$(date +%s)" -lt "$end" ] || { echo "$1 timed out during assessment" >&2; exit 1; }
+  in_time || { echo "$1 timed out during assessment" >&2; exit 1; }
   case $decision in
     eligible*) printf '%s\n' "$decision"; break ;;
     \[*) previous=$decision
@@ -603,8 +613,7 @@ git rev-list --count "refs/remotes/$remote/$base..refs/remotes/$remote/$head"   
 # discovery:begin
 find_release() (
   start_wait discovery "$host" "$repository" "$base" "$tool"
-  while [ "$(date +%s)" -lt "$end" ]; do
-    wait_recheck || exit 1
+  while revalidate; do
     pages=$(gh api --hostname "$host" --paginate --slurp -X GET "repos/$repository/pulls" \
       -f state=open -f base="$base" -F per_page=100) || exit 1
     n=$(printf '%s' "$pages" | jq -er --arg p "$prefix" --arg tool "$tool" --arg b "$base" --argjson id "$repo_id" '
@@ -614,24 +623,24 @@ find_release() (
           if $tool=="bumpthis" then .==$p else startswith($p) end)))
       | if length>1 then error("ambiguous release PRs: \(map(.number))")
         elif length==1 then .[].number|numbers else "pending" end') || exit 1
-    [ "$(date +%s)" -lt "$end" ] || break
+    in_time || break
     if [ "$n" != pending ]; then
       if [ "$tool" = bumpthis ]; then
         drop_watch
         owned=
         bound_pr=
         while :; do
+          in_time || break 2
           managed "$n" >&2 && break
           [ "$?" = 2 ] || exit 1
           if [ -z "$bound_pr" ]; then
             bound_pr=$n deadline=$end
             start_wait target "$qualified" "$n"
           else pause_wait || break 2; fi
-          [ "$(date +%s)" -lt "$end" ] || break 2
-          wait_recheck || exit 1
+          revalidate || break 2
         done
       fi
-      [ "$(date +%s)" -lt "$end" ] || break
+      in_time || break
       echo "$n"; exit 0
     fi
     pause_wait || break
@@ -733,14 +742,12 @@ gh pr merge --repo "$qualified" "$n" "$method" --match-head-commit "$assessed_he
 # merged:begin
 read_merge() (
   start_wait merge "$qualified" "$n"
-  if [ "$effect" = confirmed ] && [ "$(date +%s)" -lt "$end" ]; then
-    wait_recheck || exit 1
+  if [ "$effect" = confirmed ] && revalidate; then
     remember >&2 || exit 1
-    [ "$(date +%s)" -lt "$end" ] || exit 1
+    in_time || exit 1
     submit >&2 || echo "Check submission" >&2
   elif [ "$effect" != pending ]; then exit 1; fi
-  while [ "$(date +%s)" -lt "$end" ]; do
-    wait_recheck || exit 1
+  while revalidate; do
     view=$(gh pr view --repo "$qualified" "$n" --json number,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,state,mergeCommit) || view=
     if [ -n "$view" ]; then
       state=$(printf '%s' "$view" | jq -er --argjson a "$assessed" '
@@ -749,13 +756,16 @@ read_merge() (
         | if .state=="MERGED" then .mergeCommit.oid | select(test("^[a-f0-9]{40}$"))
           elif .state=="CLOSED" then "closed"
           elif .state=="OPEN" and .baseRefOid==$a.baseSha then "pending" else empty end') || exit 1
-      [ "$(date +%s)" -lt "$end" ] || break
+      in_time || break
       case $state in
         closed) echo "#$n was closed without a merge" >&2; exit 1 ;;
         pending) ;;
         *) echo "$state"; exit 0 ;;
       esac
-    else coverage=; fi
+    else
+      pause_wait retry || break
+      continue
+    fi
     pause_wait || break
   done
   echo "#$n is not merged: unresolved, end $end" >&2
