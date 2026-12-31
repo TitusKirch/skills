@@ -355,6 +355,7 @@ printf '%s' "$plan" | jq -r '
     select(.state=="pending" and (.after|length)==0 and (independent or .mode=="serial")) as $x |
     select(($i==0 and all($r[]; .state!="live")) or
       ($p==true and independent and all($r[:$i][], ($r[]|select(.state=="live"));
+        (.state=="pending" and .mode=="missing") or
         independent and (hits(.write;$x.read+$x.write) or hits(.read;$x.write)|not)))) |
     "start " + .id
   end'

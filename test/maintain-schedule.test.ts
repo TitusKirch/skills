@@ -1689,6 +1689,21 @@ describe('a pass runs in a worktree of its own', () => {
     assert.ok(!existsSync(logPath(m.dir)));
   });
 
+  it('keeps independent reads eligible when a trial lacks isolation', () => {
+    const first = op('first');
+    const rest = [
+      { ...op('trial', ['cache']), mode: 'missing' },
+      op('independent'),
+      { ...op('dependent'), after: ['trial'] }
+    ];
+    const plan = [first, ...rest];
+    assert.deepEqual(next(plan), ['start first', 'start independent']);
+    first.state = 'live';
+    assert.deepEqual(next(plan), ['start independent']);
+    assert.deepEqual(next(plan, false), []);
+    assert.deepEqual(next(rest), ['hold trial']);
+  });
+
   it('orders conflicting trials and isolates a cache-writing check even on failure', async () => {
     const m = major();
     const user = checkout(m.dir),
