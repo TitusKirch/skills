@@ -760,9 +760,9 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
 
 test('a shared occurrence reaches every installed consumer through reformatted Markdown', (t) => {
   const root = snapshot(t);
-  const target = 'skills/work/solve-problem/REFERENCE.md';
-  const text = '- State the decision requested or **no decision needed**.\n';
-  const wrapped = text.replace('requested or', 'requested\n  or');
+  const target = 'skills/work/deliver-issue/SKILL.md';
+  const text = ' and the decision needed or **no decision needed**';
+  const wrapped = text.replace('needed or', 'needed\n  or');
   const before = readFileSync(join(root, target), 'utf8').replace(
     text,
     wrapped
