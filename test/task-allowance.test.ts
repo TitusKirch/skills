@@ -891,6 +891,28 @@ function queued(
   ];
 }
 
+for (const resource of ['cpu', 'memory'] as const) {
+  test(`dispatch charges neither named nor unnamed workers on a host out of ${resource}`, async () => {
+    await inClone((dir) => {
+      readTask(dir, 'begin', 't');
+      const { telemetry } = reservation(['worker']);
+      const box = telemetry[resource];
+      const host = { ...box, available: 0 };
+      for (const [id, pools] of [
+        ['named', { [resource]: 'box' }],
+        ['unnamed', {}]
+      ] as const) {
+        const args = queued('t', id, 'implement', id, {
+          pools,
+          telemetry: { ...telemetry, [resource]: { host, box } }
+        });
+        const result = readTask(dir, ...args);
+        assert.deepEqual([result.state, result.used], ['capacity', 0], id);
+      }
+    });
+  });
+}
+
 test('linked queues race for one unreported slot across tasks and resume without double charging', async () => {
   await inClone(async (dir) => {
     writeFileSync(join(dir, '.tituskirch-skills.json'), '{}');

@@ -806,6 +806,20 @@ it('keeps peer deadlines after a grant clears the admission wake', () => {
   assert.deepEqual(replay(revised), baseline);
 });
 
+it('checks host limits for unnamed candidates in a mixed queue', () => {
+  for (const resource of ['cpu', 'memory'] as const) {
+    const snapshot = adaptive([
+      { ref: 'named', pools: { [resource]: 'box' } },
+      { ref: 'unnamed' }
+    ]);
+    const full = { ...signal, available: 0 };
+    snapshot.telemetry![resource] = { host: full, box: signal };
+    assert.equal(admission(snapshot, implement).start, null, resource);
+    snapshot.telemetry![resource] = { host: signal, box: full };
+    assert.equal(admission(snapshot, implement).start, 'unnamed');
+  }
+});
+
 it('requires both host and container headroom and separates disk volumes', () => {
   const pools = { cpu: 'box', memory: 'box', disk: 'scratch' };
   const snapshot = adaptive([{ ref: 'next', pools }]);

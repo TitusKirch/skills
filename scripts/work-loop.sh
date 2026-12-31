@@ -2488,10 +2488,12 @@ def readings(run, row):
   for key in (*LOCAL, "provider"):
     pool = row.get("pools", {}).get(key)
     signal = run.get("telemetry", {}).get(key, {})
+    if key in ("cpu", "memory") and (pool is not None or "host" in signal):
+      yield key, None, signal.get("host", {}), "host " + key
+      if pool is None:
+        continue
     if pool is not None:
       require(word(pool), "invalid pool")
-      if key in ("cpu", "memory"):
-        yield key, None, signal.get("host", {}), "host " + key
       signal = signal.get(pool, {})
     yield key, pool, signal, key
 
