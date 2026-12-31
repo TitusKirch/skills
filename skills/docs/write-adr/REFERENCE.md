@@ -19,69 +19,112 @@ ADRs live in **`docs/99.adr/`** — a numbered house section like any other, nev
 
 `NNNN-title.md` — 4-digit zero-padded id, **hyphen**, kebab title (`0007-drop-the-legacy-queue.md`). The H1 is `ADR-{NNNN} — {title}`.
 
-- The id is a **permanent decision identifier**, taken once by the [allocation rule](#allocating-an-id). It is what cross-references point at (`superseded by ADR-0007`), so it is **never reused, renumbered or gap-filled** — outside the one renumbering a `prune-adrs` migration ends with, which keeps a protocol of every old id until the migration is signed off.
+- **The log and id identify a decision across locales.** On landing the id becomes permanent. Keep gaps, even through pruning. Index position only affects display.
 - **The title is a present-tense imperative verb phrase** — `0012-let-the-review-establish-green`, not `0012-review-green-policy`. A decision is something a project _did_, so the filename says what was done; a noun phrase names the topic instead and reads like a concept page. The H1 and the `title` frontmatter carry the same phrase, capitalized (`Let the review establish green`).
 - This is deliberately **not** the house `N.kebab.md` dot-schema: that prefix is reading order and may be renumbered by `write-docs`' reconciler — a decision id may not. The hyphen keeps the two schemas impossible to confuse.
 - **`index.md` is the decision log** — a table of every ADR (id, decision, status, date), in id order. Update it in the same change that adds an ADR. Template: [`templates/adr-index.md`](templates/adr-index.md).
 
 ### Allocating an id
 
-**The next id is 1 + the highest id any record file in the log has ever carried** — in git history on every ref, plus the working tree. The live log alone is not enough: once a migration removed the highest records, the next run would hand their ids out again, and a cross-reference to the old record would silently point at the new one.
+Take one above the highest assignment in this log. Include the working tree, full history on every ref and every version of `migration.tsv`, even if a legacy migration renumbered records or deleted the protocol. Count both sides of old assignments. Keep existing ids as found. Apply this rule to splits and imports too.
 
-- **Count only history since the log's latest renumbering**, when a migration protocol records one (`prune-adrs` renumbers as its last step and appends a `renumber` row per id to `migration.tsv`; the commit that added those rows is the renumbering, and git finds it after the protocol is deleted too). Before it, the ids were different ones. A branch forked before the renumbering still counts its old names — that leaves a gap, never a reuse.
-- **Parallel drafts reserve their ids up front, in one place** — the batch plan names every id before any draft is written; two drafts never each pick "the next one".
-- **Re-check before landing** that the id, the file and the index row are each unique — another branch may have landed the same id in the meantime. A collision is resolved on the unlanded side, by taking a fresh id.
+Reserve parallel drafts together in one plan before writing. Before landing, refresh the integration branch and check each reserved id, file and index row again. On collision keep the landed decision and all other reservations. Allocate a fresh id for the colliding draft alone and update its filename, heading, links and row.
+
+Run this setup before either operation, then run the relevant block in the same shell.
+
+```sh
+# adr-setup:begin
+root=$(git rev-parse --show-toplevel) || exit 1
+rel=docs/99.adr
+log=$root/$rel
+protocol=$log/migration.tsv
+for file in "$protocol.pending" "$log"/*.renumber-tmp "$root"/docs/*/99.adr/*.renumber-tmp; do
+  [ -e "$file" ] || continue
+  echo "no id: interrupted migration at $file — follow prune-adrs to restore the tree with git and recheck" >&2
+  exit 1
+done
+if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+  echo "no id: verify history, run 'git fetch --unshallow' for a shallow clone" >&2
+  exit 1
+fi
+
+# Emit record filenames and protocol ids. Only allocation includes uncommitted drafts.
+assignments() {
+  history=$(git -C "$root" -c core.quotePath=false log "$1" --full-history -m --no-renames --format= --raw --no-abbrev -- "$rel") || return 1
+  blobs=$(printf '%s\n' "$history" | awk '$6 == "docs/99.adr/migration.tsv" && $5 != "D" && !seen[$4]++ {print $4}') || return 1
+  rows=$(
+    for blob in $blobs; do
+      git cat-file blob "$blob" || exit 1
+      echo
+    done
+    if [ "$1" = --all ] && [ -e "$protocol" ]; then cat "$protocol" || exit 1; fi
+  ) || return 1
+  if [ "$1" = --all ]; then
+    for file in "$log"/[0-9][0-9][0-9][0-9]-*.md; do
+      [ ! -f "$file" ] || printf '%s\n' "${file##*/}"
+    done
+  fi
+  printf '%s\n' "$history" | awk -F '\t' '
+    sub(/^docs\/99\.adr\//, "", $2) && $2 ~ /^[0-9]+-[^/]+\.md$/ { print $2 }
+  ' || return 1
+  printf '%s\n' "$rows" | awk -F '\t' '
+    function emit(id) { if (length(id)==4 && id ~ /^[0-9]+$/) print id }
+    # A batch like #1047 starts with a comment marker. Check the row before skipping it.
+    /^#/ && ($2 !~ /^([[:xdigit:]]+|none)$/ || $3 !~ /^[0-9]+$/ ||
+             $4 !~ /^(keep|trim|split|merge|move|drop|renumber)$/) { next }
+    NF >= 4 {
+      emit($3)
+      if ($4 ~ /^(renumber|merge|split)$/) {
+        n=split($5, targets, ",")
+        for (i=1; i<=n; i++) emit(targets[i])
+      }
+    }
+  '
+}
+# adr-setup:end
+```
+
+**Allocate a new id**
 
 ```sh
 # adr-next-id:begin
-log="$(git rev-parse --show-toplevel)/docs/99.adr"
-rel=${log#"$(git rev-parse --show-toplevel)/"}
-
-# An interrupted migration: neither the tree nor history says which ids are taken.
-if [ -e "$log/migration.tsv.pending" ]; then
-  echo "no id: a migration was interrupted — restore the tree with git, remove the new files $rel/migration.tsv.pending names, then that file, and start it again" >&2
-  exit 1
-fi
-
-# A renumbering that is written and not committed yet: its rows are in the tree only. Every id
-# in history then predates it — count the tree.
-pending=
-if [ -f "$log/migration.tsv" ] &&
-  [ "$(grep -c '^renumber' "$log/migration.tsv")" != "$(git show "HEAD:$rel/migration.tsv" 2>/dev/null | grep -c '^renumber')" ]; then
-  pending=yes
-fi
-
-# A shallow clone hides ids retired before it.
-if [ -z "$pending" ] && [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-  echo "no id: the clone is shallow — run 'git fetch --unshallow' first" >&2
-  exit 1
-fi
-
-since= # the latest commit that added `renumber` rows to the protocol; empty when there is none
-for c in $(git log --all --format=%H -G '^renumber' -- "$log/migration.tsv"); do
-  git show "$c" -- "$log/migration.tsv" | grep -q '^+renumber' && {
-    since=$c
-    break
-  }
-done
-ids() {
-  {
-    [ -n "$pending" ] || git log --all --name-only --format= ${since:+"^$since"} -- "$log"
-    ls "$log"
-  } | sed -n 's|^.*/||; /^[0-9]\{4\}-.*\.md$/p'
-}
-
-max=$(ids | sed 's/-.*//' | sort -n | tail -n 1)
-next=$(printf '%04d' "$(expr "${max:-0}" + 1)")
-echo "next=$next${pending:+ (a renumbering is pending: counted from the tree)}"
+all=$(assignments --all) || exit 1
+max=$(printf '%s\n' "$all" | awk -F- 'length($1)==4 && $1+0 > high {high=$1+0} END {print high+0}') || exit 1
+[ "$max" -lt 9999 ] || { echo "no four-digit id left" >&2; exit 1; }
+next=$(printf '%04d' "$((max + 1))")
+echo "next=$next"
 # adr-next-id:end
+```
 
+**Check an existing reservation** (even 9999)
+
+```sh
 # adr-landing-check:begin
-# Before landing — each of the two prints exactly one line: this record's own file name, and
-# its row in the index. The row is found whatever the link looks like: a relative
-# `(0042-…)`, a file `(0042-….md)` or a route `(/adr/0042-…)`.
-ids | grep "^$next-" | sort -u
-grep -E "\]\(([^)]*/)?$next-[^)]*\)" "$log/index.md"
+# Set next to the reserved four digits and integration to the refreshed base ref.
+landed=$(assignments "${integration:?}") || exit 1
+set -- "$log/$next"-*.md
+if [ "$#" -ne 1 ] || [ ! -f "$1" ] || printf '%s\n' "$landed" | grep -E "^$next(-|$)" >/dev/null; then
+  echo "check ADR-$next for a draft collision" >&2
+  exit 1
+fi
+file=${1##*/}
+printf '%s\n' "$file"
+awk -v id="$next" -v file="$file" '
+  /^\|/ && (index($0, "[ADR-" id "]") || $0 ~ ("\\]\\(([^)]*/)?" id "-")) {
+    n++; row=$0
+    label="[ADR-" id "]("
+    start=index(row, label)
+    link=substr(row, start + length(label))
+    if (!start || !sub(/\).*/, "", link)) bad=1
+    dir=link
+    sub(/[^/]*$/, "", dir)
+    if (dir != "" && dir != "./" && dir != "../99.adr/" && dir != "/adr/" &&
+        dir != "/docs/99.adr/" && dir != "../../docs/99.adr/") bad=1
+    name=substr(link, length(dir)+1)
+    if (name != file && name ".md" != file) bad=1
+  }
+  END { if (n != 1 || bad) exit 1; print row }
+' "$log/index.md" || { echo "check the index row for ADR-$next" >&2; exit 1; }
 # adr-landing-check:end
 ```
 
