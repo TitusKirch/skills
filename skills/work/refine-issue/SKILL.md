@@ -62,6 +62,8 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 Read live body and comments. On GitHub check [plan comments](REFERENCE.md#github-plan-comments) before any body path, including saved proposals. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
 
+**Explicit evidence-only intake.** For a separately requested `refineEvidence` brief, hold on a selected GitHub plan, drift, missing proof, private storage or mixed scope. Verify the authorized human’s exact brief and grant under current trust policy, including any required manual adoption. Match issue, triage revision, discussion and tested head live. Independently confirm expected and actual results by reproduction or code and tests. Use only these findings in steps 4–7. Return a separate plan and stop. Leave the source unadopted. Never claim, update, save a proposal against or approve it.
+
 **Before any claim**, set `saved` only for explicit publication or recovery of a saved proposal, including direct requests without questions. For saved requests check plans and effort, lock as below and require an open issue with no open child. Run this filter with the configured `refining` label (null if off) and the [publication recipe](REFERENCE.md#publishing-a-saved-proposal) inputs. Follow the returned phase, report, unlock and stop even on failure. Never rebuild or fall through to steps 4–8.
 
 <!-- refinement-entry -->
@@ -166,7 +168,7 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 
 ## Presenting the plan
 
-Make every decision visible on first reading in a terminal. Give each item's ID and effect. Group the rest by kind with count, reason and command to list all. Never hide content behind tabs, `<details>` or other controls. This applies to messages only.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 

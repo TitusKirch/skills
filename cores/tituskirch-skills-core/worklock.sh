@@ -16,7 +16,7 @@ esac
 #   watch LOCK SECONDS
 #   reap LOOP:REF RUN
 #
-# LOCK: supervisor, recover-ci, tree, store, LOOP[:REF], gate:BRANCH or push:BRANCH.
+# LOCK: supervisor, recover-ci, tree, store, triage:REF, LOOP[:REF], gate:BRANCH or push:BRANCH.
 # LOOP: implement, review or refine. Never reap a drain or take over on timeout.
 # 0 success, 2 error, 10 held, 11 orphaned, 12 foreign.
 # Only reap issue locks after proven local exit. A finished turn can wake again.
@@ -108,7 +108,7 @@ base="$common/tituskirch-skills/work"
 issue=
 case $name in
 supervisor | recover-ci | implement | review | refine) lock="$base/$name.lock" ;;
-implement:* | review:* | refine:*)
+implement:* | review:* | refine:* | triage:*)
   issue=${name#*:}
   ref=$(printf '%s' "$issue" | tr -c 'A-Za-z0-9._-' '_')
   case $ref in

@@ -75,7 +75,7 @@ Once target push CI is green, request a fresh eligibility check from delivery an
 
 ## Presenting the plan
 
-Make every decision visible on first reading in a terminal. Give each item's ID and effect. Group the rest by kind with count, reason and command to list all. Never hide content behind tabs, `<details>` or other controls. This applies to messages only.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
@@ -83,8 +83,8 @@ Make every decision visible on first reading in a terminal. Give each item's ID 
 
 ## Leading the report
 
-Open with `## TL;DR` (German `## Kurzfassung`). In a few lines give the result, total, counts by named group, actual or proposed actions, unknowns (including skipped checks and unreadable inputs) and the decision needed or **no decision needed**.
-
-Show every actionable item in full. Other groups need a count, reason and listing command. For no results give one line naming the search scope. Use the same opening for `tldr` summaries.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.
 
 </skills-tldr>

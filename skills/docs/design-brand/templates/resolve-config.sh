@@ -1,6 +1,5 @@
 #!/bin/sh
 # skill-capability: resolve-config 4
-# Detection is advisory. Private settings require confirmation.
 set -e
 
 REPO_STEM=.tituskirch-skills
@@ -31,15 +30,15 @@ esac
 
 gh_error() {
   jq -Rs "$@" --arg host "$host" '
-    def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
-    ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
-    if http("404") or http("410") then (if http("404") then "404" else "410" end)+" absent or hidden, check path and access"
-    elif http("401") then "401, authenticate"
-    elif http("429") or test("(?:^|\\n)retry-after: *[0-9]+\\b|secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
-      ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
-    elif http("403") then "403, request permission"
-    elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
-    else "unknown state, check network" end'
+def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
+ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
+if http("404") or http("410") then (if http("404") then "404" else "410" end)+" absent or hidden, check path and access"
+elif http("401") then "401, authenticate"
+elif http("429") or test("(?:^|\\n)retry-after: *[0-9]+\\b|secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
+  ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
+elif http("403") then "403, request permission"
+elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
+else "unknown state, check network" end'
 }
 if [ "$#" = 1 ] && [ "$1" = --gh-error ]; then
   host=CLI
@@ -123,7 +122,6 @@ fi
 unreadable() { stop 12 "cannot read the existing config."; }
 revision_error() { stop 1 "$1. Cannot read the revision."; }
 
-# Receipts catch a concurrent switch.
 conversion_stamp() (
   root=$(CDPATH= cd -- "${1%/*}" 2>/dev/null && pwd -P) || return 0
   common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
@@ -138,7 +136,6 @@ conversion_stamp() (
   done
 )
 
-# Discover before first commit or conversion.
 discover() {
   stem=$1
   before=$(conversion_stamp "$stem")
@@ -182,7 +179,6 @@ elif commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HE
 elif [ -n "$revision" ]; then
   revision_error "cannot resolve repo config revision $revision"
 elif project_git rev-parse --git-dir >/dev/null 2>&1; then
-  # An unborn HEAD is no unreadable commit.
   ref=$(project_git symbolic-ref -q HEAD) || revision_error "invalid HEAD"
   status=0
   project_git show-ref --verify --quiet "$ref" || status=$?
@@ -201,7 +197,6 @@ EOF
   stop 10 "jq is missing."
 fi
 
-# Native Windows jq adds CRs.
 [ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 
 # jq errors can contain private input.
@@ -273,7 +268,6 @@ def atom($at):
   | $part.rest | check_tail($at; "quoted scalar") | $part.value | decode($at)
  else mark($at; .) | uncomment | plain($at) end;
 
-# Ignore quoted separators.
 def flow($at):
  def items($values):
   space
@@ -375,7 +369,6 @@ def document:
 | try {value: (ltrimstr("\ufeff") | document), raw: $raw}
  catch if type == "object" and has("reason") then {error: .} else {error: null} end
   ' "$input" 3>/dev/null 2>&"$diagnostics") || result=
-  # Debug emits comment line numbers before the result.
   parsed() { lines "$result" | jq -s "$@" 2>/dev/null; }
   if ! parsed -e 'last | has("value")' >/dev/null; then
     issue=$(parsed -r 'last.error | objects | "\(.line):\(.column): \(.reason)"') || issue=
@@ -393,7 +386,6 @@ def document:
 }
 
 input=$config data=
-# Trust only the launch's setup helper, never a sibling.
 project() (
   tool=${TITUSKIRCH_PROJECT_TOOL-}
   if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
@@ -454,8 +446,8 @@ if [ -n "$config" ]; then
       # The closing event detects repeated containers.
       if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
          ! lines "$data" | jq --stream -se '
-     map(if length==1 then .[0][:-1] else .[0] end)
-     | length == (unique | length)' >/dev/null 2>&1; then
+map(if length==1 then .[0][:-1] else .[0] end)
+| length == (unique | length)' >/dev/null 2>&1; then
         echo "resolve-config: $config is not one JSON object with unique keys" >&2
         unreadable
       fi ;;
@@ -555,7 +547,6 @@ case $mode:$committed_only in
   *) facts=$(detect) ;;
 esac
 
-# Apply holds before discarding keys. Keep values private.
 resolve() {
   lines "${data:-null}" "$facts" | jq -nr \
   --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
@@ -729,9 +720,9 @@ snapshot_remotes() {
       # URLs on stdin may contain credentials.
       lines "$fetch" "" "$push" |
         jq -Rsc --arg name "$name" '
-    split("\n\n") | if length != 2 then null else
-    {remote: $name, fetch: (.[0] | split("\n")),
-     push: (.[1] | sub("\n$"; "") | split("\n"))} end'
+split("\n\n") | if length != 2 then null else
+{remote: $name, fetch: (.[0] | split("\n")),
+ push: (.[1] | sub("\n$"; "") | split("\n"))} end'
     done
   fi | jq -esc 'select(all(.[]; . != null))'
 }
@@ -743,7 +734,7 @@ token() {
 fingerprint=$(token "$destinations") || fail "Cannot bind Git destination."
 if [ -n "$expect" ]; then
   lines "$expect" | jq -e --arg fingerprint "$fingerprint" '
-    type == "object" and .fingerprint == $fingerprint' >/dev/null ||
+type == "object" and .fingerprint == $fingerprint' >/dev/null ||
     fail "The effective Git destination changed; confirm a new plan."
   note_legacy "$expect"
   if { [ -z "$target" ] || [ "$implicit_write" = true ]; } && lines "$notes" |
@@ -755,13 +746,13 @@ if [ -n "$expect" ]; then
 fi
 
 normalized=$(lines "$destinations" | jq -c --arg role "$role" "$urls"'
-  map({remote, count: (.[$role] | length), endpoints: [.[$role][] | endpoint]})')
+map({remote, count: (.[$role] | length), endpoints: [.[$role][] | endpoint]})')
 if [ -n "$target" ]; then
   candidates=$(lines "$target" | jq -Rce "$urls"'qualified | [{host:authority, path}]') ||
     fail "Use a repository URL or qualified identity."
 else
   candidates=$(lines "$normalized" | jq -c "$urls"'
-    [.[].endpoints[] | {host:authority, path}] | unique')
+[.[].endpoints[] | {host:authority, path}] | unique')
 fi
 probes=$(
   lines "$candidates" | jq -r '.[]|.host+" "+.path+" "+(.path|@uri)' |

@@ -480,6 +480,17 @@ describe('a lock is named, and the name decides where it lives', () => {
     });
   });
 
+  it('only the triage owner can release a live assessment', () => {
+    repo((dir) => {
+      const name = 'triage:42';
+      assert.equal(lock(dir, ['acquire', name, 'run-a']).status, 0);
+      assert.equal(lock(dir, ['acquire', name, 'run-b']).status, 10);
+      assert.equal(lock(dir, ['release', name, 'run-b']).status, 12);
+      assert.equal(lock(dir, ['heartbeat', name, 'run-a']).status, 0);
+      assert.equal(lock(dir, ['release', name, 'run-a']).status, 0);
+    });
+  });
+
   it('a refinement lock is an issue lock of its own, beside the two loops', () => {
     repo((dir) => {
       assert.equal(
