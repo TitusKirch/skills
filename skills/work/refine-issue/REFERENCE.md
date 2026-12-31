@@ -515,16 +515,51 @@ Reconcile pending questions using the [issue closure rule](#where-the-records-li
 
 ### The write and its approval
 
-Use native append where available. Standing approval requires the matching pushed `work.refine.append` or `work.refine.replaceBody` (both default off), for a committed local store also a pushed `pr.base`. Verify native grants against origin's live branch tips.
+Prefer native append. Check the matching pushed grant (both default off) against live origin tips. Committed local stores also need a pushed `pr.base`. Skip only unpublished store commits.
 
 ```sh
-sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant --proof         # native append
-sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant replace --proof # replacement
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant --proof         # work.refine.append
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant replace --proof # work.refine.replaceBody
 ```
 
-Require `source: repo` and save the proof's `binding` and diagnostic. The check skips unpublished local store-only commits. Verify the actual project ID and host, Linear workspace, team and repo label, or physical store and issue. No personal grant survives. A failed read is an error. On `false`, keep the proposal pending. Only for native append may an existing authorized approval for this specific item substitute. Revalidate its operation, destination, scope and revision before writing. Respect refusals and proposal-only scope.
+Save the diagnostic and `binding`. Verify host and project ID, Linear workspace, team and repo label, or physical store and issue. Respect refusals and proposal scope. Read errors stop publication. Require `source: repo` or keep pending, except for specific authorized append approval or [one attended drain](#one-attended-drain). Recheck scope, operation, destination and revision.
 
-If append is enabled and unavailable, report the tracker and whether `work.refine.replaceBody` is authorized even without a proposal or after a successful replacement. GitHub and GitLab report this through `grant replace`. On Linear, the connector determines append support. Append approval cannot authorize replacement.
+If enabled append is unavailable, always report tracker and replacement authority, even after success or without a proposal. GitHub and GitLab use `grant replace`. Check Linear’s connector.
+
+#### One attended drain
+
+Only explicit operator consent to replacement for this drain permits `replace BINDING`.
+`unset` is policy evidence only. Keep the operator request and scope in the assignment.
+The drain alone runs `queue_replace assign` per authorized issue before launch. Pass
+`drain`, coordinator ID `worker`, qualified `issue`, title-LF-body hash `revision`,
+`binding` and `operation=replace`. Never save consent in config or drafts.
+
+Under the issue lock the coordinator runs `queue_replace check` with its own IDs, actual
+operation and fresh issue and revision before claim and replacement. Require matching
+authorization and context each time. This replaces only the standing grant and repeat
+prompt. Keep all other checks, readback and human approval. On failure follow the usual
+pending and reconciliation rules.
+
+```sh
+queue_replace() (
+  : "${drain:?}" "${worker:?}" "${issue:?}" "${revision:?}" "${binding:?}"
+  common=$(git rev-parse --git-common-dir) || return
+  id=$(printf '%s\0' "$drain" "$worker" "$issue" "$revision" "$binding" | git hash-object --stdin) || return
+  mark=$common/tituskirch-skills/work/refine.lock/replace-$id
+  if [ "$1" = cancel ]; then rmdir "$mark"; return; fi
+  [ "$operation" = replace ] || return 1
+  if [ "$1" = check ]; then [ -d "$mark" ] || return 1; fi
+  proof=$(sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant replace --proof queue) || return
+  printf '%s\n' "$proof" | jq -se --arg b "$binding" '.[0]=={source:"unset",binding:$b} and length==1' >/dev/null || return 1
+  if owner=$(sh "$skill/templates/worklock.sh" judge refine); then return 1; else [ "$?" = 10 ] || return 1; fi
+  [ "$(printf '%s\n' "$owner" | sed -n 's/^run=//p')" = "$drain" ] || return 1
+  case $1 in
+    assign) mkdir "$mark" ;;
+    check) test -d "$mark" ;;
+    *) return 2 ;;
+  esac
+)
+```
 
 ### Pending writes
 
@@ -585,7 +620,7 @@ Read back and rerun after each write. `{}` means no write. Report body, state an
 
 ### The autonomous report
 
-Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name the grant source (`repo` or specific approval). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out.
+Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name the grant source (`repo`, drain or specific approval). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out.
 
 **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. It grants no authority.
 

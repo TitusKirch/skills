@@ -309,6 +309,7 @@ refine_preflight "$context" "$1" ''`,
       'publish\n'
     );
     const allowed = start('required');
+    assert.notEqual(start('replace').status, 0);
     assert.equal(allowed.status, 0, allowed.stderr);
     assert.equal(allowed.stdout, 'publish\n');
     assert.equal(start('proposal').stdout, 'proposal\n');
@@ -487,6 +488,10 @@ refine_preflight "$context" "$1" ''`,
     const check = (operation: string) =>
       dispatch(linear.main, 'required', '1', '1', operation);
     assert.equal(check('append').stdout, 'start publish\n');
+    assert.notEqual(
+      dispatch(linear.main, 'replace', '0', '0', 'append').status,
+      0
+    );
     assert.match(check('replace').stderr, /requires work.refine.replaceBody/);
     assert.match(check('').stderr, /operation is unknown/);
     for (const replaceBody of [false, true]) {
@@ -508,6 +513,139 @@ refine_preflight "$context" "$1" ''`,
         replaceBody ? 'start publish\n' : 'start proposal\n'
       );
     }
+  });
+
+  it('distinguishes attended replacement consent from a request to publish', () => {
+    const r = repo({});
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      'git@github.com:octo/project.git'
+    );
+    const consent = dispatch(r.main, 'replace');
+    assert.equal(consent.status, 0, consent.stderr);
+    assert.match(consent.stdout, /^start replace [a-f0-9]{40}\n$/);
+    assert.equal(dispatch(r.main, 'auto').stdout, 'start proposal\n');
+    assert.equal(dispatch(r.main, 'proposal').stdout, 'start proposal\n');
+    assert.notEqual(dispatch(r.main, 'required').status, 0);
+    assert.notEqual(dispatch(r.main, 'replace', '1').status, 0);
+    assert.equal(
+      run(r.main, ['grant', 'replace', '--proof']).stdout,
+      'false\n'
+    );
+  });
+
+  it('expires the assigned replacement on cancellation or drain exit, including late workers', () => {
+    const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8').match(
+      /^```sh\n(queue_replace\(\) \([\s\S]*?)^```$/m
+    )?.[1];
+    assert.ok(recipe);
+    const r = repo({});
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      'git@github.com:octo/project.git'
+    );
+    const lock = (...args: string[]) => {
+      const result = spawnSync(
+        'sh',
+        [join(skill, 'templates/worklock.sh'), ...args],
+        {
+          cwd: r.main,
+          encoding: 'utf8',
+          env: { ...process.env, ...checkoutRuntime(skill) }
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const drain = lock('id');
+    const worker = lock('id');
+    const issue = 'github:octo/project#1';
+    const revision = git(r.main, 'hash-object', '.agents/issues/0001-a.md');
+    const binding = dispatch(r.main, 'replace').stdout.trim().split(' ')[2];
+    assert.ok(binding);
+    const check = (action: string, changes: Record<string, string> = {}) =>
+      spawnSync(
+        'sh',
+        ['-c', recipe + '\nqueue_replace "$1"', 'worker', action],
+        {
+          cwd: r.main,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            ...checkoutRuntime(skill),
+            skill,
+            drain,
+            worker,
+            issue,
+            revision,
+            binding,
+            operation: 'replace',
+            TITUSKIRCH_SKILLS_UNATTENDED: '0',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            PATH: `${join(r.base, 'forge-bin')}:${process.env.PATH}`,
+            ...changes
+          }
+        }
+      );
+    lock('acquire', 'refine', drain);
+    assert.notEqual(check('check').status, 0);
+    const assigned = check('assign');
+    assert.equal(assigned.status, 0, assigned.stderr);
+    lock('acquire', 'refine:1', worker);
+    const live = check('check');
+    assert.equal(live.status, 0, live.stderr);
+    const changes: Record<string, string>[] = [
+      { drain: worker },
+      { worker: drain },
+      { issue: 'github:octo/project#2' },
+      { revision: git(r.main, 'rev-parse', 'HEAD') },
+      { operation: 'append' },
+      { TITUSKIRCH_SKILLS_UNATTENDED: '1' }
+    ];
+    for (const change of changes)
+      assert.notEqual(check('check', change).status, 0);
+    git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/other.git');
+    assert.notEqual(check('check').status, 0);
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      'git@github.com:octo/project.git'
+    );
+    assert.equal(check('cancel').status, 0);
+    assert.notEqual(check('check').status, 0);
+    assert.equal(check('assign').status, 0);
+    const original = git(r.main, 'rev-parse', 'HEAD');
+    r.write(r.main, { work: { refine: { replaceBody: false } } });
+    r.commit(r.main, 'chore: refuse replacement');
+    git(r.main, 'push', '-q', r.origin, 'main');
+    assert.notEqual(dispatch(r.main, 'replace').status, 0);
+    // Keep an unset HEAD on a branch tracking the newly restrictive upstream.
+    git(r.main, 'switch', '-qc', 'worker', original);
+    git(r.main, 'branch', '--set-upstream-to=origin/main');
+    assert.notEqual(check('check').status, 0);
+    git(r.main, 'branch', '--unset-upstream');
+    assert.notEqual(
+      check('check').status,
+      0,
+      'a worker without an upstream still has a governing base'
+    );
+    git(r.main, 'switch', '-q', 'main');
+    r.write(r.main, {});
+    r.commit(r.main, 'chore: restore defaults');
+    git(r.main, 'push', '-q', r.origin, 'main');
+    assert.equal(check('check').status, 0);
+    lock('release', 'refine', drain);
+    lock('acquire', 'refine', lock('id'));
+    assert.notEqual(check('check').status, 0);
   });
 
   it('requires replacement authority on GitHub and keeps proposal-only work unpublished', () => {
