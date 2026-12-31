@@ -1896,6 +1896,45 @@ test('status explains shared headroom and the next turn without changing the led
   });
 });
 
+test('status and admission skip a withdrawn review without status changing the queue', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry } = reservation(['live']);
+    const review = ['managed', 'review', 'rev'];
+    const next = ['standalone', 'next', 'rev'];
+    const snapshot = {
+      telemetry,
+      reconciled: true,
+      slotLimit: 1,
+      ready: [review, next]
+    };
+    const start = (options = snapshot) =>
+      readTask(dir, ...queued('standalone', 'next', 'implement', 'b', options));
+    readTask(dir, ...queued('standalone', 'live', 'implement', 'a', snapshot));
+    assert.equal(
+      readTask(dir, ...queued('managed', 'review', 'review', 'r', snapshot))
+        .state,
+      'capacity'
+    );
+    assert.equal(start().state, 'capacity');
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+
+    const status = (options: object) =>
+      readTask(dir, 'status', 'managed', JSON.stringify(options)).waiting;
+    const before = status(snapshot);
+    assert.equal(before.length, 2);
+    const changed = { ...snapshot, ready: [next], withdrawn: [review] };
+    const waiting = status(changed);
+    assert.deepEqual(
+      waiting.map((job: { key: string[] }) => job.key),
+      [next]
+    );
+    assert.equal(waiting[0].reason, null);
+    assert.deepEqual(status(snapshot), before);
+    assert.equal(start(changed).state, 'admitted');
+  });
+});
+
 test('a stale dispatch cannot erase a wait or reserve for an exhausted task', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 'review', '1');

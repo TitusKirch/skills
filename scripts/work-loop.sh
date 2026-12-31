@@ -2557,7 +2557,7 @@ def throttles(conn):
 	return {p: dict(retryAt=t, manual=bool(m), probe=i) for p,t,m,i in rows}
 
 
-def turns(conn):
+def turns(conn, req):
 	load = conn.execute("SELECT data FROM turns").fetchone()
 	pending, served = json.loads(load[0]) if load else ([], [])
 	def eligible(job):
@@ -2575,13 +2575,13 @@ def turns(conn):
 		bound = drain in record.get("drains", {}).get(stage, {})
 		return (0 not in (budget["remaining"], scope["remaining"]) and not stopping_attempt(rows)
 				and (all(r["item"] != row["item"] for r in rows) if bound else len(rows) < scope["drainLimit"]))
-	return [j for j in pending if eligible(j)], served
+	return [j for j in pending if j["key"] not in req.get("withdrawn", []) and eligible(j)], served
 
 
 def schedule(conn, task, row, req, active, cap, write=True):
 	now = int(time.time())
 	wait = pressure(req, row, active, now, cap)
-	pending, served = turns(conn)
+	pending, served = turns(conn, req)
 	key = [task, row["id"], row.get("revision", req.get("revision"))]
 	ready = req.get("ready")
 	require(count(req.get("priority", 1)), "invalid priority")
@@ -2592,8 +2592,6 @@ def schedule(conn, task, row, req, active, cap, write=True):
 	waiting, fitting, competing = [], [], []
 	for job in pending:
 		other = job["row"]
-		if job["key"] in req.get("withdrawn", []):
-			continue
 		if ready is not None and job["key"][:2] == key[:2]:
 			if job["key"] == key and other == row:
 				current["passed"] = job.get("passed", False)
@@ -2679,9 +2677,10 @@ def status(conn, req):
 		resources[key] = dict(available=available, reserved=used,
 							  headroom=balance(available, used) if used is not None else None)
 	holds = throttles(conn)
-	for job in turns(conn)[0]:
+	for job in turns(conn, req)[0]:
 		key, row = job["key"], job["row"]
 		run = dict(job, telemetry=req.get("telemetry", {}), ready=req.get("ready"),
+				   withdrawn=req.get("withdrawn", []),
 				   reconciled=req.get("reconciled"), revision=key[2],
 				   throttle=holds.get(""), throttles={k:v for k,v in holds.items() if k})
 		wait = schedule(conn, key[0], row, run, active, job["cap"], False)
