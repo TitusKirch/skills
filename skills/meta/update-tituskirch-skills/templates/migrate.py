@@ -174,7 +174,7 @@ def effective(doc, name=None):
 
 
 def mapped(doc, name=None):
-    """What decides which issues a tracker run sees and how it reads them."""
+    """Tracker scope and interpretation."""
     layer = effective(doc, name)
     if dig(layer, "work") is False:
         return {"work": False}
@@ -200,7 +200,7 @@ def mapped(doc, name=None):
 
 
 def relabelled(doc, result):
-    """Every tracker setting that changes, with what the tracker has to show for it, and where it changes."""
+    """Required tracker observations and affected scopes."""
     found, where, profiles = {}, [], doc.get("profiles")
     for index, name in enumerate((None, *(profiles if isinstance(profiles, dict) else ()))):
         old, new = mapped(doc, name), mapped(result, name)
@@ -244,7 +244,7 @@ def default_branch():
 
 
 def layers(doc):
-    """The root and each profile over it, merged as the runtime did before profiles ended."""
+    """Root and legacy profile overlays."""
     body, found = {k: v for k, v in doc.items() if k != "profiles"}, doc.get("profiles")
     return [body] + [over(body, part) if isinstance(part, dict) else body
                      for part in (found.values() if isinstance(found, dict) else ())]
@@ -261,7 +261,7 @@ def claims(doc):
     named = [value for value in (dig(doc, "work.local.dir"), dig(doc, "issue.local.dir")) if isinstance(value, str)]
     store = main / (named + [".agents/issues"])[0]
     texts = {(path.name, path.read_bytes()) for path in entries(store) if ISSUE.fullmatch(path.name)}
-    # The main tree can be on another branch while the claim is on the base, here or as last fetched.
+    # Check local and fetched bases even on another branch.
     folder, base = os.path.normpath(store.relative_to(main)), dig(doc, "pr.base")
     names = [base] if isinstance(base, str) else [name for name in ("dev", default_branch()) if name]
     refs = {ref: tip(ref) for name in names for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}")}
@@ -287,11 +287,11 @@ def tip(ref):
 
 
 def state(issue, file, text):
-    """The lifecycle key of one issue file. False, which no state is, if the readers of the tracker refuse it."""
+    """Lifecycle key, or False on unreadable input."""
     try:
         return issue(text, int(ISSUE.fullmatch(file)[1]))["state"]
     except (ValueError, KeyError, TypeError, RecursionError):
-        pass  # Committed files may hold more than the private store writes. Only the YAML reader knows them.
+        pass  # Committed YAML can exceed the private store format.
     head = re.match(rb"---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
     try:
         found = decode(head[1], "yaml").get("state") if head else False
@@ -883,6 +883,7 @@ def main():
     require(source, "need repository source")
     project = load(run("sh", RESOLVER, "--project"))
     require(project.get("mode") == "ordinary", "private project, leave checkout unchanged and preview privately")
+    require("id" not in project or project.get("revision"), "update setup and preview the binding again")
     candidate = read(args.candidate)
     parsed = decode(candidate, source.suffix[1:])
     if args.action != "read-back":

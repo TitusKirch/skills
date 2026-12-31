@@ -3070,6 +3070,7 @@ describe('external transfer', () => {
     writeFileSync(source, original);
     commit(p);
     writeFileSync(candidate, '{}');
+    const env = { ...p.env, TITUSKIRCH_PROJECT_TOOL: tool };
     const migrate = (action: string, ...args: string[]) =>
       spawnSync(
         'python3',
@@ -3082,11 +3083,7 @@ describe('external transfer', () => {
           '--claims',
           '0'
         ],
-        {
-          cwd: p.source,
-          env: { ...p.env, TITUSKIRCH_PROJECT_TOOL: tool },
-          encoding: 'utf8'
-        }
+        { cwd: p.source, env, encoding: 'utf8' }
       );
     const tokenFromPreview = () => {
       const plan = migrate('preview');
@@ -3095,11 +3092,17 @@ describe('external transfer', () => {
     };
     const token = tokenFromPreview();
     assert.equal(migrate('confirm', token).status, 0);
-    p.choose({ refuse: true });
+    const refused = p.choose({ refuse: true });
+    Object.assign(env, {
+      TITUSKIRCH_PROJECT_STATE: refused.state,
+      TITUSKIRCH_PROJECT_BINDING: refused.id
+    });
     assert.equal(p.run('resolve').mode, 'ordinary');
     assert.notEqual(migrate('confirm', token).status, 0);
     const fresh = tokenFromPreview();
-    assert.equal(migrate('confirm', fresh).status, 0);
+    const confirmed = migrate('confirm', fresh);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+    const receipt = /^Read-back: (\w+)$/m.exec(confirmed.stdout)![1]!;
     p.files();
     p.choose({ config: p.config });
     assert.equal(p.run('resolve').mode, 'external');
@@ -3111,8 +3114,22 @@ describe('external transfer', () => {
         /Confirm:|Read-back:|language/
       );
     }
+    p.choose({ refuse: true });
+    assert.equal(p.run('resolve').mode, 'ordinary');
+    const stale = migrate('confirm', fresh);
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /preview changed/);
+    assert.doesNotMatch(stale.stdout, /Read-back:/);
+    assert.equal(readFileSync(candidate, 'utf8'), '{}');
     assert.equal(readFileSync(source, 'utf8'), original);
     assert.equal(readFileSync(p.config, 'utf8'), '{"language":"de"}');
+
+    const current = migrate('confirm', tokenFromPreview());
+    assert.equal(current.status, 0, current.stderr);
+    const renewed = /^Read-back: (\w+)$/m.exec(current.stdout)![1]!;
+    overwriteExisting(source, '{}');
+    assert.notEqual(migrate('read-back', receipt).status, 0);
+    assert.equal(migrate('read-back', renewed).status, 0);
   });
 
   it('keeps both config copies when a newer choice lands after publication', () => {

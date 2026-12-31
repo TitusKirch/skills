@@ -488,6 +488,8 @@ class Project:
             folder = Path(cfg["path"]).parent if cfg else self.root
             result.update(main=str(self.main or self.common),
                           records=str(folder / ".tituskirch-skills.records.json"))
+        else:
+            result["revision"] = self.head
         return result
 
     def resolver(self, *args):
@@ -1606,7 +1608,7 @@ class Project:
         need(self.drained(old) == {k: v for k, v in info["pending"].items()
                  if k == "refs" or any(d in Path(k).parents for d in (self.common, self.root))})
         self.persist()
-        return result
+        return self.resolve({}) if result["mode"] == "ordinary" else result
 
     def run(self, cmd, req):
         here = Path(__file__).parent
