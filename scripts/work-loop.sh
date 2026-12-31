@@ -2127,16 +2127,11 @@ approved)
   case $tracker in
   github)
 # approved-revision:begin
-# $n is the issue number, $ready the approved label, $changes the changes-requested one; either
-# is empty where it is off. $claim is set where the issue is claimed from $label, which then has
-# to stand. Prints one JSON verdict.
+# For a claim, $label must still stand on issue $n. Disabled labels are empty.
 approved_revision() {
-  # 1. The approval: who added $ready last, and when, also though a claim took it off since.
-  #    $changes opens an issue for work and approves no text. Only where $ready was never added
-  #    is the first $changes the approval, and with $ready off the last one. The label events
-  #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
-  #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
-  #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
+  # Take the last approval across all pages, even if removed at claim.
+  # Rework opens work only. Without prior approval use the first changes
+  # request (last if approval is disabled). gh filters each page separately.
   approval=$(gh api "repos/$repo/issues/$n/timeline" --hostname "$host" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
@@ -2150,7 +2145,6 @@ approved_revision() {
       | who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end') || return 1
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
-  # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
   history=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$n" -f query='
     query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
       repository(owner: $o, name: $r) { issue(number: $n) {
@@ -2164,9 +2158,7 @@ approved_revision() {
     jq -sc '{body: .[0].body, lastEditedAt: .[0].lastEditedAt, total: .[0].userContentEdits.totalCount,
              edits: (map(.userContentEdits.nodes) | add | sort_by(.editedAt) | reverse)}') || return 1
 
-  # 3. The verdict. `diff` is documented as a summary but has held a revision's whole text.
-  #    Take it for the text only if the newest revision IS the body and no revision is
-  #    missing, deleted or empty. Anything else is "unreadable", which is a stop.
+  # A diff may be a summary. Require complete revisions ending at the live body.
   printf '%s' "$history" | jq -c --argjson approval "$approval" '
     . as $i
     | ($i.edits | map(select(.editedAt > $approval.at))) as $later
@@ -2467,6 +2459,31 @@ def pressure(run, row, active, now, cap=None):
         return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
 
 
+def choose(run, ready, active, result):
+    first = ready[0]
+    peers = active + [p for p in run.get("pulls", []) if p.get("target") and
+                      any(r.get("target") == p["target"] for r in ready)]
+    result["unknown"] = [r["ref"] for r in ready + peers if "writes" not in r or r.get("partial")]
+    skipped = []
+    for row in ready:
+        if row.get("priority") != first.get("priority"):
+            break
+        paths = set(row.get("writes", []))
+        hit = next((f"likely overlap with {p['ref']} on {path}" for p in peers
+                    if p.get("owner") != row["ref"] and p.get("target") == row.get("target")
+                    for path in p.get("writes", []) if path in paths), None)
+        if not hit:
+            if row["ref"] in result["unknown"]:
+                break
+            result["bypassed"] = [s["ref"] for s in skipped]
+            result["waiting"].extend(skipped)
+            return row
+        if row["ref"] in run.get("bypassed", []):
+            break
+        skipped.append(dict(ref=row["ref"], reason=hit, until="next refill"))
+    return first
+
+
 def preview(run):
     candidates, attempts, scope = run["candidates"], run["attempts"], run["scope"]
     now = run["now"]
@@ -2487,7 +2504,7 @@ def preview(run):
     reserved = sum(not r.get("priorDrain") for r in attempts)
     stop = run.get("stopped", next(("launch failed for " + r["ref"] for r in attempts if r["state"] == "noStart"), None))
     require(stop is None or word(stop), "invalid stop")
-    start = slots = None
+    ready = []
     waiting = []
     wakes = []
     for row in candidates:
@@ -2511,8 +2528,7 @@ def preview(run):
         else:
             wait = pressure(run, row, active, now)
             if not wait:
-                if not start:
-                    start, slots = ref, group(row)
+                ready.append(row)
                 continue
             reason, until, wake = wait
             if wake:
@@ -2521,7 +2537,11 @@ def preview(run):
     alarm = run.get("wakeAt")
     if wakes and count(alarm) and alarm > now:
         wakes.append(alarm)
-    return dict(start=start, slots=slots, waiting=waiting, wakeAt=minimum(*wakes),
+    result = dict(waiting=waiting, wakeAt=minimum(*wakes))
+    start = ready[0] if ready else None
+    if start and run.get("queue") == "implement" and run.get("branch") == "worktree" and run.get("slotLimit") != 1:
+        start = choose(run, ready, active, result)
+    return dict(result, start=start and start["ref"], slots=start and group(start),
                 action="start" if start else "wait" if wakes or active else "finish")
 
 
@@ -2578,6 +2598,8 @@ def reserve(conn, record, row, req):
     work = stage in STAGES
     if req.get("queue") in QUEUES and req["throttle"]:
         conn.execute("UPDATE throttle SET probe=?", ids)
+    if stage == "implement" and req.get("bypassed"):
+        row["bypassed"] = words(req["bypassed"])
     record.setdefault("admissions" if work else "reservations", {})[row["id"]] = row
     return dict(state="admitted" if work else "reserved", admission=row)
 
@@ -2761,7 +2783,11 @@ def run(directory, config, target, action, task, args):
             record["request"] = minimum(record["request"], request)
 
         result = {}
-        if action == "drain":
+        if action == "continue":
+            for r in record["admissions"].values():
+                if r.get("bypassed") and not any(p["state"] == "noStart" for p in r.get("settlements", [])):
+                    result.setdefault("bypassed", {}).setdefault(r["drain"], []).extend(r["bypassed"])
+        elif action == "drain":
             result = {"drain": bounded_drain(record, args)}
         elif action in ("admit", "reserve"):
             result = admit(conn, record, args, disabled)
@@ -2804,48 +2830,38 @@ PY
   ;;
 
 # Stack snapshot (GitHub worktree only)
-#
-# Supply facts from one fresh read, never from a proposal or a PR's description alone:
-# - forgeRepository and repoId: verified GitHub qualified name and numeric ID from
-#   resolve-config.sh --forge for origin. trunk is pr.base; issue is the selected number.
-# - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for the selected
-#   issue and each predecessor. Read open/closed and the full label set, using configured
-#   labels and normal eligibility and authority rules. Contradictions fail the read.
-#   handoff requires the completed implement hand-off for this very PR and published head,
-#   recorded by the owning workflow, in addition to the predecessor's current lifecycle.
-# - prerequisites: complete blockedBy (page the GraphQL connection, check errors and
-#   identity); entries {repoId,number,landed}. Use ordinary landing proof and retain any
-#   unreadable/unsatisfied edge as a deferral. Ignore parent/subissue ordering here.
-# - approval: {parent,revision} only for an exact, top-level paragraph Stack-on: OWNER/REPO#N
-#   in the authorized approved revision (one declaration, outside code/quotes). Read the
-#   revision with approved github, verify the approver as usual, and fingerprint its exact
-#   text with git hash-object --stdin (SHA-1). Re-resolve on each pass. Do not infer this
-#   from other text, editor-only changes, comments, a milestone or the blockedBy edge.
-#   The declaration authorizes stacking a code dependency and the ordinary native
-#   linkage needed for it, within the pull-request ownership and write guards.
-# - pulls: same-repo issue timeline candidates, read via repos/OWNER/REPO/pulls/NUMBER;
-#   carry all candidates in the issue branch namespace (including closed/merged/forks)
-#   with the selected issue number added as issue. Never pick one among multiple matches.
-# - native: exhaustive native membership reads from pull-request's GitHub recipe. Read all
-#   candidate members, not just the child. Require consistent membership, one stack ID
-#   and number, fresh detailed response, linked prefix/suffix, and same PR metadata from
-#   each independent read. Only a complete, supported empty lookup gives JSON null.
-# - refs: branch name -> SHA from a fresh remote ref read, for all open members and
-#   trunk; ancestry: [parentSHA,childSHA] pairs proven with git merge-base --is-ancestor
-#   on fetched immutable objects, agreeing with the API bases; equality is insufficient.
-# - previous: null, or the binding for the evidence being used. Record it in the hand-off
-#   and verdict next to exact-head evidence. Use the latest authoritative binding as
-#   history for continuity, including after a refresh. landed lists PR numbers proved
-#   merged by an authorized actor into trunk. Include recorded landedLayers and any
-#   newly merged layers even if GitHub removed them. For a root review, trunkBase is
-#   its unique merge base with published trunk. Refresh gate and CI evidence on binding
-#   changes, including when the child SHA is unchanged.
-#
-# A snapshot failure stops only that layer. Selection keeps it unleased; work underway
-# uses its lease-return/blocked route. Before a native write, also re-prove the #711
-# plan, actor, ownership, old stack prefix, strict ancestry of the proposed head and
-# unique matching draft. Any partly completed write is reconciled from fresh live
-# reads, reusing verified artifacts and never retargeting or rewriting branches.
+# Refresh all facts together. Proposals and PR descriptions alone prove nothing.
+# - forgeRepository, repoId: verified origin qualified name and ID (--forge).
+#   trunk = pr.base, issue = selected number.
+# - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for it
+#   and all predecessors. Check state, full configured labels, eligibility and
+#   authority. Reject contradictions. Require workflow handoff for this PR/head.
+# - prerequisites: page all blockedBy {repoId,number,landed}. Check identity,
+#   errors and ordinary landing proof. Defer unreadable or unsatisfied edges.
+#   Ignore parent ordering.
+# - approval: {parent,revision} only for one exact top-level paragraph
+#   Stack-on: OWNER/REPO#N outside quotes/code in the authorized approved text.
+#   Verify approved github and approver each pass. Hash exact text with
+#   git hash-object --stdin (SHA-1). Only this authorizes stacking and ordinary
+#   native linkage under pull-request ownership and write guards.
+# - pulls: all same-repo timeline candidates in the issue branch namespace
+#   (even closed, merged or forks) via repos/OWNER/REPO/pulls/NUMBER plus
+#   issue number as issue. Reject ambiguity.
+# - native: exhaustive pull-request GitHub recipe for all members. Match ID,
+#   number, linked prefix/suffix and PR metadata across fresh detail reads.
+#   null requires a supported complete empty lookup.
+# - refs: fresh remote branch -> SHA for trunk and open members. Prove strict
+#   ancestry pairs [parentSHA,childSHA] on fetched objects matching API bases
+#   with git merge-base --is-ancestor.
+# - previous: null or current evidence binding. Record with SHA at handoff and
+#   verdict. Use latest authoritative binding as history. Include landedLayers
+#   and new merges even after removal. landed lists authorized trunk merge PRs.
+#   Root review trunkBase is the unique merge base with published trunk.
+#   Refresh gate and CI on any binding change, even at unchanged head.
+# Failures defer only this layer before lease, else return or block. Before
+# native writes recheck #711 plan, actor, ownership, prior prefix, strict head
+# ancestry and unique matching draft. Reconcile partial writes live, reusing
+# verified artifacts without retargeting or rewriting branches.
 
 stack-check)
   [ "$#" -eq 1 ] || usage

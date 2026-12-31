@@ -71,14 +71,20 @@ Every implement and review drain, even with an empty queue. Previews skip it.
 
 ### Building the order
 
-Keep priority order under `worktree`. Under `branch:<name>`, topologically order internal edges by priority, then apply the cap. Parallel children wait for scheduled parents. Apply the same edge test to prerequisites outside the set and recheck before leasing. Report deferrals and skip cycles in either strategy.
+Keep priority order under `worktree`. Under `branch:<name>`, topologically order internal edges by priority before the cap. Parallel children wait for scheduled parents. Check outside prerequisites too. Report deferrals and skip cycles.
 
 ### Parallel
 
-At [rolling admission](#rolling-admission), preserve dependency order and recheck each edge. A sibling hand-off can prove shared-branch landing or GitHub worktree stack eligibility while it still occupies a slot.
+Recheck edges at refill and lease. A sibling handoff can prove shared-branch landing or GitHub stack eligibility while still occupying a slot. Shared branches serialize integration under [the gate lock](REFERENCE.md#the-shared-branch-gate-lock).
 
-- **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
-- **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](REFERENCE.md#the-shared-branch-gate-lock).
+For parallel implementation on issue branches, pass `branch: "worktree"` to [rolling admission](#rolling-admission). At selection, resume and every refill rebuild private preview evidence:
+
+- Give candidates normalized `priority` and each row a `target` identifying repository and base. Infer repository-relative `writes` from authorized briefs, current attempt evidence and generation rules. Include derived outputs, omit read-only inputs. Cover starting, live and unresolved peers before publication.
+- Supply `pulls` for open PRs including drafts, with `ref`, `target`, changed paths in `writes` and verified issue `owner` ref for self-exclusion. Page through files at the current head. Keep known hits on incomplete reads, mark gaps or stale estimates `partial: true` or omit unknown writes. Report `unknown` coverage and missing listings. Never publish private paths.
+
+Only equally ranked fits can trade places. Prefer no observed collision over a known one. Preserve order on ties or indistinguishable risk. Fill a slot even with overlap. Pass `task continue TASK`’s `bypassed[DRAIN]` (default []) as preview `bypassed`. Copy only the preview’s new `bypassed` refs into the chosen reservation. One successful competing admission restores each skipped issue’s turn for this drain, even across restarts. A refusal or proven no-start spends no turn.
+
+Explain each bypass privately with issue, peer or PR, shared output and next refill. Recompute after each admission, completion, scope or PR change (update, retarget, closure or landing) and wake. Recheck approval, eligibility, capacity and mutexes at dispatch. Predictions confer no authority.
 
 ## Parallel-batch mutex
 
