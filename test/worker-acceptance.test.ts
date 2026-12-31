@@ -80,6 +80,8 @@ describe('the receipt and acceptance', () => {
       open.map((a: { id: string }) => a.id),
       [lost.assignment]
     );
+    h.held(h.call('main', ['settle', lost.assignment]));
+    h.t3.change(reply.childThreadId, { activeRunId: null });
     h.ok(h.call('main', ['settle', lost.assignment]));
     assert.equal(h.ok(retry()).tool, 'delegate_task');
   });
@@ -108,6 +110,8 @@ describe('the receipt and acceptance', () => {
       // The worker itself reported that it does nothing, so it stays out as well.
       h.held(h.accept(plan.assignment, reply.childThreadId));
       h.held(h.call(reply.childThreadId, ['enter', plan.assignment]));
+      h.held(h.call('main', ['settle', plan.assignment]));
+      h.t3.change(reply.childThreadId, { activeRunId: null });
       h.ok(h.call('main', ['settle', plan.assignment]));
       h.ok(h.call('main', ['preflight', '--dry-run'], retry));
       h.ok(h.call('main', ['preflight'], retry));

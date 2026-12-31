@@ -257,7 +257,18 @@ describe('later phases and a worker’s own workers', () => {
     const lost = h.preflight(next);
     h.held(h.call('main', ['preflight'], h.selection(next)));
     h.ok(h.call('main', ['revoke-assignment', lost.assignment]));
-    h.ok(h.call('main', ['settle', lost.assignment]));
+    const settle = ['settle', lost.assignment];
+    h.held(h.call('main', settle));
+    h.ok(
+      h.call('main', settle, {
+        task: h.selection().task,
+        reconciled: true,
+        survivors: [],
+        proof: 'dispatch-log',
+        noStart: 'neverInvoked',
+        request: lost.arguments.clientRequestId
+      })
+    );
     h.preflight(next);
   });
 });

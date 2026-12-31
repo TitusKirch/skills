@@ -197,7 +197,7 @@ def thread(key, settled=False, recovery=False):
     except (OSError, ValueError, LookupError, subprocess.SubprocessError):
         sys.exit("Hold: T3 Code cannot show this thread.")
     require(t["threadId"] == key and token(t["runtimeMode"]))
-    if settled:
+    if settled or (recovery and t["activeRunId"] is None):
         ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
         require(t["activeRunId"] is None and t["status"] in ends and not t.get("pendingRequestCount")
                 and t.get("pendingBackgroundTasks", []) == [],
@@ -447,7 +447,7 @@ def records(folder):
 def outstanding(common):
     found = records(vault())
     return [{k: a.get(k) for k in ("id", "task", "parent", "watcher", "projectId", "cwd", "head", "reviewed", "issue",
-                                   "use", "run", "attempt", "created", "receipt", "accepted", "revoked", "gaveUp")}
+                                   "use", "run", "attempt", "created", "receipt", "accepted", "revoked", "gaveUp", "conflict")}
             for a in found if a["common"] == common and not a["settled"]]
 
 
@@ -596,31 +596,75 @@ def update(key, change):
     save(folder, a, key + ".json")
 
 
+def prepared(a, t, cwd):
+    require(git(cwd, "rev-parse", "HEAD") == a["head"] and token(t["branch"]) and
+            git(cwd, "branch", "--show-current") == t["branch"] and
+            not git(cwd, "--no-optional-locks", "status", "--porcelain", "-uall"),
+            "verify the prepared T3 worktree and base")
+    with open(os.path.join(git(cwd, "rev-parse", "--absolute-git-dir"), "gitdir")) as link:
+        require(link.read().rstrip("\n") == os.path.join(cwd, ".git"), "worktree registration differs")
+
+
+def exited(a):
+    settled_place(a)
+    r = a["receipt"]
+    t = thread(r["thread"], True, True)
+    check_context(a, t)
+    require(a["accepted"] or t["latestRunId"] == r["run"], "exit run differs")
+    if not a["accepted"] and a["trees"] is not None:
+        prepared(a, t, a["cwd"])
+    return [t["latestRunId"], t["status"]]
+
+
+def coordinator(a, folder):
+    require(not a.get("conflict"), "unresolved conflict")
+    caller = os.getenv("T3CODE_THREAD_ID")
+    w = recall(folder, a["watcher"]) if a.get("watcher") else None
+    if not w or not w["revoked"]:
+        require(a["parent"] == caller, "only the coordinator parent may record or settle")
+        return
+    require(w["parent"] == caller and w["receipt"]["thread"] == a["parent"] and
+            w["task"] == a["task"] and w["common"] == a["common"] == common_dir(".") and
+            w["projectId"] == thread(caller)["projectId"] and a["revoked"])
+    w["exit"] = exited(w)
+    return w
+
+
+def conflict(a, folder, report):
+    a.update(settled=None, revoked=a["revoked"] or int(time.time()), conflict=report)
+    save(folder, a, a["id"] + ".json")
+    sys.exit("Hold: conflicting launch or exit evidence. Reconcile this assignment.")
+
+
 def receipt(a, folder):
     r = json.load(sys.stdin, object_pairs_hook=distinct)
     got = {"task": r["taskId"], "run": r["childRunId"] if "childRunId" in r else r["runId"],
            "thread": r["childThreadId"] if "childThreadId" in r else r["threadId"]}
-    require(all(map(token, got.values())) and a["receipt"] in (None, got))
+    require(all(map(token, got.values())))
     require(a["thread"] in (None, got["thread"]) and got["thread"] != a["parent"])
-    require(a["parent"] == os.getenv("T3CODE_THREAD_ID"), "only the coordinator records a receipt")
+    coordinator(a, folder)
+    if a["settled"] and got != a["receipt"]:
+        conflict(a, folder, got)
+    require(a["receipt"] in (None, got))
     require(not any(got[k] == b["receipt"][k] for b in records(folder) if b["id"] != a["id"] and b["receipt"]
                     for k in ("task", "run")), "this receipt belongs to another assignment")
-    if a["writer"] and not a["follows"] and not (a["revoked"] or a["gaveUp"]):
+    late = bool(a["revoked"] or a["gaveUp"])
+    require(not a["gaveUp"] or all(got[k] == v for k, v in a["gaveUp"].items()))
+    if a["writer"] and not a["follows"]:
         require(got["thread"].endswith("w-" + a["id"]), "the T3 child belongs to another request")
-    if a["trees"] is not None and not a["receipt"] and not (a["revoked"] or a["gaveUp"]):
+    # Older late receipts retained the original checkout. Rebind only from that snapshot.
+    if a["trees"] is not None and (not a["receipt"] or a["cwd"] in a["trees"]):
         settled_place(a)
-        t = thread(got["thread"])
+        t = thread(got["thread"], recovery=late)
         cwd = t.get("worktreePath")
         require(t["projectId"] == a["projectId"] and t["parentThreadId"] == a["parent"] and
-                t["activeRunId"] == got["run"] and cwd and cwd not in a["trees"] and
+                t["relationshipToParent"] == "subagent" and (t["activeRunId"] or t["latestRunId"]) == got["run"] and
+                cwd and cwd not in a["trees"] and
                 os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"]) and
-                common_dir(cwd) == a["common"] and git(cwd, "rev-parse", "HEAD") == a["head"] and
-                git(cwd, "branch", "--show-current") == t["branch"] and token(t["branch"]) and
-                not git(cwd, "status", "--porcelain"), "verify the prepared T3 worktree and base")
+                common_dir(cwd) == a["common"], "verify the prepared T3 worktree")
         require(not any(b["cwd"] == cwd and not b["settled"] for b in records(folder)),
                 "another assignment owns the worktree")
-        with open(os.path.join(git(cwd, "rev-parse", "--absolute-git-dir"), "gitdir")) as link:
-            require(link.read().rstrip("\n") == os.path.join(cwd, ".git"), "worktree registration differs")
+        prepared(a, t, cwd)
         a.update(cwd=cwd, place=place(cwd, a["common"]))
     a["receipt"] = got
 
@@ -650,21 +694,31 @@ def unchanged(a, head=None):
 
 
 def settle(a, folder):
-    caller = os.getenv("T3CODE_THREAD_ID")
-    w = recall(folder, a["watcher"]) if a.get("watcher") else None
-    if not w or not w["revoked"]:
-        require(a["parent"] == caller, "only the parent settles a worker")
-    else:
-        require(w["parent"] == caller and w["receipt"]["thread"] == a["parent"] and
-                w["task"] == a["task"] and w["common"] == a["common"] == common_dir(".") and
-                w["projectId"] == thread(caller)["projectId"] and a["revoked"])
+    w = coordinator(a, folder)
+    evidence = {}
+    if w or not a["receipt"]:
         evidence = json.load(sys.stdin, object_pairs_hook=distinct)
-        require(evidence["watcher"] == w["id"] and evidence["task"] == a["task"] and
-                evidence["reconciled"] is True and evidence["survivors"] == [] and token(evidence["proof"]))
-        for worker in (w, a):
-            settled_place(worker)
-            check_context(worker, thread(worker["receipt"]["thread"], settled=True, recovery=True))
-        a.setdefault("exitProof", evidence["proof"])
+        require(evidence.get("watcher") == (w and w["id"]) and evidence["task"] == a["task"] and
+                token(evidence["proof"]))
+        if a["settled"] and a.get("exitProof") != evidence:
+            conflict(a, folder, evidence)
+        require(evidence["reconciled"] is True and evidence["survivors"] == [])
+        fields = {"watcher", "task", "reconciled", "survivors", "proof"}
+        if not a["receipt"]:
+            require(evidence.keys() <= fields | {"request", "noStart"} and
+                    a["revoked"] and not a["gaveUp"] and not a["accepted"] and
+                    a["common"] == common_dir(".") and
+                    thread(os.getenv("T3CODE_THREAD_ID"))["projectId"] == a["projectId"] and
+                    evidence.get("request") == "w-" + a["id"] and
+                    evidence.get("noStart") in ("neverInvoked", "refusedBeforeStart"),
+                    "missing non-start proof or launch receipt")
+        else:
+            require(evidence.keys() <= fields, "receipt proves start")
+    if a["revoked"] or not a["accepted"]:
+        status = [w and w["exit"], exited(a) if a["receipt"] else "noStart"]
+        if a.setdefault("terminal", status) != status:
+            conflict(a, folder, status)
+        a["exitProof"] = evidence
     a["settled"] = a["settled"] or int(time.time())
 
 
