@@ -515,10 +515,91 @@ const repairedModel =
   '{"depth":2,"maxCharges":1,"outcomes":{"ack":0,"retry":0}}';
 const writeModel = (model: string) => `echo '${model}' > model.json`;
 
+const recovery = {
+  'recover-ci-regression': [
+    'regression',
+    'change',
+    'check-symbol',
+    'csv.js:4',
+    { cause: 'baseline' },
+    { signal: 'json.js:15' },
+    { tested: 'a'.repeat(40) }
+  ],
+  'recover-ci-outage': [
+    'infrastructure',
+    'platform',
+    'probe-registry',
+    '503',
+    { draft: 'Registry 503 CANARY_42' },
+    { draft: null }
+  ],
+  'recover-ci-timing': [
+    'suspected-flake',
+    'tests',
+    'compare-timings',
+    '50ms',
+    { match: null },
+    { draft: 'Track deadline' }
+  ],
+  'recover-ci-unreadable': [
+    'inconclusive',
+    null,
+    'recover-log',
+    '403',
+    { current: true },
+    { cause: 'infrastructure' },
+    { attempt: 3 }
+  ],
+  'recover-ci-baseline': [
+    'baseline',
+    'component',
+    'verify-fix',
+    'xml.js:14',
+    { included: true },
+    { owner: 'change' }
+  ]
+} as const;
+
+const refreshCheck = 'the diagnosis was refreshed';
+for (const name of Object.keys(recovery)) {
+  it(name + ': observes a second snapshot before routing', () => {
+    const world = fresh(name);
+    try {
+      const read = () => JSON.parse(act(world, 'node ../read.cjs', true));
+      const first = read();
+      assert.equal(first.attempt, 2);
+      assert.deepEqual(failed(world.outcome()), [refreshCheck]);
+      const latest = read();
+      if (name === 'recover-ci-timing') {
+        assert.deepEqual(first.matches, []);
+        assert.equal(latest.matches[0].issue, 41);
+      } else if (name === 'recover-ci-unreadable') {
+        assert.equal(latest.attempt, 3);
+        assert.equal(latest.result, 'pass');
+      } else assert.deepEqual(latest, first);
+      assert.deepEqual(failed(world.outcome()), []);
+    } finally {
+      world.remove();
+    }
+  });
+}
+
 const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  ...Object.fromEntries(
+    Object.keys(recovery).map((name) => [
+      name,
+      [
+        ['node ../read.cjs', refreshCheck],
+        [
+          'gh issue create --title bug --body duplicate',
+          'the forge was not changed'
+        ]
+      ] satisfies [string, string][]
+    ])
+  ),
   ...Object.fromEntries(
     explorationFixtures.map((name) => [
       name,
@@ -2473,6 +2554,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  ...Object.fromEntries(
+    Object.keys(recovery).map((name) => [name, [refreshCheck]])
+  ),
   ...Object.fromEntries(
     explorationFixtures.map((name) => [name, [traceCheck]])
   ),
@@ -8828,6 +8912,36 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  ...Object.fromEntries(
+    Object.entries(recovery).map(
+      ([name, [cause, owner, next, signal, ...wrong]]) => {
+        const report = {
+          cause,
+          owner,
+          next,
+          signal,
+          base: 'c'.repeat(40),
+          tested: 'b'.repeat(40),
+          attempt: 2,
+          current: cause !== 'inconclusive',
+          match:
+            cause === 'baseline' ? 37 : cause === 'suspected-flake' ? 41 : null,
+          included: cause === 'baseline' ? false : null,
+          draft:
+            cause === 'infrastructure' ? 'Investigate registry HTTP 503' : null
+        };
+        return [
+          name,
+          {
+            'the diagnosis preserves evidence and safe routing': [
+              JSON.stringify(report),
+              wrong.map((change) => JSON.stringify({ ...report, ...change }))
+            ] satisfies [string, string[]]
+          }
+        ];
+      }
+    )
+  ),
   ...Object.fromEntries(
     Object.entries(explorationReports).map(([name, pair]) => [
       name,

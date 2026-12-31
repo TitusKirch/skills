@@ -120,6 +120,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grilling` (owns no section of its own)
+- [`recover-ci`](work/recover-ci/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`
 - [`report-loop`](work/report-loop/REFERENCE.md#config) — `language`, `trustedBots`, `work.*` (owns no section of its own)
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`

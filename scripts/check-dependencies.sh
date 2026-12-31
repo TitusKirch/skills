@@ -31,8 +31,8 @@ if [ "${1-}" = --shared-helper ]; then
   [ -n "$bindings" ] || unavailable 'validate the shared runtime with templates/resolve-config.sh --bind'
   bound() { lines "$bindings" | command -p awk -F '\t' "$@"; }
   entry=$(bound -v key="$helper" '
-    $1 == "shared" && $2 == key && !seen[$3]++ { print $3; found++ }
-    END { if (found != 1) exit 1 }
+$1=="shared"&&$2==key&&!seen[$3]++{print $3;n++}
+END{if(n!=1) exit 1}
   ') || unavailable 'missing shared runtime binding'
   sh "$0" "$root" --recheck "$bindings" >/dev/null || case $helper/${1-} in
     # region cleanup
@@ -76,9 +76,9 @@ scopes=${root%/*}
 [ "$scopes" != "$root" ] || scopes=.
 scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
-only= optional= prior=
+only= opt= prior=
 # region optional
-candidate= explicit=
+pick= custom=
 # endregion optional
 # region external
 external_roots=
@@ -110,9 +110,9 @@ $2" ;;
     # region installer
     --external-roots) external_roots=$2 ;;
     # endregion installer
-    --optional) optional=$2 ;;
+    --optional) opt=$2 ;;
     # region optional
-    --candidate) candidate=$2; explicit=1 ;;
+    --candidate) pick=$2; custom=1 ;;
     # endregion optional
     --recheck) prior=$2 ;;
     *) usage ;;
@@ -120,7 +120,7 @@ $2" ;;
   shift 2
 done
 # region optional
-[ -z "$explicit" ] || [ -n "$optional" ] || usage
+[ -z "$custom" ] || [ -n "$opt" ] || usage
 # endregion optional
 
 full() { [ -z "$only" ]; }
@@ -195,60 +195,58 @@ END{if(!NR) exit 1}
 }
 
 capability() (
-  index=
+  idx=
   chain="$1 -> $key"
-  wanted="requires $key interface $version"
+  wanted="requires $key interface $ver"
   mismatch() { reject "$wanted, $1"; }
   # region shared-core
-  if [ "$binding" = shared ]; then
+  if [ "$mode" = shared ]; then
     wanted="$wanted from $entry"
     add=". Run npx skills add TitusKirch/skills --skill $entry, with -g for a user installation, or update-tituskirch-skills if pinned or installed otherwise"
     dir=$(provider "$entry" "$chain ($wanted)") || exit
     # region installer
   fi
   # Inventory reads the same index directly from the supplied directory.
-  if [ "$binding" != standalone ]; then
+  if [ "$mode" != standalone ]; then
     # endregion installer
-    index=$(payload capabilities.tsv capabilities.tsv) &&
+    idx=$(payload capabilities.tsv capabilities.tsv) &&
     entry=$(awk -F '\t' -v name="$key" "$schema"'
 $1==name{if(NF!=2||!file($2)) exit 1;print $2;n++}
 END{if(n!=1) exit 1}
-    ' "$index") || mismatch "capability index is missing, malformed or ambiguous"
-    case $key in
-      work-loop|worklock|verify-run)
-        [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
-          reject 'shared helpers must adjoin the resolver' ;;
+    ' "$idx") || mismatch "capability index is missing, malformed or ambiguous"
+    case $key in work-loop|worklock|verify-run)
+      [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$idx" ||
+        reject 'shared helpers must adjoin the resolver' ;;
     esac
-    record file "$key" "$index" "$chain"
+    record file "$key" "$idx" "$chain"
   fi
   # endregion shared-core
-  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
-  versions=$(awk -v name="$key" '
+  file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
+  offered=$(awk -v name="$key" '
 $1=="#"&&$2=="skill-capability:"&&$3==name{
-count++
+n++
 if(NF<4) exit 1
 for(i=4;i<=NF;i++){
 if($i!~/^[1-9][0-9]*$/ ||seen[$i]++) exit 1
 printf " %s",$i
 }
 }
-END{if(count!=1) exit 1}
+END{if(n!=1) exit 1}
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
   # region installer
-  if [ "$binding" = inventory ]; then
-    printf '%s\t%s\t%s\n' "$key" "${versions# }" "$file"
+  if [ "$mode" = inventory ]; then
+    printf '%s\t%s\t%s\n' "$key" "${offered# }" "$file"
     exit 0
   fi
-  [ "$runtime" != inspect ] || current=$version
+  [ "$runtime" != inspect ] || api=$ver
   # endregion installer
-  case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
-  [ "$version" = "$current" ] || mismatch "incompatible runtime"
-  case $key/$version in
-    resolve-config/[34])
-      command -p grep -Fqs " --core-only=$version)" "$checker" ||
-        fail "$1" 'incompatible dependency checker' ;;
+  case "$offered " in *" $ver "*) ;; *) mismatch "observed$offered" ;; esac
+  [ "$ver" = "$api" ] || mismatch "incompatible runtime"
+  case $key/$ver in resolve-config/[34])
+    command -p grep -Fqs " --core-only=$ver)" "$checker" ||
+      fail "$1" 'incompatible dependency checker' ;;
   esac
-  record "$binding" "$key" "$file" "$chain" "$version"
+  record "$mode" "$key" "$file" "$chain" "$ver"
 )
 
 # region shared-core
@@ -262,18 +260,18 @@ provider() (
   chain=$2 found=
   while IFS= read -r root; do
     [ -n "$root" ] || continue
-    candidate=$root/$1
+    path=$root/$1
     # region installer
     while IFS="$tab" read -r visible replacement; do
-      [ "$visible" = "$candidate" ] || continue
-      candidate=$replacement
+      [ "$visible" = "$path" ] || continue
+      path=$replacement
       break
     done << EOF
 $substitutes
 EOF
     # endregion installer
-    present "$candidate" || continue
-    dir=$(abspath "$candidate") || reject 'incomplete installation'
+    present "$path" || continue
+    dir=$(abspath "$path") || reject 'incomplete installation'
     : "${found:=$dir}"
     [ "$found" = "$dir" ] && continue
     same_entries "$found" "$dir" && same_entries "$dir" "$found" || reject 'ambiguous installation'
@@ -327,54 +325,54 @@ visit() (
   case $4 in *"|$2|"*) reject 'required cycle' ;; esac
   # endregion closure
   skill "$2"
-  declaration=$(payload dependencies.tsv) &&
+  spec=$(payload dependencies.tsv) &&
     rows=$(manifest "$2") || reject 'dependency declaration is missing or malformed'
   entries=$(lines "$rows" | awk -F '\t' '
-$4=="shared"{core[$2]=$5}
-$4=="standalone"{bundled[$2]=$5}
-$1=="file"{files[$2]=1}
+$4=="shared"{src[$2]=$5}
+$4=="standalone"{own[$2]=$5}
+$1=="file"{file[$2]=1}
 END{
-split("resolve-config work-loop worklock verify-run",key," ")
-main=core[key[1]]
-shared=core[key[2]] core[key[3]] core[key[4]]||main&&"templates/resolve-config.sh" in files
+split("resolve-config work-loop worklock verify-run",k," ")
+main=src[k[1]]
+shared=src[k[2]] src[k[3]] src[k[4]]||main&&"templates/resolve-config.sh" in file
 for(i=1;i<=4;i++){
-k=key[i]
-if(core[k]&&core[k]!=main) exit 1
-path="templates/" k ".sh"
-print k,path,(path in files),(core[k]&&shared),(!shared&&bundled[k]==path)
+key=k[i]
+if(src[key]&&src[key]!=main) exit 1
+p="templates/" key ".sh"
+print key,p,(p in file),(src[key]&&shared),(!shared&&own[key]==p)
 }
 }') || fail "$chain -> resolve-config" 'shared helpers must use the resolver provider'
   checker=$dir/templates/check-dependencies.sh
-  incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
+  invalid() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
-    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"
+    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$entry"
   }
   while IFS=' ' read -r key path declared bound bundled; do
-    installed=$dir/$path
+    entry=$dir/$path
     if [ "$bound" = 1 ]; then
-      [ "$declared" = 1 ] && dispatch || incompatible 'shared helper entry'
+      [ "$declared" = 1 ] && dispatch || invalid 'shared helper entry'
       [ "$key" != resolve-config ] || grep -Fxqs 'if [ "${1-}" = --shared-helper ]; then' "$checker" ||
         reject 'incompatible shared dependency checker'
-    elif present "$installed" || [ "$declared" = 1 ]; then
-      [ "$bundled" = 1 ] && ! dispatch || incompatible 'helper binding'
+    elif present "$entry" || [ "$declared" = 1 ]; then
+      [ "$bundled" = 1 ] && ! dispatch || invalid 'helper binding'
     fi
   done << EOF
 $entries
 EOF
   record skill "$2" "$skill_file" "$chain"
-  record file "$2" "$declaration" "$chain"
+  record file "$2" "$spec" "$chain"
   need=$only
-  while IFS="$tab" read -r kind key version binding entry; do
+  while IFS="$tab" read -r kind key ver mode entry; do
     case $kind/$only in
     core/*)
       case $key in
-        resolve-config) current=4; need= ;;
-        work-loop|worklock) current=4 ;;
-        verify-run) current=1 ;;
-        *) full || continue; current=$version ;;
+        resolve-config) api=4; need= ;;
+        work-loop|worklock) api=4 ;;
+        verify-run) api=1 ;;
+        *) full || continue; api=$ver ;;
       esac
-      full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
-        incompatible 'bundled capability binding'
+      full || [ "$mode/$entry" = "standalone/templates/$key.sh" ] ||
+        invalid 'bundled capability binding'
       capability "$chain" || exit ;;
     file/)
       file=$(payload "$key") || reject "incomplete installation, $key is missing"
@@ -394,37 +392,37 @@ EOF
 
 # region optional
 extension() (
-  lines "$optional" | LC_ALL=C grep -Eq '^[A-Za-z][A-Za-z0-9.-]*$' ||
+  lines "$opt" | LC_ALL=C grep -Eq '^[A-Za-z][A-Za-z0-9.-]*$' ||
     fail "$name" 'optional binding is malformed'
-  chain="$name -> $optional"
-  declaration=$(manifest "$name") || fail "$name" 'optional dependency declaration changed'
+  chain="$name -> $opt"
+  spec=$(manifest "$name") || fail "$name" 'optional dependency declaration changed'
   default=
   while IFS="$tab" read -r kind key target source; do
-    [ "$kind/$key" = "optional/$optional" ] || continue
+    [ "$kind/$key" = "optional/$opt" ] || continue
     default=$target
     break
   done << EOF
-$declaration
+$spec
 EOF
   [ -n "$default" ] || fail "$name" 'optional binding is undeclared'
-  case $explicit/$optional in
-    /*) candidate=$default ;;
+  case $custom/$opt in
+    /*) pick=$default ;;
     1/"$default" | 1/work.diagnosingBugs | 1/work.resolveConflicts)
       reject 'this binding has a fixed provider' ;;
   esac
-  case $candidate in '' | false | null) return 0 ;; esac
-  lines "$candidate" | awk "$schema"'!skill($0) { exit 1 } END { if (NR != 1) exit 1 }' ||
+  case $pick in '' | false | null) return 0 ;; esac
+  lines "$pick" | awk "$schema"'!skill($0){exit 1} END{if(NR!=1) exit 1}' ||
     reject 'optional skill selection is malformed'
-  dir=$(provider "$candidate" "$chain") || exit
-  skill "$candidate"
-  ! awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$dir/SKILL.md" ||
+  dir=$(provider "$pick" "$chain") || exit
+  skill "$pick"
+  ! awk 'NR>1&&/^---$/{exit} /^disable-model-invocation:[[:space:]]*true/{yes=1} END{exit !yes}' "$dir/SKILL.md" ||
     reject 'skill disables model invocation'
-  if [ "$candidate" = "$default" ] && [ "$source" = sibling ] ||
+  if [ "$pick" = "$default" ] && [ "$source" = sibling ] ||
      present "$dir/dependencies.tsv" ||
-     lines "$declaration" | grep -Fxq "candidate$tab$candidate"; then
-    visit "$dir" "$candidate" "$chain" '|'
+     lines "$spec" | grep -Fxq "candidate$tab$pick"; then
+    visit "$dir" "$pick" "$chain" '|'
   else
-    record skill "$candidate" "$skill_file" "$chain"
+    record skill "$pick" "$skill_file" "$chain"
   fi
 )
 # endregion optional
@@ -440,14 +438,14 @@ if full && [ ! "$0" -ef "$dir/templates/check-dependencies.sh" ]; then
 fi
 if [ -n "$inventory" ]; then
   chain=${dir##*/}
-  binding=inventory
-  version=any
-  index=$(payload capabilities.tsv capabilities.tsv) || reject 'capability index is missing'
+  mode=inventory
+  ver=any
+  idx=$(payload capabilities.tsv capabilities.tsv) || reject 'capability index is missing'
   names=$(awk -F '\t' "$schema"'
     NF != 2 || !skill($1) || seen[$1]++ { exit 1 }
     { print $1 }
     END { if (!NR) exit 1 }
-  ' "$index") || reject 'capability index is malformed'
+  ' "$idx") || reject 'capability index is malformed'
   for key in $names; do
     capability "$chain" || exit
   done
@@ -461,13 +459,13 @@ full || exit 0
 extra=
 # endregion closure
 # region optional
-[ -z "$optional" ] || extra=$(extension) || exit
-optional=
+[ -z "$opt" ] || extra=$(extension) || exit
+opt=
 # endregion optional
-[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
+[ -z "$opt" ] || fail "$name" 'optional binding is undeclared'
 # region closure
 required=$plan
-normalize_plan() {
+normalize() {
 lines "$@" | awk -F '\t' -v mode="$runtime" '
   # region visit
 $1=="skill" && ($2=="supervise-workspace" || ($2=="supervise-repo" && mode=="current")) { needs_visit=1 }
@@ -533,24 +531,22 @@ END {
  old = generation
 }
   # endregion installer
-$1 == "shared" {
- if ($2 in provider && provider[$2] != $3) {
-  print chain[$2], "and", $5 ": conflicting bindings for", $2, "interfaces", version[$2], "and", $6
+$1=="shared"{
+ if($2 in path&&path[$2]!=$3){
+  print via[$2],"and",$5 ": conflicting bindings for",$2,"interfaces",v[$2],"and",$6
   exit 1
  }
- provider[$2]=$3
- chain[$2]=$5
- version[$2]=$6
+ path[$2]=$3;via[$2]=$5;v[$2]=$6
 }
-NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
+NF&&!seen[$1 FS $2 FS $3 FS $4 FS $6]++{print}
 '
 }
-plan=$(normalize_plan "$required" "$extra") ||
+plan=$(normalize "$required" "$extra") ||
   fail "$(lines "$plan" | tail -n 1)" 'incompatible bindings'
 # endregion closure
 [ -z "$prior" ] || [ "$prior" = "$plan" ] ||
   # region optional
-  [ "$prior" = "$(normalize_plan "$required")" ] ||
+  [ "$prior" = "$(normalize "$required")" ] ||
   # endregion optional
   fail "$name" 'a validated provider changed during the run'
 lines "$plan"
