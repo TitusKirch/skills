@@ -118,13 +118,17 @@ Preview only with **Rolling admission** in implement’s COORDINATION. Include `
 ```sh
 # coordinate-next:begin
 ordered=$(printf '%s\n' "$admission" | jq -ce '
-  .candidates |= [. as $ready | ("review", "implement", "refine", "triageInbox") as $stage
-    | $ready[] | select(.stage == $stage) | .queue = $stage]') || exit
-printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
+  .candidates |= (. as $ready | reduce
+    (("review", "implement", "refine", "triageInbox") as $stage
+     | $ready[] | select(.stage == $stage)) as $row
+    ({}; .[$row.ref] //= ($row | .queue = .stage)) | map(.))') || exit
+choice=$(printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit) || exit
+printf '%s\n' "$ordered" "$choice" | jq -sce '
+  .[1] as $choice | $choice + {stage: first(.[0].candidates[] | select(.ref == $choice.start) | .stage) // null}'
 # coordinate-next:end
 ```
 
-Require atomic `task admit` per item and `task reserve` for checks and auxiliary groups. Start once on `admitted` or `reserved` respectively. Keep pairs whole and charge once. Pass the selected queue and the same limits at reservation. Apply the queue exception across stages. Preserve all ceilings, effort, isolation, locks and mandatory gates. Require all member proofs for `task finish`. Retry failures only with authorization and new material evidence.
+Require atomic `task admit` per item and `task reserve` for checks and auxiliary groups. Start once on `admitted` or `reserved` respectively. Keep pairs whole and charge once. For overlapping candidates keep the first stage in priority order. Reserve the returned `start` and `stage` together with that row’s queue, demand and limits. Apply the queue exception across stages. Preserve all ceilings, effort, isolation, locks and mandatory gates. Require all member proofs for `task finish`. Retry failures only with authorization and new material evidence.
 
 **Serial.** For one available place or unsafe overlap, run review, implement, refine in order. Repeat for reachable work after a change or first station visit. Refine in round one, then on `work remaining`.
 

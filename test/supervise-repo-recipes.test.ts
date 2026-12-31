@@ -440,10 +440,31 @@ describe('concurrent queue dispatch', () => {
     return JSON.parse(result.out) as {
       action: 'start' | 'wait' | 'finish';
       start: string | null;
+      stage: Stage | null;
       wakeAt: number | null;
       waiting: { ref: string; reason: string; until: string }[];
     };
   }
+
+  it('dispatches one stage per issue and skips an occupied intake writer', () => {
+    const world = checkout();
+    const assessment = { ref: 'local:1', stage: 'triageInbox' } as const;
+    const brief = { ref: assessment.ref, stage: 'refine' } as const;
+    const other = { ...brief, ref: 'local:2' };
+    const next = (rows: Candidate[], active: Attempt[] = []) =>
+      choose(world, rows, active, 3, undefined, 9, 'unreported');
+    const rows = [assessment, brief, other];
+    const first = next(rows);
+    assert.deepEqual([first.start, first.stage], ['local:1', 'refine']);
+    const second = next(rows, [{ ref: assessment.ref, state: 'live' }]);
+    assert.deepEqual([second.start, second.stage], ['local:2', 'refine']);
+    assert.equal(second.waiting.length, 1);
+    const held = { ...brief, wait: dependency.wait };
+    assert.equal(next([assessment, held, other]).start, 'local:2');
+    assert.equal(next([assessment, held]).stage, null);
+    const inbox = next([assessment]);
+    assert.deepEqual([inbox.start, inbox.stage], ['local:1', 'triageInbox']);
+  });
 
   it('refills intake while an unrelated implementation and a slow brief survive', () => {
     const world = checkout();
