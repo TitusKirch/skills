@@ -323,45 +323,54 @@ test('ordinary possessives do not create unresolved reference readers', () => {
   const prose = [
     [
       'work/implement-issue/DESIGN.md',
-      "the issue's **own commit range**",
+      "The reviewer diffs the issue's **own commit range**.",
       'issue'
     ],
     [
       'work/refine-issue/trackers/local.md',
-      "the issue's key terms, then read the matches.",
+      "Search the store for the issue's key terms, then read the matches.",
       'issue'
     ],
-    ['work/review-issue/REFERENCE.md', "the issue's history:", 'issue'],
-    ['work/review-issue/REFERENCE.md', "the issue's **whole** range", 'issue'],
+    [
+      'work/review-issue/REFERENCE.md',
+      "**GitHub, GitLab** — over every page of the issue's history:",
+      'issue'
+    ],
+    [
+      'work/review-issue/REFERENCE.md',
+      "The artifact is the issue's **whole** range up to that head.",
+      'issue'
+    ],
     [
       'work/implement-issue/REFERENCE.md',
-      "the review loop's **lease** label",
+      "Check for the review loop's **lease** label before claiming.",
       'review-issue'
     ]
   ] as const;
-  for (const [source, phrase, owner] of prose) {
+  for (const [source, text, owner] of prose) {
     const file = 'skills/' + source;
     const entry = source.split('/').slice(0, 2).join('/');
-    const text = readFileSync(file, 'utf8')
-      .split('\n')
-      .find((line) => line.includes(phrase));
-    assert.ok(text, `${file} — ${phrase}`);
     const skill = 'work/' + owner;
-    const target = `skills/${skill}/REFERENCE.md`;
-    const before = readFileSync(target, 'utf8');
-    const readers = standaloneReaders(
-      [{ file, entry, text }],
-      {
-        file: target,
-        skill,
-        name: 'REFERENCE.md',
-        before,
-        after: '',
-        removed: [{ from: 0, to: before.length }]
-      },
-      [entry, skill]
+    const before = '## Approval history\n';
+    const cut = {
+      file: `skills/${skill}/REFERENCE.md`,
+      skill,
+      name: 'REFERENCE.md',
+      before,
+      after: '',
+      removed: [{ from: 0, to: before.length }]
+    };
+    const reader = (line: string) =>
+      standaloneReaders([{ file, entry, text: line }], cut, [entry, skill]).get(
+        entry
+      );
+    assert.equal(reader(text), undefined, `${file} — ${text}`);
+    const noun = owner === 'issue' ? 'issue' : 'review loop';
+    assert.deepEqual(
+      reader(`Read the ${noun}'s **Approval history**.`),
+      [],
+      file
     );
-    assert.equal(readers.get(entry), undefined, `${file} — ${phrase}`);
   }
 });
 
@@ -510,10 +519,14 @@ test('the eligibility control preflights a single cut and leaves the installed f
     report.paths.find((path: { id: string }) => path.id === 'approved').status,
     'not run'
   );
+  assert.equal(report.sizes.files.length, 1);
   assert.equal(report.sizes.files[0].file, file);
-  assert.equal(report.sizes.files[0].saved, 91);
-  assert.equal(report.sizes.repository.saved, 91);
-  assert.deepEqual(report.cases[0].comparison.removal.guidance, ['reference']);
+  assert.equal(report.sizes.files[0].saved, 68);
+  assert.equal(report.sizes.repository.saved, 68);
+  assert.deepEqual(report.cases[0].comparison.removal.guidance, [
+    'reference',
+    'scope'
+  ]);
   assert.equal(readFileSync(join(root, file), 'utf8'), before);
 });
 
