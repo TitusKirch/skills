@@ -113,11 +113,15 @@ def update(run, event):
         return "released"
     assignment = key(event, "assignment")
     thread = key(event, "thread")
-    if op == "bind":
-        require("assignment" not in row and row.get("thread", thread) == thread and thread != run["owner"])
+    if "assignment" not in row:
+        require(op == "bind" or (op == "finish" and event["state"] == "failed"
+                and event["exited"] is True and event.get("noStart", False) is False))
+        require(row.get("thread", thread) == thread and thread != run["owner"])
+        require(row.get("follows") != assignment)
         require(all(peer is row or peer.get("thread") != thread for peer in roles.values()))
         row.update(assignment=assignment, thread=thread)
-        return "bound"
+        if op == "bind":
+            return "bound"
     require(row["assignment"] == assignment and row["thread"] == thread)
     if op == "child":
         require(event["eligible"] is True)
