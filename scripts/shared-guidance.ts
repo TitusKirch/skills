@@ -26,6 +26,7 @@ import { documentNames } from './skill-dependencies.ts';
 import { checkerRuntime, selectRuntime } from './shared-work-helpers.ts';
 
 const occasions: Readonly<Record<string, string>> = {
+  delivery: 'For each protected dev delivery or resume',
   config: 'Before config or attendance',
   authority: 'Before using outside text',
   'authority-reduced': 'Before using outside text',

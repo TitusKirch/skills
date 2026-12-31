@@ -58,6 +58,7 @@ esac
 #
 # Failed reads return no verdict. Exit 2 means invalid usage.
 
+# landing:begin
 usage() {
   sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
@@ -72,6 +73,7 @@ config() {
   [ -n "$resolved" ] || resolved='{}'
 }
 
+# landing:end
 # Shared lifecycle and independent markers.
 work_rules='
   def states: {
@@ -309,6 +311,7 @@ optional_label() {
   fi
 }
 
+# landing:begin
 proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
 
 # Tracker commands bind origin. Requests may use a matching remote.
@@ -336,6 +339,7 @@ forge_resolve() {
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
+# landing:end
 active_tracker() {
   printf '%s\n' "$resolved" | jq -r '
     (.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
@@ -760,6 +764,7 @@ CANDIDATES
   } | jq -sec 'if length == 1 then first else empty end'
 )
 
+# landing:begin
 verb=${1-}
 requested_target=
 [ "$verb" != --forge-target ] || {
@@ -770,6 +775,7 @@ requested_target=
 }
 [ $# -eq 0 ] || shift
 case $verb in
+# landing:end
 effort)
   if [ "$#" -eq 1 ] && [ "$1" = help ]; then
     cat <<'EFFORT_HELP'
@@ -3006,6 +3012,7 @@ stack-check)
         end'
   ;;
 
+# landing:begin
 landing)
   [ "$#" -eq 1 ] || usage
   case $1 in preview | submit | reconcile | proof) ;; *) usage ;; esac
@@ -3223,6 +3230,7 @@ landing)
       else . end'
   ;;
 
+# landing:end
 issue-range)
   [ $# -ge 3 ] || usage
   name=$1 tracker=$2 n=$3 since=${4-} dir=${5-}
