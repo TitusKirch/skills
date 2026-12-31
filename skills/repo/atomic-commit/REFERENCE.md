@@ -49,6 +49,7 @@ pattern = r'^([a-z]+)(?:\(([^)]+)\))?(!?:)?'
 
 def identity():
     return [git('rev-list', *selection), git('replace', '-l', '--format=long'),
+            git('config', '--bool', '--default=true', 'core.useReplaceRefs'),
             os.getenv('GIT_NO_REPLACE_OBJECTS'), usage, selection, source, pattern, 1]
 
 ids = identity()
@@ -90,6 +91,8 @@ if not hit:
         temp.replace(cache)
     finally:
         temp.unlink(missing_ok=True)
+elif ids != identity():
+    miss()
 print('rules=hit' if hint and hint == old else 'rules=miss', 'history=hit' if hit else 'history=miss')
 print(json.dumps(data))
 PYTHON

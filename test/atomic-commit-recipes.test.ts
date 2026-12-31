@@ -174,6 +174,34 @@ describe('shared convention observations', () => {
     });
   });
 
+  it('follows the replacement policy with the same refs and commit IDs', () => {
+    const { dir, git } = history();
+    const replacement = git(
+      'commit-tree',
+      'HEAD^{tree}',
+      '-m',
+      'docs: replacement'
+    ).trim();
+    git('replace', 'HEAD^', replacement);
+    const replaced = {
+      scoped: 0,
+      total: 2,
+      types: { fix: 1, docs: 1 },
+      scopes: {}
+    };
+    assert.deepEqual(run(dir, commit).sample, replaced);
+    git('config', 'core.useReplaceRefs', 'false');
+    assert.deepEqual(run(dir, request), {
+      state: 'rules=miss history=miss',
+      sample: expected
+    });
+    git('config', 'core.useReplaceRefs', 'true');
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=miss',
+      sample: replaced
+    });
+  });
+
   it('keys both windows, source, selection and interpretation independently of the tip', () => {
     const { dir } = history();
     for (const [before, after] of [
@@ -251,6 +279,40 @@ exec git "$@"
       assert.equal(readFileSync(stored(dir), 'utf8'), saved);
     }
   });
+
+  for (const [name, producer, reader] of [
+    ['commit', request, commit],
+    ['request', commit, request]
+  ] as const) {
+    it(`discards a warm ${name} sample if HEAD moves during lookup`, () => {
+      const { dir, git } = history();
+      run(dir, producer);
+      assert.equal(run(dir, reader).state, 'rules=miss history=hit');
+      writeFileSync(
+        join(dir, 'git'),
+        `#!/bin/sh
+PATH=$BASE_PATH
+git "$@" || exit 1
+case " $* " in
+  *" rev-list "*)
+    if [ ! -f moved ]; then
+      touch moved
+      git commit -q --allow-empty -m "feat(web): moved"
+    fi ;;
+esac
+`,
+        { mode: 0o755 }
+      );
+      const moving = 'export BASE_PATH="$PATH" PATH="$PWD:$PATH"\n' + reader;
+      const result = run(dir, moving);
+      assert.equal(git('log', '-1', '--format=%s').trim(), 'feat(web): moved');
+      assert.deepEqual(result, {
+        state: 'rules=miss history=miss',
+        sample: null
+      });
+      assert.deepEqual(run(dir, reader).sample.scopes, { web: 1, api: 1 });
+    });
+  }
 
   it('keeps linked worktrees from adopting one another’s observations', () => {
     const { dir, git } = history();
