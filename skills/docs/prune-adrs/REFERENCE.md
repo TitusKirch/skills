@@ -126,7 +126,7 @@ sh "$skill/templates/rewrite-adr-refs.sh" --check "$maps/all.tsv"   # the closin
 | `--log=DIR`, `--width=N`              | a log outside `docs/99.adr`, or ids that are not four digits (read from the file names by default)                                   |
 | `--route=PATH`                        | the site route the log renders under, default `/adr/`; `/<locale>/adr/…` resolves into the locale tree                               |
 | `--repo-url=PREFIX`, `--site-url=URL` | absolute URLs that are this repo's files or this site's pages; the origin remote's GitHub or GitLab blob URLs are recognised unasked |
-| `--batch=NAME`                        | the batch name in the protocol, default the map's file name                                                                          |
+| `--batch=NAME`                        | nonempty batch name without control characters, default the map filename without its last extension                                  |
 | `--fragments=drop`                    | lets a move collapse links carrying a `#fragment` onto the target page's top                                                         |
 | `--exclude=PATH`                      | a path left out, repeatable — a vendored tree, an imported log; nothing in it is rewritten, removed, renamed or, see below, checked  |
 
@@ -172,6 +172,8 @@ A deletion that **dropped a negation** — `not`, `never`, `only`, `without` …
 ### The protocol
 
 Keep `<log>/migration.tsv` committed indefinitely, including after sign-off. Each apply appends the batch name, base commit, original id, action, target and label once, including keeps, trims and splits. A `drop` explicitly ends the trail. The script skips recorded rows and refuses a completed map even on a later commit. Only rows after the last legacy renumbering count for replay. Preserve earlier batches and every historical assignment.
+
+A batch name can start with `#`. Read a line like `#1047` followed by a tab, a hexadecimal base (or `none`), a numeric id and a migration action as data. Other lines starting with `#` are comments.
 
 ```text
 # batch	base	id	action	target	label

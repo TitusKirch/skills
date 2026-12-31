@@ -225,7 +225,7 @@
     },
     "docs/prune-adrs": {
       "skillMd": 9408,
-      "markdown": 47392
+      "markdown": 47591
     },
     "docs/prune-instructions": {
       "skillMd": 3590,
@@ -237,7 +237,7 @@
     },
     "docs/write-adr": {
       "skillMd": 8110,
-      "markdown": 37955
+      "markdown": 38178
     },
     "docs/write-agent-instructions": {
       "skillMd": 16401,

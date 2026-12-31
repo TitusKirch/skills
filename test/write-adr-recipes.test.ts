@@ -317,6 +317,31 @@ describe("the check before landing finds the record's one row", () => {
     assert.notEqual(check(w.dir, '0004').status, 0);
   });
 
+  it('reserves an id retired by an issue-number batch even after protocol deletion', () => {
+    const w = log();
+    w.record('0001');
+    const protocol = join(w.adr, 'migration.tsv');
+    writeFileSync(
+      protocol,
+      '# example\tbase\tid\trenumber\t9999\t\n#1047\tabc\t0002\tdrop\t\t\n'
+    );
+    const pending = w.next();
+    w.commit('import #1047');
+    const landed = w.next();
+    rmSync(protocol);
+    w.commit('legacy sign-off');
+    const deleted = w.next();
+    w.record('0002');
+    writeFileSync(
+      join(w.adr, 'index.md'),
+      '| [ADR-0002](0002-decide-0002.md) |\n'
+    );
+    assert.deepEqual(
+      [pending, landed, deleted, check(w.dir, '0002').status],
+      ['next=0003', 'next=0003', 'next=0003', 1]
+    );
+  });
+
   it('rejects only reservations assigned in the integration log’s deleted protocol', () => {
     const w = log();
     w.record('0001');

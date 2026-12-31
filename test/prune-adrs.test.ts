@@ -1158,6 +1158,63 @@ describe('a batch that removes nothing is still a batch', () => {
     assert.ok(!existsSync(join(dir, PROTOCOL)));
   });
 
+  for (const source of ['explicit', 'filename']) {
+    const apply = (dir: string, name: string, map = '0001\tkeep\n') => {
+      if (source === 'explicit')
+        return run(dir, map, `--batch=${name}`, '--apply');
+      const path = join(dir, '.git', `${name}.tsv`);
+      writeFileSync(path, map);
+      return spawnSync('sh', [SCRIPT, '--apply', path], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+    };
+
+    test(`${source} batch named for an issue number prevents replay after commit`, () => {
+      const dir = repo({
+        ...FILES,
+        [PROTOCOL]: '#1047\tbase\t0001\tkeep\t\t\n'
+      });
+      const base = git(dir, 'rev-parse', '--short=12', 'HEAD').stdout.trim();
+      const first = apply(dir, '#1047');
+      assert.equal(first.status, 0, first.stderr);
+      commit(dir, 'record #1047');
+      const saved = read(dir, PROTOCOL);
+      assert.ok(saved.endsWith(`#1047\t${base}\t0001\tkeep\t\t\n`));
+      const again = apply(dir, '#1047');
+      assert.equal(again.status, 1, again.stdout + again.stderr);
+      assert.match(again.stdout, /already holds every row/);
+      assert.equal(read(dir, PROTOCOL), saved);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    });
+
+    test(`${source} batch names preserve literal backslashes`, () => {
+      const dir = repo();
+      const name = 'release\\notes';
+      const first = apply(dir, name);
+      assert.equal(first.status, 0, first.stderr);
+      const saved = read(dir, PROTOCOL);
+      assert.ok(saved.includes(`\n${name}\t`), saved);
+      const annotated = saved + '# example\tbase\tid\trenumber\t0004\t\n';
+      writeFileSync(join(dir, PROTOCOL), annotated);
+      assert.equal(apply(dir, name).status, 1);
+      assert.equal(read(dir, PROTOCOL), annotated);
+    });
+
+    test(`${source} batch names must fit one field before any removal`, () => {
+      const dir = repo();
+      for (const name of ['', 'a\tb', 'a\nb', 'a\rb']) {
+        const out = apply(dir, name, '0002\tmerge\t0001\n');
+        assert.equal(
+          out.status,
+          2,
+          JSON.stringify(name) + out.stdout + out.stderr
+        );
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+    });
+  }
+
   test('a row from before a renumbering is another record', () => {
     const dir = repo();
     const row = (id: string, action: string, target: string) =>

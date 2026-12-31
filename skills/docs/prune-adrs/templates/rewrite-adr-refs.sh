@@ -31,7 +31,7 @@
 #   --repo-url=PREFIX  an absolute URL prefix that maps to the repo root (repeatable). The
 #                      origin remote's GitHub/GitLab blob/tree/raw URLs are recognised anyway
 #   --site-url=ORIGIN  an absolute URL origin that maps to the site root (repeatable)
-#   --batch=NAME       the protocol's batch name (default: the map's file name)
+#   --batch=NAME       nonempty batch name without control characters (default: map name without extension)
 #   --fragments=drop   let a move collapse links with a #fragment onto the page top
 #   --exclude=PATH     leave PATH out (repeatable): a vendored tree, an imported log. Nothing
 #                      under it is rewritten, removed or checked, but for the links of
@@ -106,6 +106,7 @@ done
 [ -f "$map" ] || { echo "map not found: $map" >&2; exit 2; }
 case $map in /*) ;; *) map="$(pwd)/$map" ;; esac
 if [ -z "$batch" ]; then batch=${map##*/}; batch=${batch%.*}; fi
+case $batch in '' | *[[:cntrl:]]*) echo "batch name must be nonempty and contain no control characters" >&2; exit 2 ;; esac
 case $route in /*/) ;; *) echo "--route must start and end with /: $route" >&2; exit 2 ;; esac
 
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not inside a git repository" >&2; exit 2; }
@@ -717,13 +718,17 @@ apart() { # a log left out keeps its text, so its links hold what they point at
 # below the last legacy renumber row count.
 new_rows() { # the rows this run applies that the protocol does not hold
   sha=$(git rev-parse --short=12 HEAD 2> /dev/null || echo none)
-  awk -F '\t' -v b="$batch" -v s="$sha" '{ printf "%s\t%s\t%s\t%s\t%s\t%s\n", b, s, $1, $2, $3, $4 }' "$work/entries" > "$work/rows"
+  # awk -v interprets backslash escapes in names.
+  BATCH="$batch" awk -F '\t' -v s="$sha" '{ printf "%s\t%s\t%s\t%s\t%s\t%s\n", ENVIRON["BATCH"], s, $1, $2, $3, $4 }' "$work/entries" > "$work/rows"
   held=$protocol; [ -e "$held" ] || held=/dev/null
   awk -F '\t' '
+    # A batch like #1047 starts with a comment marker. Check the row before skipping it.
+    /^#/ && ($2 !~ /^([[:xdigit:]]+|none)$/ || $3 !~ /^[0-9]+$/ ||
+             $4 !~ /^(keep|trim|split|merge|move|drop|renumber)$/) { next }
     { k = $1 FS $3 FS $4 FS $5 FS $6 }
     # By name, not by NR == FNR: with an empty first file that test is true for every
     # line of the second, and every row is "seen" before it was ever printed.
-    FILENAME == ARGV[1] { if ($4 == "renumber") split("", seen); else if ($0 !~ /^#/) seen[k] = 1; next }
+    FILENAME == ARGV[1] { if ($4 == "renumber") split("", seen); else seen[k] = 1; next }
     !(k in seen)
   ' "$held" "$work/rows" > "$work/new-rows" || { echo "could not read $protocol" >&2; exit 2; }
 }

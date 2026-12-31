@@ -69,7 +69,10 @@ assignments() {
   ' || return 1
   printf '%s\n' "$rows" | awk -F '\t' '
     function emit(id) { if (length(id)==4 && id ~ /^[0-9]+$/) print id }
-    NF >= 4 && !/^#/ {
+    # A batch like #1047 starts with a comment marker. Check the row before skipping it.
+    /^#/ && ($2 !~ /^([[:xdigit:]]+|none)$/ || $3 !~ /^[0-9]+$/ ||
+             $4 !~ /^(keep|trim|split|merge|move|drop|renumber)$/) { next }
+    NF >= 4 {
       emit($3)
       if ($4 ~ /^(renumber|merge|split)$/) {
         n=split($5, targets, ",")
