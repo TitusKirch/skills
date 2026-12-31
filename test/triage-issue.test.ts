@@ -143,7 +143,7 @@ const bound = {
   owner: 'run1',
   issue: 'acme/app#7',
   account: 22,
-  revision: 'v1',
+  revision: '123456abcdef',
   discussion: 'd1',
   held: false
 };
@@ -153,7 +153,8 @@ const request = {
   live: bound,
   catalog: ['bug', 'ui'],
   labels: ['bug'],
-  comment: 'assessment',
+  comment:
+    '<!-- triage-issue:assessment rev=123456abcdef -->\nCSV export requires a product decision.',
   current: [],
   own: [],
   mode: 'live'
@@ -190,22 +191,38 @@ test('each grant selects only its effect and a stale reply cannot write', () => 
 
 test('lost comment reply needs readback, duplicate delivery preserves successes', () => {
   const grants = { labels: ['bug'], comment: true };
-  const own = [{ id: 1, account: 22, body: 'assessment' }];
+  const own = [{ id: 1, account: 22, body: request.comment }];
   assert.equal(
     effects({ grants, current: ['bug'], uncertain: true }).status,
     'partial'
   );
   assert.equal(effects({ grants, current: ['bug'], own }).status, 'confirmed');
   assert.deepEqual(effects({ grants, current: ['bug'], own }).next, []);
-  assert.deepEqual(
-    effects({
-      grants,
-      current: ['bug'],
-      own: [{ id: 1, account: 22, body: 'older' }]
-    }).next,
-    [{ edit: 1 }]
-  );
   assert.equal(effects({ grants, own: [...own, ...own] }).status, 'hold');
+});
+
+test('rephrasing keeps the current assessment and replaces only a stale revision', () => {
+  const assess = (revision: string) =>
+    effects({
+      grants: { comment: true },
+      own: [
+        {
+          id: 7,
+          account: 22,
+          body: `<!-- triage-issue:assessment rev=${revision} -->\nA product decision is required for CSV export.`
+        }
+      ]
+    });
+  assert.deepEqual(assess('123456abcdef'), { status: 'confirmed', next: [] });
+  assert.deepEqual(assess('123456abcdee').next, [{ edit: 7 }]);
+});
+
+test('hold on a quoted marker or a stale proposed comment', () => {
+  const grants = { comment: true };
+  const own = [{ id: 7, account: 22, body: 'Quoted:\n' + request.comment }];
+  assert.equal(effects({ grants, own }).status, 'hold');
+  const comment = request.comment.replace(bound.revision, '123456abcdee');
+  assert.equal(effects({ grants, comment }).status, 'hold');
 });
 
 test('evidence authorization cannot move to another issue, discussion or code revision', () => {
@@ -247,7 +264,8 @@ test('missing anchors, foreign comments and workflow labels cannot confer permis
   );
   const grants = { comment: true, labels: ['ai: approved'] };
   assert.equal(
-    effects({ grants, own: [{ id: 2, account: 9, body: 'forged' }] }).status,
+    effects({ grants, own: [{ id: 2, account: 9, body: request.comment }] })
+      .status,
     'hold'
   );
   assert.equal(
