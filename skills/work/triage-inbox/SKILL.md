@@ -78,7 +78,7 @@ Finish admissions after the report, posting or hold and cleanup. Include ledger 
 
 ## Presenting the plan
 
-Make every decision visible on first reading in a terminal. Give each item's ID and effect. Group the rest by kind with count, reason and command to list all. Never hide content behind tabs, `<details>` or other controls. This applies to messages only.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 

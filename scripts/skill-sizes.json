@@ -4,17 +4,17 @@
   },
   "blocks": {
     "authority-block.md": 6266,
-    "config-block.md": 2432,
+    "config-block.md": 2235,
     "decision-block.md": 8275,
     "docs-url-block.md": 976,
     "forge-block.md": 5023,
     "journey-block.md": 1687,
     "outcome-block.md": 1438,
-    "plan-block.md": 736,
+    "plan-block.md": 659,
     "records-block.md": 6476,
     "result-block.md": 9335,
     "tldr-block.md": 1499,
-    "verify-block.md": 7417,
+    "verify-block.md": 6097,
     "worklock-block.md": 13691
   },
   "skills": {
