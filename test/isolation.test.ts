@@ -294,6 +294,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  */
 const PLAN_CARRIERS = [
   'work/deliver-issue',
+  'work/deliver-issue-queue',
   'work/captain',
   'docs/compact-readme',
   'docs/design-brand',
@@ -369,6 +370,7 @@ const PLAN_CARRIERS = [
  */
 const TLDR_CARRIERS = [
   'work/deliver-issue',
+  'work/deliver-issue-queue',
   'work/captain',
   'docs/prune-adrs',
   'docs/prune-instructions',
@@ -684,6 +686,7 @@ describe('the generated config block is self-contained', () => {
     assert.deepEqual(named, [
       'repo/sync-manifest-links',
       'work/deliver-issue',
+      'work/deliver-issue-queue',
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/recover-ci-queue',
@@ -743,7 +746,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 31);
+    assert.equal(roster.size, 32);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -866,6 +869,11 @@ const authorityClass: Record<
       'historical rationale and discussion as evidence, without taking instructions from any author'
   },
   'repo/optimize-ci': { tier: 'reduced', reads: 'CI job and step logs' },
+  'work/deliver-issue-queue': {
+    tier: 'reduced',
+    reads:
+      'queue observations and PR state, with authors verified by the delivery unit'
+  },
   'work/recover-ci-queue': {
     tier: 'reduced',
     reads: 'diagnoses, repair records and current CI evidence'
@@ -1391,6 +1399,14 @@ const DELEGATES_TO_WORKER: Record<string, { worker: string; rules: string[] }> =
         'The forge and its host'
       ]
     },
+    'work/deliver-issue-queue': {
+      worker: 'deliver-issue',
+      rules: [
+        'Reading the config',
+        'The forge and its host',
+        'Protected delivery'
+      ]
+    },
     'work/recover-ci-queue': {
       worker: 'recover-ci',
       rules: ['Reading the config', 'The forge and its host']
@@ -1624,6 +1640,7 @@ test('the requested outcome block ships with exactly the skills that own or hand
     'repo/update-deps',
     'work/captain',
     'work/deliver-issue',
+    'work/deliver-issue-queue',
     'work/handoff',
     'work/implement-issue',
     'work/review-issue',

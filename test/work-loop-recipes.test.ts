@@ -7109,6 +7109,15 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       verifyTiers: [prose, { ...skills, paths: ['**'] }],
       verifyCi: { workflow: 'verify.yml', jobs: ['Verify'] }
     };
+    // Local tiers can cover a workflow edit. Substituting CI for the gate
+    // on that same edit would let the candidate change its own evidence.
+    assert.equal(
+      tier((dir) => {
+        mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+        touch('.github/workflows/verify.yml')(dir);
+      }, config),
+      'skills'
+    );
     assert.equal(tier(touch('docs/a/b.md'), config, '.', true), 'prose');
     assert.equal(tier(touch('docs/a/b.md'), config, '.', true, {}), '');
     assert.equal(

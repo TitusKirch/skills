@@ -41,6 +41,7 @@
         "catch-up",
         "decide",
         "deliver-issue",
+        "deliver-issue-queue",
         "handoff",
         "implement-issue",
         "implement-issue-queue",
