@@ -41,6 +41,14 @@ export function started(
   const h = harness();
   const w = h.begin(change);
   if (accept) h.ok(h.accept(w.id, w.child));
+  return completion(h, w, window);
+}
+
+export function completion(
+  h: ReturnType<typeof harness>,
+  w: ReturnType<typeof h.begin>,
+  window = WINDOW
+) {
   const done = {
     taskId: w.reply.taskId,
     childThreadId: w.child,
