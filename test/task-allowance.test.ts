@@ -1813,6 +1813,113 @@ test('checks compete for memory even when a review also lacks a worker slot', as
   });
 });
 
+function diskQueue(dir: string, disk: number, ready: string[][]) {
+  for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+  const { telemetry, needs, deadline } = reservation(['live']);
+  telemetry.disk = { ...telemetry.disk, available: disk };
+  const snapshot = { telemetry, ready, reconciled: true };
+  return {
+    start(id: string, units: number, stage = 'implement') {
+      const owner = stage === 'review' ? 'managed' : 'standalone';
+      return readTask(
+        dir,
+        ...queued(owner, id, stage, id, {
+          ...snapshot,
+          slotLimit: 1,
+          needs: { ...needs, disk: units }
+        })
+      );
+    },
+    check(id: string) {
+      return readTask(
+        dir,
+        'reserve',
+        'standalone',
+        id,
+        JSON.stringify({
+          ...snapshot,
+          deadline,
+          checks: [id],
+          item: id,
+          revision: 'rev',
+          needs: { ...needs, provider: 0 }
+        })
+      );
+    },
+    finish: (id: string) =>
+      readTask(dir, 'finish', 'standalone', id, 'complete', proof(id)),
+    status: () =>
+      readTask(dir, 'status', 'managed', JSON.stringify(snapshot)).waiting
+  };
+}
+
+test('a review keeps its released slot while a check still holds disk', async () => {
+  await inClone((dir) => {
+    const { start, check, finish, status } = diskQueue(dir, 2, [
+      ['managed', 'review', 'rev'],
+      ['standalone', 'next', 'rev']
+    ]);
+    assert.equal(start('live', 1).state, 'admitted');
+    assert.equal(start('review', 2, 'review').state, 'capacity');
+    assert.equal(check('check').state, 'reserved');
+    finish('live');
+    assert.equal(start('review', 2, 'review').reason, 'insufficient disk');
+    assert.equal(start('next', 0).state, 'capacity');
+    const ledger = join(
+      dir,
+      '.git/tituskirch-skills/work/task-allowance.sqlite3'
+    );
+    const before = readFileSync(ledger);
+    const waiting = status();
+    assert.equal(waiting[0].reason, 'insufficient disk');
+    assert.match(waiting[1].reason, /review/);
+    assert.deepEqual(readFileSync(ledger), before);
+    assert.equal(start('next', 0).reason, waiting[1].reason);
+    finish('check');
+    assert.equal(start('review', 2, 'review').state, 'admitted');
+  });
+});
+
+test('only disk beyond the surplus spends a bypass while the slot is occupied', async () => {
+  await inClone((dir) => {
+    const { start, check, finish } = diskQueue(dir, 3, [
+      ['managed', 'review', 'rev'],
+      ['standalone', 'next', 'rev']
+    ]);
+    assert.equal(start('live', 0).state, 'admitted');
+    assert.equal(start('review', 2, 'review').state, 'capacity');
+    assert.equal(check('surplus').state, 'reserved');
+    assert.equal(check('bypass').state, 'reserved');
+    finish('bypass');
+    assert.match(check('next').reason, /review/);
+    assert.match(check('next').reason, /review/);
+    finish('surplus');
+    assert.equal(check('next').state, 'reserved');
+    finish('live');
+    assert.equal(start('review', 2, 'review').state, 'admitted');
+  });
+});
+
+test('an older protected job keeps its turn ahead of a younger protected review', async () => {
+  await inClone((dir) => {
+    const { start, check, finish } = diskQueue(dir, 3, [
+      ['standalone', 'older', 'rev'],
+      ['managed', 'younger', 'rev']
+    ]);
+    assert.equal(start('live', 2).state, 'admitted');
+    assert.equal(start('older', 3).state, 'capacity');
+    assert.equal(start('younger', 2, 'review').state, 'capacity');
+    assert.equal(check('check').state, 'reserved');
+    finish('live');
+    assert.match(start('younger', 2, 'review').reason, /older/);
+    finish('check');
+    assert.match(start('younger', 2, 'review').reason, /older/);
+    assert.equal(start('older', 3).state, 'admitted');
+    finish('older');
+    assert.equal(start('younger', 2, 'review').state, 'admitted');
+  });
+});
+
 test('a fitting queue gets its turn before another review, but loses it on a hold', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 't');

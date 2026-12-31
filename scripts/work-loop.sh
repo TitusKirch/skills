@@ -2610,10 +2610,13 @@ def schedule(conn, task, row, req, active, cap, write=True):
 		if not pressure(snapshot, other, active, now, job["cap"], blocked):
 			fitting.append(job)
 		elif blocked and not pressure(snapshot, other, [], now, job["cap"]):
-			competing.append((job, blocked))
+			competing.append((job, snapshot))
 
-	def conflicts(candidate, job, keys):
+	def conflicts(candidate, job, snapshot):
+		# A start can consume a newly free slot while disk is still short.
 		r = candidate["row"]
+		keys = []
+		pressure(snapshot, job["row"], active + [r], now, job["cap"], keys)
 		pools = job["row"]["pools"]
 		return any(("checks" not in r if k == "slots" else r["needs"].get(k) != 0
 					and (not pools.get(k) or r["pools"].get(k) in (None, pools[k]))) for k in keys)
@@ -2625,28 +2628,30 @@ def schedule(conn, task, row, req, active, cap, write=True):
 		wait = reason["reason"], reason["until"], req["deadline"]
 		waiting.remove(current)
 	elif not wait:
-		protected = None
-		for job, keys in competing:
-			if job.get("passed"):
-				fitting = [j for j in fitting if j.get("passed") or not conflicts(j, job, keys)]
-				if conflicts(current, job, keys):
-					protected = job
 		fitting.append(current)
-		if all(j["row"]["stage"] in served for j in fitting):
-			served = []
-		def rank(job):
-			stage = job["row"]["stage"]
-			return (not job.get("passed"), stage in served, job.get("priority", 1 if stage == "review" else 2))
-		winner = min((j for j in waiting if j in fitting), key=rank)
-		if protected and not current.get("passed"):
-			winner = protected
+		for job, snapshot in competing:
+			if job.get("passed"):
+				older = waiting[:waiting.index(job)]
+				fitting = [j for j in fitting if (j.get("passed") and j in older) or not conflicts(j, job, snapshot)]
+				if current not in fitting:
+					winner = job
+					break
+		else:
+			if all(j["row"]["stage"] in served for j in fitting):
+				served = []
+			def rank(job):
+				if job.get("passed"):
+					return (0,)
+				stage = job["row"]["stage"]
+				return (1, stage in served, job.get("priority", 1 if stage == "review" else 2))
+			winner = min((j for j in waiting if j in fitting), key=rank)
 		if winner != current:
 			wait = ("capacity for " + winner["row"]["item"], "waiting start or eligibility change",
 					min(req["deadline"], winner["deadline"]))
 		else:
 			served.append(row["stage"])
-			for job, keys in competing:
-				if conflicts(current, job, keys):
+			for job, snapshot in competing:
+				if conflicts(current, job, snapshot):
 					job["passed"] = True
 			waiting.remove(current)
 	if write and ready is not None and req.get("reconciled") is True and now < req["deadline"]:
