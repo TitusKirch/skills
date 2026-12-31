@@ -10,6 +10,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
@@ -1649,4 +1650,398 @@ test('a retired launcher holds direct and auxiliary workers but allows an indepe
       ['verify']
     );
   });
+});
+
+// Two coordinators can see the same last slot without sharing a Git directory.
+// The designated owner runs both task transactions on its own local disks.
+function providerFixture() {
+  const root = mkdtempSync(join(scratch, 'owner-'));
+  const path = join(root, 'private.sqlite');
+  const db = new DatabaseSync(path);
+  db.exec(
+    'CREATE TABLE policy(data); CREATE TABLE holds(id TEXT PRIMARY KEY,data); CREATE TABLE pauses(pool TEXT PRIMARY KEY,retry,manual,probe)'
+  );
+  const now = 100;
+  const sample = { observedAt: now, expiresAt: 200, available: 1 };
+  const instance = { epoch: 'one', expiresAt: 200, pools: ['blue'] };
+  const policy = {
+    owner: 'operator',
+    instances: { west: instance, east: instance } as Record<string, object>,
+    limits: { blue: { dimension: 'slots', ceiling: 4, ...sample } } as Record<
+      string,
+      object
+    >,
+    permits: {} as Record<string, object>
+  };
+  function publish() {
+    db.prepare('INSERT OR REPLACE INTO policy(rowid,data) VALUES(1,?)').run(
+      JSON.stringify(policy)
+    );
+  }
+  publish();
+  const clock = (tick: number) =>
+    writeFileSync(
+      join(root, 'sitecustomize.py'),
+      'import time\ntime.time=lambda: ' + tick + '\n'
+    );
+  clock(now);
+  const local = join(root, 'implement-issue');
+  copyStandalone('work/implement-issue', local);
+  const shared = join(ROOT, 'skills/work/implement-issue');
+  function host(name: string, skill: string) {
+    const cwd = join(root, name);
+    execFileSync('git', ['init', '-q', cwd]);
+    const env = {
+      ...process.env,
+      ...(skill === shared ? checkoutRuntime(shared) : {}),
+      PYTHONPATH: root,
+      PYTHONDONTWRITEBYTECODE: '1',
+      TITUSKIRCH_PROVIDER_OWNER: path,
+      TITUSKIRCH_PROVIDER_INSTANCE: name
+    };
+    const call = async (...args: string[]) => {
+      const result = await promisify(execFile)(
+        'sh',
+        [join(skill, 'templates/work-loop.sh'), 'task', ...args],
+        { cwd, env }
+      );
+      assert.doesNotMatch(result.stdout + result.stderr, /CANARY/);
+      return JSON.parse(result.stdout);
+    };
+    function request(
+      id: string,
+      amounts: Record<string, number> = { blue: 1 },
+      workers = [id],
+      extra: object = {}
+    ) {
+      const stage = workers.length === 1 ? 'implement' : 'refine';
+      policy.permits[id] = {
+        target: ['t', stage, 'local:' + id, 'rev', workers],
+        instance: name,
+        epoch: 'one',
+        expiresAt: 200,
+        amounts
+      };
+      publish();
+      const signal = { ...sample, available: 10 };
+      const req = {
+        ...reservation(workers),
+        deadline: 190,
+        telemetry: {
+          cpu: signal,
+          disk: signal,
+          memory: signal,
+          provider: signal
+        },
+        ...extra
+      };
+      return [
+        'admit',
+        't',
+        id,
+        stage,
+        'local:' + id,
+        'rev',
+        'd',
+        '[]',
+        JSON.stringify(req)
+      ];
+    }
+    return { call, request, env };
+  }
+  const west = host('west', local);
+  const east = host('east', shared);
+  return { west, east, db, policy, publish, clock, instance, sample, path };
+}
+
+test('one provider slot across independent standalone and shared task stores', async () => {
+  const { west, east, db } = providerFixture();
+  try {
+    await Promise.all([west.call('begin', 't'), east.call('begin', 't')]);
+    const a = west.request('first'),
+      b = east.request('second');
+    const results = await Promise.all([west.call(...a), east.call(...b)]);
+    assert.deepEqual(results.map((r) => r.state).sort(), [
+      'admitted',
+      'capacity'
+    ]);
+    const [winner, loser, id, winning, waiting] =
+      results[0].state === 'admitted'
+        ? ([west, east, 'first', a, b] as const)
+        : ([east, west, 'second', b, a] as const);
+    assert.equal((await winner.call(...winning)).state, 'outstanding');
+    assert.equal((await loser.call('continue', 't')).used, 0);
+    assert.equal((await loser.call(...waiting)).remainingCapacity, 0);
+    await winner.call('finish', 't', id, 'complete', proof(id));
+    assert.equal((await loser.call(...waiting)).state, 'admitted');
+  } finally {
+    db.close();
+  }
+});
+
+test('pool owner keeps spend through settlement and binds verified scope across instances', async () => {
+  const { west, east, db, instance, policy, publish, clock, sample } =
+    providerFixture();
+  try {
+    const scope = ['adapter', 'CANARY', 'weekly', 'spend'];
+    const spend = {
+      dimension: 'spend',
+      ceiling: 7,
+      resetAt: 120,
+      ...sample,
+      available: 10,
+      verified: scope
+    };
+    policy.limits.gold = spend;
+    policy.limits.red = { ...policy.limits.blue };
+    policy.instances.west = { ...instance, verified: [scope] };
+    policy.instances.east = {
+      ...instance,
+      pools: ['red', 'gold'],
+      verified: [scope]
+    };
+    publish();
+    await west.call('begin', 't');
+    await east.call('begin', 't');
+    const requests = [
+      west.request('a', { blue: 1, gold: 7 }),
+      east.request('b', { red: 1, gold: 7 })
+    ];
+    const results = await Promise.all([
+      west.call(...requests[0]!),
+      east.call(...requests[1]!)
+    ]);
+    assert.deepEqual(results.map((r) => r.state).sort(), [
+      'admitted',
+      'capacity'
+    ]);
+    const [winner, loser, id, next] =
+      results[0].state === 'admitted'
+        ? ([west, east, 'a', requests[1]!] as const)
+        : ([east, west, 'b', requests[0]!] as const);
+    const finish = ['finish', 't', id, 'complete', proof(id)];
+    await winner.call(...finish);
+    await winner.call(...finish);
+    const wait = await loser.call(...next);
+    assert.deepEqual(
+      [wait.pool, wait.dimension, wait.remainingCapacity, wait.wakeAt],
+      ['gold', 'spend', 0, 120]
+    );
+    clock(120);
+    assert.equal((await loser.call(...next)).reason, 'unknown');
+    policy.limits.gold = { ...spend, observedAt: 120, resetAt: 140 };
+    publish();
+    assert.equal((await loser.call(...next)).state, 'admitted');
+    await winner.call(...finish);
+    assert.equal((await loser.call('continue', 't')).outstanding.length, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test('pool owner holds stale, conflicting and failed reads apart from zero and bounded fallback', async () => {
+  const { west, east, db, instance, policy, publish, sample } =
+    providerFixture();
+  try {
+    await west.call('begin', 't');
+    await east.call('begin', 't');
+    const next = west.request('next', { blue: 1 }, ['next'], {
+      queue: 'implement'
+    });
+    const base = policy.limits.blue!;
+    for (const [changes, reason] of [
+      [{ expiresAt: 100 }, 'unknown'],
+      [{ failed: true }, 'unavailable'],
+      [{ available: 0 }, 'exhausted'],
+      [{ available: 'unreported', retryAt: 110 }, 'unavailable'],
+      [{ ceiling: null }, 'unknown']
+    ] as const) {
+      policy.limits.blue = { ...base, ...changes };
+      publish();
+      assert.equal((await west.call(...next)).reason, reason);
+    }
+    policy.limits.blue = { ...base, available: 'unreported' };
+    publish();
+    assert.equal((await west.call(...next)).state, 'admitted');
+    const capped = east.request('capped', { blue: 1 }, ['capped'], {
+      queue: 'implement',
+      slotLimit: 1
+    });
+    assert.equal((await east.call(...capped)).remainingCapacity, 0);
+    const queued = (id: string) =>
+      east.request(id, { blue: 1 }, [id], { queue: 'implement' });
+    assert.equal((await east.call(...queued('two'))).state, 'admitted');
+    assert.equal((await east.call(...queued('three'))).remainingCapacity, 0);
+    policy.instances.east = { ...instance, epoch: 'two' };
+    publish();
+    await assert.rejects(east.call(...queued('drift')), /reconcile binding/);
+    policy.instances.east = instance;
+    policy.limits.blue = {
+      ...base,
+      ...sample,
+      available: 2,
+      includes: ['next', 'two']
+    };
+    publish();
+    assert.equal((await east.call(...queued('three'))).state, 'admitted');
+  } finally {
+    db.close();
+  }
+});
+
+test('pool owner gates one recovery probe and ignores success before a newer refusal', async () => {
+  const { west, east, db, instance, policy, publish, clock, sample } =
+    providerFixture();
+  try {
+    await west.call('begin', 't');
+    await east.call('begin', 't');
+    const a = west.request('probe'),
+      b = east.request('next');
+    await west.call('throttle', 't', 'pool', 'blue', '110');
+    const wait = await east.call(...b);
+    assert.deepEqual([wait.reason, wait.wakeAt], ['throttled', 110]);
+    clock(110);
+    assert.equal((await east.call(...b)).reason, 'unknown');
+    policy.limits.blue = {
+      ...policy.limits.blue,
+      ...sample,
+      observedAt: 110,
+      available: 4
+    };
+    publish();
+    assert.equal((await west.call(...a)).state, 'admitted');
+    assert.equal((await east.call(...b)).reason, 'recovery');
+    await east.call('throttle', 't', 'pool', 'blue');
+    await west.call('finish', 't', 'probe', 'complete', proof('probe'));
+    assert.equal((await east.call(...b)).until, 'explicit clearance');
+    policy.limits.green = policy.limits.blue!;
+    policy.instances.west = { ...instance, pools: ['green'] };
+    assert.equal(
+      (await west.call(...west.request('independent', { green: 1 }))).state,
+      'admitted'
+    );
+    await east.call('throttle', 't', 'pool', 'blue', 'clear');
+    assert.equal((await east.call(...b)).state, 'admitted');
+    await east.call('finish', 't', 'next', 'complete', proof('next'));
+    assert.equal((await east.call(...east.request('after'))).state, 'admitted');
+    assert.equal((await east.call(...east.request('also'))).state, 'admitted');
+  } finally {
+    db.close();
+  }
+});
+
+test('pool owner rejects changed targets, partial groups and unresolved releases across restarts', async () => {
+  const { west, east, db, instance, policy, publish, path, sample } =
+    providerFixture();
+  try {
+    policy.limits.blue = {
+      ...sample,
+      available: 2,
+      dimension: 'slots',
+      ceiling: 2
+    };
+    policy.limits.daily = {
+      ...sample,
+      available: 2,
+      dimension: 'usage',
+      ceiling: 2,
+      resetAt: 180
+    };
+    policy.instances.west = policy.instances.east = {
+      ...instance,
+      pools: ['blue', 'daily']
+    };
+    publish();
+    await west.call('begin', 't', '1');
+    await east.call('begin', 't');
+    const pair = west.request('pair', { blue: 2, daily: 2 }, ['one', 'two']);
+    await assert.rejects(east.call(...pair), /reconcile binding/);
+    await assert.rejects(
+      west.call(...pair.map((v) => (v === 'rev' ? 'new' : v))),
+      /reconcile binding/
+    );
+    const group = west.request('oversize', { blue: 2, daily: 3 }, [
+      'one',
+      'two'
+    ]);
+    assert.equal((await west.call(...group)).dimension, 'usage');
+    const low = west.request('low', { blue: 1, daily: 1 }, ['one'], {
+      queue: 'implement',
+      slotLimit: 0
+    });
+    assert.equal((await west.call(...low)).state, 'capacity');
+    const offline = path + '-CANARY';
+    west.env.TITUSKIRCH_PROVIDER_OWNER = offline;
+    await assert.rejects(west.call(...pair), /reconcile owner/);
+    west.env.TITUSKIRCH_PROVIDER_OWNER = path;
+    assert.equal((await west.call(...pair)).state, 'admitted');
+    const other = east.request('other', { blue: 1, daily: 1 });
+    const finish = [
+      'finish',
+      't',
+      'pair',
+      'noStart',
+      JSON.stringify(
+        ['one', 'two'].map((id) => ({
+          id,
+          state: 'noStart',
+          proof: 'dispatch ruled out'
+        }))
+      )
+    ];
+    await assert.rejects(
+      west.call('finish', 't', 'pair', 'complete', proof('one')),
+      /incomplete worker/
+    );
+    west.env.TITUSKIRCH_PROVIDER_OWNER = offline;
+    await assert.rejects(west.call(...finish), /reconcile owner/);
+    assert.equal((await west.call('continue', 't')).outstanding.length, 1);
+    assert.equal((await east.call(...other)).state, 'capacity');
+    west.env.TITUSKIRCH_PROVIDER_OWNER = path;
+    policy.instances.west = { ...instance, epoch: 'new' };
+    publish();
+    await west.call(...finish);
+    assert.equal((await east.call(...other)).state, 'admitted');
+    await west.call(...finish);
+    assert.equal((await west.call(...pair)).state, 'finished');
+    assert.equal(
+      (await west.call(...west.request('over-cap'))).state,
+      'exhausted'
+    );
+    Reflect.deleteProperty(east.env, 'TITUSKIRCH_PROVIDER_OWNER');
+    await assert.rejects(east.call(...east.request('wake')), /restore owner/);
+  } finally {
+    db.close();
+  }
+});
+
+test('pool owner rejects a conflicting quota and rolls back a lost local commit', async () => {
+  const { west, east, db, instance, policy, publish } = providerFixture();
+  try {
+    const key = ['adapter', 'CANARY', 'day', 'slots'];
+    policy.instances.west = { ...instance, pools: [], verified: [key] };
+    policy.limits.blue = { ...policy.limits.blue, verified: key };
+    policy.limits.duplicate = policy.limits.blue;
+    await west.call('begin', 't');
+    await east.call('begin', 't');
+    const req = west.request('lost');
+    await assert.rejects(west.call(...req), /reconcile binding/);
+    delete policy.limits.duplicate;
+    publish();
+    db.exec(
+      "CREATE TRIGGER disconnect AFTER INSERT ON holds BEGIN SELECT RAISE(ABORT,'CANARY'); END"
+    );
+    await assert.rejects(west.call(...req), /reconcile binding/);
+    db.exec('DROP TRIGGER disconnect');
+    assert.equal((await west.call('continue', 't')).used, 0);
+    const eastReq = east.request('control');
+    assert.equal((await east.call(...eastReq)).state, 'admitted');
+    assert.equal((await west.call(...req)).state, 'capacity');
+    await east.call('finish', 't', 'control', 'complete', proof('control'));
+    policy.limits.blue = { ...policy.limits.blue, conflict: true };
+    publish();
+    assert.equal((await west.call(...req)).reason, 'unknown');
+  } finally {
+    db.close();
+  }
 });

@@ -2278,7 +2278,7 @@ work-loop.sh task
   drain TASK STAGE DRAIN [SCOPE_JSON]
   admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON RESERVATION_JSON]
   reserve TASK ID RESERVATION_JSON
-  throttle TASK [RETRY_EPOCH|clear]
+  throttle TASK [pool ALIAS] [RETRY_EPOCH|clear]
   finish TASK ID [OUTCOME [issue-local]] [MEMBER_PROOFS_JSON]
   reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
   resolve-merge TASK SUBMISSION refused|queued|merged
@@ -2318,6 +2318,7 @@ HELP
   fi
   python3 - "${common-}" "${resolved-}" "${target-}" "$@" 3<&0 <<'PY'
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -2463,7 +2464,7 @@ def pressure(run, row, active, now, cap=None):
       unknown.append(key)
   if blocked:
     return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake
-  if unknown and (active or group(row) > 1 or pause):
+  if unknown and (active or group(row) > 1 or pause or run.get("enrolled")):
     return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
 
 
@@ -2500,6 +2501,9 @@ def preview(run):
     elif row.get("wait") is not None:
       reason, until = row["wait"]["reason"], row["wait"]["until"]
       require(word(reason) and word(until), "invalid wait")
+      retry = row["wait"].get("wakeAt")
+      if count(retry) and retry > now:
+        wakes.append(min(retry, run["deadline"]))
     elif scope is not None and any(r["ref"] == ref and r["state"] == "ended" for r in attempts):
       reason, until = "already attempted in this drain", "a new authorized drain"
     elif stop:
@@ -2529,8 +2533,10 @@ def members(row):
   return row.get("workers", row.get("checks", []))
 
 
-def throttle(conn):
-  row = conn.execute("SELECT retry, manual, probe FROM throttle").fetchone()
+def throttle(conn, pool=None):
+  query = "SELECT retry, manual, probe FROM "
+  row = (conn.execute(query+"budget.pauses WHERE pool=?", (pool,)) if pool
+     else conn.execute(query+"throttle")).fetchone()
   return row and dict(retryAt=row[0], manual=bool(row[1]), probe=row[2])
 
 
@@ -2560,7 +2566,7 @@ def reserve(conn, record, row, req):
   active = []
   for raw, in conn.execute("SELECT record FROM tasks"):
     peer = json.loads(raw)
-    require(peer["version"] == 1, "unknown task version")
+    require(peer["version"] in (1, 2), "unknown task version")
     for prior in all_rows(peer).values():
       require(set(ids).isdisjoint(members(prior)), "member ID already reserved")
       if prior["finished"] or prior["stage"] in ("triageInbox", "mergeDeps"):
@@ -2572,6 +2578,7 @@ def reserve(conn, record, row, req):
       active.append(prior)
   require(req.get("queue", stage) == stage, "queue mismatch")
   req["throttle"] = throttle(conn)
+  req["enrolled"] = record["version"] == 2
   wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
   if wait:
     return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
@@ -2728,9 +2735,112 @@ def resolve_merge(record, args):
     raise ValueError("cannot replace the recorded merge outcome")
 
 
+def owner(sql, path):
+  # Both files live on the owner. One rollback journal transaction covers
+  # local task limits, every pool and the receipt for the whole group.
+  file = Path(path)
+  require(file.is_absolute() and file.parent.stat().st_uid == os.getuid()
+      and not file.parent.stat().st_mode & 0o077 and file.resolve() == file, "private owner required")
+  sql("ATTACH ? AS budget", (file.as_uri()+"?mode=rw",))
+  for db in "main", "budget":
+    require(sql(f"PRAGMA {db}.journal_mode").fetchone()[0] == "delete", "rollback journal required")
+  sql("BEGIN IMMEDIATE")
+  (data,), = sql("SELECT data FROM budget.policy")
+  policy = json.loads(data)
+  require(word(policy["owner"]), "invalid owner")
+  policy["owner"] = json.dumps([policy["owner"],file.stat().st_ino])
+  return policy
+
+
+def grant(conn, policy, task, row, req, cap):
+  sql = conn.execute
+  ident = row["id"]
+  now = int(time.time())
+  workers = members(row)
+  permit = policy["permits"][ident]
+  binding = policy["instances"][permit["instance"]]
+  require(permit["instance"] == os.getenv("TITUSKIRCH_PROVIDER_INSTANCE")
+      and permit["target"] == [task,row["stage"],row["item"],row.get("revision"),workers]
+      and word(binding["epoch"]) and binding["epoch"] == permit["epoch"]
+      and all(count(x["expiresAt"]) and now < x["expiresAt"] for x in (binding, permit))
+      and now < req["deadline"], "renew authority")
+  holds = {i: json.loads(data) for i,data in sql("SELECT id,data FROM budget.holds")}
+  require(ident not in holds and all(set(workers).isdisjoint(h["workers"]) for h in holds.values()),
+      "duplicate grant")
+  amounts = permit["amounts"]
+  limits = policy["limits"]
+  covered = set(words(binding["pools"]))
+  for key in binding.get("verified", []):
+    require(len(words(key)) == 4, "incomplete scope")
+    alias, = [a for a,l in limits.items() if l.get("verified") == key and l["dimension"] == key[-1]]
+    covered.add(alias)
+  require(amounts and set(amounts) == covered, "coverage")
+  windows = {}
+  for alias, need in amounts.items():
+    limit = limits[alias]
+    dim = limit["dimension"]
+    slots = dim == "slots"
+    require(re.fullmatch("[a-z][a-z0-9-]{0,23}", alias) and dim in ("usage","spend","slots")
+        and count(need) and need >= (len(workers) if slots else 1), "invalid limit")
+    reset = windows[alias] = None if slots else limit.get("resetAt")
+    wake = req["deadline"]
+    def wait(reason, until="fresh evidence", left=None):
+      return dict(state="capacity", pool=alias, dimension=dim, reason=reason,
+            remainingCapacity=left, until=until, wakeAt=wake)
+    available = limit.get("available")
+    observed, end, ceiling = map(limit.get, ("observedAt","expiresAt","ceiling"))
+    pause = throttle(conn, alias)
+    if pause:
+      retry = pause["retryAt"]
+      if pause["manual"]:
+        return wait("throttled","explicit clearance")
+      if retry > now:
+        wake = min(wake,retry)
+        return wait("throttled","retry time")
+      if pause["probe"] or len(workers) != 1 or any(
+          alias in h["amounts"] and not h["ended"] for h in holds.values()):
+        return wait("recovery","successful probe from idle")
+      if not count(observed) or observed < retry:
+        return wait("unknown")
+      sql("UPDATE budget.pauses SET probe=? WHERE pool=?", (ident,alias))
+    if limit.get("failed") or "retryAt" in limit:
+      return wait("unavailable")
+    if limit.get("conflict") or not (all(map(count,(observed,end,ceiling))) and observed <= now < end
+        and (slots or count(reset) and now < reset)):
+      return wait("unknown")
+    wake = min(wake, end, reset or end)
+    active = {i:h["amounts"][alias] for i,h in holds.items() if alias in h["amounts"]
+         and (not h["ended"] or not slots and h["windows"][alias] > now)}
+    used = sum(active.values())
+    if available == "unreported" and slots and req.get("queue") in QUEUES and need == 1:
+      left = minimum(2, ceiling, cap, req.get("slotLimit")) - used
+    elif count(available):
+      included = words(limit.get("includes", []))
+      if not set(included) <= holds.keys():
+        return wait("unknown")
+      left = min(ceiling-used, available-sum(n for i,n in active.items() if i not in included))
+    else:
+      return wait("unknown")
+    if need > left:
+      return wait("exhausted", "settlement or refresh" if slots else "refresh or reset", max(0,left))
+  row["grant"] = os.urandom(16).hex()
+  hold = dict(grant=row["grant"],workers=workers,amounts=amounts,windows=windows,ended=False)
+  sql("INSERT INTO budget.holds VALUES (?,?)", (ident,json.dumps(hold)))
+
+
+def settle(sql, row):
+  ident = row["id"]
+  hold = json.loads(sql("SELECT data FROM budget.holds WHERE id=?", (ident,)).fetchone()[0])
+  require(row["grant"] == hold["grant"] and members(row) == hold["workers"], "wrong receipt")
+  if all(p["state"] == "noStart" for p in row["settlements"]):
+    hold["amounts"] = {}
+  hold["ended"] = True
+  sql("UPDATE budget.holds SET data=? WHERE id=?", (json.dumps(hold),ident))
+
+
 def run(directory, config, target, action, task, args):
   sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,),
-      "finish": (1, 2, 3, 4), "reserve-merge": (3,), "resolve-merge": (2,), "throttle": (0, 1)}
+      "finish": (1, 2, 3, 4), "reserve-merge": (3,), "resolve-merge": (2,), "throttle": (0, 1, 2, 3)}
   require(task and all(args) and len(args) in sizes[action], "see task help")
   request = None
   if action in ("begin", "continue") and args:
@@ -2745,17 +2855,33 @@ def run(directory, config, target, action, task, args):
   db = (folder / "task-allowance.sqlite3").as_uri()
   with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
     execute = conn.execute
-    execute("BEGIN IMMEDIATE")
+    path = os.getenv("TITUSKIRCH_PROVIDER_OWNER")
+    writing = action in ("begin","admit","reserve","finish","throttle")
+    if path is not None and writing:
+      try:
+        policy = owner(execute,path)
+        execute("CREATE TABLE IF NOT EXISTS enrollment(id TEXT)")
+        if action == "begin" and not execute("SELECT * FROM enrollment").fetchone():
+          execute("INSERT INTO enrollment VALUES (?)", (policy["owner"],))
+        require(list(execute("SELECT * FROM enrollment")) == [(policy["owner"],)], "owner mismatch")
+      except Exception:
+        sys.exit("provider unavailable: reconcile owner")
+    else:
+      policy = None
+      execute("BEGIN IMMEDIATE")
+      if writing:
+        require(not execute("SELECT name FROM sqlite_master WHERE name='enrollment'").fetchone(),
+            "provider unavailable: restore owner")
     execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT)")
     if action == "begin":
       execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
-      record = dict(version=1, limits=config, request=request, admissions={}, merges={})
+      record = dict(version=2 if policy else 1, limits=config, request=request, admissions={}, merges={})
       execute("INSERT INTO tasks VALUES (?,?)", (task, json.dumps(record)))
     else:
       row = execute("SELECT record FROM tasks WHERE id=?", (task,)).fetchone()
       require(row, "unknown task")
       record = json.loads(row[0])
-      require(record["version"] == 1, "unsupported task version")
+      require(record["version"] in (1, 2) and (record["version"] == 1 or policy or not writing), "unsupported task version")
       for key, limit in config.items():
         record["limits"][key] = minimum(record["limits"][key], limit)
       record["request"] = minimum(record["request"], request)
@@ -2765,20 +2891,43 @@ def run(directory, config, target, action, task, args):
       result = {"drain": bounded_drain(record, args)}
     elif action in ("admit", "reserve"):
       result = admit(conn, record, args, disabled)
+      if policy and result["state"] in ("admitted","reserved") and result["admission"].get("workers"):
+        try:
+          wait = grant(conn, policy, task, result["admission"], json.loads(args[-1]), record["limits"]["work"])
+        except Exception:
+          sys.exit("provider unavailable: reconcile binding and attempt")
+        if wait:
+          conn.rollback()
+          print(json.dumps(wait))
+          return
     elif action == "finish":
       done = finish(record, args)
+      success = done.get("outcome") in ("complete", "awaitingReview", "accepted", "changesRequested")
+      if "grant" in done:
+        try:
+          settle(execute, done)
+        except Exception:
+          sys.exit("provider unavailable: reconcile receipt")
+        sql = "DELETE FROM budget.pauses" if success else "UPDATE budget.pauses SET manual=1, probe=NULL"
+        execute(sql + " WHERE probe=?", (done["id"],))
       if done["stage"] in QUEUES and done.get("workers"):
-        success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested")
         sql = "DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
         execute(sql + " WHERE probe=?", members(done))
     elif action == "throttle":
-      prior = throttle(conn) or dict(retryAt=0, manual=False)
+      pool = None
+      if len(args) > 1:
+        marker, pool, *args = args
+        require(marker == "pool" and policy and pool in policy["limits"], "unknown pool")
+      prior = throttle(conn,pool) or dict(retryAt=0, manual=False)
       clear = args == ["clear"]
       retry = int(time.time()) if clear or not args else int(args[0])
       require(count(retry) and (not clear or prior["manual"]), "invalid throttle update")
-      execute("DELETE FROM throttle")
-      execute("INSERT INTO throttle VALUES (?,?,NULL)",
-          (max(retry, prior["retryAt"]), not args or prior["manual"] and not clear))
+      values = (max(retry, prior["retryAt"]), not args or prior["manual"] and not clear)
+      if pool:
+        execute("INSERT OR REPLACE INTO budget.pauses VALUES (?,?,?,NULL)", (pool,*values))
+      else:
+        execute("DELETE FROM throttle")
+        execute("INSERT INTO throttle VALUES (?,?,NULL)", values)
     elif action == "reserve-merge":
       if "mergeDeps" in target["disabled"]:
         raise ValueError("merge submissions are disabled on the governing target")
