@@ -324,6 +324,41 @@ test('a stale claimed assessment restores the owned marker before reassessment',
   );
 });
 
+test('deleting a reply cannot revive a stale assessment during claim recovery', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
+  const step = (changes: object) =>
+    wake(dir.path, { discussion: '[]', ...changes });
+  assert.equal(step({ claim: true }).add, 'triaging');
+  const claimed = { states: ['triaging'], event: 'claim:14' };
+  assert.equal(step(claimed).action, 'assess');
+  const restore = { action: 'labels', remove: 'triaging', add: 'needsTriage' };
+  assert.deepEqual(
+    step({ ...claimed, discussion: '[reply]', ...result(feature) }),
+    restore
+  );
+
+  const missing = { attempt: 'one', effect: 'labels' };
+  const retry = { ...claimed, missing };
+  assert.equal(step({ ...claimed, ...result(feature) }).action, 'late');
+  assert.equal(step({ ...claimed, attempt: 'two' }).action, 'reconcile');
+  for (const change of [
+    { missing: { ...missing, attempt: 'old' } },
+    { missing: { ...missing, effect: 'claim' } },
+    { grants: {} },
+    { mapped: false }
+  ]) {
+    assert.equal(step({ ...retry, ...change }).action, 'reconcile');
+  }
+  assert.equal(step({ ...retry, event: undefined }).action, 'hold');
+  assert.equal(step({ ...retry, event: 'foreign' }).action, 'hold');
+  assert.deepEqual([step(retry), step(retry)], [restore, restore]);
+  assert.equal(step({ attempt: 'two' }).action, 'reconcile');
+  assert.equal(step({ event: 'restore:15' }).action, 'hold');
+  const next = { event: 'restore:15', attempt: 'two' };
+  assert.equal(step(next).action, 'assess');
+  assert.equal(step(next).action, 'reconcile');
+});
+
 test('retry requires exact proof of absence and fresh authority for just the failed effect', () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
   const step = (updates: object = {}) => wake(dir.path, updates);

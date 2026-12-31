@@ -57,7 +57,7 @@ if (live["enabled"] is not True or live["open"] is not True or live["held"] is n
 state = live["states"][0]
 if state not in ("triaging", "needsTriage", "awaitingDecision", "needsInformation", "needsRefinement"):
     finish("hold")
-same = record.get("key") == key
+same = record.get("key") == key and not record.get("stale")
 event = live.get("event")
 mapped = live["mapped"] is True
 comment = record.get("comment")
@@ -120,7 +120,7 @@ no_start = ((pending == "assessment" or retry_restore) and not result
 if (not same or no_start) and state == "triaging" and pending not in ("comment", "labels"):
     if not labels or pending == "assessment" and not no_start and (not result or result["attempt"] != record["attempt"]):
         finish("reconcile")
-    record.update(pending="labels", to=record["from"])
+    record.update(pending="labels", to=record["from"], stale=not same)
     save()
     finish("labels", remove=state, add=record["from"])
 if pending == "assessment":
