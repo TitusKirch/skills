@@ -571,6 +571,7 @@ const READ_ONLY = [
   'repo/release',
   'repo/triage-security',
   'repo/verify-behavior',
+  'work/captain',
   'work/catch-up',
   'work/report-loop',
   'work/supervise-repo',

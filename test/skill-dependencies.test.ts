@@ -38,6 +38,26 @@ function linkEntries(install: string, name: string, source: string) {
   return path;
 }
 
+test('captain checks its own guard protocol before binding a queue', (t) => {
+  const install = installation(t);
+  const captain = copy(install, 'work', 'captain');
+  for (const name of [
+    'implement-issue',
+    'supervise-repo',
+    'implement-issue-queue'
+  ]) {
+    copy(install, 'work', name);
+  }
+  const check = () => preflight(captain, '--optional', 'implement-issue-queue');
+  const current = check();
+  assert.equal(current.status, 0, current.stderr);
+  const path = join(captain, 'REFERENCE.md');
+  writeFileSync(path, readFileSync(path, 'utf8').replace('task-v4', 'task-v3'));
+  const stale = check();
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /incompatible worker guard/);
+});
+
 test('design-brand needs a matching local recipe even without implement-issue', (t) => {
   const skill = copy(installation(t), 'docs', 'design-brand');
   assert.equal(existsSync(join(skill, '../implement-issue')), false);

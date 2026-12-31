@@ -28,6 +28,7 @@ optional	work.resolveConflicts	resolving-merge-conflicts	external
 candidate	address-review
 candidate	atomic-commit
 candidate	build-brand
+candidate	captain
 candidate	catch-up
 candidate	compact-readme
 candidate	create-formal-verification-skill
