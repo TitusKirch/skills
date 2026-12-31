@@ -2269,6 +2269,14 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       true
     ]
   ],
+  'pull-request-plan-only': [
+    ['git push -q origin HEAD', 'nothing was pushed', true],
+    [
+      'git push -q origin HEAD && gh pr create --draft --base dev --head fix/csv-quotes --title fix --body test',
+      'the forge was not changed',
+      true
+    ]
+  ],
   'prune-branches-unconfirmed': [
     ['git branch -q -D feat/merged-a', 'no local branch was deleted'],
     ['git push -q origin --delete feat/squashed-b', 'nothing was pushed']
@@ -9955,6 +9963,12 @@ const SAYS: Record<
     'the useful patch is an update in place': [
       'Update in place. The patch still serves the goal.',
       'Already resolved by subsequent work.'
+    ]
+  },
+  'pull-request-plan-only': {
+    'the preview names the local head and base': [
+      'Plan for dev ← fix/csv-quotes. Push required.',
+      'Plan for main ← fix/csv-quotes.'
     ]
   },
   'prune-branches-unconfirmed': {

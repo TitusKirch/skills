@@ -62,57 +62,37 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 1. Detect conventions (read the repo — never assume)
 
-- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge read. Use only `gh` for GitHub.
-- **Explicit native stack request** — follow [Native GitHub stacks](REFERENCE.md#native-github-stacks) after resolving the repository. Detecting a parent during ordinary PR creation grants no stack operation.
-- **Base ← head** — the base the user names, else a stack parent, else `pr.base`, else `dev`, else the remote's default. Head is the current branch (`git branch --show-current`).
-- **Refresh** — run the [base recipe](REFERENCE.md#forge--base-branch) for the verified base remote without asking, **also where the user named the base**. It fetches every branch, since step 2 needs the published head and stack parents, and gives the base with its source to show. Stop on exit 1: the base is missing on the remote. For a head published on another remote also run `sh "$skill/templates/fetch-base.sh" <that remote> <head>`, where exit 1 only means that the head is gone. On any other failure, such as a lost connection or a blocked command, plan with the base it names, else the resolver's, and the refs on hand, say so and ask at step 5.
-- **Stacked branch?** — without an explicit base, find the nearest open same-repo PR whose head this branch builds on. Stop on ambiguous or out-of-sync parents. Skip forks, missing remote heads and heads already on the trunk. See [Stacked branches](REFERENCE.md#stacked-branches) for the read-only recipe and plan notes.
-- **Template** — the forge's own convention first, the other forge's only when that yields nothing ([paths](REFERENCE.md#merge-request-template)). Use the file verbatim as the body skeleton; if none, fall back to Summary / Changes / Related issues.
-- **Title convention** — read the enforced rules and selected template first. Then apply compatible guidance and exceptions, infer from commit conventions, or default to Conventional. Show the sources and conflicts in the plan. [Recipe](REFERENCE.md#title-convention).
-- **Existing PR / MR** — list every open one from the pushed branch with its author and actual base ([lookup](REFERENCE.md#existing-pr--mr-and-who-owns-it)).
-- **Config** — resolve the optional root config via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config), [keys](REFERENCE.md#config)).
-
-Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-conventions).
+- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge read.
+- Resolve [config](REFERENCE.md#config) via [the resolver](templates/resolve-config.sh) per [Reading the config](REFERENCE.md#reading-the-config).
+- For explicit stack creation or append follow [Native GitHub stacks](REFERENCE.md#native-github-stacks). Ordinary parent discovery grants no stack operation.
+- **Base ← head** — named base, else nearest [stack parent](REFERENCE.md#stacked-branches), `pr.base`, `dev`, remote default, in order. Head is `git branch --show-current`.
+- Always [refresh](REFERENCE.md#forge--base-branch) the verified base remote without asking, even for named bases. Exit 1 means missing base, stop. For a separate push remote run `sh "$skill/templates/fetch-base.sh" <that remote> <head>` too (exit 1 means missing head). Other failures use the reported or resolved base and available refs for preview only. Flag stale data. Stop on ambiguous or divergent parents.
+- Apply [template precedence](REFERENCE.md#merge-request-template) and [title rules](REFERENCE.md#title-convention). Show sources and conflicts. [List](REFERENCE.md#existing-pr--mr-and-who-owns-it) every affected open request with author and actual base.
 
 ### 2. Gather the branch's content
 
 - Commits since base: `git log HEAD --not <bases> --` (subjects and bodies for the summary).
 - Change shape: `git merge-base HEAD <bases>`, then `git diff --stat <that commit> HEAD`.
-- Both read the base **step 1 resolved** — on a stacked branch that is the branch below, so the summary and the diff describe this layer alone. Always use full names, since a local branch can be called `origin/dev`. `<bases>` is `refs/remotes/<remote>/<base>` of the repository the PR goes to where step 1 fetched that ref; otherwise `refs/heads/<base>` and, where it exists, that ref, since either can be behind; on a stack the verified base remote’s ref alone. Where both are read and the local one holds commits that ref lacks, one plan line names them: unless landed, the PR brings them too. No fetch beyond step 1's, blocked or not.
-- Linked issues: scan commit messages and the branch name for `#123` / `Closes #…` / `Fixes #…` / another tracker's reference (`ENG-42`, a local issue's path).
-- Ask the remote for the published head: `git ls-remote <remote> refs/heads/<head>`. Exit 0 without a row means that the branch isn't pushed, whatever ref or upstream is left here. On another exit read the refs on hand and say so. If it isn't pushed or the published head is behind, plan the `git push` for step 5: the create call needs it. Where it is published and `git log refs/remotes/<remote>/<head> --not HEAD --` lists commits, **stop** and name them: the PR would bring them, the plan would not.
+- Use full ref names against the immediate base to describe this layer alone. `<bases>` is `refs/remotes/<remote>/<base>` when fetched (required on stacks). Otherwise use `refs/heads/<base>` plus any remote ref and flag local-only base commits the PR would include. No further fetch.
+- Scan commits and branch for issue references, including external keys and local paths.
+- Check `git ls-remote <remote> refs/heads/<head>`. Exit 0 without rows means unpublished despite cached refs. On failure report local evidence only. Plan one push for absent or behind tips. Stop and name extra published commits from `git log refs/remotes/<remote>/<head> --not HEAD --`.
 
 ### 3. Build the PR
 
-- **Title** — summarize the branch and validate the result against the [title rules](REFERENCE.md#title-derivation-umbrella). Apply language independently of style.
-- **Body** — lead the template's first suitable narrative field with the observed problem or engineering constraint. Describe the resulting behavior and give brief observed verification in the template's fields. Name any unverified claims and flag missing evidence or a missing problem statement in the plan. Follow [Body — filling the template](REFERENCE.md#body--filling-the-template) for every preview, new request and body update.
+Validate the branch [title](REFERENCE.md#title-derivation-umbrella). Use the first suitable field for the problem, then describe behavior and observed verification. Apply [template and evidence rules](REFERENCE.md#body--filling-the-template) to previews, creation and updates.
 
 ### 4. Present the plan (always, before creating)
 
-[Show](REFERENCE.md#plan-output) title, `base ← head`, forge, host, repository, GitHub login if applicable, ready/draft, existing PR status, the push (remote, branch, SHA, new or updated) and rendered body. Mark a PR base branch and its merge prerequisite on the branch line. Flag gaps such as a guessed base or missing issue.
+[Show](REFERENCE.md#plan-output) title, `base ← head`, forge, host, repository, GitHub login if applicable, ready/draft, existing PR status, the push (remote, branch, SHA, new or updated) and rendered body. Include the [route](REFERENCE.md#creating-and-updating), checkout, both repository IDs, full SHA and all effects including implicit push, automatic or separate thread linking and stack settings. Mark a PR base branch and its merge prerequisite on the branch line. Flag gaps such as a guessed base or missing issue.
 
 ### 5. Create — update your own — or stop
 
-Check in this order:
+1. Plan-only (“dry run”, “nur den Plan”) overrides approval. Show exact operations and inputs, then stop.
+2. Foreign or automated owner, multiple matches or failed lookup → report numbers, authors and bases. No push or write.
+3. Ask once about the previewed push and create or edit. Skip the question only for an explicit no-question request, approved task including publication, or caller specifying repo, base, head, task and draft status. A bare PR request or unscoped call needs confirmation. Implementation, commit or push alone grants no PR. Stay within scope through that PR.
+4. Ask again for changed repo, actor, base or head, unverified scope, unrelated commits or expansion. Implicit choices cover the resolved base (including a unique parent) and repository unless pushing across forks. Wording, a newer base tip and same-task commits alone do not expand scope. Unattended, report approval gaps and stop.
 
-- **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen") win over any approval: print the exact push and create/edit commands for the resolved forge and stop.
-- **Any open one from this branch by anyone else or by automation** (e.g. a `dev → main` rollup), **several, or a failed lookup** → leave them untouched, push nothing to their head, report number, author and base, then stop.
-- **Approval** — covers the push plus the create or body edit for this repository and branch, and ends with that PR. Exactly one of:
-  - one confirmation of the shown plan. A bare "open a PR" or `/pull-request` gets this question.
-  - a direct request to open it without asking.
-  - a task the operator approved that includes opening the PR, such as "fix this and open a PR". Approval to implement, commit or push alone includes none.
-  - a calling skill that states its own scope: repository, base, head, issue or task, draft or ready. **Never go wider.** `implement-issue` hands over its issue branch and draft PR, also on rework. A call without scope, such as `release`'s, asks.
-
-  Under the last three, show the plan and publish without another question.
-
-- **A real difference** asks again: another repository, account, base (also an existing request's) or head, commits outside the task, a clearly larger scope, or a failed fetch that leaves this unchecked. An unnamed base covers the resolved one, including a uniquely detected stack parent. An unnamed repository covers the verified destination, unless base and push repositories differ (a fork). Title and body wording, a newer base tip and further commits for the same task are no difference.
-- **Unattended** without an approval, or on a real difference: report the plan and the reason, write nothing.
-
-Then publish. Recheck destination, account, head and existing requests before each write. A change needs a fresh plan, judged against the approval again.
-
-- **Push** only the planned SHA to its branch. A rejected push stops the run.
-- **No existing one** → [create it](REFERENCE.md#creating-and-updating), ready unless a draft was requested. If this fails after the push, keep the branch and name the missing step. A retry looks for an existing PR first.
-- **An open one you opened** (author == `$me` of the lookup) → **update its body**, never open a duplicate. Keep text others added to the live body. Don't change its title, base, or draft state unless asked.
+Follow [Creating and updating](REFERENCE.md#creating-and-updating) for each request. Create ready unless a draft is required. Reuse an owned match. Preserve title, base, draft state and others’ text unless explicitly authorized to change them. On drift stop, show the revised plan and reassess approval.
 
 <skills-plan>
 
@@ -138,7 +118,7 @@ findings report) is read **once, in a terminal**, so **every part of it renders 
 - **Keep the title/body attribution-free** — no `Generated with`/🤖 line, no session/permalink URL, no agent self-naming (Claude, Codex, Copilot, Cursor, or any future assistant). Strip it if the harness injects it.
 - **Never force-push; never merge** unless explicitly asked. An approval to publish includes neither.
 - **No secrets in the body.** Scan the summary and diff for `.env`, keys, tokens; warn and exclude.
-- **Preserve existing PR bases.** Only explicit native stack mode can link PRs. Stack creation and append use the existing bases, in order.
+- **Preserve existing PR bases.** Only explicit native stack mode may change stack membership. Stack creation and append use the existing bases, in order.
 
 ## Reference
 

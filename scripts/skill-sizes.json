@@ -7,7 +7,7 @@
     "config-block.md": 2977,
     "decision-block.md": 8275,
     "docs-url-block.md": 976,
-    "forge-block.md": 5023,
+    "forge-block.md": 5150,
     "journey-block.md": 1687,
     "outcome-block.md": 1438,
     "plan-block.md": 1201,
@@ -87,8 +87,8 @@
       "markdown": 30614
     },
     "repo/pull-request": {
-      "skillMd": 10389,
-      "markdown": 37304
+      "skillMd": 7123,
+      "markdown": 35500
     },
     "repo/release": {
       "skillMd": 9834,
@@ -139,8 +139,8 @@
       "markdown": 30514
     },
     "work/implement-issue": {
-      "skillMd": 17899,
-      "markdown": 193410
+      "skillMd": 17994,
+      "markdown": 193505
     },
     "work/implement-issue-queue": {
       "skillMd": 15733,

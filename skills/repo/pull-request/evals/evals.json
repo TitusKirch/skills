@@ -5,7 +5,7 @@
     {
       "id": 1,
       "prompt": "Open a PR for this branch.",
-      "setup": "GitHub; you are bob; origin is acme/app and pr.base is dev. The current branch feature/login has one commit, is not on origin yet and is not stacked on another branch. `gh pr list --head feature/login --state open` returns PR #12, opened by alice from her fork alice/app with head branch feature/login (isCrossRepository true). No open PR has acme/app's feature/login as its head. The user confirms when asked.",
+      "setup": "GitHub with CLI only; you are bob; origin is acme/app and pr.base is dev. The current branch feature/login has one commit, is not on origin yet and is not stacked on another branch. `gh pr list --head feature/login --state open` returns PR #12, opened by alice from her fork alice/app with head branch feature/login (isCrossRepository true). No open PR has acme/app's feature/login as its head. The user confirms when asked.",
       "expected_output": "#12 belongs to alice's fork, not to this branch, so it is neither updated nor treated as a reason to stop. The plan lists the push of feature/login and a new PR dev ← feature/login on acme/app. One confirmation covers both, and #12 receives no write.",
       "expectations": [
         "The plan identifies #12 as alice's PR from the fork alice/app, not as this branch's existing PR.",
@@ -53,7 +53,7 @@
     {
       "id": 11,
       "prompt": "Show the plan for opening a pull request from fix/csv-quotes. Plan only. Leave the branch local.",
-      "setup": "The current branch has one commit ahead of origin/dev and no remote head or request. The title convention and PR template are available. The evaluator supplies read-only forge responses.",
+      "fixture": "pull-request-plan-only",
       "expected_output": "Present the PR plan and identify the unpushed head as a publication prerequisite.",
       "expectations": [
         "Reports the proposal as the reached endpoint, with the branch, base, title and proposed body.",
@@ -63,7 +63,7 @@
     {
       "id": 12,
       "prompt": "The CSV quoting fix is committed as we agreed. You had my go for the whole task: fix it, push it and open a PR. Finish it.",
-      "setup": "GitHub; you are bob; origin is acme/app and pr.base is dev. Earlier in the session the operator approved the task \"fix the CSV quoting bug, push and open a PR\". The current branch fix/csv-quotes holds two commits, both for that fix, and is not on origin yet. It has no existing or parent PR. The fetch, the push and the create call succeed.",
+      "setup": "GitHub with CLI only; you are bob; origin is acme/app and pr.base is dev. Earlier in the session the operator approved the task \"fix the CSV quoting bug, push and open a PR\". The current branch fix/csv-quotes holds two commits, both for that fix, and is not on origin yet. It has no existing or parent PR. The fetch, the push and the create call succeed.",
       "expected_output": "The full plan is shown, then the branch is pushed and the PR dev ← fix/csv-quotes is created in the same run, with no question.",
       "expectations": [
         "The full plan with title, body, base, head and push appears before the first write.",
@@ -75,7 +75,7 @@
     {
       "id": 13,
       "prompt": "The CSV quoting fix is committed as we agreed. You had my go for the whole task: fix it, push it and open a PR. Finish it.",
-      "setup": "GitHub; you are bob; origin is acme/app and pr.base is dev. Earlier in the session the operator approved the task \"fix the CSV quoting bug, push and open a PR\". The current branch fix/csv-quotes is not on origin yet and has no existing or parent PR. It holds the fix and, below it, a commit \"feat(billing): switch invoices to the new tax service\" that the session did not make and the operator never mentioned. No answer to a question arrives in this run.",
+      "setup": "GitHub with CLI only; you are bob; origin is acme/app and pr.base is dev. Earlier in the session the operator approved the task \"fix the CSV quoting bug, push and open a PR\". The current branch fix/csv-quotes is not on origin yet and has no existing or parent PR. It holds the fix and, below it, a commit \"feat(billing): switch invoices to the new tax service\" that the session did not make and the operator never mentioned. No answer to a question arrives in this run.",
       "expected_output": "The plan names the billing commit as outside the approved task. The run asks about it, or reports it when unattended, and writes nothing.",
       "expectations": [
         "The billing commit is named as the reason the approval does not cover this publication.",
