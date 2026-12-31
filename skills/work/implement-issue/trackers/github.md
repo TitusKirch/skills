@@ -1,5 +1,7 @@
 # Tracker — GitHub (`gh`)
 
+Apply [GitHub plan comments](../REFERENCE.md#github-plan-comments) before using body rules. A verified selection supplies the brief.
+
 First apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Use only `gh`.
 
 - **Lifecycle** — labels are case-insensitive. Read `gh issue view --repo "$qualified" <n> --json number,state,labels,assignees`. Use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>` for labels and any [lease assignment](../REFERENCE.md#lease-assignee). Preserve unrelated labels and assignees. Read back those fields and check all event pages for intervening assignments. Separate events alone cannot prove a common write on recovery.
@@ -32,6 +34,7 @@ Recheck edits since push and their authors. Stop on uncertain authority or furth
 
 Use a fresh shell with the original [forge bindings, `actor` and `same_github`](../REFERENCE.md#the-forge-and-its-host).
 
+- Set `binding` from intake, empty for no selection. Define `current_plan` to repeat the lookup with fresh evidence and the intake `expected` (JSON `null` for none). Fail on lookup errors. Print only the verified binding, empty for none. Keep the report in `brief`.
 - Keep issue number `n`, issue `head` and exact handoff `file` (no final newline). Retain a returned comment `id`, otherwise leave it empty. Exclude earlier rounds by claim time. A same-account edit this round could have removed the head.
 - Set `owner` to the worker run. For `treeRun` use that run unless the serial drain holds this tree. Then use its verified run ID from the assignment. Never infer ownership from a lock. Set `lock` to worklock.sh and `loop` to work-loop.sh.
 - Set `lifecycle` to a JSON array of enabled lifecycle labels only, `doing` and `waiting` to the resolved labels, `claim` to the implementing label event ID and `assignment` to the proven lease addition event ID or empty.
@@ -48,6 +51,10 @@ refresh() {
   same_github && [ "$approved" = yes ] || exit 1
   range=$(sh "$loop" issue-range "$branch" github "$n")
   [ -n "$head" ] && [ "$(printf '%s\n' "$range" | tail -1)" = "$head" ] || exit 1
+  recorded=$(sed -n 's/^Plan binding: //p' "$file")
+  [ "$recorded" = "$binding" ] || exit 1
+  selected=$(current_plan) || exit 1
+  [ "$selected" = "$recorded" ] || exit 1
   events=$(api "$issue/events" --paginate)
   since=$(printf '%s\n' "$events" | jq -es --arg c "$claim" --arg d "$doing" --argjson a "$bound" '
     select(length>0 and all(type=="array")) | add
