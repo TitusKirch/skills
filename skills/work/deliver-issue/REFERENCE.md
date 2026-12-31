@@ -149,9 +149,11 @@ Before admission, after interruption and immediately before submitting, rebuild 
 1. Restore the original requester, explicit merged endpoint, task ID, ordered membership, limits and stops. Check requester authority, current submitter permission, revocation, narrower limits and effective pushed policy. Set `authority.active` only if all hold. Match the GitHub host, numeric repository ID, remote fetch and push bindings and protected `dev`. Recheck resolver holds for work, labels, merge and write. On revocation or cancellation stop starts and reconcile prior effects read-only while authorized.
 2. Require an open accepted issue without holds, satisfied prerequisites, the approved revision and an authorized independent verdict on its exact published head. Check the bound PR is open, ready and targets that base. Hold drafts, unpublished changes and missing evidence. Return conflicts to implementation. A correction needs fresh review and checks within the original grant.
 3. Refresh ancestry, effective rules and identities of required and separately applicable checks. Require one current successful result per trusted source and head. A new base needs `git merge-base --is-ancestor "$original" "$tip"` and new integration proof. Require combined-candidate enforcement including earlier queue entries and `merge_group` coverage. Hand back stacks without atomic guards. Never bypass an unavailable required or configured queue.
-4. Reconcile **all** prior attempts at the original destination first. After cancellation, timeout, lost reply or restart, keep the historical confirmed scope even after a push. For queues use `sh "$loop" landing reconcile` with that scope, fresh observed attempts and time. For serial read the original PR, merge event and target commit. Never dequeue or undo. Keep queued, merged and unknown entries. Retry only after proven refusal or ejection, resolved cause and fresh preflight.
+4. Reconcile **all** attempts at the original destination, including after cancellation, timeout, lost reply, restart or push. Keep each confirmed scope and its proof. For queues run `sh "$loop" landing reconcile` per scope with fresh observations and time. For serial read the original PR, merge event and target commit. Never dequeue or undo. Preserve queued, merged and unknown entries. Retry only after proven refusal or ejection, resolved cause and fresh preflight.
 
-Run this block with no arguments for the offline decision. Keep the full grant and journal even for one selected issue. For `enqueue`, obtain `confirmed` from `sh "$loop" landing preview` on that single PR. Verify the grant covers the returned scope. Under exclusive ownership set `ledger` to the same private task directory on every wake. Pass the refreshed snapshot with [submission fields](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#github-submission) and sole argument `submit`. Count the exclusive directory creation once against the allowance. Save the scope before invoking the guarded write. Reconcile even an empty or partial record. Never delete or replace one.
+Run without arguments for the offline decision. Keep the full grant and reconciled `journal`. For `enqueue`, get `confirmed` from `sh "$loop" landing preview` for one PR and verify grant coverage. Pass `submit` and fresh [submission fields](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#github-submission). Supply `attempts` for this PR, including every attempt on its current head. Older heads may remain in the input. Only current observations matching the journal go to submission. For retries set both `retry` and the member’s `retry`.
+
+Under exclusive ownership reuse the private task directory `ledger` on every wake. Charge once per directory created. Save the full request before writing. Reconcile even empty or partial records. Never delete or replace them.
 
 For `serial`, reserve and record the same evidence under the same ownership before a separately authorized serial operation. Require green checks on the combined commit and enforcement of both head and base guards. If unavailable, hand back. Refresh the base after each result.
 
@@ -247,22 +249,34 @@ case $#:${1-} in
   1:submit) ;;
   *) exit 2 ;;
 esac
-key=$(printf '%s\n' "$proof" "$decision" | jq -ser '
+manual() { echo '{"action":"manual","reason":"no authorized queue submission"}'; exit; }
+request=$(printf '%s\n' "$proof" "$decision" | jq -sec '
   .[0] as $s | .[1] | select(.action=="task" and ($s.members|length)==1)
   | $s.members[0] as $m | .records[]
   | select(.issue==$m.issue and .pr==$s.pr and .sha==$m.sha and .outcome=="enqueue"
       and $s.requests==[$m.pr] and $s.candidate=={tip:$s.tip,protected:true}
-      and $s.destination==$s.confirmed.destination and $s.clear==true)
-  | "\(.pr)-\([$s.journal[]|select(.pr==$s.pr)]|length)"') || {
-    echo '{"action":"manual","reason":"no authorized queue submission"}'; exit
-  }
+      and $s.destination==$s.confirmed.destination and $s.clear==true
+      and $s.confirmed.members==[($m|{issue,pr,node,branch,base,sha,verdict,stack})])
+  | [$s.journal[]|select(.pr==$m.pr)] as $prior
+  | def ids: map([.pr, .sha, .startedAt]);
+    $s | select((.attempts|type)=="array" and ((.attempts|ids) - ($prior|ids))==[]
+      and all(.attempts[]; .active==false and .merge==null and .queue==$s.protection.queue)
+      and ($prior==[] or .retry==true) and all($prior[]; .startedAt < $s.now))
+  | .attempts |= map(select(.sha==$m.sha))') || manual
+checked=$(printf '%s\n' "$request" | sh "$loop" landing reconcile) || manual
+key=$(printf '%s\n' "$request" "$checked" | jq -ser '
+  def outcomes: map([.sha, .startedAt, .outcome]) | sort;
+  .[0] as $s | [$s.journal[] | select(.pr==$s.pr)] as $prior
+  | [$prior[] | select(.sha==$s.members[0].sha)] as $current
+  | select((.[1].records|outcomes)==($current|outcomes))
+  | "\($s.pr)-\($prior|length)"') || manual
 attempt=${ledger:?}/$key
 umask 077
 if ! mkdir "$attempt"; then
   echo '{"outcome":"unknown","reason":"reconcile reservation"}'; exit
 fi
 printf '%s\n' "$proof" > "$attempt/request" || exit 1
-sh "$loop" landing submit < "$attempt/request" > "$attempt/receipt" || exit 1
+printf '%s\n' "$request" | sh "$loop" landing submit > "$attempt/receipt" || exit 1
 cat "$attempt/receipt"
 # bounded-landing:end
 ```

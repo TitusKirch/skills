@@ -224,41 +224,139 @@ function taskFixture() {
 
 for (const name of ['deliver-issue', 'supervise-repo']) {
   for (const layout of ['shared', 'standalone']) {
+    function install(cwd: string) {
+      const skill = join(cwd, name);
+      const core = 'tituskirch-skills-core';
+      if (layout === 'shared') {
+        cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
+        cpSync(join(ROOT, 'cores', core), join(cwd, core), {
+          recursive: true
+        });
+      } else copyStandalone('work/' + name, skill);
+      const bindings = layout === 'shared' ? bindRuntime(skill) : {};
+      const loop = join(
+        skill,
+        'templates',
+        name === 'deliver-issue' ? 'landing.sh' : 'work-loop.sh'
+      );
+      const execute = (args: string[], input: object) => {
+        const result = spawnSync('sh', args, {
+          cwd,
+          input: JSON.stringify(input),
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            ...bindings,
+            PATH: `${cwd}:${process.env.PATH}`,
+            loop,
+            ledger: cwd,
+            FIXTURE_ADMISSION_AT: new Date(epoch * 1000).toISOString()
+          }
+        });
+        assert.equal(result.status, 0, result.stderr);
+        return JSON.parse(result.stdout);
+      };
+      const decide = (input: object) =>
+        execute(['-c', recipe(name, 'bounded-landing', cwd)], input);
+      const landing = (mode: string, evidence: object) =>
+        execute([loop, 'landing', mode], evidence);
+      const submit = (evidence: object) =>
+        execute(
+          ['-c', recipe(name, 'bounded-landing', cwd), 'delivery', 'submit'],
+          evidence
+        );
+      return { execute, decide, landing, submit };
+    }
+
+    test(`${name} (${layout}) retries a refused head once after fresh acceptance`, () => {
+      withForge((cwd, mutations) => {
+        const { landing, submit } = install(cwd);
+        const snapshot = taskFixture();
+        const first = snapshot.members[0]!;
+        const input = { ...snapshot, members: [first], requests: [51] };
+        const historical = landing('preview', input).scope;
+        const attempt = {
+          pr: 51,
+          sha: first.sha,
+          queue: protection.queue,
+          startedAt: epoch - 20,
+          observedAt: epoch - 10,
+          active: false,
+          refusal: 'A required check failed'
+        };
+        const prior = landing('reconcile', {
+          confirmed: historical,
+          attempts: [attempt],
+          now: epoch
+        }).records[0];
+        assert.equal(prior.outcome, 'refused');
+
+        const head = sha(3);
+        writeFileSync(join(cwd, 'refs'), snapshot.tip + ' ' + head + '\n');
+        const corrected = {
+          ...first,
+          sha: head,
+          verdict: { ...first.verdict, id: 'new', sha: head, at: epoch - 1 },
+          checks: first.checks.map((check) => ({ ...check, sha: head })),
+          integration: { ...first.integration, head },
+          retry: true
+        };
+        const current = { ...input, members: [corrected] };
+        const confirmed = landing('preview', current).scope;
+        const command = {
+          ...current,
+          confirmed,
+          destination: confirmed.destination,
+          grant: { ...snapshot.grant, destination: confirmed.destination },
+          pr: 51,
+          clear: true,
+          retry: true,
+          journal: [{ ...prior, issue: 31 }],
+          attempts: [attempt],
+          now: epoch
+        };
+        for (const invalid of [
+          { retry: false },
+          { confirmed: historical },
+          { journal: [] },
+          { journal: [{ ...prior, issue: 31, outcome: 'queued' }] },
+          {
+            journal: [{ ...prior, issue: 31, outcome: 'merged', merge: sha(4) }]
+          },
+          { attempts: [{ ...attempt, active: true }] },
+          { journal: [{ ...prior, issue: 31, outcome: 'unknown' }] },
+          { journal: [{ ...prior, issue: 31, sha: head }] },
+          {
+            journal: [{ ...prior, issue: 31, sha: head }],
+            attempts: [{ ...attempt, sha: head, refusal: null }]
+          }
+        ])
+          assert.equal(submit({ ...command, ...invalid }).action, 'manual');
+        assert.deepEqual(mutations(), []);
+        assert.deepEqual(
+          readdirSync(cwd).filter((file) => file.startsWith('51-')),
+          []
+        );
+        assert.equal(submit(command).outcome, 'queued');
+        for (const now of [epoch + 1, epoch + 2])
+          assert.equal(submit({ ...command, now }).outcome, 'unknown');
+        assert.deepEqual(mutations(), ['51']);
+        assert.deepEqual(
+          readdirSync(cwd).filter((file) => file.startsWith('51-')),
+          ['51-1']
+        );
+        const saved = JSON.parse(
+          readFileSync(join(cwd, '51-1', 'request'), 'utf8')
+        );
+        assert.deepEqual(saved.confirmed, confirmed);
+        assert.deepEqual(saved.journal, command.journal);
+        assert.deepEqual(saved.attempts, command.attempts);
+      });
+    });
+
     test(`${name} (${layout}) makes one protected decision in isolation`, () => {
       withForge((cwd, mutations) => {
-        const skill = join(cwd, name);
-        const core = 'tituskirch-skills-core';
-        if (layout === 'shared') {
-          cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
-          cpSync(join(ROOT, 'cores', core), join(cwd, core), {
-            recursive: true
-          });
-        } else copyStandalone('work/' + name, skill);
-        const bindings = layout === 'shared' ? bindRuntime(skill) : {};
-        const loop = join(
-          skill,
-          'templates',
-          name === 'deliver-issue' ? 'landing.sh' : 'work-loop.sh'
-        );
-        const execute = (args: string[], input: object) => {
-          const result = spawnSync('sh', args, {
-            cwd,
-            input: JSON.stringify(input),
-            encoding: 'utf8',
-            env: {
-              ...process.env,
-              ...bindings,
-              PATH: `${cwd}:${process.env.PATH}`,
-              loop,
-              ledger: cwd,
-              FIXTURE_ADMISSION_AT: new Date(epoch * 1000).toISOString()
-            }
-          });
-          assert.equal(result.status, 0, result.stderr);
-          return JSON.parse(result.stdout);
-        };
-        const decide = (input: object) =>
-          execute(['-c', recipe(name, 'bounded-landing', cwd)], input);
+        const { execute, decide, landing, submit } = install(cwd);
         const snapshot = taskFixture();
         const first = snapshot.members[0]!;
         const input = { ...snapshot, members: [first], requests: [51] };
@@ -287,14 +385,7 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
           candidate: { tip, protected: true },
           members: [{ ...first, integration: { ...first.integration, tip } }]
         };
-        const landing = (mode: string, evidence: object) =>
-          execute([loop, 'landing', mode], evidence);
         const confirmed = landing('preview', refreshed).scope;
-        const submit = (evidence: object) =>
-          execute(
-            ['-c', recipe(name, 'bounded-landing', cwd), 'delivery', 'submit'],
-            evidence
-          );
         const proposed = {
           ...refreshed,
           confirmed,
