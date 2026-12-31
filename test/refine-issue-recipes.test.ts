@@ -132,6 +132,7 @@ if [ "$1" = ls-remote ]; then
   case $(PATH=\${PATH#*:} git remote get-url origin) in
     git@gitlab.com:octo/project.git | git@github.com:octo/project.git | git@github.com:octo/other.git | git@github.example:octo/app.git)
       set -- "$1" "$2" "$3" "${origin}" ;;
+    "${origin}") ;;
     git@github.com:octo/unpublished.git) exit 0 ;;
     *) exit 1 ;;
   esac
@@ -537,25 +538,17 @@ refine_preflight "$context" "$1" ''`,
     );
   });
 
-  it('expires the assigned replacement on cancellation or drain exit, including late workers', () => {
+  function assignedReplacement(cwd: string, issue: string, ref: string) {
     const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8').match(
       /^```sh\n(queue_replace\(\) \([\s\S]*?)^```$/m
     )?.[1];
     assert.ok(recipe);
-    const r = repo({});
-    git(
-      r.main,
-      'remote',
-      'set-url',
-      'origin',
-      'git@github.com:octo/project.git'
-    );
     const lock = (...args: string[]) => {
       const result = spawnSync(
         'sh',
         [join(skill, 'templates/worklock.sh'), ...args],
         {
-          cwd: r.main,
+          cwd,
           encoding: 'utf8',
           env: { ...process.env, ...checkoutRuntime(skill) }
         }
@@ -565,16 +558,17 @@ refine_preflight "$context" "$1" ''`,
     };
     const drain = lock('id');
     const worker = lock('id');
-    const issue = 'github:octo/project#1';
-    const revision = git(r.main, 'hash-object', '.agents/issues/0001-a.md');
-    const binding = dispatch(r.main, 'replace').stdout.trim().split(' ')[2];
-    assert.ok(binding);
+    const revision = git(cwd, 'hash-object', '.agents/issues/0001-a.md');
+    const start = dispatch(cwd, 'replace', '0', '0', 'replace');
+    assert.equal(start.status, 0, start.stderr);
+    assert.match(start.stdout, /^start replace [a-f0-9]{40}\n$/);
+    const binding = start.stdout.trim().split(' ')[2];
     const check = (action: string, changes: Record<string, string> = {}) =>
       spawnSync(
         'sh',
         ['-c', recipe + '\nqueue_replace "$1"', 'worker', action],
         {
-          cwd: r.main,
+          cwd,
           encoding: 'utf8',
           env: {
             ...process.env,
@@ -589,7 +583,7 @@ refine_preflight "$context" "$1" ''`,
             TITUSKIRCH_SKILLS_UNATTENDED: '0',
             GIT_CONFIG_GLOBAL: '/dev/null',
             GIT_CONFIG_NOSYSTEM: '1',
-            PATH: `${join(r.base, 'forge-bin')}:${process.env.PATH}`,
+            PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
             ...changes
           }
         }
@@ -598,9 +592,54 @@ refine_preflight "$context" "$1" ''`,
     assert.notEqual(check('check').status, 0);
     const assigned = check('assign');
     assert.equal(assigned.status, 0, assigned.stderr);
-    lock('acquire', 'refine:1', worker);
+    lock('acquire', `refine:${ref}`, worker);
     const live = check('check');
     assert.equal(live.status, 0, live.stderr);
+    return { check, lock, drain, worker };
+  }
+
+  for (const branch of ['main', 'worker']) {
+    it(`withholds Linear replacement at dispatch and worker recheck after another clone refuses it on ${branch}`, () => {
+      const config = {
+        issue: {
+          tracker: 'linear',
+          linear: { workspace: 'octo', team: 'ENG' }
+        },
+        work: { labels: { repo: 'repo: project' } }
+      };
+      const r = repo(config);
+      git(r.main, 'push', '-q', 'origin', 'HEAD:worker');
+      const stale = join(r.base, 'stale');
+      git(r.base, 'clone', '-q', r.origin, stale);
+      git(stale, 'switch', '-q', 'worker');
+      const { check } = assignedReplacement(stale, 'linear:ENG-1', 'ENG-1');
+      r.write(r.main, {
+        ...config,
+        work: { ...config.work, refine: { replaceBody: false } }
+      });
+      r.commit(r.main, 'chore: refuse replacement');
+      git(r.main, 'push', '-q', 'origin', `HEAD:${branch}`);
+
+      const worker = check('check');
+      const queue = dispatch(stale, 'replace', '0', '0', 'replace');
+      assert.deepEqual([worker.status, queue.status], [1, 1]);
+    });
+  }
+
+  it('expires the assigned replacement on cancellation or drain exit, including late workers', () => {
+    const r = repo({});
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      'git@github.com:octo/project.git'
+    );
+    const { check, lock, drain, worker } = assignedReplacement(
+      r.main,
+      'github:octo/project#1',
+      '1'
+    );
     const changes: Record<string, string>[] = [
       { drain: worker },
       { worker: drain },

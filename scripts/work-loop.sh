@@ -380,10 +380,12 @@ detected_base() {
     git -C "$1" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||'
 }
 
+published_heads() {
+  GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null
+}
+
 origin_heads() {
-  verify_origin &&
-    GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null &&
-    verify_origin
+  verify_origin && published_heads && verify_origin
 }
 
 on_published_branch() {
@@ -4022,7 +4024,10 @@ grant)
   esac
   native=
   case $key:$tracker in
-    append:local | append:linear | replaceBody:linear) ;;
+    append:local | append:linear) ;;
+    replaceBody:linear)
+      [ -z "$queue" ] || heads=$(published_heads) || refuse "cannot read origin"
+      ;;
     replaceBody:github | replaceBody:gitlab)
       forge_context "$tracker" || refuse "unverified $tracker origin"
       native=1
@@ -4056,7 +4061,7 @@ grant)
   store=$(printf '%s' "$want" | jq -r '.dir // empty')
   store=${store#./}; store=${store%/}
   pushed() {
-    if [ -n "$native" ]; then on_published_branch "$1"; return; fi
+    if [ -n "$native$queue" ]; then on_published_branch "$1"; return; fi
     on=$(git -C "$gov" for-each-ref --contains "$1" refs/remotes/origin) || unread "the branches of origin"
     [ -n "$on" ]
   }
@@ -4071,7 +4076,7 @@ grant)
   pushed "$head" || refuse "$head is on no branch of origin"
   revs=$head
   add_tip() {
-    if [ -n "$native" ]; then
+    if [ -n "$native$queue" ]; then
       tip=$(printf '%s\n' "$heads" | awk -v ref="$2" '$2 == ref { print $1 }')
       [ -n "$tip" ] && git cat-file -e "$tip^{commit}" 2>/dev/null || refuse "fetch or publish $1"
     else
