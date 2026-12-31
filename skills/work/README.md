@@ -7,6 +7,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[captain](./captain/SKILL.md)** — Supervises independent T3 Code queue threads from one conversation.
 - **[catch-up](./catch-up/SKILL.md)** — Tells you what a session you lost track of is about, where it stands, what waits on you and what to do next.
 - **[decide](./decide/SKILL.md)** — Asks named decisions in dependency order while letting independent work continue.
+- **[deliver-issue](./deliver-issue/SKILL.md)** — Delivers one independently accepted GitHub PR through protected dev or reports its outstanding gate.
 - **[handoff](./handoff/SKILL.md)** — Hands off in-progress work to another agent or session via a committed handoff document.
 - **[implement-issue](./implement-issue/SKILL.md)** — Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 - **[implement-issue-queue](./implement-issue-queue/SKILL.md)** — Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.

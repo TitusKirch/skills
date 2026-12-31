@@ -130,6 +130,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
   const output = join(dirname(box.xdg), 'guidance');
   exportSharedGuidance(source, catalog, output);
   const rosters = {
+    delivery: skillsWithTag('<skills-delivery>'),
     config: withConfigBlock,
     authority: withAuthorityFull,
     'authority-reduced': withAuthorityReduced,
@@ -291,6 +292,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  * arrives folded.
  */
 const PLAN_CARRIERS = [
+  'work/deliver-issue',
   'work/captain',
   'docs/compact-readme',
   'docs/design-brand',
@@ -364,6 +366,7 @@ const PLAN_CARRIERS = [
  * nothing behind it.
  */
 const TLDR_CARRIERS = [
+  'work/deliver-issue',
   'work/captain',
   'docs/prune-adrs',
   'docs/prune-instructions',
@@ -470,6 +473,7 @@ const FORGE_CARRIERS = [
   'repo/prune-branches',
   'repo/pull-request',
   'repo/review-external-pr',
+  'work/deliver-issue',
   'work/issue',
   'work/recover-ci',
   'work/implement-issue',
@@ -515,7 +519,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      47,
+      48,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -676,6 +680,7 @@ describe('the generated config block is self-contained', () => {
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
       'repo/sync-manifest-links',
+      'work/deliver-issue',
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/recover-ci-queue',
@@ -735,7 +740,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 30);
+    assert.equal(roster.size, 31);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -790,6 +795,10 @@ const authorityClass: Record<
   { tier: 'full' | 'reduced'; reads: string } | { tier: 'none'; reason: string }
 > = {
   // FULL — acts on text from an identifiable author.
+  'work/deliver-issue': {
+    tier: 'full',
+    reads: 'the approved issue body and independent review verdict'
+  },
   'repo/address-review': {
     tier: 'full',
     reads:
@@ -1577,6 +1586,7 @@ test('the requested outcome block ships with exactly the skills that own or hand
     'repo/sync-manifest-links',
     'repo/update-deps',
     'work/captain',
+    'work/deliver-issue',
     'work/handoff',
     'work/implement-issue',
     'work/review-issue',

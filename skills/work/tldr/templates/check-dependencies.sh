@@ -2,16 +2,16 @@
 set -eu
 
 usage() {
-  echo 'check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
-  exit 2
+ echo 'check-dependencies.sh SKILL [--scope DIR ...] [--optional KEY [--candidate NAME]] [--recheck PLAN]' >&2
+ exit 2
 }
 [ "$#" -ge 1 ] || usage
 root=${1%/}
 shift
 tab=$(printf '\t')
 fail() {
-  printf '%s: %s. Reinstall or use standalone.\n' "$1" "$2" >&2
-  exit "${3-1}"
+ printf '%s: %s. Reinstall or use standalone.\n' "$1" "$2" >&2
+ exit "${3-1}"
 }
 
 lines() { printf '%s\n' "$@"; }
@@ -22,20 +22,20 @@ scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
 only= opt= prior=
 while [ "$#" -gt 0 ]; do
-  case $1 in
-    --core-only | --core-only=4)
-      awk() { command -p awk "$@"; }
-      only=1; shift; continue ;;
-  esac
-  [ "$#" -ge 2 ] || usage
-  case $1 in
-    --scope) scopes="$scopes
-$2" ;;
-    --optional) opt=$2 ;;
-    --recheck) prior=$2 ;;
-    *) usage ;;
-  esac
-  shift 2
+ case $1 in
+  --core-only | --core-only=4)
+   awk() { command -p awk "$@"; }
+   only=1; shift; continue;;
+ esac
+ [ "$#" -ge 2 ] || usage
+ case $1 in
+  --scope) scopes="$scopes
+$2";;
+  --optional) opt=$2;;
+  --recheck) prior=$2;;
+  *) usage;;
+ esac
+ shift 2
 done
 
 full() { [ -z "$only" ]; }
@@ -49,7 +49,7 @@ function file(s){return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\
 '
 
 name_of() {
-  awk "$schema"'
+ awk "$schema"'
 NR==1{if($0!="---") exit 1;next}
 /^---$/{closed=1;exit}
 sub(/^name:[[:space:]]+/,""){
@@ -58,36 +58,36 @@ name=/^".*"$/ ||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
 count++
 }
 END{if(!closed||count!=1||!skill(name)) exit 1;print name}
-  ' "$dir/SKILL.md" 2>/dev/null
+ ' "$dir/SKILL.md" 2>/dev/null
 }
 
 skill() {
-  skill_file=$(payload SKILL.md) && [ "$(name_of)" = "$1" ] ||
-    reject 'SKILL.md is missing, malformed or misnamed'
+ skill_file=$(payload SKILL.md) && [ "$(name_of)" = "$1" ] ||
+  reject 'SKILL.md is missing, malformed or misnamed'
 }
 
 provider_file() (
-  file=$1/$2
-  [ -f "$file" ] && [ -r "$file" ] || exit 1
-  if [ -L "$file" ] || [ "$(abspath "${file%/*}")" != "${file%/*}" ]; then
-    source=$(real "$1/${3:-SKILL.md}") && file=$(real "$file") &&
-      [ "$file" = "${source%/*}/$2" ] || exit 1
-  fi
-  lines "$file"
+ file=$1/$2
+ [ -f "$file" ] && [ -r "$file" ] || exit 1
+ if [ -L "$file" ] || [ "$(abspath "${file%/*}")" != "${file%/*}" ]; then
+  source=$(real "$1/${3:-SKILL.md}") && file=$(real "$file") &&
+   [ "$file" = "${source%/*}/$2" ] || exit 1
+ fi
+ lines "$file"
 )
 
 payload() { provider_file "$dir" "$@"; }
 
 record() {
-  full || return 0
-  case $3 in *"$tab"* | *'
-'*) fail "$4" 'tab or newline in provider path' ;; esac
-  sum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
-  lines "$1$tab$2$tab$3$tab$sum$tab$4$tab${5--}" || exit
+ full || return 0
+ case $3 in *"$tab"* | *'
+'*) fail "$4" 'tab or newline in provider path';; esac
+ sum=$(cksum < "$3" 2>/dev/null) || fail "$4" 'provider changed during validation'
+ lines "$1$tab$2$tab$3$tab$sum$tab$4$tab${5--}" || exit
 }
 
 manifest() {
-  awk -F '\t' -v name="$1" "$schema"'
+ awk -F '\t' -v name="$1" "$schema"'
 NR==1{if($0!="skill" FS name) exit 1;print;next}
 seen[$1 FS $2]++{exit 1}
 $1=="file"&&NF==2&&file($2)||
@@ -95,16 +95,16 @@ $1=="core"&&NF==5&&skill($2)&&$3~/^[1-9][0-9]*$/&&
 ($4=="standalone"&&file($5)||$4=="shared"&&skill($5)){print;next}
 {exit 1}
 END{if(!NR) exit 1}
-  ' "$dir/dependencies.tsv" 2>/dev/null
+ ' "$dir/dependencies.tsv" 2>/dev/null
 }
 
 capability() (
-  idx=
-  chain="$1 -> $key"
-  wanted="requires $key interface $ver"
-  mismatch() { reject "$wanted, $1"; }
-  file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
-  offered=$(awk -v name="$key" '
+ idx=
+ chain="$1 -> $key"
+ wanted="requires $key interface $ver"
+ mismatch() { reject "$wanted, $1"; }
+ file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
+ offered=$(awk -v name="$key" '
 $1=="#"&&$2=="skill-capability:"&&$3==name{
 n++
 if(NF<4) exit 1
@@ -114,14 +114,14 @@ printf " %s",$i
 }
 }
 END{if(n!=1) exit 1}
-  ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
-  case "$offered " in *" $ver "*) ;; *) mismatch "observed$offered" ;; esac
-  [ "$ver" = "$api" ] || mismatch "incompatible runtime"
-  case $key/$ver in resolve-config/[34])
-    command -p grep -Fqs " --core-only=$ver)" "$checker" ||
-      fail "$1" 'incompatible dependency checker' ;;
-  esac
-  record "$mode" "$key" "$file" "$chain" "$ver"
+ ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
+ case "$offered " in *" $ver "*);; *) mismatch "observed$offered";; esac
+ [ "$ver" = "$api" ] || mismatch "incompatible runtime"
+ case $key/$ver in resolve-config/[34])
+  command -p grep -Fqs " --core-only=$ver)" "$checker" ||
+   fail "$1" 'incompatible dependency checker';;
+ esac
+ record "$mode" "$key" "$file" "$chain" "$ver"
 )
 
 
@@ -169,17 +169,17 @@ EOF
     case $kind/$only in
     core/*)
       case $key in
-        resolve-config) api=4; need= ;;
-        work-loop|worklock) api=4 ;;
-        verify-run) api=1 ;;
-        *) full || continue; api=$ver ;;
+        resolve-config) api=4; need=;;
+        work-loop|worklock) api=4;;
+        verify-run) api=1;;
+        *) full || continue; api=$ver;;
       esac
       full || [ "$mode/$entry" = "standalone/templates/$key.sh" ] ||
         invalid 'bundled capability binding'
-      capability "$chain" || exit ;;
+      capability "$chain" || exit;;
     file/)
       file=$(payload "$key") || reject "incomplete installation, $key is missing"
-      record file "$2" "$file" "$chain" ;;
+      record file "$2" "$file" "$chain";;
     esac
   done << EOF
 $rows
@@ -194,5 +194,5 @@ plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
 [ -z "$opt" ] || fail "$name" 'optional binding is undeclared'
 [ -z "$prior" ] || [ "$prior" = "$plan" ] ||
-  fail "$name" 'a validated provider changed during the run'
+ fail "$name" 'a validated provider changed during the run'
 lines "$plan"

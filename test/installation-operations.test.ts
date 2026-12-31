@@ -647,12 +647,12 @@ test('the installed suite agrees with the exported standalone roster after core 
     ].map((row) => row[1]!);
     return helpers.length ? [{ name, helpers }] : [];
   });
-  assert.equal(roster.length, 30);
+  assert.equal(roster.length, 31);
   assert.deepEqual(
     ['work-loop', 'worklock', 'verify-run'].map(
       (key) => roster.filter(({ helpers }) => helpers.includes(key)).length
     ),
-    [11, 10, 21]
+    [11, 11, 21]
   );
   const probe = (shared: boolean) =>
     roster.map(({ name, helpers }) => {

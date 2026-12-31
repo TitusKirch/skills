@@ -573,6 +573,7 @@ const READ_ONLY = [
   'repo/verify-behavior',
   'work/captain',
   'work/catch-up',
+  'work/deliver-issue',
   'work/recover-ci',
   'work/recover-ci-queue',
   'work/report-loop',
