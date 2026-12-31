@@ -1760,6 +1760,59 @@ test('one competing start protects a waiting review across wakes without parking
   });
 });
 
+test('checks compete for memory even when a review also lacks a worker slot', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry, needs } = reservation(['live']);
+    telemetry.memory = { ...telemetry.memory, available: 2 };
+    const ready = [['managed', 'review', 'rev']];
+    const start = () =>
+      readTask(
+        dir,
+        ...queued('managed', 'review', 'review', 'review', {
+          telemetry,
+          ready,
+          slotLimit: 1,
+          needs: { ...needs, memory: 2 }
+        })
+      );
+    const check = (id: string, memory: number) =>
+      readTask(
+        dir,
+        'reserve',
+        'standalone',
+        id,
+        JSON.stringify({
+          ...reservation([id]),
+          workers: undefined,
+          checks: [id],
+          item: id,
+          revision: 'rev',
+          telemetry,
+          ready,
+          needs: { ...needs, memory, provider: 0 }
+        })
+      );
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('standalone', 'live', 'implement', 'a', { telemetry })
+      ).state,
+      'admitted'
+    );
+    assert.equal(start().state, 'capacity');
+    assert.equal(check('lint', 1).state, 'reserved');
+    readTask(dir, 'finish', 'standalone', 'lint', 'complete', proof('lint'));
+    const build = check('build', 1);
+    assert.equal(build.state, 'capacity');
+    assert.match(build.reason, /review/);
+    ready.push(['standalone', 'build', 'rev']);
+    assert.equal(check('format', 0).state, 'reserved');
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+    assert.equal(start().state, 'admitted');
+  });
+});
+
 test('a fitting queue gets its turn before another review, but loses it on a hold', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 't');

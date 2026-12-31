@@ -2417,8 +2417,6 @@ def sample(run, row, active, key):
 
 
 def pressure(run, row, active, now, cap=None, blocked=None):
-	if blocked is None:
-		blocked = []
 	wake = run["deadline"]
 	require(count(wake) and count(now), "invalid deadline")
 	if now >= wake:
@@ -2448,8 +2446,11 @@ def pressure(run, row, active, now, cap=None, blocked=None):
 		limit = run["slotLimit"]
 		require(count(limit), "invalid slot limit")
 		if occupied + group(row) > limit:
+			if blocked is None:
+				return f"slot limit {occupied}/{limit}", "free slot or new limit", wake
 			blocked.append("slots")
-			return f"slot limit {occupied}/{limit}", "free slot or new limit", wake
+	if blocked is None:
+		blocked = []
 	unknown = []
 	for key in "cpu", "memory", "disk", "provider":
 		need = row.get("needs", {}).get(key)
