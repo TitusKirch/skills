@@ -2,7 +2,7 @@
 name: maintain-repo
 metadata:
   summary: Reports GitHub alerts and runs upkeep in order, checking each change before committing.
-description: Runs the maintenance skills in order, from GitHub alert reporting, dependencies and config through manifest links and docs. The request approves their routine work, and the report lists everything held for you once. Works on a new branch in its own worktree and leaves your checkout alone. Requires a green gate and commit between changing steps. Reconciles existing files, reports once and never pushes. Opt-in schedules support status, due-only and forced steps. Use on an explicit request for repository upkeep, maintenance or housekeeping, such as "maintain this repo", "run the upkeep" or "Repo pflegen".
+description: Runs repository upkeep on request ("maintain this repo", "run the upkeep", "Repo pflegen"). Reports GitHub alerts, reconciles dependencies, config, manifest links and docs. Overlaps independent checks and isolated trials, gates and commits routine changes in order on a separate local branch and reports holds once. Never pushes. Supports opt-in maintenance status, due-only and forced steps.
 allowed-tools:
   - Read
   - Glob
@@ -46,41 +46,29 @@ Stop there. Report state, proof, open steps and owners.
 
 ## The pass
 
-| Step               | Skill                                   | Request                                                    |
-| :----------------- | :-------------------------------------- | :--------------------------------------------------------- |
-| Security alerts    | **Optional** `triage-security`          | Report existing GitHub alerts and coverage only            |
-| Bot requests       | **Optional** `merge-deps`               | Assess and merge dependency bot requests                   |
-| Dependencies       | **Optional** `update-deps`              | Update in the default range and report holds               |
-| Skills config      | **Optional** `update-tituskirch-skills` | Config part only, automatic changes applied, rest reported |
-| Manifest links     | **Optional** `sync-manifest-links`      | Reconcile package links from config and local Git metadata |
-| Agent instructions | **Optional** `write-agent-instructions` | Reconcile, migrate or compact                              |
-| Contributor guide  | **Optional** `write-contributing`       | Reconcile                                                  |
-| README             | **Optional** `compact-readme`           | Compact a grown README                                     |
-| Docs               | **Optional** `write-docs`               | Reconcile                                                  |
+Integrate selected steps in this order. Apply the narrower of request and config. Hold steps unable to comply.
 
-Run selected steps in table order. Keep [alert reporting](REFERENCE.md#step-catalogue) in this session. Use the bot step’s standalone advisory fallback if triage is unselected or uninstalled.
+1. **Optional** `triage-security` — report GitHub alerts and coverage here.
+2. **Optional** `merge-deps` — assess and merge bot requests. Use standalone advisory fallback without triage.
+3. **Optional** `update-deps` — default range.
+4. **Optional** `update-tituskirch-skills` — automatic config changes only.
+5. **Optional** `sync-manifest-links` — package links from config and Git.
+6. **Optional** `write-agent-instructions` — reconcile, migrate or compact.
+7. **Optional** `write-contributing` — reconcile.
+8. **Optional** `compact-readme` — compact a grown README.
+9. **Optional** `write-docs` — reconcile.
 
-Skip uninstalled skills. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold through the named skill only on request. Stop if no step can run.
-
-Run selected steps under the narrower of the request and config. Hold a step that cannot honor it.
-
-For requested product checks or upgrades, use [installed product skills](REFERENCE.md#product-skills) within the authorized work. A standalone product request runs only that operation. Discovery creates no work or schedule entries.
+Skip missing skills. [Check signals](REFERENCE.md#step-catalogue), report missing files and scaffold only on request. Stop if none can run. Limit [product calls](REFERENCE.md#product-skills) to requested operations, alone for standalone requests.
 
 ## Scheduled upkeep
 
 The ordinary pass ignores the schedule and log. For scheduled requests require `--check maintenance` and use [the scheduler](REFERENCE.md#schedule).
 
-| Request                                             | Action                                                             |
-| :-------------------------------------------------- | :----------------------------------------------------------------- |
-| "what is due", "maintenance status", "was steht an" | Run `sh "$skill/templates/schedule.sh" status` and show its output |
-| "run what is due", "due only", "nur was fällig ist" | Run exactly the due steps                                          |
-| "run update-deps now", "force write-docs"           | Run that step regardless of due status                             |
+- Status ("what is due", "was steht an") — show `sh "$skill/templates/schedule.sh" status`.
+- Due only ("nur was fällig ist") — require `check` exit 0 and [repeat on the chosen base](REFERENCE.md#the-steps-and-what-makes-them-due). Run exactly what's due from committed HEAD. Exit 10 means none. Otherwise report unknown and stop.
+- Force ("run update-deps now") — run that step regardless of due status.
 
-The model-free `check` uses the clock, log and local Git history. Start a due-only run on exit `0` and [repeat the check](REFERENCE.md#the-steps-and-what-makes-them-due) on the base preflight chose. Exit `10` means nothing due. Report any other exit as unknown and stop before a step. Only a schedule committed at `HEAD` can make a step due.
-
-For due-only and forced runs, [record](REFERENCE.md#the-run-log) each attempted step immediately. A due skill that is off or missing is `held`, even if none can run. Skip recording for plan-only runs. The log lives in the Git common dir, shared by worktrees and scoped to the base.
-
-Apply the [unattended limits](REFERENCE.md#unattended) even where config permits more. Pass an explicit forge target only to calls for its selected repository role. Hold a step entirely if it cannot apply its limit. Record held work once with `--note` and surface it in status and the report.
+For due and forced work [log](REFERENCE.md#the-run-log) each final step outcome immediately, never for previews. Missing or disabled due skills count as held even if none can run. Include holds once with `--note` in status and report. Enforce [unattended limits](REFERENCE.md#unattended) and pass explicit forge targets only for matching roles.
 
 ## Steps as workers
 
@@ -101,49 +89,34 @@ Run here or delegate only through [T3 Code](REFERENCE.md#steps-as-workers).
 
 ### 2. Plan the pass
 
-Show the base with its source and commit, the new branch and its worktree path, what is left out, the gate and its availability, and each step's runner or skip reason. Include any requested product operation, its target and its limits.
+Show base, source and SHA, new branch, worktree, exclusions, gate and gaps, first possible stop, each runner or skip reason, product targets, [inputs, writes and prerequisites](REFERENCE.md#ordered-integration). State limits, committed merge ceiling per pushed target, confirmations and report-only targets. Approval covers fetch, worktree, selected [routine work](REFERENCE.md#routine-and-held-work) and one local commit per green change for this pass only. Hold anything else unless requested.
 
-- **What happens without another yes.** Show each step's authority and requested limits. Dependency merges require the ceiling committed on each pushed target. Show the confirmation policy and report-only targets.
-- **What the request approves.** Fetching, creating the worktree, the [routine work](REFERENCE.md#routine-and-held-work) of the selected steps and **one commit after each green gate**. Everything else is held unless the request names it. The approval ends with the pass and is never stored.
-- **Where the commits go.** The maintenance branch, unpushed. Pushing it or opening a pull request takes an explicit request.
-- **Where the pass can first stop** — the first step that changes the tree with no skill to commit it, or with no gate to check it.
+**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen") ends here without creating or starting anything. Otherwise start after showing the plan. Ask first for unresolved base, extra cost or requested confirmation. For **confirm each step**, each skill shows its plan and waits for individual consent before starting, including merges and majors. Hold unattended. Report minor changes or newer base and continue within scope.
 
-Show the plan and start. Ask first only for a base that cannot be resolved, a worker with extra cost, or where the request asks to confirm the pass. If it asks to confirm **each step**, approve no step in advance: every skill, here or in a worker, shows its own plan and waits for a yes to it, before merges and each requested major too. Unattended, hold instead. Hold whatever would widen the scope or change the target. Report a newer base commit or a small plan change and go on.
+### 3. Integrate in order
 
-**Plan-only triggers** — "just show me", "dry run", "plan only", "nur den Plan", "nichts ausführen": print the pass plan, create nothing, run no step.
+[Create the worktree](REFERENCE.md#the-maintenance-worktree). Repeat [preflight](REFERENCE.md#before-a-worker-starts) there before any claim, reservation or start. Require `--check write` for writes and `--check verify` for gates. Recheck HEAD settings and scheduled scope before work and after each commit or fast-forward.
 
-### 3. Run the steps, one at a time
+Follow [ordered integration](REFERENCE.md#ordered-integration) and [reserve workers and checks](REFERENCE.md#before-a-worker-starts) on one task across retries. Announce limits. Exhaustion affects only governed starts or submissions. At the merge ceiling continue assessments and other steps including `update-deps`.
 
-[Create the worktree](REFERENCE.md#the-maintenance-worktree) and do everything below in it. Repeat the [worker check](REFERENCE.md#before-a-worker-starts) on its path before the first claim, reservation or start. Recheck its HEAD settings and the scheduled scope before step 1 and after a fast-forward or commit. Replan on drift. Require `--check write` before writes and `--check verify` before gates. Keep [reservations](REFERENCE.md#steps-as-workers) for workers and checks.
+Only `merge-deps` changes the forge. Pass this run's Dependabot result including unknown. Serialize each authorized merge into the pass base with its [fast-forward](REFERENCE.md#the-maintenance-worktree) and combined gate. Stop on failure. Take no other base update. Leave other targets for standalone use.
 
-Pass `merge-deps` this run’s Dependabot result, including unknown. For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
-
-For each step that runs:
-
-1. **Pass the scoped request and all limits** to each step or delegated product operation, here or via its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass the base for bot requests and the worktree to every step. A step that needs a tree lock takes one there. Return local edits to the caller for its gate and commit. Hand over [`approved: routine`](REFERENCE.md#routine-and-held-work), show the skill's plan, collect what it holds and go on without asking. Forward a question from an older skill that does not know the handover, or [from a worker](REFERENCE.md#a-worker-that-asks). Unattended, hold that step.
-2. **Gate every changed tree**, even after a worker. Use [`templates/verify-run.sh --tree`](templates/verify-run.sh) or an equivalent runner record. Reuse a green result only if it records this exact tree's source identity, the same gate command, a runner and exit 0. Otherwise rerun.
-3. **Green → commit the step** once through **Optional** `atomic-commit`, under the pass's approval. If unavailable, end here with the edits uncommitted.
-4. **Continue only with a clean tree and exactly the pass's commit.** A declined, failed, partial or unexpected commit, or any leftover file, stops the pass.
-5. **Record** the result, commits and holds for the report. For due-only or forced runs, [log the step outcome](REFERENCE.md#the-run-log). Keep product tooling gaps in the report only.
-
-After `update-deps`, run [requested majors](REFERENCE.md#requested-majors) one at a time, then record the step.
-
-Only `merge-deps` changes the forge. It handles requests targeting the pass’s base. Report requests for other branches and leave them for standalone `merge-deps`. After a merge [fast-forward](REFERENCE.md#the-maintenance-worktree) the worktree and gate the combined tree. Stop if that is refused. Take no other base update.
+1. Give each [worker](REFERENCE.md#starting-and-reading-a-worker) or local skill its scope, limits, assigned tree and `approved: routine` or confirmation policy. Take required locks there. Show plans, collect holds without prompting and forward [questions](REFERENCE.md#a-worker-that-asks) including older skills' questions. Hold unattended.
+2. At its turn inspect the result. Transfer only verified scoped trial edits onto their clean parent. Use the separate major procedure for majors. **Gate every change** via [verify-run.sh](templates/verify-run.sh) `--tree` or equivalent. Reuse only recorded exit 0 for identical source identity, gate command and runner.
+3. Commit once via **Optional** `atomic-commit`. If unavailable stop with the diff. Require exactly that commit and a clean tree. After routine dependency updates integrate [requested majors](REFERENCE.md#requested-majors) before recording the step.
+4. Record results, commits and holds. Keep product tooling gaps out of the log.
 
 ### 4. Stop — and leave it readable
 
-- A red or unavailable gate after edits leaves the diff uncommitted in the worktree. Report the reason and paths. Keep the runner boundary. Only a [requested major](REFERENCE.md#requested-majors) is held instead and the pass continues.
-- A red gate after a merge leaves it on the forge. Name the requests and the base that is red.
-- A partial, declined, failed or unexpected commit stops the pass. Name what landed and what is in the tree. An unfinished step also stops.
-- A declined plan that left a clean tree, or a step switched off in config, lets the pass continue.
+- Hold failed isolated trials and their dependents. Retain the attempts and continue unrelated safe work. Clean declines and disabled steps also allow continuation.
+- Stop on red or unavailable pass gate, unfinished step, lost ownership, uncertain shared effect, declined, partial, failed or unexpected commit or leftover file. Leave edits uncommitted and merges in place. Never bypass isolation.
+- Preserve [dependency escalation](REFERENCE.md#escalation) only on authorized retry. Second failure stops even on a clean tree. Report request, head and failed check. Missing or malformed results stop unless [the worker asked](REFERENCE.md#a-worker-that-asks).
 
-For planned dependency escalation, hand failures to a second worker only on [authorized retry](REFERENCE.md#escalation). Its failure stops even with a clean tree, including a bot request whose own head verified red again. Name the request, head and failed check. A missing or malformed worker result stops immediately, unless [the worker asked](REFERENCE.md#a-worker-that-asks).
-
-A stopped pass runs no later step.
+On stop freeze starts and integration. Reconcile outstanding work without taking late results. Preserve files and attempts. Reversal needs authority.
 
 ### 5. Report
 
-[Report once](REFERENCE.md#the-report). Include safe alert totals and gaps, each step’s outcome and commits, every held item once under **Needs you**, reasons for skips, other bot targets, missing files and scaffold skills. Give the worktree path, branch and commits, and say that nothing was pushed. [Remove](REFERENCE.md#the-maintenance-worktree) only a worktree of this pass that ended clean without a commit.
+[Report once](REFERENCE.md#the-report). Give safe alert totals and gaps, outcomes, skips, missing files and scaffold skills, landed and other bot targets, red bases, pending starts, unrun steps, modified paths and owners. List holds once under **Needs you** with reasons, blocked dependents and attempt paths. Name worktree, branch and unpushed commits. [Remove](REFERENCE.md#the-maintenance-worktree) only this pass's clean worktree without commits.
 
 <skills-plan>
 
@@ -187,9 +160,9 @@ The `tldr` skill uses the same opening for summaries on request.
 - **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one; a worker that cannot be started is a skipped step, never this session in its place.
 - **The approval covers routine work and what the request names.** Hand it on unchanged, never widen it and never answer a question a skill still asks. A limit in the request only narrows it.
 - **The pass commits; a step's skill under it does not.** One commit per step or requested major, after a green gate.
-- **No gate, no commit.** Red stops the pass; unavailable stops it too, and is never answered by running the checks on the host.
+- **No gate, no commit.** Red or unavailable pass gates stop integration. Never run checks on the host.
 - **Never push, never open a pull request.** A merge happens only inside `merge-deps`, under its own approval rules. State them in the plan.
-- **Never switch, pull or write in the user's checkout**, and never reuse, reset or overwrite an earlier maintenance branch or worktree.
+- **Never switch, pull or write in the user's checkout.** Continue earlier work only by explicit request after reconciliation. Never reset or overwrite it.
 - **Never stash, reset, force or bypass a hook** to keep a pass moving. A pass that cannot go on cleanly stops.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 
