@@ -12,6 +12,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[implement-issue](./implement-issue/SKILL.md)** — Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 - **[implement-issue-queue](./implement-issue-queue/SKILL.md)** — Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
 - **[issue](./issue/SKILL.md)** — Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
+- **[recover-ci](./recover-ci/SKILL.md)** — Diagnoses one failed CI check, finds existing repairs and recommends an owner and verification step.
 - **[refine-issue](./refine-issue/SKILL.md)** — Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 - **[refine-issue-queue](./refine-issue-queue/SKILL.md)** — Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
 - **[report-loop](./report-loop/SKILL.md)** — Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates.

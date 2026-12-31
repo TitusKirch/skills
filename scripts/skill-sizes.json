@@ -4,7 +4,7 @@
   },
   "blocks": {
     "authority-block.md": 6266,
-    "config-block.md": 2977,
+    "config-block.md": 2730,
     "decision-block.md": 8275,
     "delivery-block.md": 12184,
     "docs-url-block.md": 976,
@@ -14,8 +14,8 @@
     "plan-block.md": 736,
     "records-block.md": 6476,
     "result-block.md": 9335,
-    "tldr-block.md": 1915,
-    "verify-block.md": 7417,
+    "tldr-block.md": 1642,
+    "verify-block.md": 6097,
     "worklock-block.md": 13691
   },
   "skills": {
@@ -158,6 +158,10 @@
     "work/issue": {
       "skillMd": 7656,
       "markdown": 52999
+    },
+    "work/recover-ci": {
+      "skillMd": 6816,
+      "markdown": 6976
     },
     "work/refine-issue": {
       "skillMd": 16066,
