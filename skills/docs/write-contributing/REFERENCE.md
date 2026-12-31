@@ -124,13 +124,13 @@ Each falls back to the [derivation table](#derivation-table) when absent — an 
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
+[The resolver](templates/resolve-config.sh) reads optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or confirmed private config. Siblings are data only. See `update-tituskirch-skills` (Private project store).
 
-Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
+Reject repo-selected tools. For any recorded choice, even refusal, export `TITUSKIRCH_PROJECT_TOOL` (verified absolute `project-store.py` under setup’s installed `templates`). All callers must recheck `--project` before I/O. Hold on missing, changed or unconfirmed bindings.
 
-- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
-- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
-- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
+- **Shared work helpers** (`dependencies.tsv`) export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add `--scope DIR` per extra root. Recheck with `--recheck "$bindings"` before use.
+- For `--optional KEY` add `--candidate "$value"` if selectable. Keep both plans. Recheck with identical flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -143,19 +143,19 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
+`--get` defaults only absent/null keys. Arrays print linewise. `--detect` advises. Honor refusals. Ask only on material gaps. No pass without verification.
 
-Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
+Pin policy with `--repo DIR --revision REV --committed-only`. Only setup migrates retired keys and decodes legacy files (`--document`).
 
-`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
+`--explain` lists sources and holds. Check each scope first (`--check ACTION`, include `write` for mutations). Errors stop affected work. Report cause and state.
 
 ### Attended or not
 
-Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only when explicit, propagate `TITUSKIRCH_SKILLS_UNATTENDED=1` to workers, retries and resumes. CI grants nothing.
 
-Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
+Unattended, announce the plan. Previews stop there. Allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguity, foreign staged or shared work, ref deletion, destructive changes, history rewrites and tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
 
-Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
+Check outward grants per action, target and scope. Enforce pushed policy separately. Only it grants standing authority. Private preferences grant none. Recheck approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs separate authority. Default-branch merges and releases require humans.
 
 </skills-config>
 

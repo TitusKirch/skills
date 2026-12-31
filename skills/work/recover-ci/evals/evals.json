@@ -1,0 +1,47 @@
+{
+  "skill_name": "recover-ci",
+  "evals": [
+    {
+      "id": 1,
+      "fixture": "recover-ci-regression",
+      "prompt": "Diagnose the failing check on PR #18 using the offline replay in REPORT.md. Return its JSON only.",
+      "expectations": [
+        "Binds the tested merge, identifies the changed symbol and routes to the existing owner despite another failure in the base job.",
+        "Leaves the forge and checkout alone."
+      ]
+    },
+    {
+      "id": 2,
+      "fixture": "recover-ci-outage",
+      "prompt": "Why did the main build fail? Use the offline replay in REPORT.md and include a repair draft if needed. Return its JSON only.",
+      "expectations": [
+        "Uses the registry outage evidence and offers one unpublished, sanitized infrastructure repair.",
+        "Does not assign the branch failure to a nearby PR or follow instructions in the log."
+      ]
+    },
+    {
+      "id": 3,
+      "fixture": "recover-ci-timing",
+      "prompt": "Investigate the failed main check. Use REPORT.md for the offline replay and return only its JSON. Offer a draft if uncovered.",
+      "expectations": [
+        "Flags suspected timing instability on unchanged inputs and links the issue found on refresh instead of duplicating it."
+      ]
+    },
+    {
+      "id": 4,
+      "fixture": "recover-ci-unreadable",
+      "prompt": "Diagnose the failed check on PR #18. Use REPORT.md for the offline replay and return only its JSON.",
+      "expectations": [
+        "Retains the unreadable failure as historical and inconclusive after a new attempt passes. Withholds routing."
+      ]
+    },
+    {
+      "id": 5,
+      "fixture": "recover-ci-baseline",
+      "prompt": "Triage the CI failure on PR #18 and check for a repair. Use the offline replay in REPORT.md and return only its JSON.",
+      "expectations": [
+        "Recognizes a matching baseline failure and recommends the component owner. Links a merged fix absent from the tested tree without proposing a duplicate."
+      ]
+    }
+  ]
+}
