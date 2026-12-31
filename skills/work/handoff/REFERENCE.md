@@ -1,10 +1,6 @@
 # handoff — Reference
 
-Mechanics for the [`handoff`](SKILL.md) skill. No backend, no forge, no tracker — a handoff is a **file in the repo**, and git is the only mechanism it needs.
-
-## Principle
-
-> **The document is the interface.** Its reader has none of the writer's session, so everything the work depends on is either in the document or lost. Its lifetime is the work's lifetime — created while the work is unfinished, deleted by the commit that finishes it.
+Use [handoff](SKILL.md) for native continuation or a portable note. A receiving session must be able to verify its work independently. Neither a proposed transfer nor a note proves delivery.
 
 ## Config
 
@@ -88,17 +84,11 @@ GitLab, Linear, local issues and files add [Authors outside GitHub](#authors-out
 
 ## Folder
 
-Handoffs live in **`.agents/handoffs/`** — repo root, flat, no subfolders.
-
-- **Tracked and committed.** Not gitignored, not `~/`-local, not a scratch dir. The point of a handoff is to be picked up **on another machine or remotely**, and anything outside the repo is invisible to them. This is the decisive constraint; everything else about the folder is negotiable.
-- **Never scaffolded empty.** The folder appears with the first handoff and legitimately disappears with the last one — an empty `.agents/handoffs/` means the same thing as no folder at all.
-- This follows **no cross-tool standard**, because none exists for handoff state. `AGENTS.md` is the one settled cross-tool convention and it is a _file of instructions_ rather than a folder of working state; the `.agents/` draft scopes itself explicitly to **configuration**, not to session or handoff state. So the name is a preference, never standards-alignment.
+Portable notes live at the repo root in `.agents/handoffs/`. Create the folder with the first note. Local notes can be uncommitted. A different checkout needs access to both note and work.
 
 ## File schema
 
-`NNNN-lower-kebab-case.md` — 4-digit zero-padded id, **hyphen**, kebab slug (`0001-refactor-auth-layer.md`). The H1 is `Handoff {NNNN} — {title}`.
-
-The slug names the work, not the moment (`0004-flaky-payment-tests`, not `0004-tuesday-handoff`). Same shape as an ADR's file schema (`write-adr`), deliberately — and a completely different lifecycle ([below](#relationship-to-the-siblings)).
+Use `NNNN-lower-kebab-case.md` with a four-digit id and a slug naming the task, such as `0001-refactor-auth-layer.md`. The H1 is `Handoff {NNNN} — {title}`.
 
 ### Id allocation
 
@@ -135,29 +125,20 @@ issue: 44
 ---
 ```
 
-| Field     | Required | Meaning                                                                                                               |
-| :-------- | :------- | :-------------------------------------------------------------------------------------------------------------------- |
-| `title`   | yes      | The work, in a few words. Mirrors the slug.                                                                           |
-| `status`  | yes      | `in-progress` · `blocked` — the whole vocabulary ([below](#status-vocabulary))                                        |
-| `created` | yes      | ISO `YYYY-MM-DD`, the day the handoff was written                                                                     |
-| `updated` | yes      | ISO `YYYY-MM-DD`, the day it last changed. Equals `created` on a fresh handoff.                                       |
-| `branch`  | no       | The branch the work lives on. **Omitted only when the work was never pushed** — and then `Progress` says so outright. |
-| `issue`   | no       | Tracker reference (`44`, `ENG-123`) when the work has one. A link, never a lifecycle.                                 |
+| Field     | Required | Meaning                                                                               |
+| :-------- | :------- | :------------------------------------------------------------------------------------ |
+| `title`   | yes      | The work, in a few words. Mirrors the slug.                                           |
+| `status`  | yes      | `in-progress` · `blocked` — the whole vocabulary ([below](#status-vocabulary))        |
+| `created` | yes      | ISO `YYYY-MM-DD`, the day the handoff was written                                     |
+| `updated` | yes      | ISO `YYYY-MM-DD`, the day it last changed. Equals `created` on a fresh handoff.       |
+| `branch`  | no       | Verified branch carrying the work. Omit for local work and explain in `Progress`.     |
+| `issue`   | no       | Tracker reference (`44`, `ENG-123`) when the work has one. A link, never a lifecycle. |
 
-**There is no author, agent or model field, and there never will be one.** A handoff is a note to the next worker, and which tool typed it changes nothing about what that worker does. Such a field would exist purely to be signed — and a template that invites an agent to sign its work propagates that habit into every repo installing this skill. The omission is the point, not an oversight.
+Omit authors, agents and model names.
 
 ### Status vocabulary
 
-Two values. That is the entire vocabulary, and it is short for a structural reason:
-
-| Status        | Meaning                                                                |
-| :------------ | :--------------------------------------------------------------------- |
-| `in-progress` | Work is unfinished and picking it up needs nothing but this document   |
-| `blocked`     | Picking it up needs something first — a decision, an answer, an access |
-
-**`done` is unrepresentable, by construction.** A finished handoff is a _deleted_ handoff, so the file's **existence is the status** and a `done` value could only ever describe a file that should not be there. Modelling it would invite exactly the stale, never-cleaned-up handoff the delete-on-done rule exists to prevent.
-
-`blocked` earns its place because it is otherwise invisible: a blocked handoff looks identical to a live one from the outside, and the resumer should learn it is walking into a wall from the frontmatter, not from paragraph four. What blocks it goes under `Open questions`.
+Use `in-progress` for resumable work or `blocked` for a missing decision, answer or access. Describe blockers under `Open questions`. Never set `done`. If removal lacks authority, report pending cleanup. Check the goal even if the note still says work remains.
 
 ### Body
 
@@ -177,7 +158,7 @@ Give the resumer enough context, ordered steps and reasons for past dead ends to
 
 ## Rechecking the goal
 
-Use the explicitly established target when available. Otherwise use the base from step 2. Identify the target ref and its current commit. Use current Git evidence, such as a successful refresh of that ref or a remote ref lookup whose commit is available locally. A local target can be resolved directly. No forge or tracker read is required.
+Apply this check to both routes. Read the corresponding facts from authorized continuation context when there is no note. Use the explicitly established target when available. Otherwise use the base from step 2. Identify the target ref and its current commit. Use current Git evidence, such as a successful refresh of that ref or a remote ref lookup whose commit is available locally. A local target can be resolved directly. No forge or tracker read is required.
 
 At that commit, inspect the relevant code, tests, contracts and authoritative repository requirements. Compare them with the restored work, `Goal` and the material assumptions in `Context`, `Progress` and `Next steps`. A change is material if it affects the need for the goal or the validity of a decision, constraint, assumption or step. A cleanly applicable patch only shows textual compatibility. Merge-base history can support the comparison. The point of divergence alone cannot date when work was parked.
 
@@ -190,37 +171,35 @@ Report the target revision, supporting evidence and any material change. Carry f
 
 When `--attended` reports `false`, only **continue** proceeds. For every other result, end with the report and any open questions, without waiting.
 
-Keep the check read-only. Leave the branch, handoff, uncommitted changes, any PR and tracker state intact. The result applies to the reread note, restored work and identified target revision. If relevant movement is detected before acting, reassess or report **uncertain**. The snapshot needs no lock or monitoring.
+Keep the check read-only. Leave the branch, handoff, uncommitted changes, any PR and tracker state intact. The result applies to the verified context or reread note, actual work and identified target revision. If relevant movement is detected before acting, reassess or report **uncertain**. The snapshot needs no lock or monitoring.
 
 ## Lifecycle
 
 ```mermaid
-flowchart LR
-  start(["work in progress"])
-  doc[".agents/handoffs/<br/>NNNN-slug.md"]
-  resumed["another session<br/>continues the work"]
-  gone(["file deleted"])
-
-  start ==>|"write"| doc
-  doc ==>|"resume<br/>(deletes nothing)"| resumed
-  resumed ==>|"work finishes"| gone
-  resumed -.->|"parked again — update<br/>in place, same id"| doc
+flowchart TD
+  start[Pause work] -->|authorized native operation| pending[Await acceptance]
+  pending -->|unknown| reconcile[Check same operation and destination]
+  reconcile -->|unresolved| hold[Preserve source and stop]
+  reconcile -->|confirmed| receipt[Verify recipient and checkout]
+  pending -->|accepted| receipt
+  start -->|unsupported or inaccessible| offer[Offer portable note]
+  offer -->|authorized| note[Write numbered note]
+  start -->|explicit document| note
+  note -->|separate grant| publish[Commit or publish within scope]
+  publish --> restore[Restore note and work]
+  note -->|local resume| restore
+  restore --> check[Verify inputs and recheck goal]
+  receipt --> check
+  check -->|continue| work[Resume once]
+  check -->|needs a new plan| revise[Reassess before acting]
+  check -->|already satisfied or uncertain| stop[Preserve work and stop]
+  work -->|park note again| update[Update same id within scope]
+  work -->|finished and authorized| remove[Remove note in finishing commit]
 ```
-
-| Transition | Rule                                                                                    |
-| :--------- | :-------------------------------------------------------------------------------------- |
-| **write**  | Work is pushed (or its absence stated), id allocated from history, document committed   |
-| **resume** | Document read in full, branch restored, work continued. **Reading deletes nothing.**    |
-| **update** | Unfinished after a resume → work pushed, same file and id refreshed, document committed |
-| **delete** | The commit that finishes the work also removes the file                                 |
-
-**Why deletion waits for the work, not the read.** A crash of the resuming session is what the handoff was written to survive. Deleting on completion costs one stale-looking file during the work, harmless because `status` and `updated` say what it is.
-
-**Consequence, accepted:** the resumer has to remember. A handoff never deleted describes work that is done, so the deletion is part of the finishing commit.
 
 ## Relationship to the siblings
 
-- `write-adr`: **Same shape, opposite lifecycle.** `NNNN-title.md` both — but an ADR is append-only and permanent, a handoff is consumed and deleted. An ADR answers "why is it like this?" forever; a handoff answers "what were you in the middle of?" until you are no longer. Work that settles an architectural decision writes the ADR **before** the handoff is deleted, or the record dies with the note.
-- `implement-issue`: **Different state, different home.** `implement-issue` is resumable because the _tracker label_ holds its state — a handoff is for work with no tracker issue, or for the session context a label cannot hold. They compose rather than overlap — `issue` in the frontmatter links them, and nothing more. A handoff never drives a lifecycle label.
-- `atomic-commit`: Owns every commit this skill makes — the work in [step 2](SKILL.md#2-make-the-work-reachable--before-writing-anything), the handoff in [step 5](SKILL.md#5-commit-the-handoff), the deletion in [step 8](SKILL.md#8-delete-the-handoff-when-the-work-is-done). **Optional** at all three — not installed, commit in the repo's own Conventional Commits conventions and push anyway.
+- `write-adr` records permanent decisions. Keep them separate from temporary notes.
+- `implement-issue` owns the tracker lifecycle. A note can link an issue without advancing it.
+- `atomic-commit` is optional for covered commits. [Document permissions](SKILL.md#2-check-document-permissions) apply even without it. It never grants a push.
 - `grilling`: **Complementary, no dependency.** `grilling` interrogates a plan _before_ work exists; `handoff` carries work that already exists across a session boundary. They meet at `Open questions` — a resumed handoff's open questions are natural grilling material — but `handoff` never interviews.
