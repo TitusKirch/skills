@@ -1,6 +1,6 @@
 # merge-deps — Reference
 
-Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented — **GitHub** through `gh` and **GitLab** through `glab`, against the host [The forge and its host](#the-forge-and-its-host) resolves. The queue it works is defined by **authorship** and nothing else, on either forge; who that author is, and why one forge names it outright while the other has to be told, is [The queue's author](#the-queues-author).
+For [merge-deps](SKILL.md), verify [the forge](#the-forge-and-its-host) and [the queue’s author](#the-queues-author) before assessment. GitHub commands illustrate the CLI route. Use `glab` on GitLab.
 
 ## Config
 
@@ -344,9 +344,7 @@ Reconcile failures and uncertainty immediately. Check returned ID first, else ex
 
 ## The queue's author
 
-**Selection is by author, on both forges, and it is the skill's one hard constraint.** Everything else here — the tiers, the local verify, the merge modes — decides what happens to a request that is already in the queue. This decides what is in it, and a widened answer here is not a worse triage, it is this skill merging somebody else's work.
-
-The two forges reach that guarantee differently, and the difference is a fact about the forges rather than a preference:
+Select by author alone. Apply tiers, checks and merge modes only after verifying each request.
 
 |                               | **GitHub**                                             | **GitLab**                                    |
 | :---------------------------- | :----------------------------------------------------- | :-------------------------------------------- |
@@ -354,7 +352,7 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 | Is the author a constant?     | **Yes**, identical in every repo on the forge          | **No** — a per-repo, per-instance account     |
 | Where the identity comes from | named in this skill, deliberately **not** a config key | `mergeDeps.gitlab.bot`, and nowhere else      |
 | Narrow the list with          | `--search "author:app/dependabot"`                     | `--author=<login>`, or `author_id` on the API |
-| Prove it per request          | `author.login` equals `app/dependabot`                 | `author.id` equals the configured **id**      |
+| Prove it per request          | [Dependabot login and bot status](#github)             | `author.id` equals the configured **id**      |
 
 **Why GitLab needs a key where GitHub refuses one.** GitHub's login is a constant, so a config key could only ever let a repo point the skill at a _different_ author — the one thing that must not be configurable, since a `selector` key can only widen the constraint the whole skill rests on. On GitLab there is no constant to name. Renovate is the counterpart there and GitLab runs it for its own projects, but Mend's hosted GitLab app is offline indefinitely, so every GitLab Renovate is self-run: its author is either a dedicated user holding a personal access token or the internal bot user GitLab mints for a project or group access token. Both are ordinary users on the API — a `service_account` or an access-token bot is not structurally distinguishable from a person — so **the identity is exactly as unguessable as it is unnamed**, and the only place it can come from is the repo.
 
@@ -430,7 +428,7 @@ On both forges incomplete [check coverage](#assessment-checklist) means `unknown
 
 Two forges, one shape per step: **narrow the list, re-assert the author, read the base's own checks, verify the head locally, then merge with the method that base allows.** Where a step differs it is the CLI's surface, not the rule.
 
-### GitHub — `gh`
+### GitHub
 
 **Select the queue** — author, never label or title:
 
@@ -439,13 +437,20 @@ gh pr list --repo "$qualified" --state open --search "author:app/dependabot" --l
   --json number,title,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus
 ```
 
-**Re-assert authorship** before touching any PR:
+**Recheck authorship** on each verified PR. Set `pr` to fresh native REST-shaped JSON or the permitted `gh pr view --repo "$qualified" "$n" --json author` result. If `user.id` is present, bind `bot` to the numeric ID from this host’s verified `users/dependabot[bot]` record. IDs vary by host. Skip on failure or conflicting evidence.
 
-```bash
-test "$(gh pr view --repo "$qualified" "$n" --json author --jq '.author | select(.is_bot) | .login')" = "app/dependabot"
+```sh
+# github-author:begin
+printf '%s' "$pr" | jq -es --arg bot "${bot-}" '
+  length==1 and (.[0] |
+    if has("user") then
+      (has("author")|not) and (.user |
+        .login=="dependabot[bot]" and .type=="Bot" and
+        (if has("id") then (.id | type=="number" and .>0 and floor==. and tostring==$bot)
+         else true end))
+    else .author.login=="app/dependabot" and .author.is_bot==true end)' >/dev/null
+# github-author:end
 ```
-
-**One account, three spellings — compare the field this recipe reads, nothing else.** `gh … --json author` reports the bot as `{"is_bot": true, "login": "app/dependabot"}`; the REST API reports the same account as `user.login` `dependabot[bot]` with `user.type` `Bot`, and on github.com its `user.id` is `49699333`. The id never changes on a host, but it is the host's own — a GitHub Enterprise Server instance numbers the account differently — which is why the recipe compares the login `gh` reports, a name only an app can carry, and hard-codes no id. A string taken from a title, a commit trailer or a web page is never the proof.
 
 **Which checks does this base even trigger?** Compare the workflows' PR triggers against the PR's base before reading `gh pr checks`:
 
@@ -796,7 +801,7 @@ git diff "$(git merge-base "refs/remotes/$remote/$base" "$assessed_head")" "$ass
 **Whose commits are on the branch.** Selection proved who **opened** the request. It did not prove who pushed to its branch since: anyone with write access can add a commit to the bot's branch, and it then merges under the bot's name. Judge by what the forge records, not by the author line, which is free text — and on GitHub by the commits **and** the pushes, since a cherry-picked commit keeps the bot's account whoever pushes it:
 
 ```bash
-# GitHub — the account behind each commit of the pull request. Dependabot's id is 49699333.
+# GitHub — the account behind each commit of the pull request. Use this host’s bot ID.
 gh api --hostname "$host" "repos/$repository/pulls/$n/commits" --paginate \
   --jq '.[] | {sha, id: .author.id, login: .author.login, verified: .commit.verification.verified}'
 
@@ -865,7 +870,7 @@ The skill regenerates no lockfile by hand, on either forge, so a stale or confli
 
 | Check       | GitHub                                                                                                                         | GitLab                                                                                                                |
 | :---------- | :----------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| Identity    | `author.login` is `app/dependabot` — re-read per PR, never inherited from the search                                           | `author.id` is `mergeDeps.gitlab.bot.id` — re-read per MR, never inherited from `--author`                            |
+| Identity    | [Dependabot login and bot status](#github) from each PR, never from search                                                     | `author.id` is `mergeDeps.gitlab.bot.id` — re-read per MR, never inherited from `--author`                            |
 | Base        | `baseRefName`, and which workflows that base triggers                                                                          | `target_branch`, and whether any job admits `merge_request_event`                                                     |
 | Checks      | what ran and its verdict — plus, explicitly, **what did not run**                                                              | same; an empty pipeline list is the common shape of "did not run"                                                     |
 | Verify      | Project and distinct legacy check exits against the PR's own head                                                              | same, against `refs/merge-requests/<iid>/head`                                                                        |
