@@ -662,7 +662,7 @@ case "$1" in
     if [ "${tool}" = native ] && [ "$absent" = yes ]; then exit 1; fi
     printf '%s\\n' '${JSON.stringify([issue])}' >>effects
     [ "${tool}" != native ] || exit 1 ;;
-  pages)
+  pages|api)
     echo '[]'
     cat effects
     case "$mode" in partial) exit 1 ;; multiple) printf '%s\\n' '${JSON.stringify([{ ...issue, number: 32, html_url: issueUrl(32) }])}' ;; esac ;;
@@ -680,16 +680,24 @@ revision=original
 ${choose}
 readback() {
   route=$(choose <readback) || exit 1
-  pages=$("$route" pages) || exit 1
-  ${matchPages}
+  if [ "$route" = gh ]; then
+    host='${host}'
+    repository='${repo}'
+    same_github() { test "$(choose <readback)" = gh; }
+    ${recover}
+  else
+    pages=$(native pages) || exit 1
+    ${matchPages}
+  fi
 }
+attempt=first
 route=$(choose <first)
 "$route" create || :
 result=$(readback)
 if [ "$result" = absent ]; then
   route=$(choose retry <retry)
+  attempt=second
   "$route" create
-  proven=no
   result=$(readback)
 fi
 echo "$result"`
@@ -706,23 +714,25 @@ echo "$result"`
   for (const [mode, expected] of [
     ['required', ['native create', 'native pages']],
     ['partial-support', ['gh create', 'native pages']],
-    ['cli', ['gh create', 'gh pages']],
-    ['lost', ['native create', 'gh pages']],
-    ['multiple', ['native create', 'gh pages']],
-    ['partial', ['native create', 'gh pages']],
-    ['absent', ['native create', 'gh pages', 'gh create', 'gh pages']],
+    ['cli', ['gh create', pages]],
+    ['lost', ['native create', pages]],
+    ['multiple', ['native create', pages]],
+    ['partial', ['native create', pages]],
+    ['absent', ['native create', pages, 'gh create', pages]],
     ['denied', []],
     ['actor', []],
     ['repo', []],
     ['preview', []],
-    ['changed', ['native create', 'gh pages']],
-    ['retry-denied', ['native create', 'gh pages']],
-    ['other-account', ['native create', 'gh pages']],
-    ['uncertain', ['native create', 'gh pages']]
+    ['changed', ['native create', pages]],
+    ['retry-denied', ['native create', pages]],
+    ['other-account', ['native create', pages]],
+    ['stale', ['native create', pages]],
+    ['uncertain', ['native create', pages]]
   ] as const) {
     const absent = [
       'absent',
       'changed',
+      'stale',
       'uncertain',
       'retry-denied',
       'other-account'
@@ -770,7 +780,9 @@ echo "$result"`
         mode,
         approved: mode === 'preview' ? 'no' : 'yes',
         absent: absent ? 'yes' : 'no',
-        proven: absent && mode !== 'uncertain' ? 'yes' : 'no'
+        ...(absent && mode !== 'uncertain'
+          ? { absence_for: mode === 'stale' ? 'previous' : 'first' }
+          : {})
       },
       'operation'
     );

@@ -26,22 +26,21 @@ choose() {
 
 ## Recovering a create without an ID
 
-For native readback supply all REST-shaped pages at `match-pages`. Set `proven=yes` only with independent proof of no effect. An empty search cannot justify replay.
+For native readback supply all REST-shaped pages at `match-pages`. Give each dispatch a unique `attempt` ID. Set `absence_for` to that ID only with independent proof of no effect for that dispatch. Missing or stale proof and empty pages alone never permit replay.
 
 ```sh
 # github-recover:begin
-proven=no
 same_github || exit 1
 pages=$(gh api --hostname "$host" --paginate "repos/$repository/issues?state=all") || exit 1
 # match-pages
-result=$(printf '%s\n' "$pages" | jq -ers --arg proof "$proven" --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
+result=$(printf '%s\n' "$pages" | jq -ers --arg attempt "${attempt-}" --arg proof "${absence_for-}" --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
   select(length>0 and all(type=="array")) | add
   | select(length==(unique_by(.number)|length) and all(
       (.number|type=="number" and .>0 and floor==.) and .html_url==($d.webUrl+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) and
       (if .pull_request then .pull_request.html_url==.html_url else
         (.user.id|type=="number" and .>0) and (.title|type=="string") and has("body") and (.body==null or (.body|type=="string")) end)))
   | map(select(.pull_request==null and .user.id==$a.id and .title==$t and .body==$b))
-  | if length==1 then .[0].number elif length==0 and $proof=="yes" then "absent" else empty end') || exit 1
+  | if length==1 then .[0].number elif length==0 and $attempt!="" and $proof==$attempt then "absent" else empty end') || exit 1
 echo "$result"
 # github-recover:end
 ```
