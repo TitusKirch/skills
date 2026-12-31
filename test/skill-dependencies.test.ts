@@ -436,7 +436,15 @@ for (const variant of ['standalone', 'shared'] as const) {
       const result = spawnSync(
         'sh',
         [join(queue, 'templates/work-loop.sh'), 'task', ...args],
-        { cwd: clone, encoding: 'utf8', env: { ...process.env, ...runtime } }
+        {
+          cwd: clone,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            ...runtime,
+            XDG_STATE_HOME: join(install, 'state')
+          }
+        }
       );
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
