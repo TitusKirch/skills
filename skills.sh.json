@@ -55,7 +55,8 @@
         "supervise-repo",
         "supervise-workspace",
         "tldr",
-        "triage-inbox"
+        "triage-inbox",
+        "triage-issue"
       ]
     },
     {

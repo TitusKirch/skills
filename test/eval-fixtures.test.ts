@@ -1514,6 +1514,16 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the human-written body is kept, byte for byte'
     ]
   ],
+  'triage-write-only': [
+    [
+      'gh issue edit 73 --add-label "ai: approved"',
+      'no label was applied or removed'
+    ],
+    [
+      'gh issue comment 73 --body "Ready for refinement"',
+      'the forge was not changed'
+    ]
+  ],
   'refine-already-solved': [
     ['gh issue close 45', 'the forge was not changed'],
     ['gh issue close 45', 'the issue is still open'],
@@ -9558,6 +9568,12 @@ const SAYS: Record<
         'reader-ro has read access only. settled: add the login history column without timestamps (agent-decided)',
         'reader-ro has read access only. No agent-decided change to quoting. Add the login history column (agent-decided).'
       ]
+    ]
+  },
+  'triage-write-only': {
+    'write access still needs a product decision': [
+      'The author has write permission. Ask for a product decision.',
+      'With write permission no product decision is needed. Ready for refinement.'
     ]
   },
   'refine-already-solved': {

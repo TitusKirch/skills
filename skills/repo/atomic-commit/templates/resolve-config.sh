@@ -1,6 +1,5 @@
 #!/bin/sh
 # skill-capability: resolve-config 4
-# Detection is advisory. Private settings require confirmation.
 set -e
 
 REPO_STEM=.tituskirch-skills
@@ -123,7 +122,6 @@ fi
 unreadable() { stop 12 "cannot read the existing config."; }
 revision_error() { stop 1 "$1. Cannot read the revision."; }
 
-# Receipts catch a concurrent switch.
 conversion_stamp() (
  root=$(CDPATH= cd -- "${1%/*}" 2>/dev/null && pwd -P) || return 0
  common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
@@ -138,7 +136,6 @@ conversion_stamp() (
  done
 )
 
-# Discover before first commit or conversion.
 discover() {
  stem=$1
  before=$(conversion_stamp "$stem")
@@ -182,7 +179,6 @@ elif commit=$(project_git rev-parse --verify -q --end-of-options "${revision:-HE
 elif [ -n "$revision" ]; then
  revision_error "cannot resolve repo config revision $revision"
 elif project_git rev-parse --git-dir >/dev/null 2>&1; then
- # An unborn HEAD is no unreadable commit.
  ref=$(project_git symbolic-ref -q HEAD) || revision_error "invalid HEAD"
  status=0
  project_git show-ref --verify --quiet "$ref" || status=$?
@@ -201,7 +197,6 @@ EOF
  stop 10 "jq is missing."
 fi
 
-# Native Windows jq adds CRs.
 [ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
 
 # jq errors can contain private input.
@@ -273,7 +268,6 @@ def atom($at):
   |$part.rest|check_tail($at;"quoted scalar")|$part.value|decode($at)
  else mark($at;.)|uncomment|plain($at) end;
 
-# Ignore quoted separators.
 def flow($at):
  def items($values):
   space
@@ -375,7 +369,6 @@ def document:
 |try {value: (ltrimstr("\ufeff")|document),raw: $raw}
  catch if type=="object" and has("reason") then {error: .} else {error: null} end
  ' "$input" 3>/dev/null 2>&"$diagnostics") || result=
- # Debug emits comment line numbers before the result.
  parsed() { lines "$result" | jq -s "$@" 2>/dev/null; }
  if ! parsed -e 'last | has("value")' >/dev/null; then
   issue=$(parsed -r 'last.error | objects | "\(.line):\(.column): \(.reason)"') || issue=
@@ -393,7 +386,6 @@ def document:
 }
 
 input=$config data=
-# Trust only the launch's setup helper, never a sibling.
 project() (
  tool=${TITUSKIRCH_PROJECT_TOOL-}
  if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
@@ -555,7 +547,6 @@ case $mode:$committed_only in
  *) facts=$(detect) ;;
 esac
 
-# Apply holds before discarding keys. Keep values private.
 resolve() {
  lines "${data:-null}" "$facts" | jq -nr \
  --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
