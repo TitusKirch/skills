@@ -2570,7 +2570,7 @@ def reserve(conn, record, row, req):
         active.append(prior)
     require(req.get("queue", stage) == stage, "queue mismatch")
     req["throttle"] = throttle(conn)
-    wait = pressure(req, row, active, int(time.time()), record["limits"].get(STAGES.get(stage)))
+    wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
     if wait:
         return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
     work = stage in STAGES

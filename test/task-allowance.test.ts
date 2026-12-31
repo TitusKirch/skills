@@ -1140,6 +1140,13 @@ test('a configured lower cap also limits overlap between queues', async () => {
 for (const stage of ['review', 'refine', 'triageInbox'])
   test(`${stage} preview and reservation honor the same pressure, authorization and explicit limits`, async () => {
     await inClone((dir) => {
+      if (stage === 'triageInbox') {
+        writeFileSync(
+          join(dir, '.tituskirch-skills.json'),
+          '{"triageInbox":{"cap":1}}'
+        );
+        commitConfig(dir);
+      }
       readTask(dir, 'begin', 't');
       const active = readTask(dir, ...queued('t', 'a', 'implement')).admission;
       const { telemetry, needs } = reservation(['b']);
@@ -1203,6 +1210,12 @@ for (const stage of ['review', 'refine', 'triageInbox'])
       }
       readTask(dir, 'finish', 't', 'b', 'complete', proof('b'));
       readTask(dir, 'finish', 't', 'a', 'awaitingReview', proof('a'));
+      if (stage === 'triageInbox') {
+        const second = readTask(dir, ...queued('t', 'second', stage));
+        assert.equal(second.state, 'exhausted');
+        assert.equal(second.limit, 'triageInbox.cap');
+        assert.equal(second.used, 2);
+      }
       const denied = queued('t', 'c', 'implement', 'c', {
         slotLimit: 0,
         telemetry: {}
