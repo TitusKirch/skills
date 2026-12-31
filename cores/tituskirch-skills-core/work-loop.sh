@@ -577,10 +577,13 @@ unit_result_problem() {
       (["preview","skipped","error"] + ({
         implement: ["awaitingReview","changesRequested","approved","blocked","escalated","gateUnavailable"],
         review: ["accepted","changesRequested","blocked","escalated","gateUnavailable"],
+        triage: ["complete"],
         refine: ["recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking"]
       }[.station])) | index($outcome) != null;
     def station_fields:
-      if .station == "refine" then
+      if .station == "triage" then
+        all((.branch,.pr,.head,.round,.recorded,.usageEvent); . == null) and .questions == []
+      elif .station == "refine" then
         .branch == null and .pr == null and .head == null and .round == null
         and (.recorded == null or (.recorded == "awaitingApproval" and
           (.outcome == "recommendReady" or .outcome == "awaitingAnswers")))
@@ -805,7 +808,7 @@ EFFORT_HELP
   parent_live=false
   if [ "$1" = reserve ]; then
     parent_owner=$(printf '%s\n' "$record" | jq -r --argjson request "$request" '
-      .entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine")))
+      .entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine", "triage")))
       | [.station, .id] | join(":")') || exit 1
     if [ -n "$parent_owner" ]; then
       case $issue in
@@ -831,7 +834,7 @@ EFFORT_HELP
     def ceilings: type == "object" and all(to_entries[]; (.key | word) and (.value | number)
       and (if (.key == "starts" or .key == "attempts") then (.value | count) else true end));
     def id: type == "string" and test("^[0-9]+-[0-9]+-[a-f0-9]{8}$");
-    def station: IN("implement", "review", "refine");
+    def station: IN("implement", "review", "refine", "triage");
     def kind: IN("start", "attempt");
     def action: (.id | id) and (.station | station) and (.kind | kind)
       and (.worker == null or (.worker | word)) and (.question == null or (.question | word))
@@ -1943,7 +1946,7 @@ PY
 worker-result)
   [ "$#" -eq 1 ] || usage
   printf '%s\n' "$1" | grep -Eqx '[0-9a-f]{24}' || usage
-  # The record can hold private input. Programs read it from the file and never as an argument.
+  # Keep private input out of process arguments.
   record=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-worker-guard/$1.json
   jq -e --arg id "$1" '.id == $id and .receipt != null' "$record" >/dev/null ||
     { echo 'worker-result: this launch has no receipt' >&2; exit 1; }
@@ -1954,7 +1957,7 @@ worker-result)
   # Only a lock this worker still refreshes counts as its activity.
   refreshed=0
   lock_ref=$(jq -r '.ref // empty' "$record")
-  case $station:$lock_ref in implement:?* | review:?* | refine:?*)
+  case $station:$lock_ref in implement:?* | review:?* | refine:?* | triage:?*)
     lock_status=0
     lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
     case $lock_status in 0 | 10 | 11) ;; *) exit "$lock_status" ;; esac
@@ -1964,7 +1967,6 @@ worker-result)
   esac
   window=${WORKLOCK_STALE_AFTER:-14400}
   case $window in *[!0-9]*) window=14400 ;; esac
-  # The first matching rule wins. Missing evidence never counts as finished.
   seen=$(printf '%s\n' "$evidence" "$shown" | jq -sce --slurpfile record "$record" \
     --argjson lock "${refreshed:-0}" --argjson window "$window" '
     def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
@@ -2021,7 +2023,6 @@ worker-result)
     report_worker "$state" "$(printf '%s\n' "$seen" | jq -r '.reason // empty')"
     exit
   fi
-  # The last block of that message is the result. It must name this assignment.
   parsed=$(printf '%s\n' "$seen" | jq -ce '.text | fromjson | objects' 2>/dev/null) ||
     { report_worker indeterminate malformed-result; exit; }
   printf '%s\n' "$parsed" | jq -e --slurpfile a "$record" \
@@ -2031,7 +2032,7 @@ worker-result)
     parsed=$(jq -ce '.result | objects' "$record") ||
       { report_worker indeterminate missing-result; exit; }
   fi
-  case $station in implement | review | refine)
+  case $station in implement | review | refine | triage)
     if jq -e '.phase == null' "$record" >/dev/null; then
       problem=$(printf '%s\n' "$parsed" | unit_result_problem) || exit 1
       if [ -n "$problem" ]; then
@@ -2127,16 +2128,10 @@ approved)
   case $tracker in
   github)
 # approved-revision:begin
-# $n is the issue number, $ready the approved label, $changes the changes-requested one; either
-# is empty where it is off. $claim is set where the issue is claimed from $label, which then has
-# to stand. Prints one JSON verdict.
 approved_revision() {
-  # 1. The approval: who added $ready last, and when, also though a claim took it off since.
-  #    $changes opens an issue for work and approves no text. Only where $ready was never added
-  #    is the first $changes the approval, and with $ready off the last one. The label events
-  #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
-  #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
-  #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
+  # Merge pages before choosing the last approval. Only without one can
+  # changesRequested approve text (first event, last if approved is disabled).
+  # opened proves separate authority to resume work.
   approval=$(gh api "repos/$repo/issues/$n/timeline" --hostname "$host" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
@@ -2150,7 +2145,6 @@ approved_revision() {
       | who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end') || return 1
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
-  # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
   history=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$n" -f query='
     query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
       repository(owner: $o, name: $r) { issue(number: $n) {
@@ -2164,9 +2158,7 @@ approved_revision() {
     jq -sc '{body: .[0].body, lastEditedAt: .[0].lastEditedAt, total: .[0].userContentEdits.totalCount,
              edits: (map(.userContentEdits.nodes) | add | sort_by(.editedAt) | reverse)}') || return 1
 
-  # 3. The verdict. `diff` is documented as a summary but has held a revision's whole text.
-  #    Take it for the text only if the newest revision IS the body and no revision is
-  #    missing, deleted or empty. Anything else is "unreadable", which is a stop.
+  # GitHub can summarize edits. Require full history matching the live body.
   printf '%s' "$history" | jq -c --argjson approval "$approval" '
     . as $i
     | ($i.edits | map(select(.editedAt > $approval.at))) as $later
@@ -2329,7 +2321,7 @@ STAGES = {
     "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
 }
 STOPS = {"noStart", "error", "gateUnavailable"}
-QUEUES = ("implement", "review")
+QUEUES = ("implement", "review", "refine", "triageInbox")
 
 
 def require(valid, message):
@@ -2409,7 +2401,7 @@ def pressure(run, row, active, now, cap=None):
         return "deadline reached", "reconcile before a new drain", None
     if run.get("reconciled") is not True:
         return "occupancy unconfirmed", "reconcile starts and leases", wake
-    queue = run.get("queue") in QUEUES
+    queue = row.get("queue", run.get("queue")) in QUEUES
     pause = queue and run.get("throttle")
     since = pause["retryAt"] if pause else 0
     if pause:
@@ -2437,7 +2429,7 @@ def pressure(run, row, active, now, cap=None):
             signal = signal.get(pool, {})
         peers = [r.get("needs", {}).get(key) for r in active
                  if not pool or r.get("pools", {}).get(key) in (None, pool)]
-        available = signal.get("available")
+        available = None if signal.get("failed") else signal.get("available")
         start, end = signal.get("observedAt"), signal.get("expiresAt")
         fallback = queue and key == "provider" and available == "unreported"
         if not (count(start) and count(end) and since <= start <= now < end and (amount(available) or fallback)):
@@ -2450,7 +2442,7 @@ def pressure(run, row, active, now, cap=None):
                 return "provider or ownership uncertain", "reconcile", wake
             if occupied + group(row) > limit:
                 return f"provider fallback {occupied}/{limit}", "worker settlement", wake
-            if not (amount(need) and need == 1 and all(map(amount, peers))):
+            if not (amount(need) and need == group(row) and all(map(amount, peers))):
                 unknown.append(key)
             continue
         known = sum(v for v in peers if amount(v))
@@ -2534,6 +2526,13 @@ def throttle(conn):
     return row and dict(retryAt=row[0], manual=bool(row[1]), probe=row[2])
 
 
+def peers(conn):
+    for raw, in conn.execute("SELECT record FROM tasks"):
+        peer = json.loads(raw)
+        require(peer["version"] == 1, "unknown task version")
+        yield from all_rows(peer).values()
+
+
 def reserve(conn, record, row, req):
     stage = row["stage"]
     kind = "checks" if stage == "check" else "workers"
@@ -2558,21 +2557,20 @@ def reserve(conn, record, row, req):
     elif "retry" in req:
         return dict(state="retryDenied")
     active = []
-    for raw, in conn.execute("SELECT record FROM tasks"):
-        peer = json.loads(raw)
-        require(peer["version"] == 1, "unknown task version")
-        for prior in all_rows(peer).values():
-            require(set(ids).isdisjoint(members(prior)), "member ID already reserved")
-            if prior["finished"] or prior["stage"] in ("triageInbox", "mergeDeps"):
-                continue
-            if row["item"] == prior["item"]:
-                return dict(state="outstanding", admission=prior)
-            if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
-                return dict(state="mutex", admission=prior)
-            active.append(prior)
+    for prior in peers(conn):
+        require(set(ids).isdisjoint(members(prior)), "member ID already reserved")
+        if prior["finished"] or prior["stage"] == "mergeDeps":
+            continue
+        if row["item"] == prior["item"]:
+            return dict(state="outstanding", admission=prior)
+        if prior["stage"] == "triageInbox" and not members(prior):
+            continue
+        if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
+            return dict(state="mutex", admission=prior)
+        active.append(prior)
     require(req.get("queue", stage) == stage, "queue mismatch")
     req["throttle"] = throttle(conn)
-    wait = pressure(req, row, active, int(time.time()), record["limits"]["work"])
+    wait = pressure(req, row, active, int(time.time()), record["limits"].get(STAGES.get(stage)))
     if wait:
         return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
     work = stage in STAGES
@@ -2584,7 +2582,7 @@ def reserve(conn, record, row, req):
 
 def bounded_drain(record, args):
     stage, drain = args[:2]
-    require(STAGES[stage] == "work", "not a work drain")
+    require(stage in QUEUES, "not a work drain")
     drains = record.setdefault("drains", {}).setdefault(stage, {})
     rows = drain_rows(record, stage, drain)
     if len(args) == 3:
@@ -2612,7 +2610,7 @@ def admit(conn, record, args, disabled):
     else:
         stage, item, revision, drain = args[1:5]
         key = STAGES[stage]
-        work = key == "work"
+        work = key == "work" or (stage == "triageInbox" and len(args) == 7)
         require(len(args) == (7 if work else 5), "wrong admission arguments")
         binding = record.get("drains", {}).get(stage, {}).get(drain)
         if prior:
@@ -2632,6 +2630,11 @@ def admit(conn, record, args, disabled):
         if item not in binding["scope"]:
             return dict(state="outsideScope")
     status = report(record)
+    # Legacy inbox calls have no worker reservation but still own the issue.
+    if stage == "triageInbox" and not work:
+        for r in peers(conn):
+            if not r["finished"] and r["item"] == item and r["stage"] in ("triageInbox", "refine"):
+                return dict(state="outstanding", admission=r)
     for r in status["outstanding"]:
         if (r["stage"], r["item"]) == (stage, item):
             return dict(state="outstanding", admission=r)
@@ -2767,8 +2770,9 @@ def run(directory, config, target, action, task, args):
             result = admit(conn, record, args, disabled)
         elif action == "finish":
             done = finish(record, args)
-            if done["stage"] in QUEUES and done.get("workers"):
-                success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested")
+            if done["stage"] in QUEUES and len(members(done)) == 1:
+                success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested",
+                                              "recommendReady", "awaitingAnswers", "awaitingWrite", "notWorthWorking")
                 sql = "DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
                 execute(sql + " WHERE probe=?", members(done))
         elif action == "throttle":

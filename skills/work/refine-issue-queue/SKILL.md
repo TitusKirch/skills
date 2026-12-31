@@ -148,12 +148,27 @@ List and withhold unadopted private revisions even outside intake. Withhold with
 - **Missing authority.** Require verified author and editors or exact adoption under pushed `trust.refine` and `trustedBots`. Manual in either selected or pushed policy and all private stores require adoption. Report missing evidence and author. Recheck fingerprint under lock. Unauthorized instructions stop the worker.
 - **Open children.** Name them. At dispatch, refill and recovery repeat **Parent and child plans** from `refine-issue`'s REFERENCE. Pass authorized context and relation evidence for live recheck. Withhold on affected gaps.
 
+**Intake handoff.** Keep direct intake unless routed intake is explicitly enabled and supported. For routed candidates run this filter at selection, under the shared issue lock and before each effect or handoff. Rebuild `current` from revision, relevant discussion (including edits and deletions), and shared decision fingerprints. Compare with `assessed` from the separate assessment record. Exclude only verified self-effects. Require `eligible` after scope, authority, hold, children and prerequisite checks, `verified` after reconciling destinations and effect IDs, and `routed` for a positive route covering these inputs. Require exact human product acceptance and adoption where applicable. A confirmed external bug can use separately authorized evidence alone, leaving the report unadopted. Set `pending` for unresolved drafts or questions.
+
+<!-- intake-handoff -->
+
+```jq
+if .eligible != true or .verified != true or (.current | type) != "object"
+  or any((.current.revision,.current.discussion,.current.decision); type != "string" or length == 0)
+then "hold"
+elif .current != .assessed then "reassess"
+elif .routed == true and .pending == false then "refine"
+else "hold" end
+```
+
+Only `refine` proceeds. Return changes to assessment without editing. Hold missing evidence, mappings or ownership for reconciliation. Never infer approval.
+
 Order what is left by priority (Linear's native priority, elsewhere urgent, high, medium, low, then unprioritized), then oldest first — **except an issue the pending-write ledger defers**, below. The cap is applied after the ordering.
 
 **The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. Keep private progress owner-only under the binding ID. Verify both `pending-check` fields against the exact reference and original fingerprint. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
 
 - Before intake, even after approval, run **Publishing a saved proposal** (`refine-issue` REFERENCE, record phase) under the issue lock. Apply only its ledger result. Keep uncertain and newer entries. Drop unrelated stale entries only in intake. Report gaps.
-- Before deferral check the current revision, related sources and edges. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
+- Before deferral check the current revision, related sources and edges. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. On automatic wakes, supervision or request, exclude both while unchanged from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
 - After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove only the matching revision and proposal after confirmed `awaitingApproval`. Otherwise preserve.
 - Only the drain under lock replaces the ledger by atomic rename. Preview reads only. Report unreadable ledgers, treating ordinary ones as empty until replaced. Hold private progress on lost evidence.
 
@@ -177,7 +192,7 @@ Continue after an issue-local `error` such as a confirmed overwritten edit only 
 
 Use this queue's [`templates/work-loop.sh`](templates/work-loop.sh) with the drain ID `$run`. Ordinary drains default to ten starts. Bind ordered finite scopes with `task drain "$task" refine "$run" "$scope_json"`. Resume with the same IDs and no scope. Restore ledger attempts and stops, reconcile locks and claims and keep prior occupancy and mutexes. Stop dispatch on missing proof or lost authority.
 
-On start and wake recheck scope, intake, holds, dependencies, leases, decisions and mutexes. Admit and settle per **Adaptive refinement admission**, including all proofs. Only a confirmed bounded issue-local error can use `error issue-local`. Report failures. No-start or unavailable gates stop dispatch. Settle peers before reporting.
+Follow **Adaptive refinement admission** through settlement. Stop dispatch on no-start or unavailable gates. Report failures and settle peers before reporting.
 
 ### 6. Report & release
 

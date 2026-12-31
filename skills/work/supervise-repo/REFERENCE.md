@@ -109,22 +109,22 @@ Privately show the run, whole backlog including additions or fixed list, purpose
 
 Follow **Start, accept, wait, read** there. Use one ID per attempt and `nested: true` for queues. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. End the turn for live workers per those wake and fallback rules.
 
-**Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Pause refinement pending a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
+**Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Suppress unchanged drafts and questions. Reassess relevant replies and decisions even without body edits. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 
 **Grant in priority order.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly. Reviewers must be fresh, read-only and independent. Escalate persistent or returning blockers immediately.
 
-Preview only with **Rolling admission** in implement’s COORDINATION. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
+Preview only with **Rolling admission** in implement’s COORDINATION. Include `triageInbox` only with separate authorization and an available intake caller. Keep workspace visits sequential. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
 
 ```sh
 # coordinate-next:begin
 ordered=$(printf '%s\n' "$admission" | jq -ce '
-  .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
-    | $ready[] | select(.stage == $stage)]') || exit
+  .candidates |= [. as $ready | ("review", "implement", "refine", "triageInbox") as $stage
+    | $ready[] | select(.stage == $stage) | .queue = $stage]') || exit
 printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
 # coordinate-next:end
 ```
 
-Require atomic `task admit` per item and `task reserve` for checks and auxiliary groups. Start once on `admitted` or `reserved` respectively. Keep pairs whole and charge once. Unknown metrics permit one start only from reconciled idle. Preserve all ceilings, effort, isolation, locks and mandatory gates. Require all member proofs for `task finish`. Retry failures only with authorization and new material evidence.
+Require atomic `task admit` per item and `task reserve` for checks and auxiliary groups. Start once on `admitted` or `reserved` respectively. Keep pairs whole and charge once. Pass the selected queue and the same limits at reservation. Apply the queue exception across stages. Preserve all ceilings, effort, isolation, locks and mandatory gates. Require all member proofs for `task finish`. Retry failures only with authorization and new material evidence.
 
 **Serial.** For one available place or unsafe overlap, run review, implement, refine in order. Repeat for reachable work after a change or first station visit. Refine in round one, then on `work remaining`.
 

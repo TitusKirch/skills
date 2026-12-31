@@ -369,7 +369,7 @@ describe('reviewing a handoff after quiet', () => {
   });
 });
 
-type Stage = 'review' | 'implement' | 'refine';
+type Stage = 'review' | 'implement' | 'refine' | 'triageInbox';
 type Candidate = {
   ref: string;
   stage: Stage;
@@ -399,7 +399,8 @@ describe('concurrent queue dispatch', () => {
     attempts: Attempt[],
     cpu: number | undefined,
     stopped?: string,
-    cap = 9
+    cap = 9,
+    provider: number | 'unreported' = 5
   ) {
     const now = 100;
     const demand = <T extends Candidate | Attempt>(row: T) => ({
@@ -428,7 +429,7 @@ describe('concurrent queue dispatch', () => {
           cpu: cpu === undefined ? undefined : signal(cpu),
           memory: signal(5),
           disk: signal(5),
-          provider: signal(5)
+          provider: { ...signal(5), available: provider }
         },
         stopped,
         scope: null,
@@ -443,6 +444,30 @@ describe('concurrent queue dispatch', () => {
       waiting: { ref: string; reason: string; until: string }[];
     };
   }
+
+  it('refills intake while an unrelated implementation and a slow brief survive', () => {
+    const world = checkout();
+    const triage = { ref: 'assessment', stage: 'triageInbox' } as const;
+    const active: Attempt[] = [{ ref: 'impl', state: 'live' }];
+    const next = (provider: number | 'unreported') =>
+      choose(
+        world,
+        [triage, refine, { ...refine, ref: 'second' }],
+        active,
+        3,
+        undefined,
+        9,
+        provider
+      ).start;
+    assert.equal(next('unreported'), 'brief');
+    active.push({ ref: 'brief', state: 'live' });
+    assert.equal(next('unreported'), null);
+    assert.equal(next(3), 'second');
+    active.push({ ref: 'second', state: 'live' });
+    assert.equal(next(3), null);
+    active[2]!.state = 'ended';
+    assert.equal(choose(world, [triage], active, 3).start, 'assessment');
+  });
 
   it('starts review from an early handoff and measures delivery against serial drains', (t) => {
     const world = checkout();

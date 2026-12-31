@@ -30,15 +30,9 @@ Worker 1 verifies both reservations, dispatch context and checked paths. It repe
 
 ### Adaptive refinement admission
 
-In the coordinating clone read `sh "$skill/templates/work-loop.sh" task help` and run `task begin "$task"` once. On restart use `task continue "$task"` and reconcile all outstanding reservations. Preview with `admit` on JSON stdin. Supply epoch `now`, absolute `deadline`, optional earlier `wakeAt`, `cap`, initial ordered `scope` (null for continuous intake), ordered `candidates` and `attempts`. Rows carry `ref`, launch and current `mutex` keys and `slots` (1 or 2). Attempts include `state` (starting, live, unresolved, ended or noStart). Only occupied prior rows get `priorDrain: true`.
+For every worker follow **Rolling admission** in implement’s COORDINATION, bound above. Use this skill’s `templates/work-loop.sh` in the coordinating clone. Reconcile on every completion, handoff and capacity change. Scan in priority order, skipping only conflicts. Keep survivor slots and mutexes until settlement.
 
-Give summed `needs` and allocatable `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` for cpu cores, memory and disk bytes and provider starts. Use keys `cpu`, `memory`, `disk`, `provider`, zero need only when exempt. For distinct pools use row `pools` and key signals by pool ID per resource. Include active reservations in budgets once, excluding outside use. Set `reconciled: true` only after verifying occupancy, locks and external activity. Unknown capacity allows one start from reconciled idle only, never a pair.
-
-Preview grants nothing. For direct or queued starts run `task admit "$task" "$id" refine "$issue" "$revision" "$run" "$mutex" "$reservation"`. Pass mutex JSON and a fresh reservation with unique `workers` IDs for the whole group, reconciliation, deadline and resource data above. Only `admitted` launches once. The queued coordinator uses the existing admission. For auxiliary groups or concurrent checks use `task reserve "$task" "$id" "$reservation"` with stable `item` and `workers` or one `checks` ID. Require `reserved` and retain isolated runner requirements. Retry with `retry: {id, authorized:true, evidence}` naming the last failure and changed conditions or verified progress.
-
-Heartbeat and report waits and clearing events. End the turn while workers run, as **Start, accept, wait, read** says. Read pending unit and phase results with `worker-result`. Without live workers wait for `wakeAt` in the turn or finish. Refresh even on unchanged intake. Stop starts at deadline.
-
-After cleanup run `task finish "$task" "$id" "$outcome" "$proofs"` with a JSON array of `{id,state,proof}` for every member, state `ended` or proved `noStart`. Use `error` for failure. Only for a reconciled issue-local failure in a bounded drain insert `issue-local` before the proofs. Missing evidence retains reservations.
+For queued starts pass `queue: "refine"` in preview and reservation, including fresh throttle evidence and tighter `slotLimit`. Direct starts omit `queue`. Reserve the whole pair with summed needs. Only `admitted` launches once. The queued coordinator reuses its admission. Read phase and unit results with `worker-result`. Require all member proofs after cleanup. Only reconciled bounded issue-local failures permit `error issue-local`.
 
 ### The rounds
 

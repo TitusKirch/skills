@@ -231,14 +231,16 @@ Reuse the issue catalog for about three days or until `--refresh`. Require the c
 1. **outside the lifecycle** — exclude the resolved canonical labels in `$lifecycle`. Disabled keys contribute nothing. Neither `needs triage` nor `ai: hold` excludes an issue from advisory triage. Local uses frontmatter state.
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-Preview only reads limits and eligibility. For a live batch use `task begin "$task"` once. On resume use `task continue "$task"` and reconcile outstanding work. Assign one stable `drain` ID to this walk and keep it across interruptions. Pass it directly to each admission with a unique assessment ID, qualified item and revision. The smallest remaining allowance wins across ten per drain, `triageInbox.cap` per task and `taskAllowance`.
+Preview reads only. For live batches use `task begin "$task"` once. Resume with `task continue "$task"` and the same drain and assessment IDs. Reconcile outstanding work. Honor ten per drain, `triageInbox.cap`, task and spending limits.
+
+Match `admit` preview to reservation. Pass qualified item, revision, mutex JSON, `queue: "triageInbox"`, one `workers` ID, epoch `deadline`, tighter `slotLimit` and task throttle. Supply `needs` and fresh `telemetry` ({available, observedAt, expiresAt}, by `pools` where applicable) for cpu cores, memory and disk bytes and provider starts. Only successful provider reads lacking counts use `unreported`. Set `reconciled: true` only after verifying ownership and shared occupancy. Unknown capacity allows one start from reconciled idle within known limits.
 
 ```sh
 # triage admission
-sh "$skill/templates/work-loop.sh" task admit "$task" "$attempt" triageInbox "$item" "$revision" "$drain"
+sh "$skill/templates/work-loop.sh" task admit "$task" "$attempt" triageInbox "$item" "$revision" "$drain" "$mutex" "$reservation"
 ```
 
-Start only on `admitted`. Reconcile a replay without starting twice. After the assessment settle with `task finish "$task" "$attempt"`.
+Only `admitted` starts once. Reconcile replays. After verified effects and cleanup use `task finish "$task" "$attempt" "$outcome" "$proofs"` with `complete` or failure and member exit evidence. On completion, handoff or capacity change revisit conflicts in order. Report occupancy, limit, wait and clearing event.
 
 Walk from the saved page to the last page, then wrap. A live walk stopped by the cap saves its page. Preview preserves the cursor. At zero, exit 4 on the first eligible item without emitting it. Report eligible work left and incomplete inventory.
 

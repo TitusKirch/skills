@@ -34,6 +34,20 @@ if [ "${1-}" = --shared-helper ]; then
     END { if (found != 1) exit 1 }
   ') || unavailable 'missing shared runtime binding'
   sh "$0" "$consumer" --recheck "$bindings" >/dev/null || case $helper/${1-} in
+    worklock/heartbeat | worklock/release)
+      # Cleanup requires both original providers.
+      originals=$(bound '
+        $1 == "shared" && (($2 == "worklock" && $6 == 4) || ($2 == "resolve-config" && $6 == 4)) &&
+          !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
+        END { if (count != 2) exit 1 }
+      ') || exit 1
+      while IFS="$tab" read -r path checksum; do
+        [ "$(real_path "$path")" = "$path" ] &&
+          [ "$(cksum < "$path")" = "$checksum" ] || exit 1
+      done << EOF
+$originals
+EOF
+      ;;
     *) unavailable 'runtime recheck failed' ;;
   esac
   case $helper in

@@ -19,40 +19,20 @@ esac
 #   worklock.sh watch     <lock> <seconds>       0 moved · released · quiet · absent · unreadable
 #   worklock.sh reap      <lock> <worker run>    0 reaped · free · 12 not that worker's
 #
-# <lock> is one of the locks the spec names:
-#   supervisor                          one supervisor per clone
-#   implement | review | refine        a loop's drain lock
-#   implement:<ref> | review:<ref>     a loop's lock on one issue
-#   refine:<ref>                       refine-issue's lock on one issue
-#   tree                               the implement loop's lock on THIS working tree
-#   store                              the `local` tracker's store lock
-#   gate:<branch> | push:<branch>      the two sides of a shared branch's gate lock
+# Per clone: supervisor, store, drain (implement, review, refine), or <drain>:<ref>.
+# triage:<ref> shares refine:<ref>. Only tree is per checkout.
 #
-# The last pair is held by several runs at once, one record each. A gate is `held` (10) while
-# a live push waits or lands; a push is `held` (10) while a live gate runs — its record stays
-# and keeps new gates out, so the caller repeats the same call until it is 0. Past one window
-# of waiting that 0 reads `overtaking`. A record past the window holds nobody back; it is
-# reported like any other orphan.
-#
-# `wait` repeats that call for about nine minutes, the most one command of a client may take.
-# Still held, it ends with `began=` and `left=`: call it again with that `began` while `left`
-# is not 0. At 0 the window is over, and a gate gives up.
-#
-# `watch` blocks until another run's lock is stamped anew (`moved`) or is gone (`released`), at
-# most <seconds> (`quiet`). A loop's name watches its drain lock and all its issue locks, and any
-# one of them ends it. With no lock (`absent`), or none with a stamp it can read (`unreadable`),
-# it returns at once. It takes nothing.
+# gate:<branch> and push:<branch> allow multiple holders per side. Waiting pushes
+# exclude new gates. After a stale window pushes may overtake. Report stale records.
+# wait returns after about nine minutes. Repeat with began= while left= is positive.
+# watch takes no lock. It returns moved or released for any observed change (including
+# issue locks for a drain), quiet on timeout, absent or unreadable immediately.
 #
 # Print the verdict first. For contention include path, owner, age and window.
 # Exit 2 means invalid arguments or inability to write or remove the lock.
 #
-# Keep atomic mkdir, stamps by rename and owner-only release in one helper.
-# Clients can reject shell recipes that write inside .git during unattended cleanup.
-#
-# A finished T3 turn can wake again, so only the window orphans a lock. `reap` serves
-# clients whose exit after a cancel is proven, on this host. Foreign or replaced records
-# stay (12). Supervisor, drain, tree and store locks cannot be reaped. Report orphan
-# removal commands for a human. Automatic takeover can admit two owners.
+# A finished turn can wake again. Reap only issue locks after proven local exit.
+# Foreign or replaced records stay (12). Only humans remove orphans.
 
 set -u
 
@@ -80,13 +60,13 @@ retry_acquire() {
 }
 
 if [ "$verb" = id ]; then
-  # Unique per run: the second, a pid and four random bytes — two runs started in the same
-  # second on one host still differ.
   printf '%s-%s-%s\n' "$(date +%s)" "$$" "$(od -An -N4 -tx4 /dev/urandom 2>/dev/null | tr -d ' \n')"
   exit 0
 fi
 
 name=${2-}
+# Both intake writers own the same issue, even without a tracker claim.
+case $name in triage:*) name=refine:${name#*:} ;; esac
 run=${3-}
 case $verb in
 acquire | heartbeat | release) [ -n "$name" ] && [ -n "$run" ] || usage ;;
@@ -144,8 +124,6 @@ supervisor | implement | review | refine) lock="$base/$name.lock" ;;
 implement:* | review:* | refine:*)
   issue=${name#*:}
   ref=$(printf '%s' "$issue" | tr -c 'A-Za-z0-9._-' '_')
-  # An issue lock without an issue is `…/implement/.lock`: one name every run with a lost
-  # variable would win.
   case $ref in
   '' | . | ..)
     echo "worklock: an issue lock needs an issue ref, got '$issue'" >&2
@@ -155,13 +133,11 @@ implement:* | review:* | refine:*)
   lock="$base/${name%%:*}/$ref.lock"
   ;;
 tree)
-  # Per working tree: a linked worktree resolves --git-dir to its own.
   lock="$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock"
   ;;
 store) lock="$base/store.lock" ;;
 gate:* | push:*)
-  # Percent-encoded byte by byte: `release/1.x` and `release_1.x` are two branches, and one
-  # must never wait for the other's gates.
+  # Keep release/1.x distinct from release_1.x.
   branch=$(printf '%s' "${name#*:}" | od -An -v -tu1 | awk '{
     for (i = 1; i <= NF; i++) {
       c = $i + 0
@@ -175,8 +151,7 @@ gate:* | push:*)
     exit 2
     ;;
   esac
-  # Encoding triples a byte, so a name Git accepts can outgrow the 255 a path component may
-  # have. Its hash stands in then; no encoded name starts with `%long-`.
+  # Long encodings cannot collide with the reserved %long- prefix.
   if [ "${#branch}" -gt 255 ]; then
     branch=$(printf '%s' "${name#*:}" | git hash-object --stdin) || exit 2
     branch="%long-$branch"

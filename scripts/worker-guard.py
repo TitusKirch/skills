@@ -471,7 +471,7 @@ def assign(plan, dry):
         "You may start your own workers with delegate_task." if a["nested"] else "Start no workers.",
         "Worker run id: " + a["attempt"],
     ] + (["You own this item. Take its lock with this run id."]
-         if a["use"] in ("implement", "review", "refine") and not a["phase"] else []) + [
+         if a["use"] in ("implement", "review", "refine", "triage") and not a["phase"] else []) + [
         "Use the `%s` skill." % a["skill"] + (
             " Read your input with `%s input %s`. Store the full result with `%s result %s` on stdin and "
             'end with only `{"assignment": "%s"}` in a json block.' % (call, key, call, key, key)

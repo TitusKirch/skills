@@ -80,7 +80,7 @@ Take the clone lock via [supervisor entry](REFERENCE.md#supervisor-entry) on eve
 
 Own one authorized task, including its work set, endpoint, dispatch, cancellation, recovery and report. Carry its ID, forge target, limits and evidence through all queues, corrections, upkeep and restarts (`task help` in [`templates/work-loop.sh`](templates/work-loop.sh)).
 
-Apply [Rounds](REFERENCE.md#rounds) to every start. Prioritize review, implement, refine. Without measured capacity or individual completion events run serially and explain why. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
+Apply [Rounds](REFERENCE.md#rounds) to every start. Prioritize review, implement, refine, then separately authorized triage. Require individual completion events for overlap. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
 
 For a named decision, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
 
