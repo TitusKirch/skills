@@ -10,7 +10,7 @@ lines() { printf '%s\n' "$@"; }
 usage() {
   echo "resolve-config: $1" >&2
   echo "usage: sh resolve-config.sh [--project | --detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
-  echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--single-url] [--no-remote] [--expect JSON]" >&2
+  echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--github FILE] [--single-url] [--no-remote] [--expect JSON]" >&2
   exit 2
 }
 
@@ -19,13 +19,12 @@ stop() {
   exit "$1"
 }
 
-resolver_dir=.
-case $0 in */*) resolver_dir=${0%/*} ;; esac
-case ${resolver_dir##*/} in
+helper=${0%/*}
+case ${helper##*/} in
   templates)
-    [ -r "$resolver_dir/check-dependencies.sh" ] || stop 15 "missing checker. Restore the standalone skill."
-    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=4 ||
-      stop 15 "resolve-config validation failed."
+    [ -r "$helper/check-dependencies.sh" ] &&
+    sh "$helper/check-dependencies.sh" "$helper/.." --core-only=4 ||
+      stop 15 "resolve-config validation failed. Restore the standalone skill."
     ;;
 esac
 
@@ -48,7 +47,7 @@ if [ "$#" = 1 ] && [ "$1" = --gh-error ]; then
 fi
 
 mode=config key= default= defaulted= repo= format= revision= checks= committed_only=false
-remote= target= role= provider= single_url=false no_remote=false expect= implicit_write=false
+github= remote= target= role= provider= single_url=false no_remote=false expect= implicit_write=false
 new_line='
 '
 only() {
@@ -61,7 +60,7 @@ while :; do
     only "${1#--}"
     shift
     ;;
-  --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
+  --get|--repo|--revision|--remote|--target|--role|--provider|--github|--expect)
     [ -n "${2:-}" ] || usage "$1 needs a value"
     if [ "$1" = --get ]; then only get; key=$2; else eval "${1#--}=\$2"; fi
     shift 2 ;;
@@ -99,12 +98,10 @@ esac
 if [ "$mode" = forge ]; then
   role=${role:-fetch}
   case $role in fetch|push) ;; *) usage "unknown forge role" ;; esac
-  case $provider in ''|github|gitlab) ;; *) usage "unsupported forge provider" ;; esac
-  if [ "$no_remote" = true ]; then
-    [ -z "$remote" ] && [ -n "$target" ] && [ "$role" = fetch ] ||
-      usage "--no-remote needs --target without --remote or push"
-  fi
-elif [ -n "$remote$target$role$provider$expect" ] || [ "$single_url:$no_remote:$implicit_write" != false:false:false ]; then
+  case $provider:${github:+1} in :|github:1|github:|gitlab:) ;; *) usage "unsupported forge provider" ;; esac
+  [ "$no_remote" = false ] || { [ "$remote$role" = fetch ] && [ -n "$target" ]; } ||
+    usage "--no-remote needs --target without --remote or push"
+elif [ -n "$remote$target$role$provider$expect$github" ] || [ "$single_url:$no_remote:$implicit_write" != false:false:false ]; then
   usage "forge options require --forge"
 fi
 
@@ -665,97 +662,87 @@ checkout=$(project_git rev-parse --show-toplevel 2>/dev/null) || checkout=
 default_ports='def default_port($scheme): {http:80, https:443, ssh:22}[$scheme];'
 urls="$default_ports"'
   def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
-    and (split("/") | all(. != "." and . != ".."));
+    and (split("/")|all(.!="." and .!=".."));
   def endpoint:
     (if contains("://") then
       capture("^(?<scheme>(?i:https?|ssh|git\\+ssh|ssh\\+git))://(?:[^/@[:space:]]+@)?(?<host>[A-Za-z0-9.-]+)(?::(?<port>[0-9]+))?/(?<path>[^[:space:]?#]+)\\z")
     else capture("^(?:[^/@:[:space:]]+@)?(?<host>[A-Za-z0-9.-]+):(?<path>[^/][^[:space:]?#]*)\\z")
-      | . + {scheme:"ssh", port:null}
+      | . + {scheme:"ssh"}
     end)
-    | .host |= ascii_downcase
-    | .scheme |= (ascii_downcase | if contains("+") then "ssh" else . end)
-    | .path |= (sub("/$"; "") | sub("\\.git$"; ""))
-    | select(.path | path_ok)
-    | select(.host | test("^[a-z0-9][a-z0-9.-]*\\z"))
-    | .port = (.port | if . == null then null else tonumber | select(. >= 1 and . <= 65535) end)
+    | .host|=ascii_downcase
+    | .scheme|=(ascii_downcase|if contains("+") then "ssh" else . end)
+    | .path|=(sub("/$"; "")|sub("\\.git$"; ""))
+    | select(.path|path_ok)
+    | select(.host|test("^[a-z0-9][a-z0-9.-]*\\z"))
+    | .port |= (if .==null then null else tonumber|select(.>=1 and .<=65535) end)
     | default_port(.scheme) as $default
-    | .port |= (if . == $default then null else . end);
-  def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":\(.port)" end);
-  def qualified: if contains("://") or contains("@") then . else "https://" + . end | endpoint;'
+    | .port|=(if .==$default then null else . end);
+  def authority: .host + (if .scheme=="ssh" or .port==null then "" else ":\(.port)" end);
+  def qualified: if contains("://") or contains("@") then . else "https://" + . end|endpoint;'
 
 note_legacy() {
   notes=$(lines "$legacy" "$1" | jq -src "$default_ports"'
-  def legacy_authority($web):
-    if type == "string" then
-      default_port(($web // "" | split("://") | .[0] // "")) as $port
-      | ascii_downcase
-      | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
-    else null end;
-  .[1] as $t | .[0] | map(. + {status: (
-    if .key == "forgeHost" and .value == null then "previously unset"
+  .[1] as $t | def legacy_authority:
+    default_port(($t.webUrl // ""|split("://")[0])) as $port
+    | if type!="string" then null else ascii_downcase
+      | if $port then sub("^(?<h>[^:]+):0*\($port)\\z"; "\(.h)") else . end end;
+  .[0]|map(. + {status: (
+    if .key=="forgeHost" and .value==null then "previously unset"
     elif $t==null then "has no verified destination"
-    elif (.key == "forge" and .value == $t.provider)
-      or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
-    then "matches; removable" else "conflicts with verified destination" end)} | del(.value))')
-  lines "$notes" | jq -r '.[] | "\(.file): \(.path | join(".")) \(.status)"' >&2
+    elif (.key=="forge" and .value==$t.provider)
+      or (.key=="forgeHost" and (.value|legacy_authority)==$t.host)
+    then "matches; removable" else "conflicts with verified destination" end)}|del(.value))')
+  lines "$notes" | jq -r '.[]|"\(.file): \(.path|join(".")) \(.status)"' >&2
 }
+remotes=
 if [ "$no_remote" = false ]; then
   [ -n "$checkout" ] || fail "Missing Git checkout."
   remotes=$(project_git remote) || fail "Cannot list remotes."
-  if [ -n "$target" ] &&
-    lines "$remotes" | jq -Rse --arg target "$target" 'split("\n")|index($target)' >/dev/null; then
-    [ -z "$remote" ] || [ "$remote" = "$target" ] ||
-      fail "Use the required remote."
-    remote=$target target=
-  fi
-  if [ -z "$remote$target" ]; then
-    case $remotes in *"$new_line"*)
-      lines "$remotes" | jq -Rnc '[inputs]' >&2
-      fail "Select one $role remote." ;;
-    esac
-  fi
+  case $target in *"$new_line"*) fail "Invalid target." ;; esac
+  case $new_line$remotes$new_line in *"$new_line$target$new_line"*)
+    [ "${remote:-$target}" = "$target" ] || fail "Use the required remote."
+    remote=$target target= ;;
+  esac
+  case ${remote:+r}${target:+t}:$remotes in :*"$new_line"*)
+    lines "$remotes" | jq -Rnc '[inputs]' >&2
+    fail "Select one $role remote." ;;
+  esac
   remotes=${remote:-$remotes}
   [ -n "$remotes" ] || fail "No $role remote."
-else
-  remotes=
 fi
 
 snapshot_remotes() {
-  if [ -n "$remotes" ]; then
-    lines "$remotes" | while IFS= read -r name; do
-      fetch=$(project_git remote get-url --all -- "$name" 2>/dev/null) &&
-        push=$(project_git remote get-url --push --all -- "$name" 2>/dev/null) ||
-        { lines null; continue; }
-      # URLs on stdin may contain credentials.
-      lines "$fetch" "" "$push" |
-        jq -Rsc --arg name "$name" '
-    split("\n\n") | if length != 2 then null else
-    {remote: $name, fetch: (.[0] | split("\n")),
-     push: (.[1] | sub("\n$"; "") | split("\n"))} end'
-    done
-  fi | jq -esc 'select(all(.[]; . != null))'
+  [ -n "$remotes" ] || { lines '[]'; return; }
+  lines "$remotes" | while IFS= read -r name; do
+    fetch=$(project_git remote get-url --all -- "$name" 2>/dev/null) &&
+      push=$(project_git remote get-url --push --all -- "$name" 2>/dev/null) ||
+      { lines null; continue; }
+    # URLs on stdin may contain credentials.
+    lines "$fetch" "" "$push" |
+      jq -Rsc --arg name "$name" '
+  split("\n\n") | if length != 2 then null else
+  {remote: $name, fetch: (.[0] | split("\n")),
+   push: (.[1] | sub("\n$"; "") | split("\n"))} end'
+  done | jq -esc 'select(all(.!=null))'
 }
 destinations=$(snapshot_remotes) || fail "Cannot read effective Git URL."
 token() {
-  lines "$checkout" "$role" "$target" "$provider" "$single_url" "$no_remote" "$1" |
-    project_git hash-object --stdin
+  lines "$checkout" "$role" "$target" "$provider" "$single_url" "$no_remote" "$1" | project_git hash-object --stdin
 }
 fingerprint=$(token "$destinations") || fail "Cannot bind Git destination."
 if [ -n "$expect" ]; then
-  lines "$expect" | jq -e --arg fingerprint "$fingerprint" '
-    type == "object" and .fingerprint == $fingerprint' >/dev/null ||
+  lines "$expect" | jq -e --arg f "$fingerprint" '.fingerprint==$f' >/dev/null ||
     fail "The effective Git destination changed; confirm a new plan."
   note_legacy "$expect"
   if { [ -z "$target" ] || [ "$implicit_write" = true ]; } && lines "$notes" |
     jq -e 'any(.[]; .active and .status == "conflicts with verified destination")' >/dev/null; then
     fail "Reconcile legacy forge settings or select a repository."
   fi
-  lines "$expect"
-  exit
+  [ -n "$github" ] || { lines "$expect"; exit; }
 fi
 
 normalized=$(lines "$destinations" | jq -c --arg role "$role" "$urls"'
-  map({remote, count: (.[$role] | length), endpoints: [.[$role][] | endpoint]})')
+  map({remote,count:(.[$role]|length),endpoints:[.[$role][]|endpoint]})')
 if [ -n "$target" ]; then
   candidates=$(lines "$target" | jq -Rce "$urls"'qualified | [{host:authority, path}]') ||
     fail "Use a repository URL or qualified identity."
@@ -768,8 +755,11 @@ probes=$(
   while read -r host path project; do
     for kind in ${provider:-github gitlab}; do
       case $kind in
-        github)
-          case ${path#*/} in */*) continue ;; esac
+      github)
+        case ${path#*/} in */*) continue ;; esac
+        if [ -n "$github" ]; then
+          data=$(cat 2>/dev/null <"$github") || continue
+        else
           command -v gh >/dev/null || { echo '"Install missing gh"'; continue; }
           err=$(command -p mktemp) || exit 1
           if ! data=$(GH_DEBUG= gh api "repos/$path" --hostname "$host" 2>"$err"); then
@@ -777,10 +767,11 @@ probes=$(
             command -p rm -f "$err"
             continue
           fi
-          command -p rm -f "$err" ;;
-        gitlab)
-          glab auth status --hostname "$host" >/dev/null 2>&1 &&
-            data=$(glab api "projects/$project" --hostname "$host" 2>/dev/null) || continue ;;
+          command -p rm -f "$err"
+        fi ;;
+      gitlab)
+        glab auth status --hostname "$host" >/dev/null 2>&1 &&
+          data=$(glab api "projects/$project" --hostname "$host" 2>/dev/null) || continue ;;
       esac
       lines "$normalized" "$data" |
         jq -cs --arg provider "$kind" --arg host "$host" --arg repository "$path" \
@@ -789,7 +780,7 @@ probes=$(
   | if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
     else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
       url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
-  | select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
+  | select((.id|numbers)>0 and (.id|floor)==.id and .path==$repository and (.fork|type)=="boolean")
   | (.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
   | [.clones[]|strings|endpoint|select(.path==$repository)] as $urls
   | (if $free then null else $rs[]
@@ -801,7 +792,8 @@ probes=$(
     done
   done | jq -sc unique
 )
-result=$(lines "$probes" | jq -ce 'map(objects)|select(length==1)[]') || {
+result=$(lines "$probes" | jq -ce --argjson old "${expect:-null}" '
+  map(objects)|select(length==1)[]|select($old==null or .==($old|del(.legacy,.fingerprint,.role)))') || {
   lines "$candidates" "$probes" |
     jq -sr '(.[1][]|strings), {candidates:.[0], verified:[.[1][]|objects|{provider,host,repository,remote}]}' >&2
   fail "The $role target needs one verified repository and remote; check access and clone URLs."
@@ -811,4 +803,4 @@ after=$(snapshot_remotes) && [ "$fingerprint" = "$(token "$after")" ] ||
 note_legacy "$result"
 lines "$result" |
   jq -c --arg fingerprint "$fingerprint" --arg role "$role" --argjson legacy "$notes" \
-    '. + {fingerprint:$fingerprint, role:$role, legacy:$legacy}'
+    '. + {$fingerprint,$role,$legacy}'

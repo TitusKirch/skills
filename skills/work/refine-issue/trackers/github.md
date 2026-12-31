@@ -1,6 +1,6 @@
-# Tracker — GitHub (`gh`)
+# Tracker — GitHub
 
-Follow [the GitHub rule](../SKILL.md#1-load-config--resolve-tracker) before intake, including in workers. Use only `gh`.
+Follow [the GitHub rule](../SKILL.md#1-load-config--resolve-tracker) before intake, including in workers. CLI examples follow. For native reads see `--github FILE` in work-loop.sh. Pass it before the verb. For unsupported calls require equivalent verified operations or hold.
 
 - **Available** — `gh repo view "$qualified" --json nameWithOwner`.
 - **Read** — `gh issue view --repo "$qualified" <n> --json number,title,body,author,state,labels,createdAt,updatedAt,url`. Read all comment pages, keeping whole bodies, authors, app identity and timestamps for **Author authority**.

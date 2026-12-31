@@ -2,7 +2,7 @@
 name: review-issue-queue
 metadata:
   summary: Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.
-description: Drains awaiting-review issues on GitHub (gh), GitLab (glab), Linear (MCP) or local files. Reconciles human merges and closures, then delegates independent reviews to review-issue. Use to review pushed work, drain the review queue, run a repeating review loop or "reviewe die Issues". Waiting issues alone trigger no drain.
+description: Drains awaiting-review issues on GitHub, GitLab (glab), Linear (MCP) or local files. Reconciles human merges and closures, then delegates independent reviews to review-issue. Use to review pushed work, drain the review queue, run a repeating review loop or "reviewe die Issues". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -31,7 +31,7 @@ Follow **Phase evidence** in implement’s COORDINATION throughout, including on
 ### 1. Load config & lock
 
 - **Required** `review-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
-- Apply **The forge and its host** in `review-issue`’s REFERENCE before any GitHub call, including the queue’s own reads, claims and reconciliation. Use only `gh`. Pass destination and account through every handoff.
+- Apply **The forge and its host** in `review-issue`’s REFERENCE before any GitHub call, including the queue’s own reads, claims and reconciliation. Pass destination and account through every handoff.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
 - Resolve [config](templates/resolve-config.sh) per review’s **Config**. Use the tracker **Config** in `implement-issue`'s REFERENCE resolves. Pass explicit targets to workers.
 - **Local** — resolve storage before locks, sweeps or selection. For confirmed external issues follow **Private project store** in `update-tituskirch-skills`'s REFERENCE and **Private delivery** in `implement-issue`'s `trackers/local.md` plus **Private review** in `review-issue`'s local recipe. These override conflicting steps throughout. Require matching worker binding. Use `list` on every pass and withhold held, conflicting, unadopted or unapproved revisions before caps. Repeat `check` and verify journal and applicable linkage at dispatch, refill and result confirmation. Report gaps privately.

@@ -2,7 +2,7 @@
 name: implement-issue
 metadata:
   summary: Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
-description: Implements a single tracked issue across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from approved, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate review-issue skill does that. Tracker, label lifecycle and branch strategy come from resolved project config. Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
+description: Implements a single tracked issue across GitHub, GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from approved, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate review-issue skill does that. Tracker, label lifecycle and branch strategy come from resolved project config. Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
 allowed-tools:
   - Bash
   - Read
@@ -18,7 +18,7 @@ Push **one** issue for independent review. Resume by label. See [Progress update
 
 Report `work: false` and stop before actions or `.work.*` reads. Absent means defaults.
 
-Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge call. Use only `gh` for GitHub, including PRs and CI with other trackers. Pass bindings to all workers.
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) with its subsections before any forge call. Include PRs and CI across trackers. Pass bindings to all workers.
 
 <skills-outcome>
 

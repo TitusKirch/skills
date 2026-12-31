@@ -296,7 +296,9 @@ optional_label() {
   esac
   case $1 in
   local) printf '%s' "$default"; return ;;
-  github) names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}') ;;
+  github)
+    if [ -n "$native_file" ]; then names=$(connection labels)
+    else names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}'); fi ;;
   gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
   *) return 2 ;;
   esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
@@ -314,7 +316,7 @@ proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
 # Tracker commands bind origin. Requests may use a matching remote.
 forge_context() {
   forge_resolver=$(dirname "$0")/resolve-config.sh
-  capability=$1
+  capability=${1:-${native_file:+github}}
   request_target=${2-}
   forge_remote=${3-origin}
   target_arg=${requested_target:-$request_target}
@@ -332,7 +334,7 @@ forge_context() {
 }
 
 forge_resolve() {
-  sh "$forge_resolver" --forge ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
+  sh "$forge_resolver" --forge ${native_file:+--github "$native_file"} ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
@@ -410,8 +412,30 @@ gitlab_rows() {
 }
 # gitlab-rows:end
 
+# --github FILE before the verb (after --forge-target). Use a fresh, private
+# authenticated GitHub repository object as in --forge. Add hasIssuesEnabled,
+# labels and all OPEN issues {state,number,title,createdAt,labels} as needed.
+# Join pages into {nodes,totalCount,pageInfo} with final pageInfo at each
+# connection, including nested labels {name}. Verify scope and cursor continuity first.
+connection() {
+  jq -c --argjson d "$target_proof" --arg k "$1" --arg l "${2-}" "$work_rules"'
+    def rows:
+      if .pageInfo.hasNextPage==false and (.nodes|type=="array") and .totalCount==(.nodes|length)
+      then .nodes else error("incomplete connection") end;
+    def names: rows | if all(.name|enabled) and length==(unique_by(.name)|length)
+      then map({name}) else error("invalid labels") end;
+    if .id!=$d.id or .html_url!=$d.webUrl then error("wrong repository")
+    elif $k=="labels" then .labels|names[]
+    elif .hasIssuesEnabled==true then .issues | rows
+      | if length!=(unique_by(.number)|length) or any(.state!="OPEN" or (.number|type!="number" or .<=0 or .!=floor) or (.title|type!="string") or (.createdAt|enabled|not))
+        then error("invalid issues") else . end
+      | map({number,title,createdAt,labels:(.labels|names)}|select($l=="" or has([$l];"github")))
+    else error("issues unavailable") end' <"$native_file"
+}
+
 # GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
 github_issue_pages() {
+  if [ -n "$native_file" ]; then connection issues "$1"; return; fi
   if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
   pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
     query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
@@ -768,6 +792,14 @@ requested_target=
   shift 2
   verb=$1
 }
+native_file=
+if [ "$verb" = --github ]; then
+  [ -n "${2-}" ] || usage
+  native_file=$2
+  shift 2
+  verb=${1-}
+  case "$*" in "mappings resolved"|"label github "*|select|"select review github"|"candidates github"|grant|grant\ *) ;; *) usage ;; esac
+fi
 [ $# -eq 0 ] || shift
 case $verb in
 effort)
@@ -2803,49 +2835,35 @@ except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError)
 PY
   ;;
 
-# Stack snapshot (GitHub worktree only)
-#
-# Supply facts from one fresh read, never from a proposal or a PR's description alone:
-# - forgeRepository and repoId: verified GitHub qualified name and numeric ID from
-#   resolve-config.sh --forge for origin. trunk is pr.base; issue is the selected number.
-# - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for the selected
-#   issue and each predecessor. Read open/closed and the full label set, using configured
-#   labels and normal eligibility and authority rules. Contradictions fail the read.
-#   handoff requires the completed implement hand-off for this very PR and published head,
-#   recorded by the owning workflow, in addition to the predecessor's current lifecycle.
-# - prerequisites: complete blockedBy (page the GraphQL connection, check errors and
-#   identity); entries {repoId,number,landed}. Use ordinary landing proof and retain any
-#   unreadable/unsatisfied edge as a deferral. Ignore parent/subissue ordering here.
-# - approval: {parent,revision} only for an exact, top-level paragraph Stack-on: OWNER/REPO#N
-#   in the authorized approved revision (one declaration, outside code/quotes). Read the
-#   revision with approved github, verify the approver as usual, and fingerprint its exact
-#   text with git hash-object --stdin (SHA-1). Re-resolve on each pass. Do not infer this
-#   from other text, editor-only changes, comments, a milestone or the blockedBy edge.
-#   The declaration authorizes stacking a code dependency and the ordinary native
-#   linkage needed for it, within the pull-request ownership and write guards.
-# - pulls: same-repo issue timeline candidates, read via repos/OWNER/REPO/pulls/NUMBER;
-#   carry all candidates in the issue branch namespace (including closed/merged/forks)
-#   with the selected issue number added as issue. Never pick one among multiple matches.
-# - native: exhaustive native membership reads from pull-request's GitHub recipe. Read all
-#   candidate members, not just the child. Require consistent membership, one stack ID
-#   and number, fresh detailed response, linked prefix/suffix, and same PR metadata from
-#   each independent read. Only a complete, supported empty lookup gives JSON null.
-# - refs: branch name -> SHA from a fresh remote ref read, for all open members and
-#   trunk; ancestry: [parentSHA,childSHA] pairs proven with git merge-base --is-ancestor
-#   on fetched immutable objects, agreeing with the API bases; equality is insufficient.
-# - previous: null, or the binding for the evidence being used. Record it in the hand-off
-#   and verdict next to exact-head evidence. Use the latest authoritative binding as
-#   history for continuity, including after a refresh. landed lists PR numbers proved
-#   merged by an authorized actor into trunk. Include recorded landedLayers and any
-#   newly merged layers even if GitHub removed them. For a root review, trunkBase is
-#   its unique merge base with published trunk. Refresh gate and CI evidence on binding
-#   changes, including when the child SHA is unchanged.
-#
-# A snapshot failure stops only that layer. Selection keeps it unleased; work underway
-# uses its lease-return/blocked route. Before a native write, also re-prove the #711
-# plan, actor, ownership, old stack prefix, strict ancestry of the proposed head and
-# unique matching draft. Any partly completed write is reconciled from fresh live
-# reads, reusing verified artifacts and never retargeting or rewriting branches.
+# GitHub worktree stack snapshot. Refresh all facts per pass, including after handoff.
+# - forgeRepository, repoId: verified origin qualified name and numeric ID from --forge.
+#   trunk = pr.base. issue = selected number.
+# - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for it and
+#   all predecessors. Check eligibility, authority, open state and every configured
+#   label. Reject contradictions. Require the owning workflow’s completed handoff
+#   for the exact published PR head as well as current lifecycle.
+# - prerequisites: page blockedBy, checking errors and identity. {repoId,number,landed}
+#   per edge. Defer unreadable or unsatisfied edges. Ignore parent order.
+# - approval: {parent,revision} only for one top-level Stack-on: OWNER/REPO#N paragraph
+#   outside quotes/code in approved github text. Verify approver and hash exact text
+#   with git hash-object --stdin (SHA-1). Never infer consent. Covers only dependency
+#   stacking and ordinary linkage under pull-request ownership and write guards.
+# - pulls: every same-repo issue timeline candidate in the branch namespace, even
+#   closed, merged or forked. Read repos/OWNER/REPO/pulls/NUMBER and add issue.
+#   Multiple matches block.
+# - native: follow pull-request's GitHub recipe for every candidate. Require one
+#   consistent stack ID, number, detail, linked prefix/suffix and matching PR metadata
+#   across independent reads. Only complete supported absence gives null.
+# - refs: fresh branch -> SHA for trunk and open members. ancestry: [parentSHA,childSHA]
+#   proved strictly on fetched objects with git merge-base --is-ancestor and API bases.
+# - previous: latest authoritative binding or null. Record alongside head evidence in
+#   handoff and verdict. Keep landedLayers including removed members. landed lists PRs
+#   proved merged into trunk by authorized actors. Root trunkBase = unique merge base
+#   with published trunk. Refresh gate and CI on binding changes even at same head.
+# Defer only failed layers before claim, return or block active leases. Before native
+# writes re-prove #711 plan, actor, ownership, old prefix, strict proposed ancestry and
+# unique matching draft. Reconcile partial effects live. Reuse verified artifacts.
+# Never retarget or rewrite branches.
 
 stack-check)
   [ "$#" -eq 1 ] || usage
@@ -3963,7 +3981,9 @@ candidates)
   lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
     [states | keys[]] as $keys | [$keys[] as $k | mapping($k) | select(enabled)]') || exit 1
   # Discard partial pages on failure.
-  if [ "$1" = github ]; then
+  if [ -n "$native_file" ]; then
+    rows=$(connection issues) && issues=$(printf '%s' "$rows" | jq -c '.[] | .labels |= map(.name)') || exit 1
+  elif [ "$1" = github ]; then
     # The endpoint lists pull requests too; they carry a `pull_request` key.
     issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
       --jq '.[] | select(.pull_request == null)

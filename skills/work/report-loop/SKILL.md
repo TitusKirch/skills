@@ -22,7 +22,7 @@ Never read outside approved scope. If `.work == false`, say it is off and stop b
 
 ### 1. Load config & resolve tracker
 
-For GitHub reports and timelines, use only `gh` directly or through shipped helpers at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Record coverage gaps. Keep Linear tools on Linear records.
+For GitHub reports and timelines, prefer authorized native reads (fresh repo JSON via `--provider github --github FILE`), else permitted `gh`. Match host, repo and effective account IDs, including delegated identity. Require permission and complete pages. On denial, drift or gaps report and skip. Record coverage gaps. Keep Linear tools on Linear records.
 
 [Resolve config](REFERENCE.md#config), authenticate the selected tracker and show its source. Use the enabled lifecycle labels, `pr.base` and `language`.
 

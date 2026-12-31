@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains new GitHub (gh), GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
+description: Drains new GitHub, GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -35,7 +35,7 @@ Scope optional reads to each decision. Apply **Phase evidence** in implement’s
 ### 1. Load config & lock
 
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
-- Apply `refine-issue` step 1 to all GitHub operations here, including reads. Use only `gh`. Hand off destination and account.
+- Apply `refine-issue` step 1 to all GitHub operations here, including reads. Hand off destination and account.
 - Use this [resolver](templates/resolve-config.sh) and the worker's **Config**. Preserve `forge_target` and verified identity. Verify native origin. Without a configured tracker the preflight uses the verified origin’s own issues. Report that source. Ask only if it finds none, or hold unattended.
 - On Linear or local report an unset `work.refine.append` as opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.

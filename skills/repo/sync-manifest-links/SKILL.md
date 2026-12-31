@@ -13,7 +13,7 @@ allowed-tools:
 
 # sync-manifest-links
 
-For GitHub use only `gh`, including discovery. Follow [Manifest links](REFERENCE.md#manifest-links) before probing. Carry the host, repository and account from any caller. Stop conflicting requests. Never switch tools or accounts.
+Follow [Manifest links](REFERENCE.md#manifest-links) before probing. Carry the host, repository and account from any caller. Stop conflicting requests. Never switch accounts.
 
 <skills-outcome>
 

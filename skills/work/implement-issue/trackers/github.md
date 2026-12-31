@@ -1,6 +1,6 @@
-# Tracker — GitHub (`gh`)
+# Tracker — GitHub
 
-First apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Use only `gh`.
+First apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host). CLI examples follow. For native reads see `--github FILE` in work-loop.sh. Pass it before the verb. For unsupported calls require equivalent verified operations or hold.
 
 - **Lifecycle** — labels are case-insensitive. Read `gh issue view --repo "$qualified" <n> --json number,state,labels,assignees`. Use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>` for labels and any [lease assignment](../REFERENCE.md#lease-assignee). Preserve unrelated labels and assignees. Read back those fields and check all event pages for intervening assignments. Separate events alone cannot prove a common write on recovery.
 - **Dependencies** — GraphQL `blockedBy` / `parent` (**Dependency ordering** in `REFERENCE.md`).

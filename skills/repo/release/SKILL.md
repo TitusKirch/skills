@@ -21,7 +21,7 @@ allowed-tools:
 
 Drive the repo's GitHub release tool on explicit request. Confirm promotion, release merge and stage sync separately.
 
-Apply [the GitHub rule](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) before reads. Use only `gh`, including for PRs, checks, tags and publication. When calling `pull-request`, apply **The forge and its host** in its REFERENCE to your own PR reads too.
+Apply [the GitHub rule](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) before reads. Leave publication to automation. When calling `pull-request`, apply **The forge and its host** in its REFERENCE to your own PR reads too.
 
 Resolve config through [the resolver](REFERENCE.md#reading-the-config) before acting. If `release: false`, stop and report the opt-out.
 

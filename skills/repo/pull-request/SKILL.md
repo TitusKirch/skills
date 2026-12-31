@@ -62,7 +62,7 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 1. Detect conventions (read the repo — never assume)
 
-- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge read. Use only `gh` for GitHub.
+- Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge read.
 - **Explicit native stack request** — follow [Native GitHub stacks](REFERENCE.md#native-github-stacks) after resolving the repository. Detecting a parent during ordinary PR creation grants no stack operation.
 - **Base ← head** — the base the user names, else a stack parent, else `pr.base`, else `dev`, else the remote's default. Head is the current branch (`git branch --show-current`).
 - **Refresh** — run the [base recipe](REFERENCE.md#forge--base-branch) for the verified base remote without asking, **also where the user named the base**. It fetches every branch, since step 2 needs the published head and stack parents, and gives the base with its source to show. Stop on exit 1: the base is missing on the remote. For a head published on another remote also run `sh "$skill/templates/fetch-base.sh" <that remote> <head>`, where exit 1 only means that the head is gone. On any other failure, such as a lost connection or a blocked command, plan with the base it names, else the resolver's, and the refs on hand, say so and ask at step 5.

@@ -13,7 +13,7 @@ allowed-tools:
 
 # update-deps
 
-For GitHub Actions tags and SHAs, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Before resolving Actions refs follow the [recipe](ecosystems/github-actions.md).
+Prefer authorized native GitHub reads, else permitted `gh`. Verify host, repo and effective account IDs against requests and delegation. Require permission and complete pages. Report and skip on denial, drift or gaps. Before resolving Actions refs follow the [recipe](ecosystems/github-actions.md).
 
 Plan updates on manual invocation. Repo tools, age gates, pins, constraints and registries set the limits. Default to minor. Require an explicit patch or major request and separate confirmation before writing. Return verified, uncommitted edits and explain holds. `merge-deps` handles existing bot requests.
 

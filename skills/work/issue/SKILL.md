@@ -1,7 +1,7 @@
 ---
 name: issue
 metadata:
-  summary: Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
+  summary: Creates/updates/searches issues across GitHub, GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
 description: Create, open, update, find or bulk-edit issues and tickets on the configured GitHub, GitLab, Linear or local tracker. Draft from context, preview and confirm before filing. Use for "open an issue", "find the ticket about X", "Issue erstellen", "Ticket anlegen". For agent handoff readiness use refine-issue. For decisions already listed use decide.
 allowed-tools:
   - Read
@@ -30,13 +30,13 @@ Draft from the request and session. Require preview and confirmation. Stop on re
 
 ### 1. Load config
 
-Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before native discovery or forge calls. Use only `gh` for GitHub, including searches and verification. Keep Linear tools on Linear records.
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before native discovery or forge calls. Keep Linear tools on Linear records.
 
 Follow [Reading the config](REFERENCE.md#reading-the-config) before any action. No file and `{}` use the same defaults. Use [setup](REFERENCE.md#setup) only on request.
 
 ### 2. Determine the tracker
 
-Use `issue.tracker`. Without it ask if `--project` names private `issues`, else use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team. For local follow [binding and authority](trackers/local.md) before any lookup or action, including approvals. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch on failure.
+Use `issue.tracker`. Without it ask if `--project` names private `issues`, else use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team. For local follow [binding and authority](trackers/local.md) before any lookup or action, including approvals. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch trackers on failure.
 
 Read the selected [tracker recipe](#reference) and [catalog cache](REFERENCE.md#catalog-cache) after binding the destination. Report cache age and refresh on `--refresh`.
 

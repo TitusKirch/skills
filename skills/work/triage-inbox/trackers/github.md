@@ -1,6 +1,6 @@
-# Tracker — GitHub (`gh`)
+# Tracker — GitHub
 
-Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) before intake. Use only `gh`.
+Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) before intake. Commands show the CLI route.
 
 - **Inbox** — `inbox_page` below, walked by `walk_inbox` (**The inbox** in `REFERENCE.md`): every open issue, 100 to a page, newest first, by GraphQL cursor, with the lifecycle exclusion applied locally over the enabled lifecycle labels (`$lifecycle`, a JSON array). A GraphQL cursor names a position in the order, not an offset, so a page resumed in a later run starts where the earlier one stopped even after new issues arrived. Never `gh issue list --repo "$qualified" --search`, which the search API stops at 1000 results, and never one listing with a limit in front of the inbox.
 

@@ -2,7 +2,7 @@
 
 Resolve via [`templates/resolve-config.sh`](templates/resolve-config.sh). Show sources. Treat detected URLs as candidates only. Resolve conflicts before use and hold uncertain links. Use a confirmed or explicitly configured `docs.url` for homepage and documentation, with the repo page as fallback for homepage alone. `links.chat` supplies chat where set. Keep documentation-only and chat fields as found without their setting.
 
-Keep `forge_target` for an explicit web target. Set `forge_provider` when known. For GitHub use only `gh`. Match `manifest_account` (`host/id`) from a request, delegation or prior preview, or bind the initial identity. Show login and destination. Redact diagnostics and tokens. Never change credentials. Repeat after waits, retries, confirmation or handoff and before applying, comparing the original destination and account. Any conflict or drift needs a new preview.
+Keep `forge_target` for an explicit web target. Set `forge_provider` when known. Prefer authorized native GitHub discovery. Use `--provider github --github FILE` with private authenticated repo JSON and equivalent live user evidence. Use the CLI below only where needed and permitted. Match `manifest_account` (`host/id`) from a request, delegation or prior preview, or bind the initial identity. Show login and destination. Redact diagnostics and tokens. Never change credentials. Repeat after waits, retries, confirmation or handoff and before applying, comparing the original destination and account. Any conflict or drift needs a new preview.
 
 ```sh
 # manifest-origin:begin

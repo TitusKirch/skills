@@ -1,6 +1,6 @@
 # update-deps — Reference
 
-Mechanics for [`update-deps`](SKILL.md). Detect the updater from the lockfile and `packageManager`, including in monorepos. Resolve container images through registries, Actions refs through `gh api` and GitLab includes and components through `glab api`. See [Detection](#detection) for all ecosystems.
+Mechanics for [`update-deps`](SKILL.md). Detect the updater from the lockfile and `packageManager`, including in monorepos. Resolve container images through registries, Actions refs through GitHub and GitLab includes and components through `glab api`. See [Detection](#detection) for all ecosystems.
 
 ## Config
 
@@ -188,8 +188,8 @@ Lockfile-driven, with `packageManager` as the override — except for the ecosys
 | `go.mod` / `go.sum`                                                 | Go               | `go`                                                                  |
 | `Dockerfile`, `*.Dockerfile`, `Containerfile`                       | Container images | **none** — the skill resolves and writes¹                             |
 | `compose.yaml` / `compose.yml` / `docker-compose.yml` (+ overrides) | Container images | **none** — the skill resolves and writes¹                             |
-| `.github/workflows/*.yml` / `*.yaml`                                | GitHub Actions   | **none** — the skill resolves via `gh api`²                           |
-| `action.yml` / `action.yaml` _(composite action)_                   | GitHub Actions   | **none** — the skill resolves via `gh api`²                           |
+| `.github/workflows/*.yml` / `*.yaml`                                | GitHub Actions   | **none** — resolve through GitHub²                                    |
+| `action.yml` / `action.yaml` _(composite action)_                   | GitHub Actions   | **none** — resolve through GitHub²                                    |
 | `.gitlab-ci.yml` → `image:` / `services:`                           | Container images | **none** — routed to the container model³                             |
 | `.gitlab-ci.yml` → `include:` / `component:`                        | GitLab CI        | **none** — the skill resolves via `glab api`³                         |
 
