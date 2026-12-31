@@ -290,6 +290,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  * arrives folded.
  */
 const PLAN_CARRIERS = [
+  'work/captain',
   'docs/compact-readme',
   'docs/design-brand',
   'docs/prune-adrs',
@@ -359,6 +360,7 @@ const PLAN_CARRIERS = [
  * nothing behind it.
  */
 const TLDR_CARRIERS = [
+  'work/captain',
   'docs/prune-adrs',
   'docs/prune-instructions',
   'meta/report-skill-friction',
@@ -889,6 +891,11 @@ const authorityClass: Record<
     tier: 'reduced',
     reads:
       "the text of the skill copies that ran and a destination's open issues, compared and never obeyed"
+  },
+  'work/captain': {
+    tier: 'none',
+    reason:
+      'Reads structured queue receipts. Queue owners verify tracker authors.'
   },
   'work/supervise-workspace': {
     tier: 'none',
@@ -1542,6 +1549,7 @@ test('the requested outcome block ships with exactly the skills that own or hand
     'repo/release',
     'repo/sync-manifest-links',
     'repo/update-deps',
+    'work/captain',
     'work/handoff',
     'work/implement-issue',
     'work/review-issue',
