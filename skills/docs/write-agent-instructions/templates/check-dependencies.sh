@@ -20,7 +20,7 @@ scopes=${root%/*}
 [ "$scopes" != "$root" ] || scopes=.
 scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
-only= optional= prior=
+only= opt= prior=
 while [ "$#" -gt 0 ]; do
   case $1 in
     --core-only | --core-only=4)
@@ -31,7 +31,7 @@ while [ "$#" -gt 0 ]; do
   case $1 in
     --scope) scopes="$scopes
 $2" ;;
-    --optional) optional=$2 ;;
+    --optional) opt=$2 ;;
     --recheck) prior=$2 ;;
     *) usage ;;
   esac
@@ -99,84 +99,83 @@ END{if(!NR) exit 1}
 }
 
 capability() (
-  index=
+  idx=
   chain="$1 -> $key"
-  wanted="requires $key interface $version"
+  wanted="requires $key interface $ver"
   mismatch() { reject "$wanted, $1"; }
-  file=$(payload "$entry" "${index:+capabilities.tsv}") || mismatch "capability entry is missing"
-  versions=$(awk -v name="$key" '
+  file=$(payload "$entry" "${idx:+capabilities.tsv}") || mismatch "capability entry is missing"
+  offered=$(awk -v name="$key" '
 $1=="#"&&$2=="skill-capability:"&&$3==name{
-count++
+n++
 if(NF<4) exit 1
 for(i=4;i<=NF;i++){
 if($i!~/^[1-9][0-9]*$/ ||seen[$i]++) exit 1
 printf " %s",$i
 }
 }
-END{if(count!=1) exit 1}
+END{if(n!=1) exit 1}
   ' "$file" 2>/dev/null) || mismatch "version evidence is missing or malformed"
-  case "$versions " in *" $version "*) ;; *) mismatch "observed$versions" ;; esac
-  [ "$version" = "$current" ] || mismatch "incompatible runtime"
-  case $key/$version in
-    resolve-config/[34])
-      command -p grep -Fqs " --core-only=$version)" "$checker" ||
-        fail "$1" 'incompatible dependency checker' ;;
+  case "$offered " in *" $ver "*) ;; *) mismatch "observed$offered" ;; esac
+  [ "$ver" = "$api" ] || mismatch "incompatible runtime"
+  case $key/$ver in resolve-config/[34])
+    command -p grep -Fqs " --core-only=$ver)" "$checker" ||
+      fail "$1" 'incompatible dependency checker' ;;
   esac
-  record "$binding" "$key" "$file" "$chain" "$version"
+  record "$mode" "$key" "$file" "$chain" "$ver"
 )
 
 
 visit() (
   dir=$1 chain=$3
   skill "$2"
-  declaration=$(payload dependencies.tsv) &&
+  spec=$(payload dependencies.tsv) &&
     rows=$(manifest "$2") || reject 'dependency declaration is missing or malformed'
   entries=$(lines "$rows" | awk -F '\t' '
-$4=="shared"{core[$2]=$5}
-$4=="standalone"{bundled[$2]=$5}
-$1=="file"{files[$2]=1}
+$4=="shared"{src[$2]=$5}
+$4=="standalone"{own[$2]=$5}
+$1=="file"{file[$2]=1}
 END{
-split("resolve-config work-loop worklock verify-run",key," ")
-main=core[key[1]]
-shared=core[key[2]] core[key[3]] core[key[4]]||main&&"templates/resolve-config.sh" in files
+split("resolve-config work-loop worklock verify-run",k," ")
+main=src[k[1]]
+shared=src[k[2]] src[k[3]] src[k[4]]||main&&"templates/resolve-config.sh" in file
 for(i=1;i<=4;i++){
-k=key[i]
-if(core[k]&&core[k]!=main) exit 1
-path="templates/" k ".sh"
-print k,path,(path in files),(core[k]&&shared),(!shared&&bundled[k]==path)
+key=k[i]
+if(src[key]&&src[key]!=main) exit 1
+p="templates/" key ".sh"
+print key,p,(p in file),(src[key]&&shared),(!shared&&own[key]==p)
 }
 }') || fail "$chain -> resolve-config" 'shared helpers must use the resolver provider'
   checker=$dir/templates/check-dependencies.sh
-  incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
+  invalid() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
-    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"
+    command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$entry"
   }
   while IFS=' ' read -r key path declared bound bundled; do
-    installed=$dir/$path
+    entry=$dir/$path
     if [ "$bound" = 1 ]; then
-      [ "$declared" = 1 ] && dispatch || incompatible 'shared helper entry'
+      [ "$declared" = 1 ] && dispatch || invalid 'shared helper entry'
       [ "$key" != resolve-config ] || grep -Fxqs 'if [ "${1-}" = --shared-helper ]; then' "$checker" ||
         reject 'incompatible shared dependency checker'
-    elif present "$installed" || [ "$declared" = 1 ]; then
-      [ "$bundled" = 1 ] && ! dispatch || incompatible 'helper binding'
+    elif present "$entry" || [ "$declared" = 1 ]; then
+      [ "$bundled" = 1 ] && ! dispatch || invalid 'helper binding'
     fi
   done << EOF
 $entries
 EOF
   record skill "$2" "$skill_file" "$chain"
-  record file "$2" "$declaration" "$chain"
+  record file "$2" "$spec" "$chain"
   need=$only
-  while IFS="$tab" read -r kind key version binding entry; do
+  while IFS="$tab" read -r kind key ver mode entry; do
     case $kind/$only in
     core/*)
       case $key in
-        resolve-config) current=4; need= ;;
-        work-loop|worklock) current=4 ;;
-        verify-run) current=1 ;;
-        *) full || continue; current=$version ;;
+        resolve-config) api=4; need= ;;
+        work-loop|worklock) api=4 ;;
+        verify-run) api=1 ;;
+        *) full || continue; api=$ver ;;
       esac
-      full || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
-        incompatible 'bundled capability binding'
+      full || [ "$mode/$entry" = "standalone/templates/$key.sh" ] ||
+        invalid 'bundled capability binding'
       capability "$chain" || exit ;;
     file/)
       file=$(payload "$key") || reject "incomplete installation, $key is missing"
@@ -193,7 +192,7 @@ dir=$(abspath "$root") || fail consumer 'incomplete installation'
 name=$(name_of) || fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|') || exit
 full || exit 0
-[ -z "$optional" ] || fail "$name" 'optional binding is undeclared'
+[ -z "$opt" ] || fail "$name" 'optional binding is undeclared'
 [ -z "$prior" ] || [ "$prior" = "$plan" ] ||
   fail "$name" 'a validated provider changed during the run'
 lines "$plan"
