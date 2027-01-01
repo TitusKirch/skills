@@ -61,9 +61,9 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 1. Detect conventions
 
-Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active checkout. Apply enforceable rules and any applicable template first, compatible project guidance and configured exceptions next, then reliable history and names from the changed area. Default to Conventional Commits. Decide scope presence separately from legal names. Reuse an established legal alias or infer a bounded skill, package, app or feature directory, including a new one.
+Apply current rules and templates, then compatible guidance and exceptions, then reliable history and changed areas ([recipes](REFERENCE.md#detecting-conventions)). Default to Conventional Commits. Decide scope presence before choosing a legal alias or bounded area.
 
-Check the shared [convention cache](REFERENCE.md#convention-cache) before reusing observations. On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
+Use the shared [convention cache](REFERENCE.md#convention-cache) for counts only. Honor explicit refresh. Label reused evidence.
 
 Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Use `commit.language` over root `language` (default English). Only `match` follows existing subjects.
 
@@ -76,13 +76,13 @@ Report evidence and conflicts in the plan. Drop forbidden candidates, omit optio
 
 ### 3. Plan atomic commits
 
-- **One logical change per commit.** Split feature vs. fix vs. refactor vs. docs vs. tooling/config vs. tests. If you'd join two changes with the word "and", they are probably two commits.
-- **Order by dependency** — deps/config/scaffolding first, then the core change, then tests, then docs/chores. Each commit should ideally leave the tree building.
-- **Hunk-level when needed** — if one file mixes concerns, assign individual hunks to different commits ([REFERENCE.md](REFERENCE.md#hunk-level-staging)).
-- Pick `type(scope): subject` per group from the detected conventions. Subject = imperative, lowercase, no trailing period, within the max length. Add a body only when the _why_ isn't obvious; when you do, **hard-wrap every body line** to the repo's `body-max-line-length` (100 by default under config-conventional, unless disabled) — one long line is the most common `commit-msg` hook rejection.
+- **One logical change per commit.** Split features, fixes, refactors, docs, tooling and tests. Start with dependencies, config and scaffolding, then code, tests and docs. Aim for buildable commits.
+- [Split hunks](REFERENCE.md#hunk-level-staging) when a file mixes concerns.
+- Use `type(scope): subject` per convention. Keep subjects imperative, lowercase, within the limit and without a trailing period. Explain nonobvious reasons in the body. Hard-wrap at `body-max-line-length` (default 100 under config-conventional unless disabled).
 - **For release-please, use `feat`/`fix` for changes that should ship and when in doubt.** Use `refactor` only for changes known to have no consumer-visible effect. See [Release-gated repos](REFERENCE.md#release-gated-repos).
 - **For a release-impact request or a repo-defined check that applies to the planned commit**, use [Bumpthis commit impact](REFERENCE.md#bumpthis-commit-impact) in a Bumpthis project. Include the advisory in the plan, including plan-only runs.
-- Add `Refs #N` only to commits clearly related to the session’s issue. Use the tracker reference outside the forge (`Refs ENG-42` or `Refs <its file’s path>`). Reserve closing for the PR.
+- Show issue footers in the plan and commit them as shown. Use `Closes #N` only when the session establishes that this commit completes #N and delivery is direct without a PR. Both tracker and repo must allow commit closure. A reference alone never proves resolution. A local commit doesn't prove closure.
+- Use `Refs #N` for earlier commits, partial fixes, related issues, PR-bound work and uncertain cases. Leave PR closure to `pull-request`. Keep external references (`Refs ENG-42` or `Refs <file path>`). Omit unrelated issues.
 
 ### 4. Present the plan (always, before any commit)
 
@@ -98,16 +98,7 @@ Show the detected conventions, then a numbered commit plan: each commit's messag
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 

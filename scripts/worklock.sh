@@ -8,56 +8,25 @@ case $0 in
       sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=4 || exit 15
     fi ;;
 esac
-# The work loops' single-flight lock, as one command per step.
+# Usage: worklock.sh id
+#   acquire | heartbeat | release LOCK RUN [ISSUE]
+#   heartbeat LOOP:REF RUN REF CLAIM
+#   judge LOCK
+#   wait gate:BRANCH|push:BRANCH RUN ISSUE [BEGAN]
+#   watch LOCK SECONDS
+#   reap LOOP:REF RUN
 #
-#   worklock.sh id                               print a new run id
-#   worklock.sh acquire   <lock> <run> [issue]   0 acquired · 10 held · 11 orphaned
-#   worklock.sh heartbeat <lock> <run> [issue [claim]]   0 refreshed · 12 not this run's
-#   worklock.sh release   <lock> <run>           0 released · 12 not this run's
-#   worklock.sh judge     <lock>                 0 free · 10 held · 11 orphaned
-#   worklock.sh wait      <lock> <run> <issue> [began]   acquire a gate: or push: lock, waiting
-#   worklock.sh watch     <lock> <seconds>       0 moved · released · quiet · absent · unreadable
-#   worklock.sh reap      <lock> <worker run>    0 reaped · free · 12 not that worker's
-#
-# <lock> is one of the locks the spec names:
-#   supervisor                          one supervisor per clone
-#   implement | review | refine        a loop's drain lock
-#   implement:<ref> | review:<ref>     a loop's lock on one issue
-#   refine:<ref>                       refine-issue's lock on one issue
-#   tree                               the implement loop's lock on THIS working tree
-#   store                              the `local` tracker's store lock
-#   gate:<branch> | push:<branch>      the two sides of a shared branch's gate lock
-#
-# The last pair is held by several runs at once, one record each. A gate is `held` (10) while
-# a live push waits or lands; a push is `held` (10) while a live gate runs — its record stays
-# and keeps new gates out, so the caller repeats the same call until it is 0. Past one window
-# of waiting that 0 reads `overtaking`. A record past the window holds nobody back; it is
-# reported like any other orphan.
-#
-# `wait` repeats that call for about nine minutes, the most one command of a client may take.
-# Still held, it ends with `began=` and `left=`: call it again with that `began` while `left`
-# is not 0. At 0 the window is over, and a gate gives up.
-#
-# `watch` blocks until another run's lock is stamped anew (`moved`) or is gone (`released`), at
-# most <seconds> (`quiet`). A loop's name watches its drain lock and all its issue locks, and any
-# one of them ends it. With no lock (`absent`), or none with a stamp it can read (`unreadable`),
-# it returns at once. It takes nothing.
-#
-# Print the verdict first. For contention include path, owner, age and window.
-# Exit 2 means invalid arguments or inability to write or remove the lock.
-#
-# Keep atomic mkdir, stamps by rename and owner-only release in one helper.
-# Clients can reject shell recipes that write inside .git during unattended cleanup.
-#
-# A finished T3 turn can wake again, so only the window orphans a lock. `reap` serves
-# clients whose exit after a cancel is proven, on this host. Foreign or replaced records
-# stay (12). Supervisor, drain, tree and store locks cannot be reaped. Report orphan
-# removal commands for a human. Automatic takeover can admit two owners.
+# LOCK: supervisor, recover-ci, tree, store, triage:REF, LOOP[:REF], gate:BRANCH or push:BRANCH.
+# LOOP: implement, review or refine. Never reap a drain or take over on timeout.
+# 0 success, 2 error, 10 held, 11 orphaned, 12 foreign.
+# Only reap issue locks after proven local exit. A finished turn can wake again.
+# Gate and push contenders register before looking. A waiting push blocks new
+# gates and can overtake after one window. Preserve began across wait calls.
 
 set -u
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -80,8 +49,6 @@ retry_acquire() {
 }
 
 if [ "$verb" = id ]; then
-  # Unique per run: the second, a pid and four random bytes — two runs started in the same
-  # second on one host still differ.
   printf '%s-%s-%s\n' "$(date +%s)" "$$" "$(od -An -N4 -tx4 /dev/urandom 2>/dev/null | tr -d ' \n')"
   exit 0
 fi
@@ -140,28 +107,27 @@ base="$common/tituskirch-skills/work"
 
 issue=
 case $name in
-supervisor | implement | review | refine) lock="$base/$name.lock" ;;
-implement:* | review:* | refine:*)
+supervisor | recover-ci | implement | review | refine) lock="$base/$name.lock" ;;
+implement:* | review:* | refine:* | triage:*)
   issue=${name#*:}
   ref=$(printf '%s' "$issue" | tr -c 'A-Za-z0-9._-' '_')
-  # An issue lock without an issue is `…/implement/.lock`: one name every run with a lost
-  # variable would win.
   case $ref in
   '' | . | ..)
     echo "worklock: an issue lock needs an issue ref, got '$issue'" >&2
     exit 2
     ;;
   esac
-  lock="$base/${name%%:*}/$ref.lock"
+  # One writer across assessment and refinement, including direct calls.
+  bucket=${name%%:*}
+  [ "$bucket" != triage ] || bucket=refine
+  lock="$base/$bucket/$ref.lock"
   ;;
 tree)
-  # Per working tree: a linked worktree resolves --git-dir to its own.
   lock="$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock"
   ;;
 store) lock="$base/store.lock" ;;
 gate:* | push:*)
-  # Percent-encoded byte by byte: `release/1.x` and `release_1.x` are two branches, and one
-  # must never wait for the other's gates.
+  # Preserve distinct refs such as release/1.x and release_1.x.
   branch=$(printf '%s' "${name#*:}" | od -An -v -tu1 | awk '{
     for (i = 1; i <= NF; i++) {
       c = $i + 0
@@ -175,13 +141,11 @@ gate:* | push:*)
     exit 2
     ;;
   esac
-  # Encoding triples a byte, so a name Git accepts can outgrow the 255 a path component may
-  # have. Its hash stands in then; no encoded name starts with `%long-`.
+  # Encoded refs over NAME_MAX use a disjoint hash prefix.
   if [ "${#branch}" -gt 255 ]; then
     branch=$(printf '%s' "${name#*:}" | git hash-object --stdin) || exit 2
     branch="%long-$branch"
   fi
-  # One record per run: several runs hold the same name at once.
   lock="$base/${name%%:*}/$branch/$(printf '%s' "$run" | tr -c 'A-Za-z0-9._-' '_').lock"
   ;;
 *) usage ;;
@@ -195,7 +159,7 @@ field() { sed -n "s/^$1=//p" "$owner" 2>/dev/null | head -n 1; }
 window=${WORKLOCK_STALE_AFTER-}
 case $window in '' | *[!0-9]*) window=14400 ;; esac
 
-holder() { sed -n 's/^run=//p' "$owner" 2>/dev/null | head -n 1; }
+holder() { field run; }
 
 stamp() {
   {
@@ -216,7 +180,7 @@ judge() {
     if [ -e "$owner" ]; then
       at=$now # a record this cannot parse: a live holder, never an orphan
     else
-      # no record yet: the first stamp is in flight, so the directory's own age answers
+      # First stamp in flight.
       at=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || echo "$now")
     fi
     ;;
@@ -291,7 +255,6 @@ judge:gate:* | judge:push:*)
   exit "$found"
   ;;
 acquire:gate:* | acquire:push:*)
-  # A repeated call keeps the issue the record names unless it names one itself.
   [ $# -ge 4 ] || issue=$(field issue)
   ;;
 esac
@@ -303,8 +266,7 @@ acquire:gate:*)
     echo acquired
     exit 0
   fi
-  # Record first, look second — on both sides. Of a gate and a push arriving together at least
-  # one then sees the other, and the gate is the one that steps back.
+  # Both sides register first so at least one sees the other. Gates yield.
   mkdir -p "$lock" && stamp || exit 2
   survey "$base/push/$branch"
   if [ "$found" -eq 10 ]; then
@@ -341,8 +303,7 @@ judge)
 
 watch)
   deadline=$(($(date +%s) + run))
-  # One line per lock with a readable stamp: the stamp, then the path. The locks are listed
-  # anew on every call, so a worker that starts during the wait counts too.
+  # Rescan for workers started during the wait.
   stamps() {
     for one in "$lock" "$base/$name"/*.lock; do
       owner=$one/owner
@@ -360,7 +321,6 @@ watch)
     if [ "$left" -lt 10 ]; then sleep "$left"; else sleep 10; fi
     now=$(stamps)
     [ "$now" != "$before" ] || continue
-    # Fewer lines: one of them is gone.
     if [ "$(printf '%s' "$now" | grep -c .)" -lt "$(printf '%s' "$before" | grep -c .)" ]; then echo released; else echo moved; fi
     exit 0
   done
@@ -369,8 +329,7 @@ watch)
 
 acquire)
   mkdir -p "$(dirname "$lock")" || exit 2
-  # Earlier copies kept each loop's drain lock loose in the common dir. While both names
-  # are live they split what the lock should hold together, so the old one is retired here.
+  # Retire legacy paths to avoid split ownership.
   case $name in
   implement) rm -f "$common/implement.lock" 2>/dev/null ;;
   review) rm -f "$common/tituskirch-work-review-queue.lock" 2>/dev/null ;;
@@ -385,13 +344,12 @@ acquire)
     *) mkdir "$lock" ;;
     esac
   }
-  # A failed mkdir is contention only while the lock is there. Where it is not, the second try
-  # tells a lock released in between from a directory this run cannot write.
+  # A release between mkdir and inspection warrants a second try.
   if make_lock 2>/dev/null || { [ ! -d "$lock" ] && why=$(make_lock 2>&1); }; then
     stamp || exit 2
     echo acquired
-  elif [ "$name" != supervisor ] && [ "$(holder)" = "$run" ]; then
-    # A supervisor replay may be a second process. Only heartbeat a live owner.
+  elif [ "$name" != supervisor ] && [ "$name" != recover-ci ] && [ "$(holder)" = "$run" ]; then
+    # A replay may be a second coordinator. Only heartbeat a live owner.
     stamp "$(field claim)" || exit 2
     echo acquired
   elif [ -d "$lock" ]; then
@@ -405,8 +363,7 @@ acquire)
 
 heartbeat)
   if [ -d "$lock" ] && [ "$(holder)" = "$run" ]; then
-    # Keep the issue the record names unless this call names one.
-    [ $# -ge 4 ] || issue=$(sed -n 's/^issue=//p' "$owner" 2>/dev/null | head -n 1)
+    [ $# -ge 4 ] || issue=$(field issue)
     claim=$(field claim)
     if [ -n "${5-}" ] && [ -n "$claim" ] && [ "$5" != "$claim" ]; then
       echo "worklock: claim already recorded for $name" >&2
@@ -415,8 +372,6 @@ heartbeat)
     stamp "${5-$claim}" || exit 2
     echo refreshed
   else
-    # A foreign id means the lock was removed and retaken behind this run's back: stop
-    # before the next tracker write.
     echo foreign
     echo "path=$lock"
     [ -f "$owner" ] && cat "$owner"

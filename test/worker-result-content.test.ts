@@ -191,7 +191,9 @@ describe('what a result must contain', () => {
         })
       );
     assert.equal(read().reason, 'missing-result');
+    h.t3.change(w.child, { activeRunId: w.reply.childRunId });
     h.ok(h.call(w.child, ['result', w.id], { found: 'secret' }));
+    h.t3.change(w.child, { activeRunId: null });
     assert.deepEqual(read().result, { found: 'secret' });
     const shown = readFileSync(seen, 'utf8');
     for (const value of ['secret', binding, state, h.clone])
