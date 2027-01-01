@@ -1655,7 +1655,11 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
         {
           cwd,
           encoding: 'utf8',
-          env: { ...process.env, XDG_CONFIG_HOME: join(cwd, 'empty-config') }
+          env: {
+            ...process.env,
+            XDG_CONFIG_HOME: join(cwd, 'empty-config'),
+            XDG_STATE_HOME: join(cwd, '.git', 'state')
+          }
         }
       );
       assert.equal(result.status, 0, result.stderr);

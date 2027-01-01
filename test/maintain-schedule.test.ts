@@ -391,6 +391,14 @@ describe('a new clone has no history', () => {
   });
 });
 
+function taskEnv(dir: string) {
+  return {
+    ...process.env,
+    ...checkoutRuntime(SKILL),
+    XDG_STATE_HOME: join(dir, '.git', 'state')
+  };
+}
+
 // The task tests cover merge accounting alone. A held bot step must leave
 // the independent dependency update due in the same clone.
 it('keeps update-deps due after reaching the merge ceiling', () => {
@@ -398,7 +406,7 @@ it('keeps update-deps due after reaching the merge ceiling', () => {
     ...scheduled('merge-deps', 'update-deps'),
     mergeDeps: { merge: 'patch', cap: 1 }
   });
-  const env = { ...process.env, ...checkoutRuntime(SKILL) };
+  const env = taskEnv(dir);
   const task = (action: string, ...args: string[]) => {
     const result = spawnSync(
       'sh',
@@ -1627,15 +1635,12 @@ describe('a pass runs in a worktree of its own', () => {
 
   it('overlaps independent reads but shares capacity and consumes results in order', async () => {
     const m = major();
+    const env = taskEnv(m.dir);
     const task = (verb: string, ...args: string[]) => {
       const result = spawnSync(
         'sh',
         [join(SKILL, 'templates/work-loop.sh'), 'task', verb, 'pass', ...args],
-        {
-          cwd: m.path,
-          encoding: 'utf8',
-          env: { ...process.env, ...checkoutRuntime(SKILL) }
-        }
+        { cwd: m.path, encoding: 'utf8', env }
       );
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
