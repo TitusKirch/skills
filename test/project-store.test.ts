@@ -3062,6 +3062,117 @@ describe('external transfer', () => {
     evidence
   });
 
+  it('withdraws a checkout migration when setup selects private preferences', () => {
+    using p = fixture();
+    const source = join(p.source, ordinary);
+    const original = '{"work":{"parallel":true}}';
+    const candidate = join(p.home, 'candidate');
+    writeFileSync(source, original);
+    commit(p);
+    writeFileSync(candidate, '{}');
+    const env = { ...p.env, TITUSKIRCH_PROJECT_TOOL: tool };
+    const migrate = (action: string, ...args: string[]) =>
+      spawnSync(
+        'python3',
+        [
+          join(dirname(tool), 'migrate.py'),
+          action,
+          join(ROOT, 'tituskirch-skills.schema.json'),
+          candidate,
+          ...args,
+          '--claims',
+          '0'
+        ],
+        { cwd: p.source, env, encoding: 'utf8' }
+      );
+    const tokenFromPreview = () => {
+      const plan = migrate('preview');
+      assert.equal(plan.status, 0, plan.stderr);
+      return /^Confirm: (\w+)$/m.exec(plan.stdout)![1]!;
+    };
+    const token = tokenFromPreview();
+    assert.equal(migrate('confirm', token).status, 0);
+    const refused = p.choose({ refuse: true });
+    Object.assign(env, {
+      TITUSKIRCH_PROJECT_STATE: refused.state,
+      TITUSKIRCH_PROJECT_BINDING: refused.id
+    });
+    assert.equal(p.run('resolve').mode, 'ordinary');
+    assert.notEqual(migrate('confirm', token).status, 0);
+    const fresh = tokenFromPreview();
+    const confirmed = migrate('confirm', fresh);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+    const receipt = /^Read-back: (\w+)$/m.exec(confirmed.stdout)![1]!;
+    p.files();
+    p.choose({ config: p.config });
+    assert.equal(p.run('resolve').mode, 'external');
+    for (const result of [migrate('confirm', fresh), migrate('preview')]) {
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /private.*unchanged.*preview/);
+      assert.doesNotMatch(
+        result.stdout + result.stderr,
+        /Confirm:|Read-back:|language/
+      );
+    }
+    p.choose({ refuse: true });
+    assert.equal(p.run('resolve').mode, 'ordinary');
+    const stale = migrate('confirm', fresh);
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /preview changed/);
+    assert.doesNotMatch(stale.stdout, /Read-back:/);
+    assert.equal(readFileSync(candidate, 'utf8'), '{}');
+    assert.equal(readFileSync(source, 'utf8'), original);
+    assert.equal(readFileSync(p.config, 'utf8'), '{"language":"de"}');
+
+    const current = migrate('confirm', tokenFromPreview());
+    assert.equal(current.status, 0, current.stderr);
+    const renewed = /^Read-back: (\w+)$/m.exec(current.stdout)![1]!;
+    overwriteExisting(source, '{}');
+    assert.notEqual(migrate('read-back', receipt).status, 0);
+    assert.equal(migrate('read-back', renewed).status, 0);
+  });
+
+  it('keeps both config copies when a newer choice lands after publication', () => {
+    using p = fixture();
+    const source = join(p.source, ordinary);
+    const target = p.config;
+    const req = {
+      domain: 'config',
+      action: 'migrate',
+      source,
+      target,
+      evidence
+    };
+    const original = '{"work":{"cap":2},"grilling":false}';
+    const newer = '{"work":{"cap":1},"grilling":false}';
+    mkdirSync(p.sibling);
+    writeFileSync(source, original);
+    commit(p);
+    const go = confirm(p, req);
+    interrupt(p, 3, 'transfer', go);
+    assert.equal(readFileSync(target, 'utf8'), original);
+    overwriteExisting(source, newer);
+    commit(p);
+    p.hold('transfer', go);
+    const conflict = p.call('transfer-preview', req);
+    assert.notEqual(conflict.status, 0);
+    assert.match(conflict.stderr, /config transfer.*keep both.*preview/);
+    assert.doesNotMatch(conflict.stderr, /cap|grilling/);
+    assert.equal(readFileSync(source, 'utf8'), newer);
+    assert.equal(readFileSync(target, 'utf8'), original);
+    p.hold('resolve');
+
+    // With the newer choice preserved in Git, restore the confirmed input.
+    overwriteExisting(source, original);
+    commit(p);
+    p.hold('transfer', go);
+    const fresh = confirm(p, req);
+    assert.notEqual(fresh.token, go.token);
+    assert.equal(p.run('transfer', fresh).config, target);
+    assert.equal(p.git(p.source, 'show', 'HEAD~:' + ordinary), newer);
+    assert.equal(readFileSync(target, 'utf8'), original);
+  });
+
   it('requires fresh confirmation of an interrupted first migration across main config drift', () => {
     for (const step of [1, 4]) {
       using p = fixture();

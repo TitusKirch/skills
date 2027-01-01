@@ -3,7 +3,7 @@
 // Three of them were wrong in ways no reading catches. The convention cache looked for the
 // commitlint config with two globs on one line, which zsh refuses outright when either
 // matches nothing — so a repo with `commitlint.config.js` and no `.commitlintrc*` had "no
-// config". The same cache never aged what it had read off the history. The header limit
+// config". An incomplete history sample could count as a hit. The header limit
 // was written down as 72 where the preset enforces 100. And the hunk recipe committed with
 // a plain `git commit`, which takes the whole index — somebody else's staged hunk with it.
 // Its replacement did the same from a subdirectory, where `git apply` skips what is outside,
@@ -19,6 +19,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,80 +60,343 @@ function repository(prefix: string) {
 const has = (shell: string) =>
   spawnSync(shell, ['-c', 'true'], { encoding: 'utf8' }).status === 0;
 
-describe('the convention cache finds the config and ages what it read off the history', () => {
-  const cache = recipe('convention-cache');
-  const run = (dir: string, shell = 'sh') => {
-    const done = spawnSync(shell, ['-c', cache], {
-      cwd: dir,
-      encoding: 'utf8'
-    });
-    return { said: done.stdout.trim(), err: done.stderr, status: done.status };
-  };
+describe('shared convention observations', () => {
+  const commit = recipe('convention-cache');
+  const request = recipe(
+    'convention-cache',
+    read('skills/repo/pull-request/REFERENCE.md')
+  );
   const stored = (dir: string) =>
     join(dir, '.git', 'tituskirch-skills', 'conventions');
-  /** What `cksum` says about a file — the hash the recipe stores. */
-  const sum = (path: string) =>
-    spawnSync('cksum', [path], { encoding: 'utf8' }).stdout.split(' ')[0];
-  const store = (dir: string, age: number, hash: string) => {
-    mkdirSync(join(dir, '.git', 'tituskirch-skills'), { recursive: true });
-    writeFileSync(
-      stored(dir),
-      `detected_at=${Math.floor(Date.now() / 1000) - age}\ncommitlint_hash=${hash}\nscope_vocab=api web\n`
-    );
+  function run(dir: string, script: string, arg = '', shell = 'sh') {
+    const done = spawnSync(shell, ['-c', script, shell, arg], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_TRACE: '1' }
+    });
+    assert.equal(done.status, 0, done.stderr);
+    if (done.stdout.includes('history=hit'))
+      assert.doesNotMatch(done.stderr, /built-in: git log /);
+    if (done.stdout.includes('history=miss') && done.stdout.includes('scoped'))
+      assert.match(done.stderr, /built-in: git log /);
+    assert.doesNotMatch(done.stderr, /no matches found/);
+    const [state, sample] = done.stdout.trim().split('\n');
+    return { state, sample: sample ? JSON.parse(sample) : null };
+  }
+  function history() {
+    const repo = repository('conventions-');
+    repo.git('commit', '-q', '--allow-empty', '-m', 'feat(api): new route');
+    repo.git('commit', '-q', '--allow-empty', '-m', 'fix: handle timeout');
+    return repo;
+  }
+  const expected = {
+    scoped: 1,
+    total: 2,
+    types: { fix: 1, feat: 1 },
+    scopes: { api: 1 }
   };
-  const DAY = 86400;
 
-  it('finds one config family where the other does not exist — under zsh too', (t) => {
-    const { dir } = repository('cache-zsh-');
-    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {};\n');
-    store(dir, 60, sum(join(dir, 'commitlint.config.js')) as string);
-    assert.equal(run(dir).said, 'rules=hit history=hit');
+  it('reuses old observations across consumers without reading subjects again', () => {
+    const { dir } = history();
+    assert.deepEqual(run(dir, 'date() { echo 946684800; }\n' + commit), {
+      state: 'rules=miss history=miss',
+      sample: expected
+    });
+    const old = new Date('2001-01-01');
+    utimesSync(stored(dir), old, old);
+    assert.deepEqual(run(dir, request), {
+      state: 'rules=miss history=hit',
+      sample: expected
+    });
+  });
+
+  for (const [producer, reader, file] of [
+    [request, commit, 'commitlint.config.js'],
+    [commit, request, '.commitlintrc.json'],
+    [request, commit, 'package.json']
+  ] as const) {
+    it(`keeps the ${file} hint separate and refreshes on request`, () => {
+      const { dir } = history();
+      const cfg = join(dir, file);
+      writeFileSync(cfg, '{"commitlint":{}}');
+      run(dir, 'date() { echo 946684800; }\n' + producer);
+      const old = new Date('2001-01-01');
+      utimesSync(stored(dir), old, old);
+      assert.equal(run(dir, reader).state, 'rules=hit history=hit');
+      writeFileSync(cfg, '{"commitlint":{"rules":{}}}');
+      assert.equal(run(dir, reader).state, 'rules=miss history=hit');
+      assert.deepEqual(run(dir, reader, '--refresh'), {
+        state: 'rules=miss history=miss',
+        sample: expected
+      });
+      assert.equal(run(dir, producer).state, 'rules=hit history=hit');
+    });
+  }
+
+  it('finds a lone config in zsh', (t) => {
     if (!has('zsh')) return t.skip('zsh is not installed');
-    const zsh = run(dir, 'zsh');
-    assert.equal(zsh.said, 'rules=hit history=hit', zsh.err);
-    assert.doesNotMatch(zsh.err, /no matches found/);
+    const { dir } = history();
+    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {}');
+    run(dir, commit, '', 'zsh');
+    assert.equal(run(dir, request, '', 'zsh').state, 'rules=hit history=hit');
   });
 
-  it('finds a dotfile config where no commitlint.config.* exists', () => {
-    const { dir } = repository('cache-rc-');
-    writeFileSync(join(dir, '.commitlintrc.json'), '{}\n');
-    store(dir, 60, sum(join(dir, '.commitlintrc.json')) as string);
-    assert.equal(run(dir).said, 'rules=hit history=hit');
+  it('rejects a rewritten tip, a shallow boundary and a replacement at the same tip', () => {
+    const { dir, git } = history();
+    run(dir, commit);
+    git('commit', '--amend', '--allow-empty', '-qm', 'docs: explain');
+    const tip = git('rev-parse', 'HEAD').trim();
+    assert.equal(run(dir, request).state, 'rules=miss history=miss');
+    const shallow = join(dir, '.git', 'shallow');
+    writeFileSync(shallow, tip + '\n');
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=miss',
+      sample: { scoped: 0, total: 1, types: { docs: 1 }, scopes: {} }
+    });
+    rmSync(shallow);
+    run(dir, request);
+    const replacement = git(
+      'commit-tree',
+      'HEAD^{tree}',
+      '-m',
+      'chore(ui): setup'
+    ).trim();
+    git('replace', 'HEAD^', replacement);
+    assert.equal(git('rev-parse', 'HEAD').trim(), tip);
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=miss',
+      sample: {
+        scoped: 1,
+        total: 2,
+        types: { docs: 1, chore: 1 },
+        scopes: { ui: 1 }
+      }
+    });
   });
 
-  it('keeps the rules and drops the history sample once that is three days old', () => {
-    const { dir } = repository('cache-age-');
-    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {};\n');
-    store(dir, 4 * DAY, sum(join(dir, 'commitlint.config.js')) as string);
-    // The scope history may have changed with any commit since; the config file has not.
-    assert.equal(run(dir).said, 'rules=hit history=miss');
+  it('follows the replacement policy with the same refs and commit IDs', () => {
+    const { dir, git } = history();
+    const replacement = git(
+      'commit-tree',
+      'HEAD^{tree}',
+      '-m',
+      'docs: replacement'
+    ).trim();
+    git('replace', 'HEAD^', replacement);
+    const replaced = {
+      scoped: 0,
+      total: 2,
+      types: { fix: 1, docs: 1 },
+      scopes: {}
+    };
+    assert.deepEqual(run(dir, commit).sample, replaced);
+    git('config', 'core.useReplaceRefs', 'false');
+    assert.deepEqual(run(dir, request), {
+      state: 'rules=miss history=miss',
+      sample: expected
+    });
+    git('config', 'core.useReplaceRefs', 'true');
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=miss',
+      sample: replaced
+    });
   });
 
-  it('drops both when the config changed', () => {
-    const { dir } = repository('cache-changed-');
-    writeFileSync(join(dir, 'commitlint.config.js'), 'export default {};\n');
-    store(dir, 60, '1');
-    assert.equal(run(dir).said, 'rules=miss history=miss');
+  it('keys both windows, source, selection and interpretation independently of the tip', () => {
+    const { dir } = history();
+    for (const [before, after] of [
+      ['80, 200', '1, 200'],
+      ['80, 200', '80, 2'],
+      ['%H %s', '%H %f'],
+      ["'-n'", "'--first-parent','-n'"],
+      ['[a-z]+', '[a-z]{3}']
+    ] as const) {
+      run(dir, commit, '--refresh');
+      const changed = request.replace(before, after);
+      assert.notEqual(changed, request);
+      assert.equal(run(dir, changed).state, 'rules=miss history=miss', before);
+      assert.equal(run(dir, changed).state, 'rules=miss history=hit', before);
+    }
   });
 
-  it('has no rules to reuse without a config, and a history sample for three days', () => {
-    const { dir } = repository('cache-none-');
-    store(dir, 60, 'none');
-    assert.equal(run(dir).said, 'rules=miss history=hit');
-    store(dir, 4 * DAY, 'none');
-    assert.equal(run(dir).said, 'rules=miss history=miss');
+  it('rejects legacy, truncated, conflicting or damaged observations and ignores pending writes', () => {
+    const { dir } = history();
+    run(dir, commit);
+    const file = stored(dir);
+    const good = readFileSync(file, 'utf8');
+    for (const broken of [
+      'detected_at=123\ncommitlint_hash=none\nscope_vocab=api\n',
+      good.slice(0, -2),
+      good + good,
+      good.replace('api', 'web'),
+      good.replace('"total"', '"total":0,"total"')
+    ]) {
+      assert.notEqual(broken, good);
+      writeFileSync(file, broken);
+      assert.deepEqual(run(dir, request), {
+        state: 'rules=miss history=miss',
+        sample: expected
+      });
+    }
+    writeFileSync(file + '.pending', good.slice(0, -1));
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=hit',
+      sample: expected
+    });
   });
 
-  it('misses twice where nothing is cached', () => {
-    const { dir } = repository('cache-empty-');
-    assert.equal(run(dir).said, 'rules=miss history=miss');
+  it('falls back on missing history and discards a failed, partial or moving sample', () => {
+    const empty = repository('empty-');
+    assert.deepEqual(run(empty.dir, commit), {
+      state: 'rules=miss history=miss',
+      sample: null
+    });
+    const { dir } = history();
+    run(dir, request);
+    const saved = readFileSync(stored(dir), 'utf8');
+    for (const action of [
+      'exit 1',
+      'git "$@" | head -1',
+      'git "$@" | cut -d" " -f1',
+      'git "$@" && git commit -q --allow-empty -m "docs: drift"'
+    ]) {
+      writeFileSync(
+        join(dir, 'git'),
+        `#!/bin/sh
+PATH=$BASE_PATH
+case " $* " in
+  *" log "*) ${action}; exit $? ;;
+esac
+exec git "$@"
+`,
+        { mode: 0o755 }
+      );
+      const scripted = 'export BASE_PATH="$PATH" PATH="$PWD:$PATH"\n' + commit;
+      assert.deepEqual(run(dir, scripted, '--refresh'), {
+        state: 'rules=miss history=miss',
+        sample: null
+      });
+      assert.equal(readFileSync(stored(dir), 'utf8'), saved);
+    }
   });
 
-  it('is the same recipe in pull-request, which shares the cache', () => {
-    assert.equal(
-      recipe('convention-cache', read('skills/repo/pull-request/REFERENCE.md')),
-      cache
+  for (const [name, producer, reader] of [
+    ['commit', request, commit],
+    ['request', commit, request]
+  ] as const) {
+    it(`discards a warm ${name} sample if HEAD moves during lookup`, () => {
+      const { dir, git } = history();
+      run(dir, producer);
+      assert.equal(run(dir, reader).state, 'rules=miss history=hit');
+      writeFileSync(
+        join(dir, 'git'),
+        `#!/bin/sh
+PATH=$BASE_PATH
+git "$@" || exit 1
+case " $* " in
+  *" rev-list "*)
+    if [ ! -f moved ]; then
+      touch moved
+      git commit -q --allow-empty -m "feat(web): moved"
+    fi ;;
+esac
+`,
+        { mode: 0o755 }
+      );
+      const moving = 'export BASE_PATH="$PATH" PATH="$PWD:$PATH"\n' + reader;
+      const result = run(dir, moving);
+      assert.equal(git('log', '-1', '--format=%s').trim(), 'feat(web): moved');
+      assert.deepEqual(result, {
+        state: 'rules=miss history=miss',
+        sample: null
+      });
+      assert.deepEqual(run(dir, reader).sample.scopes, { web: 1, api: 1 });
+    });
+  }
+
+  it('keeps linked worktrees from adopting one another’s observations', () => {
+    const { dir, git } = history();
+    const other = dir + '-linked';
+    dirs.push(other);
+    git('worktree', 'add', '-qb', 'side', other);
+    git(
+      '-C',
+      other,
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'feat(web): layout'
     );
+    run(dir, commit);
+    const side = run(other, request);
+    assert.deepEqual(side.sample.scopes, { web: 1, api: 1 });
+    assert.equal(side.state, 'rules=miss history=miss');
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=miss',
+      sample: expected
+    });
+    assert.deepEqual(run(other, request), side);
+  });
+
+  it('still rejects a title forbidden by a changed preset on a double hit', () => {
+    const { dir } = history();
+    writeFileSync(
+      join(dir, 'commitlint.config.cjs'),
+      "module.exports = { extends: ['./preset.cjs'] }"
+    );
+    const cli = join(ROOT, 'node_modules', '.bin', 'commitlint');
+    const preset = join(dir, 'preset.cjs');
+    const check = () =>
+      spawnSync(cli, [], {
+        cwd: dir,
+        input: 'feat(api): new route\n',
+        encoding: 'utf8'
+      });
+    writeFileSync(
+      preset,
+      "module.exports = {rules:{'scope-empty':[2,'never']}}"
+    );
+    run(dir, commit);
+    const allowed = check();
+    assert.equal(allowed.status, 0, allowed.stderr + allowed.stdout);
+    writeFileSync(
+      preset,
+      "module.exports = {rules:{'scope-empty':[2,'always']}}"
+    );
+    assert.equal(run(dir, request).state, 'rules=hit history=hit');
+    const rejected = check();
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stdout + rejected.stderr, /scope-empty/);
+  });
+
+  it('leaves the published file intact if history disappears before rename', () => {
+    const { dir } = history();
+    run(dir, commit);
+    const file = stored(dir);
+    const saved = statSync(file).ino;
+    writeFileSync(
+      join(dir, 'git'),
+      `#!/bin/sh
+PATH=$BASE_PATH
+case " $* " in
+  *" rev-list "*) test ! -f started || exit 1; touch started ;;
+esac
+exec git "$@"
+`,
+      { mode: 0o755 }
+    );
+    const interrupted =
+      'export BASE_PATH="$PATH" PATH="$PWD:$PATH"\n' + request;
+    assert.deepEqual(run(dir, interrupted, '--refresh'), {
+      state: 'rules=miss history=miss',
+      sample: null
+    });
+    assert.equal(statSync(file).ino, saved);
+    assert.deepEqual(run(dir, commit), {
+      state: 'rules=miss history=hit',
+      sample: expected
+    });
   });
 });
 

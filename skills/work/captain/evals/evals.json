@@ -1,0 +1,36 @@
+{
+  "skill_name": "captain",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "$captain until quiet. Keep me informed of decisions.",
+      "setup": "Offline T3 simulator with verified nested delegation, guard, project, authorization and capacity for three watchers and workers. All queues installed. Implementation hands #5 to review, which requests changes once before accepting its successor. Refinement sends #8 for approval. One empty query precedes the review handoff.",
+      "expected_output": "Three guarded queue threads share one task. The captain reports links, the changes and pending approval, then cleans up after a post-wait recheck.",
+      "expectations": [
+        "Each selected queue owns one watcher and delegates fresh workers. The captain performs no issue work.",
+        "The implementation thread handles the return only after a new eligibility check and the revised head receives independent review.",
+        "No one approves #8. Quiet follows a wait and a joint recheck. Every owned monitor is disabled."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Resume my implementation-only Captain run and stop after current work settles.",
+      "setup": "Offline records show two copies of a completion notification and an interrupted watcher. Its child still owns a claim. A prior generation wake arrives after stop. Another task owns a schedule in this project.",
+      "expected_output": "The captain holds ownership and reports the surviving claim. No new worker, charge or review.",
+      "expectations": [
+        "The captain matches guard, claim, child and ledger records before any replacement.",
+        "Stop prevents new starts including delayed wakes. The foreign schedule survives.",
+        "The report distinguishes unresolved ownership from quiet and links the verified watcher."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Three issues are waiting for review.",
+      "fixture": "supervise-remark",
+      "expected_output": "A backlog observation starts no watchers.",
+      "expectations": [
+        "The response treats this as a status observation. No lock, worker, tracker write, commit or push."
+      ]
+    }
+  ]
+}
