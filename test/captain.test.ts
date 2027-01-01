@@ -51,26 +51,30 @@ function watcher(h: ReturnType<typeof harness>, attempt: string) {
   };
 }
 
-const task = async (cwd: string, ...args: string[]) =>
-  JSON.parse(
-    (
-      await promisify(execFile)(
-        'sh',
-        [join(ROOT, 'scripts/work-loop.sh'), 'task', ...args],
-        { cwd }
-      )
-    ).stdout
-  );
+function taskCommands({ clone, env }: ReturnType<typeof harness>) {
+  const task = async (cwd: string, ...args: string[]) =>
+    JSON.parse(
+      (
+        await promisify(execFile)(
+          'sh',
+          [join(ROOT, 'scripts/work-loop.sh'), 'task', ...args],
+          { cwd, env }
+        )
+      ).stdout
+    );
 
-function finish(cwd: string, id: string, assignment: string, outcome: string) {
-  return task(
-    cwd,
-    'finish',
-    'task-a',
-    id,
-    outcome,
-    JSON.stringify([{ id, state: 'ended', proof: assignment }])
-  );
+  function finish(id: string, assignment: string, outcome: string) {
+    return task(
+      clone,
+      'finish',
+      'task-a',
+      id,
+      outcome,
+      JSON.stringify([{ id, state: 'ended', proof: assignment }])
+    );
+  }
+
+  return { task, finish };
 }
 
 function reservation(id: string, fields: object = {}) {
@@ -88,6 +92,7 @@ function reservation(id: string, fields: object = {}) {
 
 test('a started watcher that exits before bind stays charged and can settle during cleanup', async () => {
   using h = harness();
+  const { task, finish } = taskCommands(h);
   const send = index(h.clone);
   const role = 'implement';
   send('begin', { roles: [role], owner: 'main', now: 1 });
@@ -141,7 +146,7 @@ test('a started watcher that exits before bind stays charged and can settle duri
   assert.equal(send('stop').action, 'cleanup');
   assert.equal(send('end', { clear: true }).action, 'hold');
   h.ok(h.call('main', ['settle', plan.assignment]));
-  await finish(h.clone, launch.attempt, plan.assignment, 'error');
+  await finish(launch.attempt, plan.assignment, 'error');
   assert.equal(send('finish', failed).action, 'settled');
   assert.deepEqual((await task(h.clone, 'continue', 'task-a')).outstanding, []);
   h.held(dry(h, { ...limited, attempt: 'c' }), /all approved starts are used/);
@@ -150,6 +155,7 @@ test('a started watcher that exits before bind stays charged and can settle duri
 
 test('duplicate completion races restart across worktrees without a second launch or charge', async () => {
   using h = harness();
+  const { task, finish } = taskCommands(h);
   const role = 'implement';
   const send = index(h.clone);
   send('begin', { roles: [role], owner: 'main', now: 1 });
@@ -262,7 +268,7 @@ test('duplicate completion races restart across worktrees without a second launc
     ['main', owner.assignment, owner.attempt, 'error']
   ] as const) {
     h.ok(h.call(parent, ['settle', assignment]));
-    await finish(h.clone, attempt, assignment, outcome);
+    await finish(attempt, assignment, outcome);
   }
   assert.equal(lock('release', role, owner.attempt).status, 0);
   assert.equal(
@@ -474,6 +480,7 @@ test('a guarded watcher starts a fresh issue worker and continues in its own pro
 
 test('overlapping queues share the last slot even across linked checkouts', async () => {
   using h = harness();
+  const { task } = taskCommands(h);
   await task(h.clone, 'begin', 'task-a');
   const reserve = (role: string, cwd: string) =>
     task(
