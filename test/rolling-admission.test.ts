@@ -46,6 +46,7 @@ type Snapshot = {
   queue?: string;
   slotLimit?: number;
   throttle?: { retryAt: number; manual: boolean; probe?: string | null };
+  throttles?: Record<string, { retryAt: number; manual: boolean }>;
   cap: number;
   deadline?: number;
   wakeAt?: number;
@@ -804,4 +805,29 @@ it('keeps peer deadlines after a grant clears the admission wake', () => {
     delays: [0, 0, 0]
   });
   assert.deepEqual(replay(revised), baseline);
+});
+
+it('keeps a different provider live and requires fresh local readings for recovery', () => {
+  const snapshot = adaptive([{ ref: 'a', pools: { provider: 'a' } }]);
+  snapshot.queue = 'review';
+  snapshot.attempts = [
+    { ref: 'peer', state: 'live', pools: { provider: 'b' } }
+  ];
+  snapshot.telemetry!.provider = { a: signal, b: signal };
+  const retry = { retryAt: 0, manual: false };
+  const probe = (manual: boolean) =>
+    admission(
+      {
+        ...snapshot,
+        throttles: { a: { ...retry, manual } }
+      },
+      review
+    );
+  assert.equal(probe(true).start, null);
+  assert.equal(probe(false).start, 'a');
+  snapshot.telemetry!.memory = { ...signal, failed: true };
+  assert.equal(probe(false).start, null);
+  snapshot.telemetry!.memory = signal;
+  snapshot.candidates = [{ ref: 'b', pools: { provider: 'b' } }];
+  assert.equal(probe(true).start, 'b');
 });

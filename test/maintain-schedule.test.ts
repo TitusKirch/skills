@@ -4,7 +4,7 @@
 // the clock and git history alone — and has to say "unknown" rather than guess either way.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
@@ -1583,6 +1583,290 @@ describe('a pass runs in a worktree of its own', () => {
       );
     return { ...c, path, before, own, mine, begin, attempt, bytes };
   }
+
+  const op = (id: string, write: string[] = [], read = ['manifest']) => ({
+    id,
+    write,
+    read,
+    after: [] as string[],
+    state: 'pending',
+    mode: write.length ? 'trial' : 'read'
+  });
+  function next(
+    rows: object[],
+    parallel = true,
+    current: unknown = 'base',
+    stopped = false
+  ) {
+    const result = spawnSync('sh', ['-c', recipe('pass-next')], {
+      env: {
+        ...process.env,
+        plan: JSON.stringify({ rows, parallel, current, stopped })
+      },
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n').filter(Boolean);
+  }
+
+  // Wait for the process to reach its input barrier before starting the next operation.
+  async function paused(cwd: string, command: string) {
+    const child = spawn(
+      'sh',
+      ['-ec', command + '\necho ready; read -r release'],
+      { cwd, timeout: 15000 }
+    );
+    const exit = new Promise((resolve) => child.once('close', resolve));
+    const ready = new Promise((resolve) => child.stdout.once('data', resolve));
+    assert.equal(String(await Promise.race([ready, exit])), 'ready\n');
+    return async () => {
+      child.stdin.end('go\n');
+      assert.equal(await exit, 0);
+    };
+  }
+
+  it('overlaps independent reads but shares capacity and consumes results in order', async () => {
+    const m = major();
+    const task = (verb: string, ...args: string[]) => {
+      const result = spawnSync(
+        'sh',
+        [join(SKILL, 'templates/work-loop.sh'), 'task', verb, 'pass', ...args],
+        {
+          cwd: m.path,
+          encoding: 'utf8',
+          env: { ...process.env, ...checkoutRuntime(SKILL) }
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    task('begin');
+    const start = async (id: string) => {
+      const now = Math.floor(Date.now() / 1000);
+      const signal = { available: 2, observedAt: now, expiresAt: now + 60 };
+      const reservation = task(
+        'reserve',
+        id,
+        JSON.stringify({
+          item: id,
+          checks: [id],
+          reconciled: true,
+          deadline: now + 60,
+          needs: { cpu: 1, memory: 1, disk: 0, provider: 0 },
+          telemetry: { cpu: signal, memory: signal }
+        })
+      );
+      assert.equal(reservation.state, 'reserved');
+      const release = await paused(
+        m.path,
+        `git show ${m.before}:package.json >/dev/null`
+      );
+      return async () => {
+        await release();
+        task(
+          'finish',
+          id,
+          'complete',
+          JSON.stringify([{ id, state: 'ended', proof: 'check exited' }])
+        );
+      };
+    };
+    const a = op('a'),
+      b = op('b');
+    assert.deepEqual(next([a, b], false), ['start a']);
+    const first = await start('a');
+    a.state = 'live';
+    assert.deepEqual(next([a, b], false), []);
+    assert.deepEqual(next([a, b]), ['start b']);
+    const second = await start('b');
+    assert.equal(task('continue').outstanding.length, 2);
+    await second();
+    const ready = { ...b, state: 'ready', at: 'base' };
+    assert.deepEqual(next([a, ready]), []);
+    await first();
+    assert.deepEqual(next([{ ...ready, id: 'a' }, ready]), ['use a']);
+    assert.equal(task('continue').outstanding.length, 0);
+    assert.ok(!existsSync(logPath(m.dir)));
+  });
+
+  it('keeps independent reads eligible when a trial lacks isolation', () => {
+    const first = op('first');
+    const rest = [
+      { ...op('trial', ['cache']), mode: 'missing' },
+      op('independent'),
+      { ...op('dependent'), after: ['trial'] }
+    ];
+    const plan = [first, ...rest];
+    assert.deepEqual(next(plan), ['start first', 'start independent']);
+    first.state = 'live';
+    assert.deepEqual(next(plan), ['start independent']);
+    assert.deepEqual(next(plan, false), []);
+    assert.deepEqual(next(rest), ['hold trial']);
+  });
+
+  it('orders conflicting trials and isolates a cache-writing check even on failure', async () => {
+    const m = major();
+    const user = checkout(m.dir),
+      files = m.bytes();
+    const upgrade = { ...op('upgrade', ['lock']), state: 'live' };
+    const lock = op('other', ['lock']);
+    const dependent = { ...op('peer', ['peer.lock']), after: ['upgrade'] };
+    const reader = op('consumer', [], ['lock']);
+    const cache = op('check', ['cache']);
+    const plan = [upgrade, lock, dependent, reader, cache];
+    assert.deepEqual(next(plan), ['start check']);
+    assert.deepEqual(next([upgrade, { ...cache, mode: 'serial' }]), []);
+    assert.deepEqual(next([{ ...upgrade, mode: 'serial' }, cache]), []);
+    const unavailable = { ...cache, mode: 'missing' };
+    assert.deepEqual(next([unavailable]), ['hold check']);
+    assert.deepEqual(next([unavailable], false), ['hold check']);
+    assert.deepEqual(next([upgrade, unavailable]), []);
+    assert.deepEqual(next([upgrade, { ...cache, mode: 'serial' }], false), []);
+    assert.deepEqual(next([lock, { ...dependent, after: ['other'] }]), [
+      'start other'
+    ]);
+    assert.deepEqual(next([{ ...dependent, after: [] }]), ['start peer']);
+    const broken = m.attempt(),
+      check = m.attempt();
+    const fail = await paused(broken.root, 'echo broken >lock');
+    const finish = await paused(
+      check.root,
+      'mkdir cache; echo private >cache/data'
+    );
+    await fail();
+    assert.match(broken.end('red').said, /held/);
+    assert.equal(readFileSync(join(broken.root, 'lock'), 'utf8'), 'broken\n');
+    upgrade.state = 'held';
+    assert.deepEqual(next([upgrade, dependent, cache]), ['hold peer']);
+    await finish();
+    assert.equal(
+      readFileSync(join(check.root, 'cache/data'), 'utf8'),
+      'private\n'
+    );
+    assert.deepEqual(
+      next([
+        upgrade,
+        { ...dependent, state: 'held' },
+        { ...cache, state: 'ready', at: 'base' }
+      ]),
+      ['use check']
+    );
+    assert.deepEqual(m.bytes(), files);
+    assert.deepEqual(checkout(m.dir), user);
+  });
+
+  it('repeats a stale successful trial only at its turn and stops after a red pass gate', async () => {
+    const m = major();
+    const a = op('a', ['a.lock']),
+      b = op('b', ['b.lock']);
+    a.state = 'live';
+    assert.deepEqual(next([a, b]), ['start b']);
+    const first = m.attempt(),
+      second = m.attempt();
+    const finishA = await paused(first.root, 'echo one >a.lock');
+    const finishB = await paused(second.root, 'echo two >b.lock');
+    await finishB();
+    const stale = commit(second.root, 'b.lock', 'two\n');
+    second.gate();
+    const ready = { ...b, state: 'ready', at: m.before };
+    assert.deepEqual(next([a, ready], true, m.before), []);
+    await finishA();
+    const tip = commit(first.root, 'a.lock', 'one\n');
+    first.gate();
+    assert.match(first.end('green').said, /took/);
+    assert.deepEqual(next([ready], true, tip), ['repeat b']);
+    assert.notEqual(second.end('green').status, 0);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), tip);
+    assert.equal(git(second.root, 'rev-parse', 'HEAD'), stale);
+    const fresh = m.attempt();
+    const final = commit(fresh.root, 'b.lock', 'two\n');
+    fresh.gate();
+    assert.deepEqual(next([{ ...ready, at: tip }], true, tip), ['use b']);
+    assert.match(fresh.end('green', { before: tip }).said, /took/);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), final);
+    assert.equal(git(m.path, 'rev-list', '--count', m.before + '..HEAD'), '2');
+    assert.equal(git(m.path, 'rev-parse', 'HEAD^'), tip);
+
+    const trial = m.attempt();
+    const forwardBase = git(m.dir, 'rev-parse', 'origin/dev');
+    const base = m.land('dev');
+    git(m.dir, 'fetch', 'origin', 'dev');
+    trial.bump();
+    assert.equal(git(m.dir, 'rev-parse', 'origin/dev'), base);
+    assert.deepEqual(
+      next([{ ...ready, at: [final, forwardBase] }], true, [final, base]),
+      ['repeat b']
+    );
+    m.mine('README.md', 'failed gate\n');
+    const gate = m.sh('git -C "$path" diff --quiet HEAD -- README.md', {
+      path: m.path
+    });
+    const stopped = gate.status !== 0;
+    assert.equal(gate.status, 1);
+    assert.deepEqual(next([ready, op('later')], true, m.before, stopped), []);
+    assert.equal(git(m.path, 'rev-parse', 'HEAD'), final);
+    assert.equal(
+      readFileSync(join(m.path, 'README.md'), 'utf8'),
+      'failed gate\n'
+    );
+    assert.ok(existsSync(trial.root));
+  });
+
+  it('never retries a shared effect on drift or a trial with missing evidence', () => {
+    const ready = {
+      ...op('bot'),
+      state: 'ready',
+      mode: 'serial',
+      at: 'original'
+    };
+    assert.deepEqual(next([ready, op('later')], true, 'moved'), ['stop bot']);
+    assert.deepEqual(next([{ ...ready, mode: 'trial', at: null }]), [
+      'stop bot'
+    ]);
+    assert.deepEqual(next([{ ...ready, mode: 'read' }], true, 'moved'), [
+      'repeat bot'
+    ]);
+  });
+
+  it('reconciles an integrated commit before recording a lost completion once', () => {
+    const m = major();
+    const trial = m.attempt();
+    const tip = trial.bump();
+    assert.match(trial.end('green').said, /took/);
+    const resume = () =>
+      m.sh(recipe('pass-files') + recipe('pass-resume'), {
+        ...m.own,
+        tip,
+        base: 'dev',
+        step: 'update-deps',
+        log: logPath(m.dir)
+      });
+    assert.equal(resume().said.trim(), 'record');
+    assert.equal(
+      run(m.path, [
+        'record',
+        'update-deps',
+        'changed',
+        '--base',
+        'dev',
+        '--commit',
+        tip
+      ]).status,
+      0
+    );
+    assert.equal(resume().said.trim(), 'recorded');
+    assert.equal(
+      readFileSync(logPath(m.dir), 'utf8').trim().split('\n').length,
+      1
+    );
+    assert.equal(git(m.path, 'rev-list', '--count', m.before + '..HEAD'), '1');
+    m.mine('README.md', 'uncertain\n');
+    assert.notEqual(resume().status, 0);
+    assert.equal(
+      readFileSync(join(m.path, 'README.md'), 'utf8'),
+      'uncertain\n'
+    );
+  });
 
   it('leaves the pass untouched by a failed major and keeps all of the attempt', () => {
     const m = major();

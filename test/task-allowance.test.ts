@@ -1778,3 +1778,517 @@ test('a retired launcher holds direct and auxiliary workers but allows an indepe
     );
   });
 });
+
+test('only the refused pool needs an idle probe while memory stays shared', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const start = (pool: string, id: string, memory = 2) => {
+      const { telemetry } = reservation([id], 8);
+      const name = pool === 'a' ? 'managed' : 'standalone';
+      return readTask(
+        dir,
+        ...queued(name, id, 'review', id, {
+          pools: { provider: pool },
+          telemetry: {
+            ...telemetry,
+            memory: { ...telemetry.memory, available: memory },
+            provider: { [pool]: telemetry.provider }
+          }
+        })
+      );
+    };
+    readTask(dir, 'throttle', 'managed', '--pool', 'a');
+    assert.equal(start('a', 'probe').state, 'capacity');
+    assert.equal(start('b', 'peer').state, 'admitted');
+    readTask(dir, 'throttle', 'managed', '--pool', 'a', 'clear');
+    assert.equal(start('a', 'probe', 1).reason, 'insufficient memory');
+    assert.equal(start('a', 'probe').state, 'admitted');
+    assert.equal(start('b', 'extra').reason, 'insufficient memory');
+    assert.equal(start('a', 'other').state, 'capacity');
+    readTask(dir, 'throttle', 'managed', '--pool', 'a', '1');
+    const late = readTask(
+      dir,
+      'finish',
+      'managed',
+      'probe',
+      'complete',
+      proof('probe')
+    );
+    assert.equal(late.throttles.a.probe, null);
+    assert.equal(start('a', 'retry').state, 'admitted');
+    const failed = readTask(
+      dir,
+      'finish',
+      'managed',
+      'retry',
+      'error',
+      proof('retry')
+    );
+    assert.equal(failed.throttles.a.manual, true);
+    assert.equal(start('b', 'extra').used, 2);
+  });
+});
+
+test('one competing start protects a waiting review across wakes without parking unrelated checks', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const review = ['managed', 'heavy', 'rev'];
+    const start = (id: string, extra = {}) => {
+      const heavy = id === 'heavy';
+      const { telemetry, needs } = reservation([id]);
+      return readTask(
+        dir,
+        ...queued(
+          heavy ? 'managed' : 'standalone',
+          id,
+          heavy ? 'review' : 'implement',
+          id,
+          {
+            ready: [review, ['standalone', 'next', 'rev']],
+            needs: { ...needs, memory: heavy ? 2 : 1 },
+            telemetry: {
+              ...telemetry,
+              memory: { ...telemetry.memory, available: 2 }
+            },
+            ...extra
+          }
+        )
+      );
+    };
+    const finish = (id: string) =>
+      readTask(dir, 'finish', 'standalone', id, 'complete', proof(id));
+    assert.equal(start('running').state, 'admitted');
+    assert.equal(start('heavy').state, 'capacity');
+    assert.equal(start('small').state, 'admitted');
+    finish('running');
+    assert.equal(finish('running').used, 2);
+    assert.equal(readTask(dir, 'continue', 'managed').used, 0);
+    assert.equal(start('heavy').state, 'capacity');
+    const blocked = start('next');
+    assert.equal(blocked.state, 'capacity');
+    assert.equal(blocked.used, 2);
+    assert.match(blocked.reason, /heavy/);
+    const check = {
+      ...reservation(['lint']),
+      item: 'lint',
+      workers: undefined,
+      checks: ['lint'],
+      ready: [review, ['standalone', 'next', 'rev']],
+      needs: { cpu: 1, memory: 0, disk: 1, provider: 0 }
+    };
+    check.telemetry.memory = { ...check.telemetry.memory, available: 2 };
+    assert.equal(
+      readTask(dir, 'reserve', 'managed', 'lint', JSON.stringify(check)).state,
+      'reserved'
+    );
+    finish('small');
+    assert.equal(start('next').state, 'capacity');
+    assert.equal(start('heavy').state, 'admitted');
+    assert.equal(start('heavy').state, 'outstanding');
+  });
+});
+
+test('checks compete for memory even when a review also lacks a worker slot', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry, needs } = reservation(['live']);
+    telemetry.memory = { ...telemetry.memory, available: 2 };
+    const ready = [['managed', 'review', 'rev']];
+    const start = () =>
+      readTask(
+        dir,
+        ...queued('managed', 'review', 'review', 'review', {
+          telemetry,
+          ready,
+          slotLimit: 1,
+          needs: { ...needs, memory: 2 }
+        })
+      );
+    const check = (id: string, memory: number) =>
+      readTask(
+        dir,
+        'reserve',
+        'standalone',
+        id,
+        JSON.stringify({
+          ...reservation([id]),
+          workers: undefined,
+          checks: [id],
+          item: id,
+          revision: 'rev',
+          telemetry,
+          ready,
+          needs: { ...needs, memory, provider: 0 }
+        })
+      );
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('standalone', 'live', 'implement', 'a', { telemetry })
+      ).state,
+      'admitted'
+    );
+    assert.equal(start().state, 'capacity');
+    assert.equal(check('lint', 1).state, 'reserved');
+    readTask(dir, 'finish', 'standalone', 'lint', 'complete', proof('lint'));
+    const build = check('build', 1);
+    assert.equal(build.state, 'capacity');
+    assert.match(build.reason, /review/);
+    ready.push(['standalone', 'build', 'rev']);
+    assert.equal(check('format', 0).state, 'reserved');
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+    assert.equal(start().state, 'admitted');
+  });
+});
+
+function diskQueue(dir: string, disk: number, ready: string[][]) {
+  for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+  const { telemetry, needs, deadline } = reservation(['live']);
+  telemetry.disk = { ...telemetry.disk, available: disk };
+  const snapshot = { telemetry, ready, reconciled: true };
+  return {
+    start(id: string, units: number, stage = 'implement') {
+      const owner = stage === 'review' ? 'managed' : 'standalone';
+      return readTask(
+        dir,
+        ...queued(owner, id, stage, id, {
+          ...snapshot,
+          slotLimit: 1,
+          needs: { ...needs, disk: units }
+        })
+      );
+    },
+    check(id: string) {
+      return readTask(
+        dir,
+        'reserve',
+        'standalone',
+        id,
+        JSON.stringify({
+          ...snapshot,
+          deadline,
+          checks: [id],
+          item: id,
+          revision: 'rev',
+          needs: { ...needs, provider: 0 }
+        })
+      );
+    },
+    finish: (id: string) =>
+      readTask(dir, 'finish', 'standalone', id, 'complete', proof(id)),
+    status: () =>
+      readTask(dir, 'status', 'managed', JSON.stringify(snapshot)).waiting
+  };
+}
+
+for (const disk of [2, 3]) {
+  test(`a stage turn that displaces a fitting review protects its disk (${disk} available)`, async () => {
+    await inClone((dir) => {
+      const { start, check, finish, status } = diskQueue(dir, disk, [
+        ['managed', 'review', 'rev'],
+        ['standalone', 'build', 'rev']
+      ]);
+      assert.equal(start('first', 0, 'review').state, 'admitted');
+      assert.equal(start('review', 2, 'review').state, 'capacity');
+      readTask(dir, 'finish', 'managed', 'first', 'complete', proof('first'));
+      assert.equal(status()[0].reason, null);
+      assert.equal(start('implementation', 0).state, 'admitted');
+      assert.equal(status()[0].reason, 'slot limit 1/1');
+      const build = check('build');
+      assert.equal(build.state, disk === 2 ? 'capacity' : 'reserved');
+      if (disk === 2) assert.match(build.reason, /review/);
+      finish('implementation');
+      assert.equal(start('review', 2, 'review').state, 'admitted');
+    });
+  });
+}
+
+test('a review keeps its released slot while a check still holds disk', async () => {
+  await inClone((dir) => {
+    const { start, check, finish, status } = diskQueue(dir, 2, [
+      ['managed', 'review', 'rev'],
+      ['standalone', 'next', 'rev']
+    ]);
+    assert.equal(start('live', 1).state, 'admitted');
+    assert.equal(start('review', 2, 'review').state, 'capacity');
+    assert.equal(check('check').state, 'reserved');
+    finish('live');
+    assert.equal(start('review', 2, 'review').reason, 'insufficient disk');
+    assert.equal(start('next', 0).state, 'capacity');
+    const ledger = join(
+      dir,
+      '.git/tituskirch-skills/work/task-allowance.sqlite3'
+    );
+    const before = readFileSync(ledger);
+    const waiting = status();
+    assert.equal(waiting[0].reason, 'insufficient disk');
+    assert.match(waiting[1].reason, /review/);
+    assert.deepEqual(readFileSync(ledger), before);
+    assert.equal(start('next', 0).reason, waiting[1].reason);
+    finish('check');
+    assert.equal(start('review', 2, 'review').state, 'admitted');
+  });
+});
+
+test('only disk beyond the surplus spends a bypass while the slot is occupied', async () => {
+  await inClone((dir) => {
+    const { start, check, finish } = diskQueue(dir, 3, [
+      ['managed', 'review', 'rev'],
+      ['standalone', 'next', 'rev']
+    ]);
+    assert.equal(start('live', 0).state, 'admitted');
+    assert.equal(start('review', 2, 'review').state, 'capacity');
+    assert.equal(check('surplus').state, 'reserved');
+    assert.equal(check('bypass').state, 'reserved');
+    finish('bypass');
+    assert.match(check('next').reason, /review/);
+    assert.match(check('next').reason, /review/);
+    finish('surplus');
+    assert.equal(check('next').state, 'reserved');
+    finish('live');
+    assert.equal(start('review', 2, 'review').state, 'admitted');
+  });
+});
+
+test('an older protected job keeps its turn ahead of a younger protected review', async () => {
+  await inClone((dir) => {
+    const { start, check, finish } = diskQueue(dir, 3, [
+      ['standalone', 'older', 'rev'],
+      ['managed', 'younger', 'rev']
+    ]);
+    assert.equal(start('live', 2).state, 'admitted');
+    assert.equal(start('older', 3).state, 'capacity');
+    assert.equal(start('younger', 2, 'review').state, 'capacity');
+    assert.equal(check('check').state, 'reserved');
+    finish('live');
+    assert.match(start('younger', 2, 'review').reason, /older/);
+    finish('check');
+    assert.match(start('younger', 2, 'review').reason, /older/);
+    assert.equal(start('older', 3).state, 'admitted');
+    finish('older');
+    assert.equal(start('younger', 2, 'review').state, 'admitted');
+  });
+});
+
+test('a fitting queue gets its turn before another review, but loses it on a hold', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const ready = [
+      ['t', 'first', 'rev'],
+      ['t', 'older', 'rev'],
+      ['t', 'again', 'rev']
+    ];
+    const start = (id: string, stage = 'review', extra = {}) =>
+      readTask(
+        dir,
+        ...queued('t', id, stage, id, { ready, slotLimit: 1, ...extra })
+      );
+    const finish = (id: string) =>
+      readTask(dir, 'finish', 't', id, 'complete', proof(id));
+    assert.equal(start('running', 'refine').state, 'admitted');
+    assert.equal(start('older', 'implement').state, 'capacity');
+    assert.equal(start('first').state, 'capacity');
+    finish('running');
+    assert.equal(start('older', 'implement').state, 'capacity');
+    assert.equal(start('first').state, 'admitted');
+    finish('first');
+    assert.equal(start('again').state, 'capacity');
+    assert.equal(start('older', 'implement').state, 'admitted');
+    finish('older');
+    assert.equal(
+      start('again', 'review', { wait: { reason: 'hold', until: 'removed' } })
+        .state,
+      'capacity'
+    );
+    assert.equal(start('other', 'implement', { ready: [] }).state, 'admitted');
+  });
+});
+
+test('status explains shared headroom and the next turn without changing the ledger', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry } = reservation(['check'], 2);
+    const ready = [['managed', 'review', 'rev']];
+    const start = () =>
+      readTask(
+        dir,
+        ...queued('managed', 'review', 'review', 'r', {
+          ready,
+          telemetry,
+          needs: { cpu: 1, memory: 2, disk: 1, provider: 1 }
+        })
+      );
+    readTask(
+      dir,
+      ...queued('standalone', 'live', 'implement', 'a', { ready, telemetry })
+    );
+    assert.equal(start().reason, 'insufficient memory');
+    const ledger = join(
+      dir,
+      '.git/tituskirch-skills/work/task-allowance.sqlite3'
+    );
+    const before = readFileSync(ledger);
+    const status = (samples: object) =>
+      readTask(
+        dir,
+        'status',
+        'managed',
+        JSON.stringify({ telemetry: samples, ready, reconciled: true })
+      );
+    const current = status(telemetry);
+    assert.deepEqual(current.resources.memory, {
+      available: 2,
+      reserved: 1,
+      headroom: 1
+    });
+    assert.equal(current.waiting[0].reason, 'insufficient memory');
+    assert.ok(current.waiting[0].until);
+    assert.deepEqual(current.waiting[0].key, ready[0]);
+    assert.equal(status({}).resources.memory.headroom, null);
+    assert.deepEqual(readFileSync(ledger), before);
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+    assert.equal(status(telemetry).waiting[0].reason, null);
+    assert.equal(start().state, 'admitted');
+    assert.deepEqual(status(telemetry).waiting, []);
+  });
+});
+
+test('status and admission skip a withdrawn review without status changing the queue', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry } = reservation(['live']);
+    const review = ['managed', 'review', 'rev'];
+    const next = ['standalone', 'next', 'rev'];
+    const snapshot = {
+      telemetry,
+      reconciled: true,
+      slotLimit: 1,
+      ready: [review, next]
+    };
+    const start = (options = snapshot) =>
+      readTask(dir, ...queued('standalone', 'next', 'implement', 'b', options));
+    readTask(dir, ...queued('standalone', 'live', 'implement', 'a', snapshot));
+    assert.equal(
+      readTask(dir, ...queued('managed', 'review', 'review', 'r', snapshot))
+        .state,
+      'capacity'
+    );
+    assert.equal(start().state, 'capacity');
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+
+    const status = (options: object) =>
+      readTask(dir, 'status', 'managed', JSON.stringify(options)).waiting;
+    const before = status(snapshot);
+    assert.equal(before.length, 2);
+    const changed = { ...snapshot, ready: [next], withdrawn: [review] };
+    const waiting = status(changed);
+    assert.deepEqual(
+      waiting.map((job: { key: string[] }) => job.key),
+      [next]
+    );
+    assert.equal(waiting[0].reason, null);
+    assert.deepEqual(status(snapshot), before);
+    assert.equal(start(changed).state, 'admitted');
+  });
+});
+
+test('a stale dispatch cannot erase a wait or reserve for an exhausted task', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 'review', '1');
+    readTask(dir, 'begin', 'other');
+    const ready = [['review', 'heavy', 'rev']];
+    const start = (id: string, extra = {}) => {
+      const review = id === 'heavy' || id === 'alternate';
+      const { telemetry, needs } = reservation([id]);
+      return readTask(
+        dir,
+        ...queued(
+          review ? 'review' : 'other',
+          id,
+          review ? 'review' : 'implement',
+          id,
+          {
+            ready,
+            needs: { ...needs, memory: id === 'heavy' ? 2 : 1 },
+            telemetry: {
+              ...telemetry,
+              memory: { ...telemetry.memory, available: 2 }
+            },
+            ...extra
+          }
+        )
+      );
+    };
+    assert.equal(start('running').state, 'admitted');
+    assert.equal(start('heavy').state, 'capacity');
+    assert.equal(start('peer', { ready: [] }).state, 'capacity');
+    assert.equal(start('alternate').state, 'admitted');
+    readTask(
+      dir,
+      'finish',
+      'review',
+      'alternate',
+      'complete',
+      proof('alternate')
+    );
+    assert.equal(start('heavy').state, 'exhausted');
+    assert.equal(start('peer').state, 'admitted');
+  });
+});
+
+test('an unscoped refusal still needs an idle probe after upgrading the ledger', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    execFileSync(
+      'python3',
+      [
+        '-c',
+        `import sqlite3
+with sqlite3.connect(".git/tituskirch-skills/work/task-allowance.sqlite3") as db:
+    db.execute("DROP TABLE throttle")
+    db.execute("CREATE TABLE throttle(retry INTEGER, manual INTEGER, probe TEXT)")
+    db.execute("INSERT INTO throttle VALUES (1,1,NULL)")`
+      ],
+      { cwd: dir }
+    );
+    readTask(dir, 'throttle', 't', '--pool', 'a', '1');
+    const start = (pool: string) => {
+      const { telemetry } = reservation([pool]);
+      return readTask(
+        dir,
+        ...queued('t', pool, 'review', pool, {
+          pools: { provider: pool },
+          telemetry: { ...telemetry, provider: { [pool]: telemetry.provider } }
+        })
+      );
+    };
+    const local = reservation(['local']);
+    local.needs.provider = 0;
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('t', 'local', 'review', 'offline', {
+          ...local,
+          queue: undefined
+        })
+      ).state,
+      'admitted'
+    );
+    const done = readTask(
+      dir,
+      'finish',
+      't',
+      'local',
+      'complete',
+      proof('local')
+    );
+    assert.equal(done.throttle?.manual, true);
+    assert.equal(start('b').state, 'capacity');
+    readTask(dir, 'throttle', 't', 'clear');
+    assert.equal(start('a').state, 'admitted');
+    assert.equal(start('b').state, 'capacity');
+    const result = readTask(dir, 'finish', 't', 'a', 'accepted', proof('a'));
+    assert.equal(result.throttle, null);
+    assert.deepEqual(result.throttles, {});
+  });
+});
