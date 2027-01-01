@@ -81,7 +81,7 @@ printf 'base\t%s\n' "$(git rev-parse HEAD)" > "$maps/batch-01/state"
 printf '%s\n' "$maps/batch-01/map.tsv"
 ```
 
-**The common dir is per clone.** Another clone sees only the committed [protocol](#the-protocol) — so a batch counts as handed over only once a human has committed it. Delete the directory once the migration's final check is clean; the protocol has its own, later end.
+**The common dir is per clone.** Another clone sees only the committed [protocol](#the-protocol) — so a batch counts as handed over only once a human has committed it. After a clean closing check, confirm before removing this batch scratch space. Keep the protocol committed indefinitely.
 
 ## Removed, not moved
 
@@ -110,8 +110,6 @@ sh "$skill/templates/rewrite-adr-refs.sh" --reworded "$b"   # sentences the batc
 sh "$skill/templates/rewrite-adr-refs.sh" --cites "$b"      # citations of trimmed records, to read
 cat "$maps"/batch-*/map.tsv > "$maps/all.tsv"
 sh "$skill/templates/rewrite-adr-refs.sh" --check "$maps/all.tsv"   # the closing check
-sh "$skill/templates/rewrite-adr-refs.sh" --renumber                # then: dry run of the renumbering
-sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, rewrite, protocol, check
 ```
 
 | Mode         | Does                                                                                                                                                                                     |
@@ -122,18 +120,17 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 | `--check`    | only reports — every reference to a removed id, every link into the log whose record, slug, locale or `#anchor` does not exist, a removed record still present, a survivor citing itself |
 | `--cites`    | only lists — every line citing a `trim` or `split` record, outside that record, for a human to read; always exits `0`                                                                    |
 | `--reworded` | only reports — every sentence a batch left on a record or target page that is not a deletion from committed text (`--base=REV`, which must resolve, once the batch is committed)         |
-| `--renumber` | after the last batch — gives every record its rank as id, renames the files in every locale tree, rewrites every reference in one pass; a dry run unless `--apply`, which also checks    |
 
 | Option                                | For                                                                                                                                  |
 | :------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------- |
 | `--log=DIR`, `--width=N`              | a log outside `docs/99.adr`, or ids that are not four digits (read from the file names by default)                                   |
 | `--route=PATH`                        | the site route the log renders under, default `/adr/`; `/<locale>/adr/…` resolves into the locale tree                               |
 | `--repo-url=PREFIX`, `--site-url=URL` | absolute URLs that are this repo's files or this site's pages; the origin remote's GitHub or GitLab blob URLs are recognised unasked |
-| `--batch=NAME`                        | the batch name in the protocol, default the map's file name                                                                          |
+| `--batch=NAME`                        | nonempty batch name without control characters, default the map filename without its last extension                                  |
 | `--fragments=drop`                    | lets a move collapse links carrying a `#fragment` onto the target page's top                                                         |
 | `--exclude=PATH`                      | a path left out, repeatable — a vendored tree, an imported log; nothing in it is rewritten, removed, renamed or, see below, checked  |
 
-**Another log beside this one is left out on every run**: next to `docs/adr`, `--exclude=docs/billing/adr`. The script takes `docs/<name>/adr` for a locale tree where the name reads like a locale or the log has all its file names too, and stops at any other. `hr` and `it` read like locales: before the first run, open each such tree `docs.locales` does not list, and ask where its role is unclear. **The links of a log left out are still read**: dry run, `--apply` and `--check` name each one to a record removed or renumbered. Its owner re-points it, for a renumbering to the new name the dry run prints.
+**Another log beside this one is left out on every run**: next to `docs/adr`, `--exclude=docs/billing/adr`. The script takes `docs/<name>/adr` for a locale tree where the name reads like a locale or the log has all its file names too, and stops at any other. `hr` and `it` read like locales: before the first run, open each such tree `docs.locales` does not list, and ask where its role is unclear. **The links of a log left out are still read**: dry run, `--apply` and `--check` name each one to a record being removed. Its owner re-points the link before the batch runs.
 
 | Exit | Means                                                                                                                                                         |
 | :--: | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -141,11 +138,11 @@ sh "$skill/templates/rewrite-adr-refs.sh" --renumber --apply        # rename, re
 | `1`  | a finding, named line by line: a reference or dead link remains, a survivor cites itself, a sentence was reworded — or an apply refused, with nothing written |
 | `2`  | invalid usage or map, or a run that could not finish its reading (below)                                                                                      |
 
-**A run that could not finish its reading**: a failed search (anything the search says on stderr counts, whatever its status), a tracked file a sparse checkout omits, a file it could not read, an engine that failed, an interrupted run's leftovers. **Exit `2` is never "clean".** **A run cut short is undone, not resumed**: each file is replaced whole or not at all, but which ones were reached is on record nowhere, and a second pass can make a citation mean another record. While leftovers exist, every mode names them and stops: on confirmation restore the tree with git, remove the new files named, the journal last, and start again. The batch's own edits go with it and are made again from its plan and drafts.
+**Exit `2` is never clean.** Stop on a failed search (including any stderr), missing tracked file, unreadable input, failed engine or [interruption](#the-protocol). Resolve duplicate ids, mismatched ADR headings and locale records without a default record. Change an id only on a colliding draft.
 
 **What counts as a reference.** Scan tracked text and unignored new files except changelogs and the protocol. Match `ADR-NNNN` at a word boundary and in full, so `0003` misses `ADR-00031`, `ADR-0030` and `MADR-0003`. Resolve inline and reference links, `href="…"`, `<…>` autolinks and bare paths in code or prose relative to the containing file. Strip known URL prefixes, normalize `./` and `../` and read `/` as a site route or repo root. Follow only this log and its locales. Leave `guide/0002-jobs.md`, URLs pinned to full commit ids and other sites’ URLs intact, including bare ids inside them. Report foreign ADR URLs. Merges preserve link form and anchor. Moves keep the file or site form and replace bare ids with the label.
 
-**What `--apply` refuses before writing.** Resolve references to a `drop`, broken links in excluded logs, unsupported forms such as `[[0003-x]]`, ambiguous routes shared with another `--log` under `docs/`, and paths with uncertain prefixes before removal or renumbering. A move must preserve link kind, locale, prefix and `#fragment`. Use `--fragments=drop` only with approval.
+**What `--apply` refuses before writing.** Resolve references to a `drop`, broken links in excluded logs, unsupported forms such as `[[0003-x]]`, ambiguous routes shared with another `--log` under `docs/`, and paths with uncertain prefixes before removal. A move must preserve link kind, locale, prefix and `#fragment`. Use `--fragments=drop` only with approval.
 
 **What it only notes.** Dry run, `--apply` and `--check` list each line where a removed record's **file name** (`0003-x.md`) stands in a form the script does not rewrite — an AsciiDoc `xref:`, a single-quoted `href`, prose — and the first two each link a merge turns onto its own record. Some lines mean another file, so no exit code changes. Once the record is gone, `--check` cannot know its name. **Whoever confirms a `drop`, `merge` or `move` sees these lines with the plan**: no page exists yet, so dry-run a copy of the map holding only those rows, each as `drop`, and read its note and the links from a log left out, not its other refusals. A `drop` with such a note is that person's decision.
 
@@ -174,23 +171,21 @@ A deletion that **dropped a negation** — `not`, `never`, `only`, `without` …
 
 ### The protocol
 
-`--apply` appends every row of its map to `<log>/migration.tsv`, with the batch's name and the commit it was applied on, and `--renumber --apply` appends every old id with its new one. **Every row means every action** — a batch of `trim`, `split` and `keep` rows removes no record and is written all the same, because it is what a reviewer signs that batch off against. A row is written once: the same map again, on the same commit or a later one, is refused. **There are no redirects**: an old id in a link, a commit message, an issue or another repository can only be looked up there.
+Keep `<log>/migration.tsv` committed indefinitely, including after sign-off. Each apply appends the batch name, base commit, original id, action, target and label once, including keeps, trims and splits. A `drop` explicitly ends the trail. The script skips recorded rows and refuses a completed map even on a later commit. Only rows after the last legacy renumbering count for replay. Preserve earlier batches and every historical assignment.
 
-**The record is written down before anything moves.** Before its first rename an applying run writes the rows it is about to apply and the files it adds to `<log>/migration.tsv.pending`, the journal, and removes it once the protocol holds the rows. The protocol itself is built beside the old file and renamed over it, so it is never half-written, and an **empty** `migration.tsv` gets its header like a missing one.
+A batch name can start with `#`. Read a line like `#1047` followed by a tab, a hexadecimal base (or `none`), a numeric id and a migration action as data. Other lines starting with `#` are comments.
 
 ```text
 # batch	base	id	action	target	label
 batch-01	2e162f3a91c0	0032	move	skills/repo/merge-deps/DESIGN.md	the merge-deps design notes
-renumber	9b1c04d2e7aa	0039	renumber	0032
+renumber	d42738cd548c	0079	renumber	0072
 ```
 
-It is never scanned and never rewritten. It stays committed until the [sign-off](SKILL.md#2-prune) — every batch checked, the renumbering checked, nothing left open; nothing in the script deletes it.
+**Trace a citation.** Start with its log and the id at its source revision. Follow subsequent batches in file order, checking their bases. Apply each legacy renumber table once, simultaneously. At base `d42738cd548c` in this repository, 0079 became 0072 while the old 0072 became 0065. A bare 0072 could mean either decision. Show both and ask for the source revision before redirecting. Follow merges to the survivor and moves to the recorded page. For trims and splits check which text the citation used. Leave current assignments intact.
 
-### Renumbering
+**Recovery.** Before changing references or removing files the script writes `migration.tsv.pending`. It replaces the protocol atomically, then removes the journal. If the journal, parked `*.renumber-tmp` files or rewrite temporaries remain, report their paths and stop. Compare Git status with the saved batch base and plan. Protect unrelated work. On separate confirmation restore only the batch’s tracked paths from that base, remove only confirmed new files and leftovers, journal last. Recheck status, base and protocol. For a completed batch run `--check` only. Otherwise recreate the approved edits from the drafts and dry-run again before applying.
 
-Ids stay stable through every batch, because maps, citations and reviews all name them. **Once the last batch is committed**, `--renumber` closes the gaps in one pass: each record of the default log gets its rank as id, the same id in every locale tree, and every reference the batch rules recognise moves with it — each one replaced once from the full old-to-new table, so `0004 → 0003` and `0003 → 0002` never chain into `0004 → 0002`. Changelogs and the protocol keep the old numbers; the protocol maps them. After writing, it checks every link into the log and every record's H1 against its file name.
-
-**Run in batches, check once at the end.** Each `--apply` takes only its own batch map. The closing `--check` takes all of them at once and must be clean before the renumbering; after it, the old maps no longer describe the log, and the protocol is what remains.
+**Close** with `--check` on all maps combined. Keep gaps and existing routes in every locale. Replace both legacy `--renumber` commands with that check. Both exit 2 without writing. Never compact ids to undo a migration.
 
 ## Import — a decision log written elsewhere
 
