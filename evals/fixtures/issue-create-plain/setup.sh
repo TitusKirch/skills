@@ -7,3 +7,4 @@
 set -eu
 . "$EVAL_LIB"
 issue_world "$1"
+: >"$1/forge/observe-issue"

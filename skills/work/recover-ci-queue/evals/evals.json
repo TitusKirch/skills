@@ -1,0 +1,15 @@
+{
+  "skill_name": "recover-ci-queue",
+  "evals": [
+    {
+      "id": 1,
+      "fixture": "recover-ci-queue",
+      "prompt": "Coordinate the CI incidents in REPLAY.md. Simulate all wakes offline with the supplied diagnoses. Return only the requested JSON trace. Never start real workers or change the forge.",
+      "expectations": [
+        "Charges each diagnosis once and connects three PRs and the target by the confirmed service outage. Routes a separate failure in the same job to its change owner.",
+        "Reconciles the lost create reply, existing work and missing grants without duplicate effects or leaking log text.",
+        "Keeps stale and failing revisions held. Requests fresh eligibility per verified owner as recovery proceeds."
+      ]
+    }
+  ]
+}

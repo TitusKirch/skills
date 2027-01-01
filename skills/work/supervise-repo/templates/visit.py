@@ -35,10 +35,14 @@ def count(n):
     return type(n) is int and 0 <= n < 2**53
 
 
+def room(used, limit):
+    return limit is None or used < limit
+
+
 def budget(d):
     for key, keys in (("used", {"starts", "seconds", "upkeep"}), ("limits", {"starts", "seconds"})):
-        need(set(d[key]) == keys and all(count(n) for n in d[key].values()))
-    need(count(d["deadline"]))
+        need(set(d[key]) == keys and all(count(n) or key == "limits" and n is None for n in d[key].values()))
+    need(d["deadline"] is None or count(d["deadline"]))
     return d["used"], d["limits"]
 
 
@@ -60,11 +64,11 @@ def result(e, r):
     need(set(used) == set(before) and all(count(used[k]) and used[k] >= n for k, n in before.items()))
     step = used["upkeep"] - before["upkeep"]
     starts = used["starts"] - before["starts"]
-    need(starts + step <= 1 and (not starts or used["starts"] <= limits["starts"]))
+    need(starts + step <= 1 and (not starts or room(before["starts"], limits["starts"])))
     if "turn" in e:
         need(not (starts if e["turn"] == "upkeep" else step))
     if starts or step:
-        need(before["seconds"] < limits["seconds"] and e.get("started", 0) < e["deadline"])
+        need(room(before["seconds"], limits["seconds"]) and room(e.get("started", 0), e["deadline"]))
     state = r["outcome"]
     remaining = r["remaining"]
     if state in ("error", "cancelled"):
@@ -75,7 +79,7 @@ def result(e, r):
     elif state == "blocked":
         need(remaining and r["decisions"])
     elif state == "limit":
-        need(remaining and (time.time() >= e["deadline"] or any(used[k] >= limits[k] for k in limits)))
+        need(remaining and (not room(time.time(), e["deadline"]) or any(not room(used[k], limits[k]) for k in limits)))
     elif state == "yield":
         need(remaining and (step or starts))
     else:
@@ -197,7 +201,7 @@ def preflight(d):
         blockers.append("verify destination and account")
     report["binding"] = seal([project, tracker, docs, sorted(holds)])
     evidence.append("private preferences only" if project.get("config") else "check pushed grants separately")
-    report["limits"]["starts"] = min([limits["starts"]] + [c["taskAllowance"] for c in caps if c["taskAllowance"]])
+    report["limits"]["starts"] = min((v for v in [limits["starts"], *(c["taskAllowance"] for c in caps)] if v is not None), default=None)
     report["stageCap"] = min((c["work"] for c in caps if c["work"]), default=None)
     stages = [s for s in STAGES if s not in disabled]
     schedule = (cfg.get("maintainRepo") or {}).get("schedule", False)
@@ -234,7 +238,7 @@ def preflight(d):
                                   remove="rm -rf -- " + shlex.quote(str(path)) if p.returncode == 11 else None)
             return finish("skipped", f"{lock} {why}, inspect worklock judge {lock}")
         need(p.stdout.strip() == b"free")
-    if time.time() >= d["deadline"] or used["seconds"] >= limits["seconds"]:
+    if not room(time.time(), d["deadline"]) or not room(used["seconds"], limits["seconds"]):
         return finish("limit", "time limit")
     denied = bool({"work", "labels"} & holds) or not bound
     probe = stages and tracker == "linear" and not denied
@@ -242,7 +246,7 @@ def preflight(d):
     linear = d.get("linear", "preview")
     if any(v == "denied" or isinstance(v, dict) and v.get("status") == "denied" for v in reads.values()):
         linear = "denied"
-    full = used["starts"] >= report["limits"]["starts"]
+    full = not room(used["starts"], report["limits"]["starts"])
     preview = False
     if probe:
         if linear == "denied":

@@ -63,11 +63,13 @@ Use the established checkout. For a named repo without one, [discover it](REFERE
 ### 3. Read the issue's state → pick the action
 
 - **[held](REFERENCE.md#the-hold)**, named or not, checked first → `skipped`, nothing written.
-- **fresh** (`approved`) → implement from the body. An issue an earlier run gave back with **`brief changed`** is fresh too, and its kept work is built on.
-- **re-work** (`changes-requested`) → implement from the body **plus the review feedback**.
+- **fresh** (`approved`) → implement from the approved brief. An issue an earlier run gave back with **`brief changed`** is fresh too, and its kept work is built on.
+- **re-work** (`changes-requested`) → implement from the approved brief **plus the review feedback**.
 - **resume** (`implementing`) → an earlier run crashed; continue its work, on a clean tree. **Where the read below finds no approval, taken off by its claim** (GitHub, GitLab), write nothing, stop and report: once no run is on it, a maintainer sets `approved` (a re-work: `changes-requested`) in place of `implementing`; the next run continues the kept branch.
 - **re-run** (`blocked`, named by a human who asks for it) → the request is the approval. Where the block asked a question, an authorized human must have answered it **in the brief** since; unanswered, leave it `blocked`, write nothing and report. Then **fresh** where nothing of this issue was pushed, else a **re-work** ([an explicit re-run](REFERENCE.md#an-explicit-re-run-of-a-blocked-issue)).
 - **not ours** — any other `blocked`, `awaitingReview`, `reviewing`, `escalated`, `accepted`, and the refinement states `refining` and `awaitingApproval`, also where `labels.approved` is `false` → nothing to do; report whose it is, or why it was blocked.
+
+On GitHub apply [plan comments](REFERENCE.md#github-plan-comments) throughout, including before claim, push and handoff.
 
 **For ordinary trackers before claim** check the last approval (including on rework), time, author, subsequent edits, change request and relevant commenters against [author authority](REFERENCE.md#author-authority) and the [approved revision](REFERENCE.md#which-revision-the-label-approved).
 
@@ -76,7 +78,7 @@ Use the established checkout. For a named repo without one, [discover it](REFERE
 
 Prove any GitHub [stack predecessor](REFERENCE.md#native-stack-layers) before leasing, even on an explicit run.
 
-**Read the whole label set.** `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` beside `approved` or `changes-requested` is a contradiction. **Skip the issue: no lease, no label, no assignee, no comment**, never `blocked`, and name both labels in the report ([contradictory labels](REFERENCE.md#contradictory-labels)). Check it even after a drain's partition.
+**Read the whole label set.** With `work.triage.enabled` skip every triage marker, including the claim, both waiting states and `needsRefinement`, even without an approval gate. Recheck under lock. `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` beside `approved` or `changes-requested` is a contradiction. **Skip the issue: no lease, no label, no assignee, no comment**, never `blocked`, and name both labels in the report ([contradictory labels](REFERENCE.md#contradictory-labels)). Check it even after a drain's partition.
 
 ### 4. Claim the issue (lease) — before any work
 
@@ -110,10 +112,10 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 
 Check the [approved plan](REFERENCE.md#approved-plan-and-base) before editing. For migrations verify callers and support before removal. The claim owner verifies the combined snapshot. Deliver one PR or use step 8 on shared branches.
 
-- [Labels govern eligibility](REFERENCE.md#label-vs-body-precedence). The body sets scope. Work despite readiness conflicts. Report them to the user and [feedback destination](REFERENCE.md#feedback-destination).
+- [Labels govern eligibility](REFERENCE.md#label-vs-body-precedence). The verified brief sets scope. Work despite readiness conflicts. Report them to the user and [feedback destination](REFERENCE.md#feedback-destination).
 - Apply [comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which prevailed to both.
 
-On rework read PR and issue feedback first. Fix demonstrated blockers, then follow the body and [review rules](REFERENCE.md#review-fixes-and-open-decisions).
+On rework read PR and issue feedback first. Fix demonstrated blockers, then follow the approved brief and [review rules](REFERENCE.md#review-fixes-and-open-decisions).
 
 Test affected constraints and recheck gates. Reverse only isolated experiments. Preserve other work. Stop affected edits on uncertain ownership or reversal. New privileges, destructive actions, weaker security and changed requirements need human approval.
 

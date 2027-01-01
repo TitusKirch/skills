@@ -79,7 +79,7 @@ The request covers ordinary updates and automatic config changes, here and in ev
 5. **Migrate each config** in its own worktree and commit. Show one complete diff, then ask every open question of the run at once, manual copies and missing siblings included. Apply directly if there is none.
 6. **Report** what is done, failed and pending, what was left alone and why, settings without effect, lost limits and [steps outside the config](REFERENCE.md#steps-outside-the-config). Skills already loaded keep their old text until a reload.
 
-Scheduled and unattended runs and the `maintain-repo` step touch no installation. They apply automatic config changes and report questions, drift and undecided features.
+Scheduled and unattended runs and the `maintain-repo` step skip installation. Apply automatic config changes and report questions and drift. In routine upkeep follow the [caller rule](REFERENCE.md#features--offer-what-the-repo-has-not-decided) for undecided features.
 
 ## Recovery
 
@@ -104,15 +104,6 @@ External setup returns only a private report. Otherwise return the diff to `main
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>

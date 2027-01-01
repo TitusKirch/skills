@@ -15,7 +15,7 @@ import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
 type Candidate = {
   ref: string;
   mutex?: string[];
-  wait?: { reason: string; until: string };
+  wait?: { reason: string; until: string; wakeAt?: number };
   slots?: number;
   needs?: Partial<Record<Resource, number>>;
   pools?: Partial<Record<Resource, string>>;
@@ -30,6 +30,8 @@ type Signal = {
   expiresAt: number;
   retryAt?: number;
   weeklyRemainingPercent?: number;
+  verified?: string[];
+  overlap?: object;
 };
 
 type Attempt = {
@@ -46,7 +48,8 @@ type Snapshot = {
   queue?: string;
   slotLimit?: number;
   throttle?: { retryAt: number; manual: boolean; probe?: string | null };
-  cap: number;
+  throttles?: Record<string, { retryAt: number; manual: boolean }>;
+  cap: number | null;
   deadline?: number;
   wakeAt?: number;
   scope: string[] | null;
@@ -119,6 +122,8 @@ const refine = 'refine-issue-queue';
 
 const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
 const signal = { available: 2, observedAt: 0, expiresAt: 20 };
+const verified = ['adapter', 'account', 'scope', 'slots'];
+const overlap = { verified, slots: 1, observedAt: 0, expiresAt: 20 };
 
 function adaptive(candidates: Candidate[]): Snapshot {
   return {
@@ -136,12 +141,19 @@ function adaptive(candidates: Candidate[]): Snapshot {
 it('refills a shared slot after settlement when healthy usage omits a start count', () => {
   const snapshot = adaptive([{ ref: 'a' }, { ref: 'b' }]);
   snapshot.queue = 'implement';
+  snapshot.cap = null;
   const local = { ...signal, available: 8 };
   snapshot.telemetry = {
     cpu: local,
     memory: local,
     disk: local,
-    provider: { ...signal, available: 'unreported', weeklyRemainingPercent: 83 }
+    provider: {
+      ...signal,
+      available: 'unreported',
+      verified,
+      overlap,
+      weeklyRemainingPercent: 83
+    }
   };
   assert.equal(admission(snapshot, implement).start, 'a');
   snapshot.attempts.push({ ref: 'a', state: 'starting' });
@@ -174,6 +186,8 @@ it('keeps the exception narrower than outages, ownership and spending limits', (
   const unreported = {
     ...signal,
     available: 'unreported' as const,
+    verified,
+    overlap,
     weeklyRemainingPercent: 1
   };
   snapshot.telemetry!.provider = unreported;
@@ -214,8 +228,9 @@ it('keeps the exception narrower than outages, ownership and spending limits', (
   assert.equal(start({ slotLimit: 0, attempts: [] }), null);
 });
 
-it('counts occupied members across pools without truncating measured capacity', () => {
+it('counts pairs across pools for the global slot limit only', () => {
   const snapshot = adaptive([{ ref: 'next', pools: { provider: 'new' } }]);
+  snapshot.slotLimit = 2;
   const local = { ...signal, available: 8 };
   snapshot.queue = 'implement';
   snapshot.attempts = [
@@ -234,6 +249,8 @@ it('counts occupied members across pools without truncating measured capacity', 
     provider: { new: { ...signal, available: 'unreported' } }
   };
   assert.equal(admission(snapshot, implement).start, null);
+  snapshot.slotLimit = 3;
+  assert.equal(admission(snapshot, implement).start, 'next');
   snapshot.telemetry.provider = { new: signal };
   assert.equal(admission(snapshot, implement).start, 'next');
 });
@@ -804,4 +821,91 @@ it('keeps peer deadlines after a grant clears the admission wake', () => {
     delays: [0, 0, 0]
   });
   assert.deepEqual(replay(revised), baseline);
+});
+
+it('keeps a different provider live and requires fresh local readings for recovery', () => {
+  const snapshot = adaptive([{ ref: 'a', pools: { provider: 'a' } }]);
+  snapshot.queue = 'review';
+  snapshot.attempts = [
+    { ref: 'peer', state: 'live', pools: { provider: 'b' } }
+  ];
+  snapshot.telemetry!.provider = { a: signal, b: signal };
+  const retry = { retryAt: 0, manual: false };
+  const probe = (manual: boolean) =>
+    admission(
+      {
+        ...snapshot,
+        throttles: { a: { ...retry, manual } }
+      },
+      review
+    );
+  assert.equal(probe(true).start, null);
+  assert.equal(probe(false).start, 'a');
+  snapshot.telemetry!.memory = { ...signal, failed: true };
+  assert.equal(probe(false).start, null);
+  snapshot.telemetry!.memory = signal;
+  snapshot.candidates = [{ ref: 'b', pools: { provider: 'b' } }];
+  assert.equal(probe(true).start, 'b');
+});
+
+it('checks host limits for unnamed candidates in a mixed queue', () => {
+  for (const resource of ['cpu', 'memory'] as const) {
+    const snapshot = adaptive([
+      { ref: 'named', pools: { [resource]: 'box' } },
+      { ref: 'unnamed' }
+    ]);
+    const full = { ...signal, available: 0 };
+    snapshot.telemetry![resource] = { host: full, box: signal };
+    assert.equal(admission(snapshot, implement).start, null, resource);
+    snapshot.telemetry![resource] = { host: signal, box: full };
+    assert.equal(admission(snapshot, implement).start, 'unnamed');
+  }
+});
+
+it('requires both host and container headroom and separates disk volumes', () => {
+  const pools = { cpu: 'box', memory: 'box', disk: 'scratch' };
+  const snapshot = adaptive([{ ref: 'next', pools }]);
+  snapshot.attempts = [
+    {
+      ref: 'live',
+      state: 'live',
+      pools: { cpu: 'other', memory: 'other', disk: 'archive' }
+    }
+  ];
+  const full = { ...signal, available: 0 };
+  const spare = { ...signal, available: 1 };
+  const budget = snapshot.telemetry!;
+  budget.memory = { host: signal, box: signal };
+  budget.disk = { scratch: spare, archive: full };
+  for (const resource of ['cpu', 'memory'] as const) {
+    budget[resource] = { host: spare, box: signal };
+    assert.equal(admission(snapshot, review).start, null);
+    budget[resource] = { host: signal, box: full };
+    assert.equal(admission(snapshot, review).start, null);
+    // Two units net of outside load include the running reservation.
+    budget[resource] = { host: signal, box: spare };
+    assert.equal(admission(snapshot, review).start, 'next');
+  }
+  snapshot.attempts[0]!.pools!.disk = 'scratch';
+  assert.equal(admission(snapshot, review).start, null);
+});
+
+it('carries a provider pool wait through preview while another account proceeds', () => {
+  const wait = {
+    reason: 'blue slots throttled',
+    until: 'retry time',
+    wakeAt: 12
+  };
+  const snapshot = adaptive([{ ref: 'held', wait }, { ref: 'other' }]);
+
+  const decision = admission(snapshot, implement);
+  assert.equal(decision.start, 'other');
+  assert.deepEqual(decision.waiting, [
+    { ref: 'held', reason: wait.reason, until: wait.until }
+  ]);
+  snapshot.candidates.pop();
+  const paused = admission(snapshot, implement);
+  assert.equal(paused.start, null);
+  assert.equal(paused.wakeAt, 12);
+  assert.equal(paused.action, 'wait');
 });

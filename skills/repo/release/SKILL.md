@@ -58,47 +58,36 @@ Stop there. Report state, proof, open steps and owners.
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
 - **Branches** — resolve and validate the [promotion chain](REFERENCE.md#promotion-chains). Show the chain and sources. Resolve conflicts before acting. Without human confirmation, hold default-branch merges and releases.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).
-- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
+- Explain a blocked promotion once per requested edge, also unattended. Name the constraint and safe next step. Never reoffer declines. An edge alone needs no setup hint.
 
 ### 2. Promote along the chain (config-gated)
 
-Promote **one edge per invocation**, the topmost pending edge (nearest the release branch with its head ahead of its base), or the edge the user named. No pending edge → report and continue to step 3. See [promotion chains](REFERENCE.md#promotion-chains).
+Handle [one edge](REFERENCE.md#promotion-chains), named or nearest release with commits to promote. If none, report and continue. [Promotion modes](REFERENCE.md#promotion-modes) default to release-only with stage sync. `"auto"` requires an existing same-repo PR. Only `"create"` permits opening one.
 
-| `release.promote` | Action                                                                                              |
-| :---------------- | :-------------------------------------------------------------------------------------------------- |
-| `false` (default) | Continue release-only. Step 6 still applies.                                                        |
-| `"auto"`          | Use the existing same-repository edge PR. If absent, stop and name `"create"` as the fix.           |
-| `"create"`        | Open the edge PR through `pull-request`, or `gh` if absent. This is the only PR the skill may open. |
+For steps 2–5 [observe each wait](REFERENCE.md#observe-a-wait) via verified host events where available. Always reconcile live, including on resume.
 
 - **release-me** — before touching an edge PR in `"auto"` or `"create"`, verify top-level and per-component `changelog-source`. Only `all` and `nested` preserve the promoted changes. For an incompatible mode, report the file, key, component and mode, then stop. See [the recipe](REFERENCE.md#release-me-and-the-promotion).
 - **bumpthis** — promotion has no changelog pre-check. Report an edge head missing from `integration-branches` in the plan. It affects note grouping.
-- **Promotion gate** — undraft if needed. Apply [promotion readiness](REFERENCE.md#promotion-readiness) and [watch pending checks](REFERENCE.md#pending-checks). Confirm the eligible head and refresh proof before the protected merge.
-- **Read back** `MERGED` and the merge commit before continuing. A queue acknowledgement is still pending. Stop on closure without merge or timeout. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
+- Undraft if needed. [Check readiness](REFERENCE.md#promotion-readiness), confirm the head and refresh proof. Follow the [merge recipe](REFERENCE.md#gh-recipes) through verified completion. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
 - **Mark what shipped** when this edge reaches the default branch. Include this bookkeeping in the promotion confirmation. It is [Linear-only and config-gated](REFERENCE.md#marking-shipped). Report any failure without retrying the merge.
 
 ### 3. Wait for the release PR
 
-Poll the [detected tool’s PR](REFERENCE.md#gh-recipes) every 20 seconds within `release.timeout` (default 600s). Re-read the PR after promotion. For Bumpthis, wait for a managed head that covers the promoted target.
+[Discover](REFERENCE.md#gh-recipes) the detected tool’s PR afresh after promotion. Watch only the selected PR once known. Require Bumpthis’s managed head to cover the promoted target.
 
 ### 4. Validate (gather facts — the human decides)
 
-Bind the diff and checks to the recorded repository, PR, base/head branches, full head SHA, title and body. Record the release branch tip. For bumpthis, also bind the [live base SHA and stable channel](REFERENCE.md#bumpthis). Recheck after validation and discard stale evidence. Show the assessed SHA(s) and title.
+On each wake verify the sole same-repo PR, opener ID, refs, full head and base SHAs and tool metadata. Bind the diff and checks to that identity and recheck after validation. On drift discard stale proof, reassess and reconfirm.
 
-- **Identity** — exactly one same-repository PR into the release branch. Match the tool’s branch and metadata and verify the opener’s immutable `user.id`.
-- **Scope, bump and changelog** — show each changed path, the released and proposed versions, the evidence for the bump and the corresponding changelog. Use the [tool-specific checks](REFERENCE.md#validation-checklist), including the [offline bumpthis prediction](REFERENCE.md#bumpthis).
-- **Checks** — [watch pending checks](REFERENCE.md#pending-checks). Require green results for every expected PR workflow on this base and head. Pushes, skips and missing results cannot qualify.
-
-For either PR, stop on unexplained results. Only proven failures enter [Failure follow-up](REFERENCE.md#failure-follow-up). Never cancel, retry or merge on timeout.
-
-**Push runs** on the recorded release branch tip can fail while the PR is green. [Show each failed, unfinished or unreadable one](REFERENCE.md#push-runs-on-the-release-branch) in the plan with its job, link and effect, and ask whether to release anyway. They inform the human and never count as the PR's checks.
+- Show title, SHAs, paths, versions, bump evidence and changelogs per the [checklist](REFERENCE.md#validation-checklist), including [offline Bumpthis prediction and stable channel](REFERENCE.md#bumpthis).
+- [Watch checks](REFERENCE.md#pending-checks). Require green for every expected PR workflow. Exclude pushes, skips and missing results. Stop on unexplained evidence.
+- Show [push runs](REFERENCE.md#push-runs-on-the-release-branch) separately and ask whether to proceed.
 
 ### 5. Merge
 
-After confirmation, prefer squash where the forge permits it, otherwise use a merge commit. For bumpthis squash, copy the assessed managed commit’s subject and body verbatim using [the merge recipe](REFERENCE.md#gh-recipes).
+After separate confirmation use the [merge recipe](REFERENCE.md#gh-recipes) once. Refresh all gates and [push runs](REFERENCE.md#push-runs-on-the-release-branch) immediately before submission. Hold on gaps, drift, unseen failures or prerelease labels.
 
-Immediately before merging, recheck the confirmed inputs, including bumpthis’s live base SHA and prerelease labels, and [refresh the push runs](REFERENCE.md#push-runs-on-the-release-branch). A failure the human has not seen goes back to them. Use `--match-head-commit` with the confirmed SHA. Hold on missing evidence or a prerelease label.
-
-Read back `MERGED` and its merge commit. The repository automation owns tagging and publishing. For bumpthis, [observe each component’s tag and publication](REFERENCE.md#bumpthis) within the timeout. A release branch may remain where the tool is configured to keep it.
+For either PR wait for live `MERGED` and its commit. Queueing remains pending. Closure without merge stops here. Automation owns tags and publication. [Observe Bumpthis components](REFERENCE.md#bumpthis) within the timeout. Configured branches may remain.
 
 ### 6. Sync the earlier stages, then report
 
@@ -108,22 +97,13 @@ Lead with the released version(s) and shipping state. Include tags, release URLs
 
 ### 7. Report instead of hanging
 
-On timeout, report the observations. For a missing PR, explain the release window using [Bumpthis evidence](REFERENCE.md#bumpthis) where applicable. Use [Failure follow-up](REFERENCE.md#failure-follow-up) for failed release automation or an explicitly requested CI follow-up. Name unresolved evidence and stop.
+Timeout leaves work pending. Keep the task, component, target and assessed SHA across waits. Report last evidence, gaps, original end, next authorized inspection and [resume steps](REFERENCE.md#observe-a-wait). Never infer failure, cancel, retry or merge on timeout. Explain missing PRs via the [release window](REFERENCE.md#gh-recipes). Reserve [failure follow-up](REFERENCE.md#failure-follow-up) for proven failures or explicit CI requests.
 
 <skills-plan>
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
@@ -131,17 +111,9 @@ findings report) is read **once, in a terminal**, so **every part of it renders 
 
 ## Leading the report
 
-Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
-all other headings. Give these facts in a few lines so readers can act on the lead alone.
-
-- Give the total and counts by group using the same names as below.
-- Name what the run acted on or proposes to act on, even if nothing.
-- State the decision requested or **no decision needed**.
-- Say what remains unknown, including skipped checks and unreadable inputs.
-
-Show every actionable item in full below. Other groups may be summarized with a count,
-reason and command to list them. If nothing was found, say so in one line naming the scope searched.
-The `tldr` skill uses the same opening for summaries on request.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.
 
 </skills-tldr>
 

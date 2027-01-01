@@ -115,6 +115,63 @@ test('a queue handoff binds the review worker before resolving settings', (t) =>
 });
 
 for (const layout of ['shared', 'standalone']) {
+  test(`${layout} triage and CI recovery keep independent lock ownership`, (t) => {
+    const box = sandbox(null);
+    t.after(box.cleanup);
+    const registry = join(dirname(box.xdg), 'registry');
+    if (layout === 'shared') {
+      const core = 'tituskirch-skills-core';
+      cpSync(join(ROOT, 'cores', core), join(registry, core), {
+        recursive: true
+      });
+    }
+    for (const name of [
+      'triage-issue',
+      'recover-ci-queue',
+      'recover-ci',
+      'implement-issue',
+      'review-issue'
+    ]) {
+      const target = join(registry, name);
+      if (layout === 'shared')
+        cpSync(join(ROOT, 'skills/work', name), target, { recursive: true });
+      else copyStandalone('work/' + name, target);
+    }
+    function owner(skill: string, name: string) {
+      const path = join(registry, skill);
+      const env = {
+        ...process.env,
+        XDG_CONFIG_HOME: box.xdg,
+        ...(layout === 'shared' ? bindRuntime(path) : {})
+      };
+      return (verb: string, run: string, status = 0) => {
+        const result = spawnSync(
+          'sh',
+          [join(path, 'templates/worklock.sh'), verb, name, run],
+          {
+            cwd: box.repo,
+            encoding: 'utf8',
+            env
+          }
+        );
+        assert.equal(
+          result.status,
+          status,
+          skill + ': ' + result.stdout + result.stderr
+        );
+      };
+    }
+    const triage = owner('triage-issue', 'triage:42');
+    const recover = owner('recover-ci-queue', 'recover-ci');
+    triage('acquire', 'assessment');
+    recover('acquire', 'incident');
+    recover('acquire', 'incident', 10);
+    triage('release', 'incident', 12);
+    recover('release', 'incident');
+    triage('acquire', 'other', 10);
+    triage('release', 'assessment');
+  });
+
   test(`${layout} work refuses a partial upgrade before lock or task creation`, (t) => {
     const box = sandbox(null);
     t.after(box.cleanup);
