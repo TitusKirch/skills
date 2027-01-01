@@ -159,7 +159,7 @@ def entries(parent):
 
 
 def effective(doc, name=None):
-    """The tracker settings of the root or one profile under current names, for the preview and the confirmation."""
+    """Root or profile tracker settings under current names."""
     layer = {}
     for part in (doc, dig(doc, ("profiles", name))):
         part = {key: part[key] for key in ("work", "issue") if key in part} if isinstance(part, dict) else {}
@@ -176,7 +176,7 @@ def effective(doc, name=None):
 
 
 def mapped(doc, name=None):
-    """What decides which issues a tracker run sees and how it reads them."""
+    """Tracker scope and interpretation."""
     layer = effective(doc, name)
     if dig(layer, "work") is False:
         return {"work": False}
@@ -202,7 +202,7 @@ def mapped(doc, name=None):
 
 
 def relabelled(doc, result):
-    """Every tracker setting that changes, with what the tracker has to show for it, and where it changes."""
+    """Required tracker observations and affected scopes."""
     found, where, profiles = {}, [], doc.get("profiles")
     for index, name in enumerate((None, *(profiles if isinstance(profiles, dict) else ()))):
         old, new = mapped(doc, name), mapped(result, name)
@@ -246,24 +246,24 @@ def default_branch():
 
 
 def layers(doc):
-    """The root and each profile over it, merged as the runtime did before profiles ended."""
+    """Root and legacy profile overlays."""
     body, found = {k: v for k, v in doc.items() if k != "profiles"}, doc.get("profiles")
     return [body] + [over(body, part) if isinstance(part, dict) else body
                      for part in (found.values() if isinstance(found, dict) else ())]
 
 
 def claims(doc):
-    """Issues of a committed local store that may be claimed. None where only the tracker knows."""
+    """Local claims, or None when tracker evidence is needed."""
     if doc.get("work") is False:
         return set()
     trees = run("git", "worktree", "list", "--porcelain", "-z").split(b"\0")
-    if tracker(doc) != "local" or trees[1] == b"bare" or load(run("sh", RESOLVER, "--project")).get("mode") != "ordinary":
+    if tracker(doc) != "local" or trees[1] == b"bare":
         return None
     main = Path(os.fsdecode(trees[0][9:]))
     named = [value for value in (dig(doc, "work.local.dir"), dig(doc, "issue.local.dir")) if isinstance(value, str)]
     store = main / (named + [".agents/issues"])[0]
     texts = {(path.name, path.read_bytes()) for path in entries(store) if ISSUE.fullmatch(path.name)}
-    # The main tree can be on another branch while the claim is on the base, here or as last fetched.
+    # Check local and fetched bases even on another branch.
     folder, base = os.path.normpath(store.relative_to(main)), dig(doc, "pr.base")
     names = [base] if isinstance(base, str) else [name for name in ("dev", default_branch()) if name]
     refs = {ref: tip(ref) for name in names for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}")}
@@ -289,11 +289,11 @@ def tip(ref):
 
 
 def state(issue, file, text):
-    """The lifecycle key of one issue file. False, which no state is, if the readers of the tracker refuse it."""
+    """Lifecycle key, or False on unreadable input."""
     try:
         return issue(text, int(ISSUE.fullmatch(file)[1]))["state"]
     except (ValueError, KeyError, TypeError, RecursionError):
-        pass  # Committed files may hold more than the private store writes. Only the YAML reader knows them.
+        pass  # Committed YAML can exceed the private store format.
     head = re.match(rb"---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
     try:
         found = decode(head[1], "yaml").get("state") if head else False
@@ -451,7 +451,7 @@ class Inventory:
         return row
 
     def gaps(self):
-        """Names without a class, at any depth of the config, its profiles and the records file."""
+        """Unknown paths in config, profiles and records."""
         base = {**self.schema, "properties": self.schema["properties"] | {"defaultProfile": {}} | RECORDS}
         layers = [("", {k: v for k, v in self.document.items() if k != "profiles"}, base, FORMER),
                   ("records.", self.records, {"properties": {"$schema": {}, "declinedProductSkills": {}} | RECORDS}, ())]
@@ -809,7 +809,7 @@ def main():
     past = load(history) if history is not None else {}
 
     def stored(key, folder=root):
-        """What the reader of the records owner says about one record, or None if it refuses."""
+        """Owner's reading, or None on refusal."""
         reader = (HERE.parent / "REFERENCE.md").read_text().split("# records-read:begin\n")[1]
         reader = reader.split("# records-read:end")[0] + 'read_record "$@"'
         try:
@@ -829,7 +829,8 @@ def main():
 
     inv = Inventory(schema, document, past, origin, default_branch, stored)
     gaps = [shown(name) for name in inv.gaps()]
-    require(not gaps, "no migration rule for " + ", ".join(gaps) + "; leave this config unchanged")
+    require(not gaps, "no migration rule for " + ", ".join(gaps) +
+            "; leave files unchanged, check the key against the matching schema and preview again")
     if history is not None:
         with tempfile.TemporaryDirectory() as alone:
             (Path(alone) / records.name).write_bytes(history)
@@ -882,18 +883,20 @@ def main():
         require(args.action == "preview", "need candidate")
         return
     require(source, "need repository source")
+    project = load(run("sh", RESOLVER, "--project"))
+    require(project.get("mode") == "ordinary", "private project, leave checkout unchanged and preview privately")
+    require("id" not in project or project.get("revision"), "update setup and preview the binding again")
     candidate = read(args.candidate)
     parsed = decode(candidate, source.suffix[1:])
     if args.action != "read-back":
         require(same(projected, parsed), "candidate changes decisions; reconcile separately")
-        # A finished lock proves little. The claim itself says whether somebody works by the old config.
+        # Claims can outlive locks.
         found = [claims(layer) for layer in layers(document)]
         require(None not in found or args.claims is not None, "read the active claims of the tracker and pass --claims")
         named = ", ".join(sorted({shown(file) for files in found for file in files or ()}))
         require(not named and not args.claims, f"active claims or unreadable issues ({named or 'on the tracker'}); "
                 "finish them and preview again")
     require(not count, "live work leases; finish them and preview again")
-    # Only a relabelling needs the tracker. Everything else is decided by the file alone.
     mappings, where = relabelled(document, parsed)
     obs = None
     if mappings or args.observations:
@@ -905,7 +908,8 @@ def main():
         if isinstance(seen, dict) and "work.priorityLabels" in seen:
             seen = {**seen, "work.priorityLabels": ladder(seen["work.priorityLabels"])}
         require(args.action == "read-back" or same(seen, mappings), "re-read the relabelled mappings")
-    context = stamp(str(source), revision(), source.stat().st_mode, schema, runtime.hex(), personal, obs,
+    require(load(run("sh", RESOLVER, "--project")) == project, "binding changed, preview again")
+    context = stamp(project, str(source), revision(), source.stat().st_mode, schema, runtime.hex(), personal, obs,
                     candidate.hex(), history.hex() if history is not None else None)
     if args.action == "read-back":
         require(raw == candidate and args.token == context, "read-back drift; preserve both copies")
@@ -933,4 +937,4 @@ if __name__ == "__main__":
         else:
             main()
     except (OSError, ValueError, KeyError, IndexError, TypeError, RecursionError, subprocess.CalledProcessError):
-        raise SystemExit("migration held: check installation, schema and input privately") from None
+        raise SystemExit("migration held: check installation, schema and input privately. Leave files unchanged and run installation.py doctor before retrying") from None
