@@ -740,7 +740,11 @@ describe('concurrent queue dispatch', () => {
     const missing = choose(world, [pair], [], undefined);
     assert.equal(missing.start, null);
     assert.equal(missing.wakeAt, 108);
-    assert.equal(choose(world, [pair, slow], [], undefined).start, slow.ref);
+    assert.equal(choose(world, [pair, slow], [], undefined).start, null);
+    assert.equal(
+      choose(world, [pair, slow, refine], [], undefined).start,
+      refine.ref
+    );
     for (const state of ['starting', 'live', 'unresolved'] as const) {
       const attempts = [{ ref: pair.ref, state, slots: pair.slots }];
       const decision = choose(world, [pair, review], attempts, 2);
