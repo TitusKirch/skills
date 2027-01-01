@@ -437,7 +437,8 @@ export function pendingWriter(h: Harness) {
 }
 
 export function checkSettlementConflict(
-  change: (path: string) => Partial<Thread>
+  change: (path: string, run: string) => Partial<Thread>,
+  removeCheckout = false
 ) {
   using h = harness();
   const { watcher, plan, id, revoke, loseWatcher, recover } = pendingWriter(h);
@@ -457,7 +458,12 @@ export function checkSettlementConflict(
   h.ok(recover());
   h.ok(dry(h, { attempt: 'retry' }));
 
-  h.t3.change(child, change(h.launch));
+  if (removeCheckout) {
+    h.git(h.clone, 'worktree', 'remove', exit.worktreePath!);
+    h.held(recover(), /checkout moved/);
+    h.ok(dry(h, { attempt: 'retry' }));
+  }
+  h.t3.change(child, change(h.launch, reply.childRunId));
   h.held(recover(), /conflict/);
   const checkHold = () => {
     const rows = h.ok(h.call('main', ['status'])).assignments;
@@ -471,7 +477,7 @@ export function checkSettlementConflict(
       h.call('main', ['preflight'], h.selection({ attempt: 'retry' })),
       /unresolved/
     );
-    h.held(h.call(child, ['enter', id]), /revoked/);
+    h.held(h.call(child, ['enter', id], undefined, {}, h.clone), /revoked/);
   };
   checkHold();
   h.t3.change(child, exit);

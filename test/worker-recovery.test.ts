@@ -27,7 +27,9 @@ it('settles a late receipt after watcher loss without reopening entry', () => {
     { worktreePath: undefined },
     { projectId: undefined },
     { parentThreadId: null },
-    { latestRunId: null }
+    { latestRunId: null },
+    { status: undefined },
+    { activeRunId: undefined, status: exit.status }
   ]) {
     h.t3.change(child, change);
     h.held(recover());

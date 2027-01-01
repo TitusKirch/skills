@@ -206,16 +206,18 @@ def read_thread(key):
 def idle(t, recovery):
     ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
     tasks = t.get("pendingBackgroundTasks", [])
-    require(token(t["status"]) and isinstance(tasks, list))
-    if t["activeRunId"] is not None or t["status"] not in ends or t.get("pendingRequestCount") or tasks:
+    status, active = t.get("status"), t.get("activeRunId", "")
+    if (token(active) or token(status) and status not in ends or
+            t.get("pendingRequestCount") or isinstance(tasks, list) and tasks):
         raise ExitConflict("Hold: the previous child is no longer idle.")
+    return token(status) and isinstance(tasks, list) and active is None
 
 
 def thread(key, settled=False, recovery=False):
     t = read_thread(key)
     require(token(t["runtimeMode"]))
     if settled or (recovery and t["activeRunId"] is None):
-        idle(t, recovery)
+        require(idle(t, recovery))
     else:
         require(token(t["activeRunId"]), "T3 Code shows no active run for this thread")
     return t
@@ -542,15 +544,10 @@ def live(key):
 
 
 def check_owner(a, t):
-    # Missing fields must not mask a contradiction.
     owner = {"projectId": a["projectId"], "parentThreadId": a["parent"], "relationshipToParent": "subagent"}
-    missing = False
-    for key, expected in owner.items():
-        if not token(t.get(key)):
-            missing = True
-        elif t[key] != expected:
-            raise ExitConflict("Hold: T3 Code shows another parent or project.")
-    require(not missing, "cannot exclude another parent or project")
+    if any(token(t.get(k)) and t[k] != v for k, v in owner.items()):
+        raise ExitConflict("Hold: another parent or project.")
+    require(all(token(t.get(k)) for k in owner), "cannot exclude another parent or project")
 
 
 def check_context(a, t):
@@ -639,14 +636,18 @@ def prepared(a, t, cwd):
 def exited(a):
     r = a["receipt"]
     t = read_thread(r["thread"])
+    # Missing proof or cleanup cannot mask a known contradiction.
+    run, status = t.get("latestRunId"), t.get("status")
+    old_run, old_status = a["terminal"][1] if a.get("terminal") else (run, status)
+    if (token(run) and (run != old_run or not a["accepted"] and run != r["run"]) or
+            token(status) and status != old_status):
+        raise ExitConflict("Hold: exit differs.")
+    complete = idle(t, recovery=True)
     check_context(a, t)
-    idle(t, recovery=True)
-    require(token(t["runtimeMode"]) and token(t["latestRunId"]))
-    if not a["accepted"] and t["latestRunId"] != r["run"]:
-        raise ExitConflict("Hold: exit run differs.")
+    require(complete and token(t["runtimeMode"]) and token(run))
     if not a["accepted"] and a["trees"] is not None:
         prepared(a, t, a["cwd"])
-    return [t["latestRunId"], t["status"]]
+    return [run, status]
 
 
 def coordinator(a, folder):

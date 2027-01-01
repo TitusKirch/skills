@@ -8,6 +8,10 @@ for (const [reason, change] of Object.entries({
     worktreePath,
     latestRunId: 'second-run'
   }),
+  'a changed terminal status without a checkout path': () => ({
+    status: 'completed',
+    worktreePath: undefined
+  }),
   'pending background work': () => ({ pendingBackgroundTasks: ['build'] })
 }))
   it('holds a settled writer after watcher loss on ' + reason, () =>

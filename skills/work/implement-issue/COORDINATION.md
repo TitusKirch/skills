@@ -181,38 +181,38 @@ Pipe each private JSON `selection` to `python3 -I "$guard" preflight --dry-run` 
 - `follows`: the settled assignment of this worker's previous phase
 - `private`, `input`, `storedOutput`: see below
 
-Refresh the authorized brief each phase. Include task, revision, owner, scope, decisions, exclusions, permissions, limits, fresh reads, result format, skill, attendance, queue and notice requirements. Link evidence on demand. Omit discussion. Hold missing decisions.
+Refresh each authorized brief per phase with task, revision, owner, scope, decisions, exclusions, permissions, limits, fresh reads, result format, skill, attendance, queue and notices. Link evidence on demand. Omit discussion. Hold missing decisions.
 
 T3 stores tasks, output and results. Use `prompt` unless private. Require consent (`private: true`, `storedOutput: true`) for private work, omit `prompt`, use `input` and `result`, end with a neutral alias. Exclude secrets and private details from prompts, names, logs and receipts.
 
 ### Which worker an issue gets
 
-Check [approval](REFERENCE.md#which-revision-the-label-approved) and authorized edits. Hold implementation on doubt. Verify qualifications and require new proof for replacements.
+Verify [approval](REFERENCE.md#which-revision-the-label-approved), edits and qualifications. Hold on doubt. Replacements need fresh proof.
 
 ### Start, accept, wait, read
 
-On restart match managed indexes to live T3 parentage, descendants, wakes, `guard status`, reservations, locks, claims and revisions. Recheck grants and restrictions. Report survivors. Reattach only matching owners. Match idle child to settled assignment, receipt, task, role, checkout and result before reuse. Pause blocks starts. Settle under existing grants. Report changes at run intervals or queue deadlines.
+On restart verify managed indexes against live T3 parentage, descendants, wakes, `guard status`, reservations, locks, claims and revisions. Recheck grants and restrictions. Reattach only matching owners. Reuse idle children only on matching settlement, receipt, task, role, checkout and result. Pause blocks starts. Settle under current grants. Report survivors and changes at run intervals or queue deadlines.
 
-Apply gates and charges per hop. Launch one at a time.
+Launch serially with gates and charges per hop.
 
 1. Pipe `selection` to `python3 -I "$guard" preflight`.
-2. Call the named `delegate_task` or `t3_thread_send` with unchanged arguments.
-3. Immediately pipe the unchanged reply to `python3 -I "$guard" receipt "$assignment"`.
-4. The child first runs `accept` to verify receipt, run, parent, provider, model, effort, mode, project and checkout. Begin every shell with `enter` to recheck ownership, attendance, bindings and revocation.
+2. Call `delegate_task` or `t3_thread_send` as given.
+3. Immediately pipe its unchanged reply to `python3 -I "$guard" receipt "$assignment"`.
+4. Child runs `accept` first (receipt, run, parent, provider, model, effort, mode, project, checkout). Start every shell with `enter` (ownership, attendance, bindings, revocation).
 
-**Lost reply or uncertain launch.** Freeze the item and `revoke-assignment` (atomic against acceptance). Keep charges, reservations, locks and work until verified settlement. Search `t3_thread_list` by `clientRequestId` for leads only. Refusal means missing result. One successor per phase. Retry only after settlement with fresh authority and attempt.
+**Lost reply or uncertain launch.** Freeze and `revoke-assignment` (atomic with acceptance). Keep charges, reservations, locks and work until verified settlement. Search `t3_thread_list` by `clientRequestId` for leads only. Refusal means missing result. One successor per phase. Retry after settlement only with fresh authority and attempt.
 
-Do ready work, heartbeat and end the turn. Never poll `task_status`. Completion wakes the parent. Reconcile before refill.
+Do ready work, heartbeat and end turn. Completion wakes the parent. Never poll `task_status`. Reconcile before refill.
 
-- While holding locks across turns keep one `schedule_task` wake before earliest expiry with run ID and generation. Verify bound thread, `enabled` and next time. Before refresh or rescheduling check generation, state, authority, locks and survivors. Ignore stale wakes. Timers never launch. Disable before final result or drain end.
-- Scheduling failure stops starts. Wait in turn with bounded heartbeats for workers or provider retries, else report and finish.
-- On interruption, cancellation or Stop suspend starts until operator instruction. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report possible surviving Codex commands. Cancellation proves no exit.
+- For locks held across turns set one `schedule_task` wake (run ID, generation) before expiry. Verify thread, `enabled` and time. Check generation, state, authority, locks and survivors before refresh or rescheduling. Ignore stale wakes. Timers never launch. Disable before final result or drain end.
+- Scheduling failure bars starts. Wait in turn with bounded heartbeats for workers or provider retries, else report and finish.
+- After interruption, cancellation or Stop await operator permission to start. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report possible surviving Codex commands. Cancellation proves no exit.
 
-**Recovery.** Only the parent records receipts and settles. After both revocations and verified watcher exit, the watcher's parent takes over both from the coordinating clone. Replay late receipts for settlement only. Verify request, run and worktree. Preserve dirty and foreign trees. Never restore entry.
+**Recovery.** The parent alone records receipts and settles. After both revocations and verified watcher exit, its parent takes over in the coordinating clone. Late receipts serve settlement only. Verify request, run and worktree. Preserve dirty and foreign trees. Never restore entry.
 
-Reconcile commands, descendants and effects. Verify exits and save private proof. For takeover pipe `{"watcher":"<assignment>","task":"<task>","survivors":[],"reconciled":true,"proof":"<locator>"}` to `python3 -I "$guard" settle "$child_assignment"`. Settle watcher last. No lock recovery or restart follows.
+Reconcile commands, descendants and effects. Verify exits and save private proof. For takeover pipe `{"watcher":"<assignment>","task":"<task>","survivors":[],"reconciled":true,"proof":"<locator>"}` to `python3 -I "$guard" settle "$child_assignment"`. Settle watcher last. No lock recovery or restart.
 
-Without a receipt revoke and hold. Only proven absence of invocation or explicit T3 refusal before start permits settlement. Supply the same proof (omit `watcher` for direct settlement) plus `request` (exact clientRequestId) and `noStart` (`neverInvoked` or `refusedBeforeStart` respectively). `gaveUp` proves start. Repeat identical evidence only. On conflict restore the hold, report and reconcile before any release or retry.
+Without a receipt revoke and hold. Add `request` (clientRequestId) and proven `noStart` (`neverInvoked` or explicit T3 `refusedBeforeStart`) to settle. Omit `watcher` for direct settlement. `gaveUp` proves start. Replay identical proof only. Restore holds on contradictions even after checkout cleanup. Report and reconcile before release or retry.
 
 On completion read `task_status` once. Get the whole subtree from `t3_thread_list` with `includeSubagents`, all pages. From the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text to:
 
