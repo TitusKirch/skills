@@ -4,6 +4,7 @@
 // for the branch files, which sit a directory down and are reached only by a pointer —
 // that everything inside is still reached.
 
+import { spawnSync } from 'node:child_process';
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -344,6 +345,7 @@ const PLAN_CARRIERS = [
   'work/tldr',
   'work/triage-inbox',
   'work/triage-issue',
+  'work/triage-issue-queue',
   'work/implement-issue-queue',
   'work/review-issue-queue'
 ];
@@ -403,6 +405,7 @@ const TLDR_CARRIERS = [
   'work/supervise-workspace',
   'work/triage-inbox',
   'work/triage-issue',
+  'work/triage-issue-queue',
   'work/implement-issue-queue',
   'work/review-issue-queue'
 ];
@@ -921,6 +924,10 @@ const authorityClass: Record<
     tier: 'reduced',
     reads: 'issue references and PR state'
   },
+  'work/triage-issue-queue': {
+    tier: 'reduced',
+    reads: "queue metadata and reports under the unit's author rules"
+  },
   'work/refine-issue-queue': {
     tier: 'reduced',
     reads:
@@ -1115,11 +1122,41 @@ describe('the author-authority tier follows the criterion, not a name list', () 
     );
   });
 
-  test('every authority-carrier ships the resolver it needs to read trustedBots', () => {
-    // The resolver, not the block: `trustedBots` is read by running the script, and a skill
-    // whose worker's REFERENCE states the contract still ships the script itself. Asserting
-    // the block here would only say where the prose lives, which is not what the rule needs.
+  test('every authority-carrier binds the resolver it needs to read trustedBots', () => {
     for (const path of [...withAuthorityFull, ...withAuthorityReduced]) {
+      if (path === 'work/triage-issue-queue') {
+        // This drain uses the launcher's runtime. An optional or missing provider must fail.
+        const queue = join(ROOT, 'skills', path);
+        const bind = (scope: string) =>
+          spawnSync(
+            'sh',
+            [join(queue, 'templates/check-dependencies.sh'), queue],
+            {
+              encoding: 'utf8',
+              env: { ...process.env, TITUSKIRCH_RUNTIME_SCOPES: scope }
+            }
+          );
+        assert.notEqual(bind('').status, 0);
+        const bound = bind(join(ROOT, 'cores'));
+        assert.equal(bound.status, 0, bound.stderr);
+        const rows = bound.stdout.split('\n').map((line) => line.split('\t'));
+        for (const unit of ['triage-issue', 'implement-issue']) {
+          assert.ok(
+            rows.some(([kind, name]) => kind === 'skill' && name === unit)
+          );
+          assert.ok(withResolver.includes('work/' + unit));
+        }
+        assert.ok(
+          rows.some(
+            ([kind, name, file]) =>
+              kind === 'shared' &&
+              name === 'resolve-config' &&
+              file ===
+                join(ROOT, 'cores/tituskirch-skills-core/resolve-config.sh')
+          )
+        );
+        continue;
+      }
       assert.ok(
         withResolver.includes(path),
         `${path} carries the authority block but ships no resolver`

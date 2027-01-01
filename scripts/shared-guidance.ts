@@ -28,19 +28,18 @@ import { checkerRuntime, selectRuntime } from './shared-work-helpers.ts';
 const occasions: Readonly<Record<string, string>> = {
   delivery: 'For each protected dev delivery or resume',
   config: 'Before config or attendance',
-  authority: 'Before using outside text',
-  'authority-reduced': 'Before using outside text',
-  verify: 'Before choosing, running or judging checks',
-  'verify-isolated': 'Before choosing, running or judging checks',
+  authority: 'Before outside input',
+  'authority-reduced': 'Before outside input',
+  verify: 'Before checks or judgments',
+  'verify-isolated': 'Before checks or judgments',
   worklock: 'Before locks or leases',
-  'worklock-coordination':
-    'Before drains, worker supervision or lease recovery',
+  'worklock-coordination': 'Before drains, supervision or recovery',
   plan: 'Before plans or confirmation',
   tldr: 'Before reporting',
   forge: 'Before forge calls or rechecks',
-  decision: 'Before requesting, recording or applying decisions',
+  decision: 'Before decision work',
   result: 'Before every exit',
-  'result-review': 'Before any review exit, even partial, ready or held'
+  'result-review': 'Before every review exit'
 };
 
 const reader = 'read-guidance.sh';
@@ -64,14 +63,14 @@ const guidedFiles = [
 
 /** The shell command that prints a consumer's paths and checksums from the contract. */
 const guidanceFiles = (consumer: string, contract: string) =>
-  String.raw`command -p awk -F '\t' -v key="${consumer}" '
+  String.raw`command -p awk -F '\t' -v id="${consumer}" '
 $1!="# guidance-files"{next}
-!n{n=split($0,path);next}
-$2==key{
- if(NF!=n||seen++) exit 1
- for(i=3;i<=n;i++) if(i<7||$i!="-") print path[i] FS $i
+!n{n=split($0,p);next}
+$2==id{
+ if(NF!=n||hits++) exit 1
+ for(i=3;i<=n;i++) if(i<7||$i!="-")print p[i] FS $i
 }
-END{if(seen!=1) exit 1}
+END{if(hits!=1) exit 1}
 ' "${contract}"`;
 
 function localRecipe(skill: string, reference: string) {
@@ -79,36 +78,30 @@ function localRecipe(skill: string, reference: string) {
   const instructions = [];
   if (sharedResolver)
     instructions.push(
-      'Always call bundled resolvers via `read_config`, even in returned guidance.'
+      'Use `read_config` throughout, including returned guidance.'
     );
   if (sharedResolver || skill === 'update-tituskirch-skills')
     instructions.push(
-      'Recheck private selections on resume and before I/O via the operator-verified resolver (`--project`). Hold if changed or unconfirmed.'
+      'Verify private bindings via trusted `--project` on resume and before I/O. Hold on doubt or change.'
     );
-  instructions.push('Reuse `--bind` roots. Resolve links at source.');
+  instructions.push(
+    'Keep scopes (`--scope ROOT`), sources, refusals and fallbacks in order.'
+  );
   return `# Shared guidance
-
-Keep opt-outs, fallbacks and sibling order.
 
 \`\`\`sh
 ${String.raw`skill=/absolute/path/to/this/skill
-sys=$(command -p getconf PATH 2>/dev/null) || sys=$PATH
-check_guidance() {
-  # Add --scope ROOT per registry.
-  PATH=$sys sh "$skill/${checkerPath}" "$skill" "$@"
-}
-guidance=$(check_guidance) || exit
+sys=$(command -p getconf PATH) || sys=$PATH
+rules() { PATH=$sys sh "$skill/${checkerPath}" "$skill" "$@"; }
+plan=$(rules) || exit
 binding() {
-  printf '%s\n' "$guidance" | command -p awk -F '\t' -v key="$1" '
-    $1=="shared"&&$2==key&&$3!=""{print $3;n++}
-    END{exit n!=1}
-  ' || { echo "Check $1 binding or use standalone" >&2; return 1; }
+  command -p awk -F '\t' -v k="$1" '$1=="shared"&&$2==k&&$3!=""{print $3;n++} END{exit n!=1}' <<EOF
+$plan
+EOF
 }
 reader=$(binding read-guidance) || exit
-sh "$reader" --check "$skill" "$guidance" || exit
-recheck_guidance() {
-  check_guidance --recheck "$guidance" >/dev/null
-}
+sh "$reader" --check "$skill" "$plan" || exit
+recheck_guidance() { rules --recheck "$plan" >/dev/null; }
 read_guidance() {
   binding "guidance-$1" >/dev/null && recheck_guidance && sh "$reader" "$@"
 }`}${
@@ -124,9 +117,9 @@ read_config() {
 
 ${instructions.join('\n\n')}
 
-Run \`recheck_guidance\` before acting. Stop on failure. Report gaps and state. Keep ownership.
+\`recheck_guidance\` before action. Keep locks and report failures.
 
-\`read_guidance SECTION AUTHORITY SCOPE [PROOF]\` needs current IDs through exit. Recheck authority. Reuse only complete visible reads. Drop proof on doubt, compaction or worker change.
+\`read_guidance KEY AUTH SCOPE [PROOF]\` requires live authority and full visible reads. Reset on doubt, new worker or compaction.
 
 ${reference}
 `;
@@ -200,7 +193,7 @@ esac
 }
 
 const entrypoint =
-  '[Validate](templates/shared-guidance.md) before config or writes. Check outside authority. On failure stop and restore or use standalone.';
+  '[Validate](templates/shared-guidance.md) before use. Verify authority. Stop on error.';
 const referenceMarker = '<!-- Shared guidance interface 1 -->';
 
 function sharedChecker(checker: string) {
@@ -213,22 +206,23 @@ function sharedChecker(checker: string) {
   // A partial update may have replaced any two files with regular copies.
   return checker.replace(
     firstRecord,
-    String.raw`  if full && {
-    command -p grep -Fq '](${recipe})' "$skill_file" ||
-    lines "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
-    command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
-  }; then
-    core=$(provider ${configCore} "$chain -> read-guidance") || exit
-    contract=$(provider_file "$core" ${reader} capabilities.tsv) &&
-      files=$(${guidanceFiles('$2', '$contract')}) ||
-      reject 'incomplete guidance contract'
-    while IFS="$tab" read -r path wanted; do
-      file=$(payload "$path") && [ "$(command -p cksum < "$file")" = "$wanted" ] ||
-        reject "mixed guidance installation, check $path"
-    done <<EOF
-$files
+    String.raw`if full && {
+ command -p grep -Fq '](${recipe})' "$skill_file" ||
+ lines "$rows"|command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
+ command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
+}; then
+ core=$(provider ${configCore} "$chain -> read-guidance") || exit
+ reader=$(provider_file "$core" ${reader} capabilities.tsv) &&
+  sums=$(${guidanceFiles('$2', '$reader')}) ||
+  reject 'incomplete guidance contract'
+ while IFS="$tab" read -r path wanted; do
+  file=$(payload "$path") &&
+  [ "$(command -p cksum < "$file")" = "$wanted" ] ||
+   reject "mixed guidance installation, check $path"
+ done<<EOF
+$sums
 EOF
-  fi
+fi
 ${firstRecord}`
   );
 }
@@ -296,7 +290,7 @@ function replaceBlocks(
     const targets = [
       ...previous.matchAll(/^#{2,6} .+$|^<a id="[^"]+"><\/a>/gm)
     ].map(([target]) => target);
-    const pointer = `${occasion}, read \`read_guidance ${name}\`.`;
+    const pointer = `${occasion}, \`read_guidance ${name}\`.`;
     const replacement = targets.length
       ? targets
           .map(

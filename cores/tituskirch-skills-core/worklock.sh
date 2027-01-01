@@ -117,7 +117,10 @@ implement:* | review:* | refine:* | triage:*)
     exit 2
     ;;
   esac
-  lock="$base/${name%%:*}/$ref.lock"
+  # One writer across assessment and refinement, including direct calls.
+  bucket=${name%%:*}
+  [ "$bucket" != triage ] || bucket=refine
+  lock="$base/$bucket/$ref.lock"
   ;;
 tree)
   lock="$(git rev-parse --git-dir)/tituskirch-skills/work/tree.lock"

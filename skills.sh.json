@@ -58,7 +58,8 @@
         "supervise-workspace",
         "tldr",
         "triage-inbox",
-        "triage-issue"
+        "triage-issue",
+        "triage-issue-queue"
       ]
     },
     {
