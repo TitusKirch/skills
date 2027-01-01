@@ -2489,6 +2489,42 @@ ${cut('# shipped:begin', '# shipped:end')}`
 });
 
 describe('nothing after a merge runs before the forge reports it merged', () => {
+  const target = {
+    host: 'github.com',
+    repository: 'example/project',
+    qualified: 'github.com/example/project',
+    repo_id: '1',
+    n: '7'
+  };
+  const request = `[ "$#" = 4 ] && [ "$*" = "api --hostname github.com repos/example/project/pulls/7" ] || {
+  echo "unexpected gh arguments: $*" >&2
+  exit 1
+}`;
+  const assessed = (headRef: string) =>
+    JSON.stringify({
+      repo: target.qualified,
+      number: 7,
+      headRef,
+      baseRef: 'main',
+      sha: 'a'.repeat(40),
+      baseSha: 'b'.repeat(40)
+    });
+  const pull = (ref: string) => ({
+    number: 7,
+    head: { repo: { id: 1 }, ref, sha: 'a'.repeat(40) },
+    base: { repo: { id: 1 }, ref: 'main', sha: 'b'.repeat(40) },
+    state: 'open',
+    merged: false,
+    // GitHub can report a test merge while the PR is open.
+    merge_commit_sha: 'd'.repeat(40)
+  });
+  const landedPull = (ref: string) => ({
+    ...pull(ref),
+    base: { ...pull(ref).base, sha: 'c'.repeat(40) },
+    state: 'closed',
+    merged: true,
+    merge_commit_sha: 'c'.repeat(40)
+  });
   /** The read-back against a `gh` that answers each call with the next of `answers`. */
   const readBack = (timeout: string, answers: string[], options = {}) => {
     const bin = mkdtempSync(join(tmpdir(), 'release-merged-'));
@@ -2500,12 +2536,13 @@ describe('nothing after a merge runs before the forge reports it merged', () => 
       writeFileSync(
         join(bin, 'gh'),
         `#!/bin/sh
+${request}
 echo "$(date +%s) view" >> "$dir/events"
 n=$(cat "${bin}/calls" 2>/dev/null || echo 0)
 echo $((n + 1)) > "${bin}/calls"
 [ -e "${bin}/answer-$n" ] || n=${answers.length - 1}
 [ -s "${bin}/answer-$n" ] || exit 1
-jq '. + {number:7,isCrossRepository:false,headRefName:"dev",baseRefName:"main",headRefOid:"a",baseRefOid:"b"}' "${bin}/answer-$n"
+cat "${bin}/answer-$n"
 `,
         { mode: 0o755 }
       );
@@ -2526,7 +2563,6 @@ jq '. + {number:7,isCrossRepository:false,headRefName:"dev",baseRefName:"main",h
           `${hostEvents}
 wait_recheck() { sleep "\${recheck:-0}"; }
 effect=pending
-assessed='{"number":7,"headRef":"dev","baseRef":"main","sha":"a","baseSha":"b"}'
 ${observer()}
 ${cut('# merged:begin', '# merged:end')}\necho "next $merged"`
         ],
@@ -2535,9 +2571,9 @@ ${cut('# merged:begin', '# merged:end')}\necho "next $merged"`
           env: {
             ...process.env,
             PATH: `${bin}:${process.env.PATH}`,
-            n: '7',
+            ...target,
             dir: bin,
-            qualified: 'github.com/example/project',
+            assessed: assessed('dev'),
             timeout,
             ...options
           }
@@ -2552,13 +2588,49 @@ ${cut('# merged:begin', '# merged:end')}\necho "next $merged"`
       rmSync(bin, { recursive: true, force: true });
     }
   };
-  const queued = '{"state":"OPEN","mergeCommit":null}';
-  const merged = JSON.stringify({
-    state: 'MERGED',
-    mergeCommit: { oid: 'c'.repeat(40) }
-  });
+  const queued = JSON.stringify(pull('dev'));
+  const merged = JSON.stringify(landedPull('dev'));
 
   for (const kind of ['promotion', 'release']) {
+    it(`${kind} stops on drift or incomplete merge evidence before a later green response`, () => {
+      const open = pull(kind);
+      const done = landedPull(kind);
+      for (const invalid of [
+        { ...done, number: 8 },
+        { ...done, head: { ...done.head, repo: { id: 2 } } },
+        { ...done, base: { ...done.base, repo: { id: 2 } } },
+        { ...done, base: { ...done.base, ref: 'other' } },
+        { ...done, head: { ...done.head, sha: 'e'.repeat(40) } },
+        { ...open, base: { ...open.base, sha: 'e'.repeat(40) } },
+        { ...done, merged: null },
+        { ...done, merge_commit_sha: null },
+        { ...done, merge_commit_sha: 'abc' },
+        { ...open, merged: true }
+      ]) {
+        const first = JSON.stringify(invalid);
+        const out = readBack('60', [first, JSON.stringify(done)], {
+          assessed: assessed(kind)
+        });
+        assert.equal(out.status, 1, first);
+        assert.equal(out.stdout, '', first);
+        assert.deepEqual(out.calls, ['1000 view'], first);
+        assert.doesNotMatch(out.stderr, /closed without a merge/);
+      }
+    });
+
+    it(`${kind} stops immediately on unmerged closure despite a test merge SHA`, () => {
+      const open = pull(kind);
+      const out = readBack(
+        '60',
+        [JSON.stringify(open), JSON.stringify({ ...open, state: 'closed' })],
+        { assessed: assessed(kind) }
+      );
+      assert.equal(out.status, 1);
+      assert.equal(out.stdout, '');
+      assert.match(out.stderr, /#7 was closed without a merge/);
+      assert.equal(out.waited, 20);
+    });
+
     it(`${kind} reconciles duplicate wakes after a lost merge response across restart`, () => {
       const dir = mkdtempSync(join(tmpdir(), 'release-resume-'));
       try {
@@ -2576,6 +2648,7 @@ remember() { echo "$end" > "$dir/end"; }
 submit() { record "submit $kind"; return 1; }
 wait_recheck() { :; }
 gh() {
+  ${request}
   record "view $*"
   echo "$state"
 }
@@ -2598,39 +2671,27 @@ record "next $merged"`
                 events: 'yes',
                 support: 'full',
                 timeout: '90',
-                n: '7',
-                qualified: 'github.com/example/project',
-                assessed: JSON.stringify({
-                  number: 7,
-                  headRef: kind,
-                  baseRef: 'main',
-                  sha: 'a'.repeat(40),
-                  baseSha: 'b'.repeat(40)
-                })
+                ...target,
+                assessed: assessed(kind)
               }
             }
           );
-        const view = (state: string, head = kind) =>
-          JSON.stringify({
-            number: 7,
-            state,
-            isCrossRepository: false,
-            headRefName: head,
-            baseRefName: 'main',
-            headRefOid: 'a'.repeat(40),
-            baseRefOid: 'b'.repeat(40),
-            mergeCommit: { oid: 'c'.repeat(40) }
-          });
+        const pending = JSON.stringify(pull(kind));
+        const complete = JSON.stringify(landedPull(kind));
         const calls = () =>
           readFileSync(join(dir, 'events'), 'utf8').trim().split('\n');
-        assert.equal(run(1000, view('OPEN'), 'stop').status, 1);
-        assert.equal(run(1001, view('OPEN'), 'stop').status, 1);
-        assert.equal(run(1002, view('MERGED', 'other')).status, 1);
+        assert.equal(run(1000, pending, 'stop').status, 1);
+        assert.equal(run(1001, pending, 'stop').status, 1);
+        assert.equal(run(1002, JSON.stringify(landedPull('other'))).status, 1);
+        assert.deepEqual(
+          calls().filter((row) => row.includes(' wait ')),
+          ['1000 wait 1090', '1001 wait 1090']
+        );
         assert.equal(readFileSync(join(dir, 'end'), 'utf8').trim(), '1090');
         assert.equal(calls().filter((row) => row.includes(' next ')).length, 0);
-        const landed = run(1055, view('MERGED'));
+        const landed = run(1055, complete);
         assert.equal(landed.status, 0, landed.stderr);
-        assert.equal(run(1090, view('MERGED')).status, 1);
+        assert.equal(run(1090, complete).status, 1);
         assert.deepEqual(
           calls().filter((row) => / submit | next /.test(row)),
           ['1000 submit ' + kind, '1055 next ' + 'c'.repeat(40)]
@@ -2695,17 +2756,6 @@ record "next $merged"`
       assert.match(done.stderr, /#7 is not merged/);
       assert.equal(done.waited, Number(timeout));
     }
-  });
-
-  it('a PR closed without a merge stops at once, and says so', () => {
-    const done = readBack('60', [
-      queued,
-      '{"state":"CLOSED","mergeCommit":null}'
-    ]);
-    assert.equal(done.status, 1);
-    assert.equal(done.stdout, '');
-    assert.match(done.stderr, /#7 was closed without a merge/);
-    assert.equal(done.waited, 20);
   });
 
   it('a queue that lands the PR lets the run go on', () => {

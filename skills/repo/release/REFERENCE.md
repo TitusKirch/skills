@@ -336,7 +336,7 @@ pause_wait() {
 
 Build `check_snapshot` afresh on each wake or event with paginated `gh api --hostname "$host"` repository reads and `gh pr view --repo "$qualified"`. Keep evidence IDs or links.
 
-- Bind the ready, open same-repo PR as `assessed` with `repo, number, headRef, baseRef, sha, baseSha` (full SHAs). Capture `before` and `after` around reads. Drift requires fresh assessment and confirmation.
+- Bind the ready, open same-repo PR as `assessed` with `repo, number, headRef, baseRef, sha, baseSha` (qualified repo, full SHAs). Capture `before` and `after` around reads. Drift requires fresh assessment and confirmation.
 - List protected results in `required`, all other applicable PR results including analysis in `additional`. Trace triggers and job conditions. Inventory each once, including unregistered jobs. Record `name, kind, app` independently (both check and status if required, `integration_id` or `app_id`, null only if unrestricted). List blockers in `blockers` and gaps including ambiguous applicability or providers in `missing`. Use [] for proven absences.
 - Read `commits/<sha>/check-runs`, `commits/<sha>/statuses` and `actions/workflows/<file>/runs?event=pull_request&head_sha=<sha>`. Match repo IDs, PR, refs, SHAs, provider and applicable trigger. Verify test-merge parents and retain source SHA. Page `actions/runs/<id>/attempts/<attempt>/jobs` for the latest matching run number. Verify jobs and reread PR, run and attempt. Ignore stale events and unrelated pushes.
 - In `current` add candidate `sha` and conclusion or status as `state` to each matching result. Only live queued or running work is `pending`, including unregistered jobs proven pending by an active attempt. For Actions record `key` as [workflow, trigger, run ID, attempt, job ID] and `latest` from revalidation. Discard superseded rows.
@@ -740,14 +740,15 @@ read_merge() (
     submit >&2 || echo "Check submission" >&2
   elif [ "$effect" != pending ]; then exit 1; fi
   while revalidate; do
-    view=$(gh pr view --repo "$qualified" "$n" --json number,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,state,mergeCommit) || view=
+    view=$(gh api --hostname "$host" "repos/$repository/pulls/$n") || view=
     if [ -n "$view" ]; then
-      state=$(printf '%s' "$view" | jq -er --argjson a "$assessed" '
-        select(.isCrossRepository==false and .number==$a.number and .headRefName==$a.headRef
-          and .baseRefName==$a.baseRef and .headRefOid==$a.sha)
-        | if .state=="MERGED" then .mergeCommit.oid | select(test("^[a-f0-9]{40}$"))
-          elif .state=="CLOSED" then "closed"
-          elif .state=="OPEN" and .baseRefOid==$a.baseSha then "pending" else empty end') || exit 1
+      state=$(printf '%s' "$view" | jq -ser --argjson a "$assessed" --argjson id "$repo_id" --argjson n "$n" --arg repo "$qualified" '
+        select(length==1) | .[]
+        | select($a.repo==$repo and .number==$n and .number==$a.number and .head.repo.id==$id and .base.repo.id==$id
+          and .head.ref==$a.headRef and .base.ref==$a.baseRef and .head.sha==$a.sha)
+        | if .state=="closed" and .merged==true then .merge_commit_sha | strings | select(test("^[a-f0-9]{40}$"))
+          elif .state=="closed" and .merged==false then "closed"
+          elif .state=="open" and .merged==false and .base.sha==$a.baseSha then "pending" else empty end') || exit 1
       in_time || break
       case $state in
         closed) echo "#$n was closed without a merge" >&2; exit 1 ;;
