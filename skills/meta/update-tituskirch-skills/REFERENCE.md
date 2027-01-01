@@ -127,7 +127,7 @@ Preserve Linear statuses, mappings and scope. Check automation against eligibili
 ## Reconcile & check — config exists
 
 1. Run the [config migration](#config-migration) first. Then check [records](#repository-records), schema, destinations, templates, URL, scopes and enabled integrations. Use `--explain` and `--check ACTION` on committed settings for provenance, notices and holds. Keep unrelated work moving.
-2. Report missing essentials, settings without effect (the preview lists them) and [undecided features](#features--offer-what-the-repo-has-not-decided) separately. Never rewrite them or switch on a wider permission instead. Preserve pins, explicit false, records and valid keys, also redundant ones.
+2. Report missing essentials and ineffective settings. Outside routine upkeep list [undecided features](#features--offer-what-the-repo-has-not-decided) separately. Never rewrite them or switch on a wider permission instead. Preserve pins, explicit false, records and valid keys, also redundant ones.
 3. Compare a deprecated `mergeDeps.verify` with root `verify`. Offer to remove it only if both are identical.
 
 **Sweep template labels.** Verify origin for the native tracker before querying. Split `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Match case-insensitively via `gh label list --repo "$qualified" --limit 1000 --json name`, `gh api --hostname "$host" "repos/$repository/labels" --paginate` or the Linear team cache. Report missing labels, templates and closest matches.
@@ -354,6 +354,8 @@ Delegate ignore edits to **Optional** `gitignore-sync` under its own protections
 
 ## Features — offer what the repo has not decided
 
+**Routine upkeep** skips feature lists, offers and feature decision records unless explicitly requested. Return unmet needs and remedies to the caller. Always flag missing authority, unsafe conditions and conflicts. Reminders grant nothing and write nothing.
+
 Offer only keys in the installed [feature catalogue](templates/features.json). Each entry has a stable `id`, answer path `key`, `summary`, default `recommend` and introduction release `since`. The newest `since` is the catalogue version.
 
 A key set in the project document, including `false`, is decided and stays out of offers and drift reports. A disabled section makes its features inapplicable. Leave inapplicable keys unset:
@@ -381,8 +383,6 @@ A confirmed attended offer records the greater catalogue version numerically, ev
 **Unattended runs write neither answers nor history.** They report both lists and return each feature as an `answerable` [decision record](#decision-records) in one JSON array under a `Decision records` heading. `id` is the catalogue's. `question` asks whether to switch on the key, with its `summary`. `options` are `yes` (switch it on) and `no` (write `false`), `recommended` one of them. `target` is `artifact` with the discovered `path` and hashed `revision`. _Not now_ is `{ "deferred": true }`.
 
 Only an attended run applies a returned answer under [these rules](#applying-a-returned-answer), mapped as above.
-
-**Other skills point once per run.** On first use of an applicable unset feature they print one line naming it and this skill, then use the default. A queue speaks for its workers.
 
 <skills-decision>
 

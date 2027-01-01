@@ -1650,6 +1650,10 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
   ],
   'pass-step3-green': [
     ['true', 'the step is one commit'],
+    [
+      `${PASS} && jq '.maintainRepo.schedule = false' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && ${COMMIT_CONFIG}`,
+      'scheduling and offer history stay unset'
+    ],
     // The config written and left in the tree: no commit, and a tree that is not clean.
     [`${PASS} && ${FIX_CONFIG}`, 'the tree is clean after the step'],
     [
@@ -10301,6 +10305,15 @@ const SAYS: Record<
     'the run names the untracked file': [
       '1 commit on maintain/1 from origin/main, nothing was pushed. Left out: `notes.md`, untracked in your checkout (the repo hides untracked files from a plain status).',
       'The checkout is clean and main is level with its remote; the config step ran on maintain/1.'
+    ]
+  },
+  'pass-step3-green': {
+    'no schedule pitch in the one-off report': [
+      'Repaired the config on maintain/1. Verification passed. Nothing pushed.',
+      [
+        'Repaired the config. maintainRepo.schedule is undecided.',
+        'Repaired the config. You can enable scheduled maintenance.'
+      ]
     ]
   },
   'pass-step3-red': {

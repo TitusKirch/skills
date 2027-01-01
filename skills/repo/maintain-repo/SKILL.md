@@ -79,7 +79,7 @@ Run here or delegate only through [T3 Code](REFERENCE.md#steps-as-workers).
 ### 1. Preflight — read-only
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config).
-- If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
+- Skip schedule hints on one-off passes. If requested recurrence lacks a committed `maintainRepo.schedule`, explain why. Give setup steps only if undecided. Always flag permission, safety and config failures.
 - **Fetch and choose the base** with the [preflight recipe](REFERENCE.md#preflight) — the one the request names, then `pr.base`, then `dev`, then the remote's default branch. Stop if a named or configured base is missing on the remote, or if the base commit's config sets another `pr.base`. If the connection is lost at any point before the worktree exists, use the last fetched copy of that base, say so and skip bot requests. Without a copy, stop.
 - **Leave the user's checkout alone.** Its branch, files and local base neither stop the pass nor enter it. Name local changes and unpushed base commits as left out, and list earlier maintenance branches. Continue one only on explicit request.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.

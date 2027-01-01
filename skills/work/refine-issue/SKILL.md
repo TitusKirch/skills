@@ -50,7 +50,7 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 - For private issues follow [Private tracker](trackers/local.md#private-tracker) throughout, including claims, second passes, writes and approval reports. On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
 - A [consensus worker](COORDINATION.md#as-a-consensus-worker) only returns a `Consensus result`. The coordinating pass follows this workflow.
 - Choose [consensus](COORDINATION.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](COORDINATION.md#starting-the-pair), including both members of a pair.
-- **An undecided feature gets one line, nothing more.** In the [autonomous mode](#autonomous-mode) on Linear or local, where `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
+- In [autonomous mode](#autonomous-mode) on Linear or local, explain missing `work.refine.append` only when it prevents requested publication. Give the safe next step once, via the queue if delegated. Report authority and capability gaps even after a decline. Never reoffer it.
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
 ### 2. Resolve the target issue
