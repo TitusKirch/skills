@@ -74,9 +74,9 @@ jq -ec '
 
 ## Dispatch
 
-Treat `next` as a proposal. Stop on errors or missing proof. Repeat intake, reconciliation, unit decision and refill under lock. Bind one attempt and reservation in private handoff to task, issue, owner, accepted head, PR, original destination and tip. Charge only the unit’s atomic ledger reservation. Keep its directory across wakes. Save request before submission and attach receipt. Reconcile partial reservations.
+For proposed `next` repeat intake, reconciliation, unit decision and refill under lock. Stop on gaps or errors. Privately bind attempt and reservation to task, issue, owner, accepted head, PR, original destination and tip. Charge only the unit’s atomic ledger reservation. Keep its directory across wakes. Save request before submission and attach receipt. Reconcile partial reservations.
 
-Invoke `deliver-issue` for one member and PR with full grant and journal under the verified queue lock and reservation. Skip direct lock acquisition. Apply protected submission checks. Configured or required queue outages block. Independent native entries require verified combined-candidate enforcement covering earlier entries. Otherwise require explicit guarded serial authority and proceed one at a time. On base movement discard integration proof. Require `git merge-base --is-ancestor "$original" "$tip"` and refresh rules, effective checks and combined candidate before admission.
+Run one PR inline via `deliver-issue` with full grant and journal. Recheck queue ownership and reservation read-only on resume and before each action. Apply protected submission checks. Block on configured or required queue outages. Parallel native entries need verified combined-candidate enforcement covering prior entries. Otherwise require explicit guarded serial authority. On base movement discard integration proof. Require `git merge-base --is-ancestor "$original" "$tip"` and refresh rules, effective checks and combined candidate before admission.
 
 ## Report
 

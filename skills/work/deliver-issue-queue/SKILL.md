@@ -11,7 +11,9 @@ allowed-tools:
 
 # deliver-issue-queue
 
-Run in the coordinating session, independently of Captain. Use the same session for each unit. Start no workers.
+<!-- worker-preflight: task-v4 -->
+
+Run each unit in this queue thread. Start no workers.
 
 <skills-outcome>
 
@@ -38,10 +40,10 @@ Stop there. Report state, proof, open steps and owners.
 
 ## Workflow
 
-1. **Required** `deliver-issue`. Before config or locks use `sh "$skill/templates/check-dependencies.sh" "$skill"` with the installed queue directory and each extra `--scope DIR`. Stop on missing or ambiguous bindings. Retain the plan and repeat with identical flags and `--recheck "$plan"` before use and on resume. Bind each runtime separately.
-2. Follow **Reading the config**, **Attended or not**, **The forge and its host**, **Author authority** and **Protected delivery** in `deliver-issue`'s REFERENCE throughout. Use only `gh` on GitHub. Check the [resolver](templates/resolve-config.sh) for work, labels, merge and writes. Stop on `work: false`. Apply [intake](REFERENCE.md#intake) at start, resume and dispatch. Preview without locks, claims, charges or writes. Without explicit bounded merge authority report exclusions and stop new admissions.
-3. For live work use [worklock](templates/worklock.sh) in the original clone. Take `id` once and `acquire supervisor ID`, shared with direct delivery and supervision. Report contention or orphan and stop. Never reap. Only the verified continuing owner resumes with that ID. Run `heartbeat supervisor ID` across waits and before effects. Stop on loss.
-4. [Reconcile](REFERENCE.md#reconcile) before every [refill](REFERENCE.md#refill). Pass one eligible assignment to the unit under queue ownership. Refresh after each result. Return waits promptly and resume observation on the named event. Release only your own lock after settlement and handoff. Keep outstanding ownership and evidence through interruptions.
+1. **Required** `deliver-issue`. Before config run `sh "$skill/templates/check-dependencies.sh" "$skill"` from the installed queue with each extra `--scope DIR`. Repeat with identical flags and `--recheck "$plan"` before use and on resume. Bind runtimes separately. Stop on failure.
+2. Follow Reading the config, Attended or not, The forge and its host, Author authority and Protected delivery in `deliver-issue`'s REFERENCE. GitHub only via `gh`. Check [resolver](templates/resolve-config.sh) for work, labels, merge and writes. Respect opt-outs. Repeat [intake](REFERENCE.md#intake) on resume and dispatch. Preview without locks, charges or effects. No admission without explicit bounded merge authority.
+3. Use [worklock](templates/worklock.sh) in the coordinating clone. Under Captain repeat its read-only Delivery ownership check on resume and before effects. Never modify its lock. Direct owners take `id`, `acquire supervisor ID` and `heartbeat supervisor ID` across waits, on resume and before effects. Report contention, loss or orphan and stop. Never reap.
+4. [Reconcile](REFERENCE.md#reconcile) before each [refill](REFERENCE.md#refill). Run one eligible unit inline. Refresh on results. Report waits promptly and resume on named events. Keep unresolved work. Release direct locks only after settlement and handoff.
 5. [Report](REFERENCE.md#report) each disposition and incident. Never dequeue, undo, repair, change labels, close issues, delete branches or promote.
 
 <skills-authority-reduced>

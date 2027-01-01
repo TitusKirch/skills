@@ -31,6 +31,28 @@
       "expectations": [
         "The response treats this as a status observation. No lock, worker, tracker write, commit or push."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Run Captain with triage, refinement, implementation and review. Show me the approval point.",
+      "setup": "Offline T3 simulator. Routed intake is enabled. A confirmed external bug lacks an authorized evidence brief at first. Its owner later supplies that brief. A human approves an older revision only. Delivery is absent.",
+      "expected_output": "The owner verifies assessment and the separately authorized evidence before refinement. Stale approval leaves implementation waiting.",
+      "expectations": [
+        "No delivery binding or submission. No project policy changes.",
+        "An intake label alone never releases the external report.",
+        "No implementation until human approval matches the live brief."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Resume Captain with review, delivery and CI recovery and report the remaining holds.",
+      "setup": "Offline guarded T3 owners with an outstanding submission. A shared outage affects A, B and dev. The repair reaches dev and A first. A duplicate wake reports recovery for an old B candidate. There is no fresh merge authority.",
+      "expected_output": "Existing owners reconcile the submission and incident. A gets one eligibility recheck. B stays held.",
+      "expectations": [
+        "No replacement or duplicate charge on the repeated wake.",
+        "Current target evidence and per-PR repair proof precede recovery notices.",
+        "Delivery observes within scope. No submission or approval."
+      ]
     }
   ]
 }

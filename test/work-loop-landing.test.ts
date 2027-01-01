@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { index, bind, notice, route } from './fixtures/captain.ts';
 import {
   bindRuntime,
   checkoutRuntime,
@@ -398,6 +399,127 @@ for (const name of ['deliver-issue', 'supervise-repo']) {
             }
           };
           assert.equal(drain(repair).next.issue, 31);
+          // A watcher relay can prompt another check, never discharge a delivery hold.
+          if (layout === 'shared') {
+            const send = index(cwd);
+            const roles = ['review', 'deliver', 'recover-ci'];
+            send('begin', {
+              roles,
+              project: 'project-a',
+              routed: false,
+              owner: 'main',
+              now: 1
+            });
+            for (const role of roles) bind(send, role);
+            const accepted = notice('review', 'deliver', 'accepted', {
+              item: 'github:acme/shop#31',
+              revision: a!.revision,
+              pr: '51',
+              head: a!.sha,
+              target: 'dev'
+            });
+            assert.equal(route(send, accepted), 'deliver');
+            assert.equal(route(send, accepted), 'hold');
+            assert.equal(drain({ grant: null }).next, null);
+            assert.equal(drain().next.issue, 31);
+            const failure = {
+              item: 'github:acme/shop:dev',
+              revision: base.tip,
+              target: 'dev',
+              tip: base.tip,
+              run: 'build/1'
+            };
+            const redNotice = notice(
+              'deliver',
+              'recover-ci',
+              'incident',
+              failure
+            );
+            assert.equal(route(send, redNotice), 'recover-ci');
+            assert.equal(drain({ ...restart, grant: null }).next, null);
+            assert.equal(
+              drain({ ...restart, health: { ...snapshot.health, runs: [] } })
+                .next,
+              null
+            );
+            const recovery = {
+              ...failure,
+              revision: successor,
+              tip: successor,
+              run: 'build/2'
+            };
+            const fixedNotice = notice(
+              'recover-ci',
+              'deliver',
+              'recovered',
+              recovery
+            );
+            assert.equal(
+              route(send, fixedNotice, { ...fixedNotice, tip: base.tip }),
+              'hold'
+            );
+            assert.equal(route(send, fixedNotice), 'deliver');
+            assert.equal(drain(afterPush).next, null);
+            const [one, two] = repair.members;
+            const candidate = (member: typeof one) =>
+              notice('recover-ci', 'review', 'recovered', {
+                ...recovery,
+                item: 'github:acme/shop#' + member!.issue,
+                revision: member!.revision,
+                pr: String(member!.pr),
+                head: member!.sha,
+                candidate: 'tested-' + member!.sha,
+                run: 'test/' + member!.pr
+              });
+            const aReady = candidate(one);
+            const bReady = candidate(two);
+            for (const change of [
+              { candidate: 'stale' },
+              { head: 'old' },
+              { run: 'other' },
+              { target: 'main' }
+            ])
+              assert.equal(
+                route(send, aReady, { ...aReady, ...change }),
+                'hold'
+              );
+            assert.equal(route(send, aReady), 'review');
+            assert.equal(
+              route(send, bReady, { ...bReady, run: 'failed' }),
+              'hold'
+            );
+            const partial = {
+              ...repair,
+              members: repair.members.map((m) =>
+                m.issue === 32 ? { ...m, needs: [], checks: [] } : m
+              )
+            };
+            assert.equal(drain(partial).next.issue, 31);
+            assert.equal(drain({ ...partial, grant: null }).next, null);
+            const receipt = {
+              issue: 31,
+              pr: 51,
+              sha: sha(1),
+              startedAt: 110,
+              outcome: 'queued'
+            };
+            const outstanding = drain({ ...partial, journal: [receipt] });
+            assert.equal(outstanding.pending[0].outcome, 'queued');
+            assert.ok(
+              outstanding.blocked.some((m: { issue: number }) => m.issue === 32)
+            );
+            assert.equal(route(send, bReady), 'review');
+            assert.equal(route(send, aReady), 'hold');
+            assert.equal(
+              drain({
+                ...repair,
+                members: repair.members.map((m) => ({ ...m, needs: [] })),
+                journal: [receipt]
+              }).next.issue,
+              32
+            );
+            assert.deepEqual(mutations(), []);
+          }
           assert.equal(lock(queue, 'acquire', 'drain'), 0);
           assert.equal(drain(restart).next, null);
           assert.equal(
