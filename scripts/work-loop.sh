@@ -74,7 +74,6 @@ config() {
 }
 
 # landing:end
-# Shared lifecycle and independent markers.
 work_rules='
 	def states: {
 		refining: "ai: refining", awaitingApproval: "ai: awaiting approval",
@@ -143,7 +142,6 @@ read_path() {
 }
 local_hold_label() ( config --check labels --repo "$1"; optional_label local hold; )
 
-# Report the byte span of the opening labels field, its hold count, and the other labels in order.
 local_labels() {
 	LC_ALL=C WORK_LOOP_HOLD="$hold" awk '
 		function ws() { sub(/^[ \t]+/, "", value) }
@@ -288,7 +286,7 @@ local_revision() (
 	printf '%s\n' "$current"
 )
 
-# Local files have no catalog. GitLab has no hold mechanic.
+# No local catalog or GitLab hold.
 optional_label() {
 	case $1:$2 in gitlab:hold|local:reviewing) return 0 ;; esac
 	default=$(label "$2") || return 1
@@ -345,7 +343,6 @@ active_tracker() {
 		(.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
 }
 
-# Sets $tracker: configured, else the verified origin's provider. Empty on an opt-out or private store.
 select_tracker() {
 	tracker=$(active_tracker) || return 1
 	[ -z "$tracker" ] || return 0
@@ -366,7 +363,7 @@ tracker_context() {
 }
 
 forge_write() {
-	# A bound request argument is evidence, not an operator's explicit choice to bypass migration.
+	# A bound request cannot override migration.
 	implicit=--implicit-write
 	[ -z "$requested_target" ] || implicit=
 	forge_resolve --expect "$target_proof" $implicit >/dev/null || return 1
@@ -378,7 +375,6 @@ verify_origin() {
 	forge_resolve "$@" --expect "$target_proof" --implicit-write >/dev/null
 }
 
-# The base without pr.base: a published branch named exactly dev, else the remote's default.
 detected_base() {
 	{ git -C "$1" rev-parse -q --verify --symbolic-full-name refs/remotes/origin/dev ||
 		git -C "$1" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||'
@@ -398,8 +394,7 @@ on_published_branch() {
 }
 
 # gitlab-rows:begin
-# Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host.
-# Page by page up to an empty list: `--paginate` exits 0 over a blank page.
+# Stop at an empty page. glab --paginate accepts blank responses.
 gitlab_rows() {
 	[ -n "${2-}" ] || return 1
 	all= page=0
@@ -414,7 +409,7 @@ gitlab_rows() {
 }
 # gitlab-rows:end
 
-# GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
+# Search truncates at 1,000.
 github_issue_pages() {
 	if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
 	pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
@@ -439,8 +434,7 @@ github_issue_pages() {
 				else .nodes | map({name}) end))'
 }
 
-# Issue lists on stdin, one array per page or input label, into one queue. The tracker matched
-# the input labels. GitHub labels are case-insensitive objects, GitLab's case-sensitive strings.
+# Merge pages. Fold case only on GitHub.
 partition() {
 	jq -sc --arg tracker "$1" \
 		--arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
@@ -463,7 +457,6 @@ partition() {
 				else {} end)'
 }
 
-# The implement loop's labels, $1 the tracker whose catalog decides an unset hold.
 inputs() {
 	ready=$(label approved) && chreq=$(label changesRequested) &&
 		working=$(label implementing) && blocked=$(label blocked) &&
@@ -474,8 +467,6 @@ inputs() {
 		exit 3
 	fi
 	hold=$(optional_label "$1" hold) || exit 1
-	# Without the approval gate every open issue is input, except one that is already another
-	# loop's or a human's. One label per line.
 	theirs=
 	[ -n "$ready" ] || theirs=$(
 		printf '%s\n' "$refining" "$awaiting" && label awaitingReview &&
@@ -483,13 +474,11 @@ inputs() {
 	) || exit 1
 }
 
-# Compare commit $1 outside literal store $2 in optional tree $3.
-# Preserve Git statuses (0 unchanged, 1 changed, higher for errors).
+# Compare outside the store, preserving Git exit codes.
 outside_store() {
 	git ${3:+-C "$3"} diff-tree --quiet --no-commit-id -r "$1" -- ":(top)" ":(top,exclude,literal)$2/" >/dev/null
 }
 
-# Normalize the store path and build the issue trailer.
 reference() {
 	dir=${dir#./}; dir=${dir%/}
 	[ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
@@ -503,8 +492,7 @@ reference() {
 	esac
 }
 
-# Exit 0 for an exact reference in the final all-trailer paragraph, 1 for
-# no match (including body text), 2 for an unreadable commit.
+# Match only final trailers. Exit 2 on unreadable input.
 bound() {
 	msg=$(git show -s --format=%B "$1") || return 2
 	printf '%s\n' "$msg" | ref=$line alt=$alt awk '
@@ -525,18 +513,15 @@ bound() {
 		}'
 }
 
-# The label that puts an issue into review, $review. Exit 3 where the repo switched it off.
 review_label() {
 	review=$(label awaitingReview) || exit 1
 	[ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
 }
 
-# The merge request at the pinned project. Not read: $mr is empty.
 merge_request() {
 	mr=$(glab api "$api/merge_requests/$pr" --hostname "$host") || mr=
 }
 
-# What a hint's entry is found and traced by, checked, and its text from stdin.
 hint_input() {
 	[ -n "$id" ] && [ -n "$n" ] && printf '%s\n' "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
 	text=$(cat)
@@ -672,7 +657,7 @@ usage_index() {
 native_usage() {
 	jq -sc --arg client "$1" --arg run "$2" '
 		def count: if type == "number" and isfinite and . >= 0 and floor == . then . else null end;
-		# Provider-qualified names can carry tenant identifiers, including fine-tune IDs.
+		# Model names can identify tenants.
 		def model: if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 							 then . else null end;
 		def text:
@@ -690,7 +675,7 @@ native_usage() {
 			else
 				first(.[] | select(.type == "user" and .isMeta != true) | .message.content | text)
 			end // "";
-		# A reset or an absent final field cannot establish that field across the stream.
+		# Require an unbroken counter through the last entry.
 		def cumulative:
 			map(count) as $values | ($values | map(numbers)) as $known
 			| if $known == ($known | sort) then $values[-1] else null end;
@@ -749,7 +734,6 @@ find_native_usage() (
 	cutoff=$(mktemp) || return 1
 	trap 'rm -f -- "$cutoff"' EXIT
 	TZ=UTC0 touch -t "$started" "$cutoff" || return 1
-	# Codex moves the log of a finished T3 worker out of sessions.
 	archive=
 	case $1:${3%/} in codex:*/sessions) archive=${3%/}/../archived_sessions ;; esac
 	[ -d "$archive" ] || archive=
@@ -1276,7 +1260,7 @@ def load_config():
 
 
 def mount(fd):
-	# st_dev alone cannot detect a bind mount of the same filesystem.
+	# Bind mounts can share st_dev.
 	try:
 		with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as info:
 			return next(line for line in info if line.startswith("mnt_id:")).strip()
@@ -1680,8 +1664,7 @@ def locally_reachable(revision):
 
 
 def source_matches(inv, path, group):
-	# The runner's private staging directory and index corroborate the verifier's commit.
-	# Check the whole snapshot against that Git tree before counting any of its allocation.
+	# Verify the entire staged snapshot before counting bytes.
 	revision = group["run"]["revision"]
 	if not revision or not group.get("privateRunner") or inv.mount is None:
 		return False
@@ -1949,7 +1932,7 @@ PY
 worker-result)
 	[ "$#" -eq 1 ] || usage
 	printf '%s\n' "$1" | grep -Eqx '[0-9a-f]{24}' || usage
-	# The record can hold private input. Programs read it from the file and never as an argument.
+	# Keep private records out of argv.
 	record=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-worker-guard/$1.json
 	jq -e --arg id "$1" '.id == $id and .receipt != null' "$record" >/dev/null ||
 		{ echo 'worker-result: this launch has no receipt' >&2; exit 1; }
@@ -1974,7 +1957,7 @@ worker-result)
 	seen=$(printf '%s\n' "$evidence" "$shown" | jq -sce --slurpfile record "$record" \
 		--argjson lock "${refreshed:-0}" --argjson window "$window" '
 		def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
-		# Top-level fenced blocks with their info string. An unclosed one ends the message.
+		# An unclosed fence consumes the rest.
 		def blocks: reduce split("\n")[] as $line ({open: null, all: [], after: ""};
 			if .open == null then
 				($line | capture("^ {0,3}(?<fence>`{3,}|~{3,})(?<info>.*)$") // null) as $f
@@ -2082,7 +2065,7 @@ worktree-remove)
 	common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
 	tree="$common/tituskirch-skills/work/$loop-$ref"
 	keep() { printf 'kept %s (%s)\n' "$tree" "$1"; exit 1; }
-	# A sentinel distinguishes a failed Git read from a path absent from the registry.
+	# Distinguish read failure from absence.
 	registered=$({ git worktree list --porcelain -z && printf read-ok; } |
 		jq -Rrs --arg entry "worktree $tree" 'split("\u0000") | select(last == "read-ok") | index($entry) != null')
 	case $registered in true) ;; false) keep 'not a registered worktree' ;; *) keep 'cannot read the worktree registry' ;; esac
@@ -2099,7 +2082,7 @@ worktree-remove)
 	if printf '%s\n' "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
 	changes=$(git -C "$tree" status --porcelain --untracked-files=all --ignore-submodules=none) || keep 'cannot read worktree status'
 	[ -z "$changes" ] || keep 'worktree has uncommitted changes'
-	# FETCH_HEAD belongs to this worktree. Avoid updating any shared remote-tracking ref.
+	# Only FETCH_HEAD is worktree-local.
 	git -C "$tree" fetch --no-tags --no-recurse-submodules --refmap= origin "$remote_ref" >&2 || keep "cannot fetch origin $remote_ref"
 	tip=$(git -C "$tree" rev-parse --verify 'FETCH_HEAD^{commit}') || keep "cannot read fetched origin $remote_ref"
 	head=$(git -C "$tree" rev-parse --verify HEAD) || keep 'cannot read HEAD'
@@ -2110,7 +2093,6 @@ worktree-remove)
 	;;
 
 approved)
-	# A read piped into jq has to fail with the read, which takes pipefail.
 	[ -n "${BASH_VERSION-}" ] || exec bash "$0" ${requested_target:+--forge-target "$requested_target"} approved "$@"
 	tracker=${1-} n=${2-} iid=${2-} label=
 	[ -n "$n" ] || usage
@@ -2124,7 +2106,6 @@ approved)
 	rerun) claim= ;;
 	review)
 		claim=
-		# Without an approval gate there is no approval to find.
 		[ -n "$ready" ] || changes=
 		;;
 	*) usage ;;
@@ -2133,16 +2114,9 @@ approved)
 	case $tracker in
 	github)
 # approved-revision:begin
-# $n is the issue number, $ready the approved label, $changes the changes-requested one; either
-# is empty where it is off. $claim is set where the issue is claimed from $label, which then has
-# to stand. Prints one JSON verdict.
+# A claim requires the opening label to stand.
 approved_revision() {
-	# 1. The approval: who added $ready last, and when, also though a claim took it off since.
-	#    $changes opens an issue for work and approves no text. Only where $ready was never added
-	#    is the first $changes the approval, and with $ready off the last one. The label events
-	#    are merged over ALL pages first — with --paginate a filter runs once per page, so a
-	#    `last` inside it is the last of each page, not of the issue. `opened` is who set the
-	#    $changes a re-work is claimed from: no approval of the text, but of the work going on.
+	# Merge all pages before last. Rework reopens the issue without approving edits.
 	approval=$(gh api "repos/$repo/issues/$n/timeline" --hostname "$host" --paginate \
 		--jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
 					| {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
@@ -2156,7 +2130,6 @@ approved_revision() {
 			| who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end') || return 1
 	[ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
-	# 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
 	history=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$n" -f query='
 		query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
 			repository(owner: $o, name: $r) { issue(number: $n) {
@@ -2170,9 +2143,7 @@ approved_revision() {
 		jq -sc '{body: .[0].body, lastEditedAt: .[0].lastEditedAt, total: .[0].userContentEdits.totalCount,
 						 edits: (map(.userContentEdits.nodes) | add | sort_by(.editedAt) | reverse)}') || return 1
 
-	# 3. The verdict. `diff` is documented as a summary but has held a revision's whole text.
-	#    Take it for the text only if the newest revision IS the body and no revision is
-	#    missing, deleted or empty. Anything else is "unreadable", which is a stop.
+	# Accept diff as full text only with complete history ending at the live body.
 	printf '%s' "$history" | jq -c --argjson approval "$approval" '
 		. as $i
 		| ($i.edits | map(select(.editedAt > $approval.at))) as $later
@@ -2199,10 +2170,7 @@ approved_revision
 		;;
 	gitlab)
 # approved-label:begin
-# $iid is the issue; $ready, $changes, $claim and $label are approved-revision's, and so is the
-# rule. Prints the approval, then every change of the description since.
-#
-# Label events are not notes. Their own endpoint says who changed which label and when.
+# Read label events separately from notes.
 approval=$(gitlab_rows "$api/issues/$iid/resource_label_events?per_page=100" "$host" |
 	jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
 		def of($l): map(select($l != "" and .label.name == $l));
@@ -2215,8 +2183,7 @@ approval=$(gitlab_rows "$api/issues/$iid/resource_label_events?per_page=100" "$h
 			else {approved: "label"} + who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end end')
 printf '%s\n' "$approval"
 
-# Who changed the description after that, and when — these ARE system notes. A checklist toggle
-# is such a change, under a note of its own (`edit_kind` in triage-inbox's GitLab recipe).
+# Checklist edits have separate system notes.
 at=$(printf '%s' "$approval" | jq -r '.at // empty')
 [ -z "$at" ] || gitlab_rows "$api/issues/$iid/notes?sort=asc&per_page=100" "$host" |
 	jq -c --arg at "$at" '
@@ -2236,7 +2203,6 @@ select)
 		config --check labels
 		tracker_context "$2" || exit 1
 		review_label
-		# partition reads these: in flight, parked, held, and nothing to withhold.
 		ready=$review triage= refining= awaiting= theirs=
 		working=$(label reviewing) && blocked=$(label blocked) &&
 			escalated=$(label escalated) && hold=$(optional_label "$2" hold) || exit 1
@@ -2285,7 +2251,7 @@ work-loop.sh task
   drain TASK STAGE DRAIN [SCOPE_JSON]
   admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON RESERVATION_JSON]
   reserve TASK ID RESERVATION_JSON
-  throttle TASK [--pool ID] [RETRY_EPOCH|clear]
+  throttle TASK [--pool ID|pool ALIAS] [RETRY_EPOCH|clear]
   finish TASK ID [OUTCOME [issue-local]] [MEMBER_PROOFS_JSON]
   reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
   resolve-merge TASK SUBMISSION refused|queued|merged
@@ -2566,7 +2532,7 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 			unknown.append(label)
 	if blocked:
 		return "insufficient " + ", ".join(blocked),"capacity release, refresh or reset",wake,headroom
-	if unknown and (active or others or group(row) > 1 or pauses):
+	if unknown and (active or others or group(row) > 1 or pauses or run.get("enrolled")):
 		return ", ".join(unknown) + " capacity unknown","fresh evidence or idle",wake
 
 def preview(run):
@@ -2602,6 +2568,9 @@ def preview(run):
 		elif row.get("wait") is not None:
 			reason,until=row["wait"]["reason"],row["wait"]["until"]
 			check(word(reason) and word(until),"invalid wait")
+			retry=row["wait"].get("wakeAt")
+			if count(retry) and retry > now:
+				wakes.append(min(retry,run["deadline"]))
 		elif scope is not None and any(r["ref"] == ref and r["state"] == "ended" for r in attempts):
 			reason,until="already attempted in this drain","a new authorized drain"
 		elif stop:
@@ -2656,7 +2625,7 @@ def turns(conn,req):
 				and (all(r["item"] != row["item"] for r in rows) if bound else len(rows) < scope["drainLimit"]))
 	return [j for j in pending if j["key"] not in req.get("withdrawn",[]) and eligible(j)],served
 
-def schedule(conn,task,row,req,active,cap,others,write=True):
+def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 	now=int(time.time())
 	wait=pressure(req,row,active,now,cap,others)
 	pending,served=turns(conn,req)
@@ -2664,7 +2633,7 @@ def schedule(conn,task,row,req,active,cap,others,write=True):
 	ready=req.get("ready")
 	check(count(req.get("priority",1)),"invalid priority")
 	current=dict(key=key,row=row,cap=cap,deadline=req["deadline"])
-	for k in ("queue","slotLimit","priority"):
+	for k in ("queue","slotLimit","priority","enrolled"):
 		if k in req:
 			current[k]=req[k]
 	waiting,fitting,rivals=[],[],[]
@@ -2731,6 +2700,13 @@ def schedule(conn,task,row,req,active,cap,others,write=True):
 			wait=("capacity for " + winner["row"]["item"],"waiting start or eligibility change",
 					min(req["deadline"],winner["deadline"]))
 		else:
+			if policy and "workers" in row:
+				try:
+					refusal=grant(conn,policy,task,row,req,cap)
+				except Exception:
+					sys.exit("provider unavailable: reconcile binding and attempt")
+				if refusal:
+					return refusal
 			served.append(row["stage"])
 			for job,view in rivals:
 				if conflicts(current,job,view):
@@ -2773,7 +2749,7 @@ def status(conn,req,others):
 							reason=reason,until=until,wakeAt=wake))
 	return dict(resources=resources,waiting=waiting,occupied=sum(group(r) for r in active if "checks" not in r))
 
-def reserve(conn,task,data,row,req,others):
+def reserve(conn,task,data,row,req,others,policy):
 	stage=row["stage"]
 	kind="checks" if stage == "check" else "workers"
 	ids=row[kind]=words(req[kind])
@@ -2805,7 +2781,10 @@ def reserve(conn,task,data,row,req,others):
 	check(req.get("queue",stage) == stage,"queue mismatch")
 	holds=req["throttles"]=throttles(conn)
 	req["throttle"]=holds.pop("",None)
-	wait=schedule(conn,task,row,req,active,data["limits"]["work"],others)
+	req["enrolled"]=bool(policy)
+	wait=schedule(conn,task,row,req,active,data["limits"]["work"],others,policy=policy)
+	if isinstance(wait,dict):
+		return wait
 	if wait:
 		return dict(state="capacity",reason=wait[0],until=wait[1],wakeAt=wait[2],headroom=wait[3] if len(wait)>3 else None)
 	work=stage in STAGES
@@ -2831,7 +2810,7 @@ def bounded_drain(data,args):
 	return dict(binding,stage=stage,id=drain,attempts=rows,stopped=stopping_attempt(rows),
 				remainingItems=[i for i in binding["scope"] if i not in attempted])
 
-def admit(conn,task,data,args,disabled,others):
+def admit(conn,task,data,args,disabled,others,policy):
 	ident=args[0]
 	prior=all_rows(data).get(ident)
 	aux=len(args) == 2
@@ -2859,7 +2838,7 @@ def admit(conn,task,data,args,disabled,others):
 	row=dict(id=ident,stage=stage,item=item,finished=False)
 	if aux:
 		row["mutex"]=words(req.get("mutex",[]))
-		return reserve(conn,task,data,row,req,others)
+		return reserve(conn,task,data,row,req,others,policy)
 	if key in disabled:
 		return dict(state="disabled",stage=stage)
 	if binding is not None:
@@ -2888,7 +2867,7 @@ def admit(conn,task,data,args,disabled,others):
 		if stop:
 			return dict(state="stopped",admission=stop)
 		row["mutex"]=words(json.loads(args[5]))
-		return reserve(conn,task,data,row,req,others)
+		return reserve(conn,task,data,row,req,others,policy)
 	data["admissions"][ident]=row
 	return dict(state="admitted",admission=row)
 
@@ -2959,6 +2938,130 @@ def resolve_merge(data,args):
 	else:
 		raise ValueError("cannot replace the recorded merge outcome")
 
+def provider_owner(sql,path):
+	file=Path(path)
+	check(file.is_absolute() and file.parent.stat().st_uid == os.getuid()
+			and not file.parent.stat().st_mode & 0o077 and file.resolve() == file,"private owner required")
+	sql("ATTACH ? AS budget",(file.as_uri()+"?mode=rw",))
+	for db in "main","budget":
+		check(sql(f"PRAGMA {db}.journal_mode").fetchone()[0] == "delete","rollback journal required")
+	sql("BEGIN IMMEDIATE")
+	(data,),=sql("SELECT data FROM budget.policy")
+	policy=json.loads(data)
+	check(word(policy["owner"]),"invalid owner")
+	policy["owner"]=json.dumps([policy["owner"],file.stat().st_ino])
+	return policy
+
+def pause_for(sql,alias):
+	row=sql("SELECT retry,manual,probe FROM budget.pauses WHERE pool=?",(alias,)).fetchone()
+	return row and dict(retryAt=row[0],manual=bool(row[1]),probe=row[2])
+
+def fresh(limit,now):
+	start,end=map(limit.get,("observedAt","expiresAt"))
+	return not limit.get("conflict") and count(start) and count(end) and start <= now < end
+
+def grant(conn,policy,task,row,req,cap):
+	sql=conn.execute
+	ident=row["id"]
+	now=int(time.time())
+	workers=members(row)
+	permit=policy["permits"][ident]
+	binding=policy["instances"][permit["instance"]]
+	check(permit["instance"] == os.getenv("TITUSKIRCH_PROVIDER_INSTANCE")
+			and permit["target"] == [task,row["stage"],row["item"],row.get("revision"),workers]
+			and word(binding["epoch"]) and binding["epoch"] == permit["epoch"]
+			and all(count(x["expiresAt"]) and now < x["expiresAt"] for x in (binding,permit))
+			and now < req["deadline"],"renew authority")
+	holds={i: json.loads(data) for i,data in sql("SELECT id,data FROM budget.holds")}
+	check(ident not in holds and all(set(workers).isdisjoint(h["workers"]) for h in holds.values()),
+			"duplicate grant")
+	amounts=permit["amounts"]
+	limits=policy["limits"]
+	covered=set(words(binding["pools"]))
+	for key in binding.get("verified",[]):
+		check(len(words(key)) == 4,"incomplete scope")
+		alias,=[a for a,l in limits.items() if l.get("verified") == key and l["dimension"] == key[-1]]
+		covered.add(alias)
+	check(amounts and set(amounts) == covered,"coverage")
+	windows={}
+	for alias,need in amounts.items():
+		limit=limits[alias]
+		dim=limit["dimension"]
+		slots=dim == "slots"
+		check(re.fullmatch("[a-z][a-z0-9-]{0,23}",alias) and dim in ("usage","spend","slots")
+				and count(need) and need >= (len(workers) if slots else 1),"invalid limit")
+		reset=windows[alias]=None if slots else limit.get("resetAt")
+		wake=req["deadline"]
+		def wait(reason,until="fresh evidence",left=None):
+			return dict(state="capacity",pool=alias,dimension=dim,reason=reason,
+						remainingCapacity=left,until=until,wakeAt=wake)
+		available=limit.get("available")
+		observed,end,ceiling=map(limit.get,("observedAt","expiresAt","ceiling"))
+		pause=pause_for(sql,alias)
+		if pause:
+			retry=pause["retryAt"]
+			if pause["manual"]:
+				return wait("throttled","explicit clearance")
+			if retry > now:
+				wake=min(wake,retry)
+				return wait("throttled","retry time")
+			if pause["probe"] or len(workers) != 1 or any(
+					alias in h["amounts"] and not h["ended"] for h in holds.values()):
+				return wait("recovery","successful probe from idle")
+			if not count(observed) or observed < retry:
+				return wait("unknown")
+		if limit.get("failed") or "retryAt" in limit:
+			return wait("unavailable")
+		if not (fresh(limit,now) and count(ceiling)
+				and (slots or count(reset) and now < reset)):
+			return wait("unknown")
+		wake=min(wake,end,reset or end)
+		if reset:
+			# Zero awaits the first trustworthy reset after settlement.
+			for i,h in holds.items():
+				if h["windows"].get(alias) == 0:
+					h["windows"][alias]=reset
+					sql("UPDATE budget.holds SET data=? WHERE id=?",(json.dumps(h),i))
+		active={i:h["amounts"][alias] for i,h in holds.items() if alias in h["amounts"]
+				 and (not h["ended"] or not slots and h["windows"][alias] > now)}
+		used=sum(active.values())
+		if available == "unreported" and slots and req.get("queue") in QUEUES and need == 1:
+			left=minimum(2,ceiling,cap,req.get("slotLimit")) - used
+		elif count(available):
+			included=words(limit.get("includes",[]))
+			if not set(included) <= holds.keys():
+				return wait("unknown")
+			left=min(ceiling-used,available-sum(n for i,n in active.items() if i not in included))
+		else:
+			return wait("unknown")
+		if need > left:
+			return wait("exhausted","settlement or refresh" if slots else "refresh or reset",max(0,left))
+	for alias in amounts:
+		sql("UPDATE budget.pauses SET probe=? WHERE pool=?",(ident,alias))
+	row["grant"]=os.urandom(16).hex()
+	hold=dict(grant=row["grant"],workers=workers,amounts=amounts,windows=windows,ended=False)
+	sql("INSERT INTO budget.holds VALUES (?,?)",(ident,json.dumps(hold)))
+
+def settle(sql,row,limits):
+	ident=row["id"]
+	hold=json.loads(sql("SELECT data FROM budget.holds WHERE id=?",(ident,)).fetchone()[0])
+	check(row["grant"] == hold["grant"] and members(row) == hold["workers"],"wrong receipt")
+	if hold["ended"]:
+		return
+	if all(p["state"] == "noStart" for p in row["settlements"]):
+		hold["amounts"]={}
+	else:
+		now=int(time.time())
+		for alias,reset in hold["windows"].items():
+			if reset and reset <= now:
+				limit=limits.get(alias,{})
+				end=limit.get("resetAt")
+				valid=fresh(limit,now) and not limit.get("failed") and "retryAt" not in limit
+				hold["windows"][alias]=end if valid and count(end) and now < end else 0
+	hold["ended"]=True
+	sql("UPDATE budget.holds SET data=? WHERE id=?",(json.dumps(hold),ident))
+
+
 def run(directory,cfg,target,action,task,args):
 	sizes={"status": (1,),"begin": (0,1),"continue": (0,1),"drain": (2,3),"admit": (5,7),"reserve": (2,),
 			 "finish": (1,2,3,4),"reserve-merge": (3,),"resolve-merge": (2,),"throttle": (0,1,2,3)}
@@ -2978,6 +3081,29 @@ def run(directory,cfg,target,action,task,args):
 		execute=conn.execute
 		read=action == "status"
 		shared=action in ("status","reserve","continue","finish") or action == "admit" and len(args) == 7
+		def load():
+			row=execute("SELECT record FROM tasks WHERE id=?",(task,)).fetchone()
+			check(row,"unknown task")
+			data=json.loads(row[0])
+			check(data["version"] in (1,2),"unsupported task version")
+			for key,limit in cfg.items():
+				data["limits"][key]=minimum(data["limits"][key],limit)
+			data["request"]=minimum(data["request"],request)
+			return data
+
+		def save(data):
+			execute("UPDATE tasks SET record=? WHERE id=?",(json.dumps(data),task))
+
+		writing=action in ("begin","admit","reserve","finish","throttle")
+		path=os.getenv("TITUSKIRCH_PROVIDER_OWNER")
+		def enrolled():
+			return execute("SELECT 1 FROM sqlite_master WHERE name='enrollment'").fetchone()
+		if writing and action != "begin" and (path is not None or enrolled()):
+			# Commit minima before owner access. Release SQLite before the host
+			# lock and reload under the joint transaction.
+			execute("BEGIN IMMEDIATE")
+			save(load())
+			conn.commit()
 		others=()
 		if shared:
 			try:
@@ -2986,6 +3112,21 @@ def run(directory,cfg,target,action,task,args):
 				sys.exit(HOLD)
 		else:
 			execute("BEGIN IMMEDIATE")
+		policy=None
+		if writing:
+			if path is not None:
+				# Keep the host lock while attaching the owner.
+				conn.commit()
+				try:
+					policy=provider_owner(execute,path)
+					execute("CREATE TABLE IF NOT EXISTS enrollment(id TEXT)")
+					if action == "begin" and not execute("SELECT * FROM enrollment").fetchone():
+						execute("INSERT INTO enrollment VALUES (?)",(policy["owner"],))
+					check(list(execute("SELECT * FROM enrollment")) == [(policy["owner"],)],"owner mismatch")
+				except Exception:
+					sys.exit("provider unavailable: reconcile owner")
+			else:
+				check(not enrolled(),"provider unavailable: restore owner")
 		if not read:
 			execute("CREATE TABLE IF NOT EXISTS turns(data TEXT)")
 			execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT, pool TEXT PRIMARY KEY)")
@@ -2997,13 +3138,7 @@ def run(directory,cfg,target,action,task,args):
 			data=dict(version=1,limits=cfg,request=request,admissions={},merges={})
 			execute("INSERT INTO tasks VALUES (?,?)",(task,json.dumps(data)))
 		else:
-			row=execute("SELECT record FROM tasks WHERE id=?",(task,)).fetchone()
-			check(row,"unknown task")
-			data=json.loads(row[0])
-			check(data["version"] in (1,2),"unsupported task version")
-			for key,limit in cfg.items():
-				data["limits"][key]=minimum(data["limits"][key],limit)
-			data["request"]=minimum(data["request"],request)
+			data=load()
 
 		result={}
 		if action == "status":
@@ -3011,7 +3146,7 @@ def run(directory,cfg,target,action,task,args):
 		elif action == "drain":
 			result={"drain": bounded_drain(data,args)}
 		elif action in ("admit","reserve"):
-			result=admit(conn,task,data,args,disabled,others)
+			result=admit(conn,task,data,args,disabled,others,policy)
 			if shared and result["state"] in ("admitted","reserved"):
 				row=result["admission"]
 				local[digest([owner,task,row])]=footprint(row)
@@ -3019,21 +3154,31 @@ def run(directory,cfg,target,action,task,args):
 			token=digest([owner,task,all_rows(data)[args[0]]])
 			done=finish(data,args)
 			local.pop(token,None)
+			success=done.get("outcome") in ("complete","awaitingReview","accepted","changesRequested")
+			if "grant" in done:
+				try:
+					settle(execute,done,policy["limits"])
+					sql="DELETE FROM budget.pauses" if success else "UPDATE budget.pauses SET manual=1, probe=NULL"
+					execute(sql+" WHERE probe=?",(done["id"],))
+				except Exception:
+					sys.exit("provider unavailable: reconcile receipt")
 			if len(done.get("workers",[])) == 1:
-				success=done["outcome"] in ("complete","awaitingReview","accepted","changesRequested")
 				sql="DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
 				execute(sql + " WHERE probe=?",members(done))
 		elif action == "throttle":
 			pool=""
+			flag="--pool"
 			if len(args) > 1:
 				flag,pool,*args=args
-				check(flag == "--pool" and word(pool),"invalid pool")
-			prior=throttles(conn).get(pool,dict(retryAt=0,manual=False))
+				check(word(pool) and (flag == "--pool" or flag == "pool" and policy and pool in policy["limits"]),"invalid pool")
+			shared_pool=flag == "pool"
+			prior=(pause_for(execute,pool) if shared_pool else throttles(conn).get(pool)) or dict(retryAt=0,manual=False)
 			clear=args == ["clear"]
 			retry=int(time.time()) if clear or not args else int(args[0])
 			check(count(retry) and (not clear or prior["manual"]),"invalid throttle update")
-			execute("INSERT OR REPLACE INTO throttle VALUES (?,?,NULL,?)",
-					(max(retry,prior["retryAt"]),not args or prior["manual"] and not clear,pool))
+			table="budget.pauses" if shared_pool else "throttle"
+			execute(f"INSERT OR REPLACE INTO {table}(pool,retry,manual,probe) VALUES (?,?,?,NULL)",
+					(pool,max(retry,prior["retryAt"]),not args or prior["manual"] and not clear))
 		elif action == "reserve-merge":
 			if "mergeDeps" in target["disabled"]:
 				raise ValueError("merge submissions are disabled on the governing target")
@@ -3045,10 +3190,9 @@ def run(directory,cfg,target,action,task,args):
 		result=dict(report(data),task=task,throttle=holds.pop("",None),throttles=holds,**result)
 		if action != "status":
 			data["version"]=2
-			execute("UPDATE tasks SET record=? WHERE id=?",(json.dumps(data),task))
+			save(data)
 			if shared:
-				# Publish before charging and release only after settlement commits.
-				# The next locked read reconciles either interrupted write.
+				# Publish before charging, release after commit. Recover under lock.
 				if action == "finish":
 					conn.commit()
 				publish()
@@ -3067,31 +3211,22 @@ except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,AttributeError) as e
 PY
 	;;
 
-# Fresh GitHub worktree snapshot, never a proposal or PR description alone.
-# forgeRepository and repoId from origin --forge, trunk=pr.base, issue=selected number.
-# issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for issue and
-# predecessors. Require full labels, configured eligibility and authority, no contradictions.
-# handoff proves completed implementation handoff for that PR and published head.
-# prerequisites: page blockedBy, verify errors and identity. {repoId,number,landed}
-# requires ordinary landing proof. Defer unreadable or unmet edges. Ignore parent order.
+# Fresh GitHub stack snapshot. Bind forgeRepository, repoId, trunk=pr.base and issue.
+# issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for each layer.
+# Verify labels, authority and handoff at published head. Page blockedBy into
+# {repoId,number,landed} with trunk proof. Defer unknowns. Ignore parent order.
 # approval: {parent,revision} only for one top-level Stack-on: OWNER/REPO#N paragraph
-# outside quotes/code in the authorized approved revision. Recheck approved github,
-# approver and exact git hash-object --stdin SHA-1 each pass. No other edits, comments,
-# milestones or edges suffice. Permits dependency stacking and ordinary native linkage
-# within PR ownership and write guards.
-# pulls: all same-repo timeline candidates in issue branch namespace via
-# repos/OWNER/REPO/pulls/NUMBER plus issue, including closed, merged and forks.
-# native: exhaust pull-request membership recipe for all layers. Require matching PRs,
-# stack ID and number, fresh detail and linked prefix/suffix. Only proven absence is null.
-# refs: fresh branch SHAs for open members and trunk matching API bases.
-# ancestry: [parentSHA,childSHA] via strict git merge-base --is-ancestor on fetched objects.
-# previous: null or last authoritative binding from handoff and verdict. Retain landedLayers
-# and newly merged layers despite removal. landed needs authorized trunk merge proof.
-# Root review trunkBase is the unique merge base with published trunk. Refresh checks
-# on binding changes even with unchanged heads.
-# Hold affected layer only. Leave unleased or return lease/block. Before native writes
-# recheck #711 plan, actor, ownership, old prefix, strict ancestry and unique draft.
-# Reconcile partial writes live. Reuse artifacts without retargeting or rewriting.
+# outside quotes/code. Recheck approved github, approver and exact git hash-object
+# --stdin SHA-1 each pass. No other edits, comments, milestones or edges suffice.
+# pulls: all same-repo timeline candidates in issue namespace including forks,
+# closed and merged PRs. Verify PR and issue details. For native, exhaust membership,
+# stack ID, order and all layers per pull-request. Only proven absence is null.
+# refs: current trunk and member heads. Verify ancestry pairs with merge-base.
+# previous: null or last authoritative binding. Retain proven landedLayers.
+# Root trunkBase is the unique merge base. Refresh checks on any binding change.
+# Hold affected layer only. Return lease or block. Before native writes recheck
+# #711 plan, actor, ownership, prefix, strict ancestry and unique draft.
+# Reconcile partial writes live without retargeting or rewriting.
 stack-check)
 	[ "$#" -eq 1 ] || usage
 	case $1 in start | bind | landing) ;; *) usage ;; esac
@@ -3474,8 +3609,7 @@ issue-range)
 	[ $# -ge 3 ] || usage
 	name=$1 tracker=$2 n=$3 since=${4-} dir=${5-}
 # issue-range:begin
-# After the previous verdict (or from the start), list work commits oldest
-# first. The last is the issue head. Store transitions do not count.
+# Work since verdict, oldest first. Exclude store transitions.
 reference
 tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
 commits=$(git rev-list --reverse -F --grep="${alt:-$line}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
@@ -3511,7 +3645,7 @@ keep-pending | restore-pending)
 	[ -n "$loose" ] || exit 0
 	message="tituskirch-skills pending $1 $2"
 	git stash push --include-untracked --message "$message" || exit 1
-	# The stash stack is shared with linked trees. Find this snapshot by its run, not by position.
+	# Linked trees share the stash stack.
 	stashes=$(git stash list --format='%H%x09%gs') || exit 1
 	pending=$(printf '%s\n' "$stashes" | awk -F '\t' -v suffix=": $message" '
 		substr($2, length($2) - length(suffix) + 1) == suffix { print $1; exit }')
@@ -3529,10 +3663,10 @@ keep-work)
 	[ "$3" != local ] || ordinary_store
 	name=$1 ref=$2 tracker=$3 n=$4 dir=${5-}
 # keep-work:begin
-# For local issues hold the store lock. All preflight stops precede the reset.
+# Hold the local store lock through reset.
 kept="ai/kept/$ref"
 reference
-# Only commits reach the kept ref: an edit outside one would stay behind in this tree.
+# Only commits reach the kept ref.
 loose=$(git status --porcelain --untracked-files=all) || { echo "stop: cannot read the tree"; exit 1; }
 [ -z "$loose" ] || { echo "stop: uncommitted changes in the tree:"; printf '%s\n' "$loose"; exit 1; }
 base=$(git merge-base HEAD "origin/$name") || { echo "stop: no fork point with origin/$name"; exit 1; }
@@ -3581,7 +3715,7 @@ rounds)
 	config --check labels
 	tracker_context "$1" || exit 1
 	review_label
-	# Captured first: a failed request prints its error body on stdout, which must not count as 0.
+	# gh can print errors on stdout.
 	if [ "$1" = github ]; then
 		events=$(gh api "repos/$repo/issues/$2/timeline" --paginate --hostname "$host") || exit 1
 	else
@@ -3646,8 +3780,7 @@ tier)
 	fi
 	tmp=$(mktemp -d) || exit 0
 	trap 'rm -rf "$tmp"' EXIT
-	# Every changed path in the repository with gitlinks, whatever the checkout's submodule
-	# settings, diff.relative or current directory say.
+	# Include gitlinks regardless of local diff settings.
 	changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$head" -- "$@"; }
 	changed >"$tmp/all" || exit 0
 	[ -s "$tmp/all" ] || exit 0
@@ -3668,13 +3801,12 @@ tier)
 			printf '%s' "$tier" | jq -e '(.name | type == "string" and test("\\S"))
 				and (.verify | type == "string" and test("\\S"))' >/dev/null 2>&1 || exit 0
 		fi
-		# git matches the patterns itself, in ONE call: each pattern its own :(glob) pathspec argument.
 		specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
 		eval "set -- $specs"
 		[ "$#" -gt 0 ] || exit 0
 		changed "$@" >"$tmp/hit" || exit 0
 		sort -zu "$tmp/hit" >"$tmp/got" || exit 0
-		# Covered means the same set of distinct paths, compared byte for byte — never a count.
+		# Compare distinct paths byte for byte.
 		if cmp -s "$tmp/want" "$tmp/got"; then
 			if [ "$ci" = null ]; then printf '%s\n' "$tier"
 			else printf '%s' "$tier" | jq -c --argjson ci "$ci" '. + {ci: $ci}'
@@ -3806,8 +3938,6 @@ ready)
 	else
 		now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
 	fi
-	# A merge has no draft left to mark. The caller judges whether it settles the issue.
-	# A failed read is no state.
 	case ${now%% *} in OPEN | opened | MERGED | merged | '') ;; CLOSED | closed) echo closed; exit 1 ;; *) echo unreadable; exit 1 ;; esac
 	now=${now#* }
 	[ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
@@ -3834,9 +3964,7 @@ ci)
 	expected=$(printf '%s\n' "$@")
 	config --check review
 	timeout=600
-	# The deadline counts from the latest of the un-draft, the head's commit and its newest
-	# pull-request run or check without one. A round without a flip starts with its push, maybe
-	# long after the commit. It bounds the wait and never decides which rows count.
+	# Only the wait deadline uses the latest flip, commit or check time.
 	pushed=
 	sha= evidence= failures=null details='{}'
 	answer() {
@@ -3855,7 +3983,7 @@ ci)
 	fi
 	if [ "$forge" = gitlab ]; then
 		merge_request
-		# GitLab's times have milliseconds and an offset; `fromdateiso8601` takes neither.
+		# Strip milliseconds and normalize the offset for jq.
 		utc='def utc: capture("^(?<t>.{19})(\\.[0-9]+)?(?<z>Z|[+-][0-9:]+)$") | (.z | gsub("[^0-9]"; "")) as $z
 			| (.t + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else ($z[0:2] | tonumber) * 3600 + ($z[2:4] | tonumber) * 60 end
 					* (if .z[0:1] == "-" then -1 else 1 end)) | todateiso8601;'
@@ -3866,8 +3994,7 @@ ci)
 		head=
 		[ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
 			head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
-		# GitLab may show a branch or schedule pipeline here. Count only a merge request's own, run on
-		# the head itself. A merged result's commit does not say which head it merged.
+		# Exclude branch, schedule and merged-result pipelines.
 		ci=
 		[ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
 			(if $expected == "" then "none" else "missing" end) as $silent
@@ -3879,7 +4006,7 @@ ci)
 				elif .status == "skipped" then $silent
 				elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
 				else "unreadable" end') || ci=
-		# Marking ready normally starts no pipeline. The draft's counts, reported with its age.
+		# Ready may reuse the draft pipeline.
 		created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
 		pipeline_sha=$(printf '%s' "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
 		if [ -n "$pipeline_sha" ] && [ "$pipeline_sha" = "$sha" ]; then
@@ -3899,7 +4026,6 @@ ci)
 		exit
 	fi
 	host=${pr_repo%%/*} repo=${pr_repo#*/}
-	# The newest un-draft, one candidate per page. Empty: the PR never was a draft.
 	ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
 		--jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
 	[ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
@@ -3907,7 +4033,6 @@ ci)
 	sha=$(pr_head) || sha=
 	head=
 	[ -z "$sha" ] || head=$(gh api "repos/$repo/commits/$sha" --hostname "$host" --jq '.commit.committer.date // empty') || head=
-	# Routine statuses: 8 is pending, 1 a failure or no check at all (stderr only).
 	log=$(mktemp) || exit 1
 	check_status=0
 	checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,link,startedAt 2>"$log") || check_status=$?
@@ -3915,8 +4040,6 @@ ci)
 	case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
 	[ -n "$checks" ] || sh "$forge_resolver" --gh-error <"$log" >&2
 	rm -f "$log"
-	# This pull request's rows with run ids. Runs for other events on the commit do not count.
-	# A row without an event is a status or app check and has no run. No list leaves `rows` empty.
 	rows=$(printf '%s' "$checks" | jq -sc '
 		if length != 1 or (.[0] | type) != "array" or any(.[0][];
 			 type != "object" or (.bucket | IN("pass", "fail", "pending", "skipping", "cancel") | not))
@@ -3933,40 +4056,35 @@ ci)
 		fi
 	fi
 	[ -z "$evidence" ] || { answer; exit; }
-	# Red is red, whatever its run says.
 	ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
 	if [ "$ci" = red ]; then
 		evidence=runs-unchecked
 		failures=$(printf '%s' "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
 	else
-		# {run id: {created_at, status, conclusion}} without unreadable runs. Jobs start late and
-		# re-runs keep their draft state, so only run creation dates a row against the un-draft.
-		# A job behind `needs` has no row yet, so only the run says that nothing more comes.
+		# Jobs start late. Date reruns by creation. Pending dependencies may lack rows.
 		runs='{}'
 		for id in $(printf '%s' "$rows" | jq -r '[.[].id | values] | unique[]'); do
 			run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
 				run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
 		done
-		# A check without a run counts by its own start, which is Go's zero time before it has one.
+		# Go zero time precedes check start.
 		pushed=$(printf '%s' "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
 			| strings | select(. > "0002")] | max // empty') || exit 1
 		poll=$(
 # review-ci:begin
 printf '%s' "$rows" | jq -c --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
 	($expected | split("\n") | map(select(length > 0))) as $want
-	# A workflow with any skip may be gated on the draft state, so its earlier run proves nothing.
-	# gh shows only the newest row of a name.
+	# One skip can mean a draft gate. gh collapses repeated names.
 	| map(select(.bucket == "skipping")) as $skips
 	| map(.run = if .id == null then {} else $runs[.id] end) as $rows   # null: not readable
 	| ($rows | map(select(
-			# `skipping` is never an answer. Its run may still give one.
 			(.bucket != "skipping" or (.id != null and .run.status != "completed"))
 			and (.id == null or .run == null or $flip == ""
 				or .run.created_at >= $flip                                # this round’s own run
 				or (.bucket != "skipping" and .run.status != "completed")  # still at work on the draft
 				or (.workflow as $w | all($skips[]; .workflow != $w)))     # ran for real on the draft
 		))) as $counted
-	# Expected and not reported yet. What a job reports itself has its workflow’s name and no run.
+	# Expected jobs can lack rows entirely.
 	| ($want | map(. as $w | select(all($counted[]; .workflow != $w or .id == null)))) as $missing
 	| if ($missing | length) > 0 then
 			{ci: "missing", missingWorkflows: $missing}
@@ -3994,19 +4112,17 @@ hint-route)
 	resolver=$(dirname "$0")/resolve-config.sh
 	config --check review --check write
 # hint-route:begin
-# Limit hint writes to committed routes on a published destination.
 held='{}'
 if revision=$(git rev-parse --verify HEAD 2>/dev/null) &&
 	committed=$(sh "$resolver" --revision "$revision" --committed-only --with-provenance) &&
 	[ -n "$committed" ]; then
 	held=$(printf '%s' "$committed" | jq -c .config) || held='{}'
 fi
-# `// "list"` would turn a configured false into "list"; has() keeps false as false.
+# jq // would replace false.
 route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
 effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
 pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
 same_target() {
-	# Only the effective view includes the detected base.
 	base=$(detected_base .)
 	[ -z "$base" ] || git rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null || return 1
 	printf '%s\n%s\n' "$held" "$resolved" | jq -es --arg base "$base" '
@@ -4047,7 +4163,6 @@ hint-issue)
 	config --check review --check write --check labels
 	tracker_context github || exit 1
 # hint-followup-issue:begin
-# Require complete pages on the bound repository. Match the exact id line.
 carrying() {
 	raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate) || return 1
 	printf '%s\n' "$raw" | jq -sc --arg url "$web_url" --arg want "Hint id: $id" '
@@ -4061,7 +4176,6 @@ carrying() {
 		map(select(.pull_request==null and ((.body // "")|split("\n")|any(rtrimstr("\r")==$want))))
 		| sort_by(.number) | .[] | {number}'
 }
-# Report every duplicate, leave resolution to the owner.
 duplicate() {
 	echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
 	exit 0
@@ -4079,7 +4193,6 @@ url=$(gh issue create --repo "$pr_repo" --title "$title" \
 	${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
 [ "$url" = "$web_url/issues/$mine" ] || exit 1
-# Read back our issue and report concurrent duplicates.
 found=$(carrying) || exit 1
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
@@ -4091,10 +4204,8 @@ echo "created #$mine"
 hint-collect)
 	c=${1-} id=${2-} n=${3-} sha=${4-}
 	hint_input
-	# One entry is one line.
 	[ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
-# Exit 3 needs a known unusable collection. Keep invalid IDs out of API paths.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
 tracker_context github || exit 1
@@ -4123,7 +4234,6 @@ closed | 'a pull request') echo "collection #$c unusable: $state" >&2; exit 3 ;;
 *) exit 1 ;;
 esac
 entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")
-# Require all pages of comments for the bound issue, including an explicit empty page.
 holding() {
 	desc=$(printf '%s' "$item" | jq -er 'select(.state=="open")|if .body==null then "" else .body|strings end') || return 1
 	raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate) || return 1
@@ -4149,7 +4259,6 @@ places() {
 																 then " line \(.line)" else "" end) end)
 			+ (if .checked then " checked" else " unchecked" end)) | join(", ")'
 }
-# Name duplicate entries without altering them.
 duplicate() {
 	echo "duplicate #$c: $(places)"
 	exit 0
@@ -4157,7 +4266,6 @@ duplicate() {
 found=$(holding) || exit 1
 case $(printf '%s\n' "$found" | jq -s length) in
 0) ;;
-# "checked" is a hint that came back after a human marked it done.
 1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
 *) duplicate ;;
 esac
@@ -4166,7 +4274,7 @@ url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
 [ "$url" = "$web_url/issues/$c#issuecomment-$mine" ] || exit 1
 item=$(collection) || exit 1
-# Look again for a concurrent duplicate. A look without this run's own comment settles nothing.
+# Require our write even on concurrent duplicates.
 found=$(holding) || exit 1
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
@@ -4209,9 +4317,8 @@ candidates)
 	tracker_context "$1" || exit 1
 	lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
 		[states | keys[]] as $keys | [$keys[] as $k | mapping($k) | select(enabled)]') || exit 1
-	# Discard partial pages on failure.
 	if [ "$1" = github ]; then
-		# The endpoint lists pull requests too; they carry a `pull_request` key.
+		# GitHub includes PRs here.
 		issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
 			--jq '.[] | select(.pull_request == null)
 						| {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
@@ -4245,7 +4352,6 @@ grant)
 		exit 1
 	}
 	resolver=$(dirname "$0")/resolve-config.sh
-	# Include only the settings that select the active tracker's destination.
 	dest='(.work.tracker? // .issue.tracker?) as $t | {tracker: ($t // (.issue != false))}
 		+ if $t == "local" then {dir: (.work.local.dir // (.issue // {}).local.dir // ".agents/issues")}
 			elif $t == "linear" then {workspace: (.work.linear.workspace // (.issue // {}).linear.workspace),
@@ -4285,7 +4391,7 @@ grant)
 	# The main tree (listed first) governs local writes even for linked callers.
 	case $tracker in
 		local)
-			# A linked caller can veto publication even when the main store grants it.
+			# Linked callers retain a veto.
 			printf '%s' "$working" | jq -e --arg key "$key" '
 				.work.refine? as $r | $r == null or (($r|type) == "object" and ($r[$key] == null or $r[$key] == true))' >/dev/null ||
 				refuse "work.refine.$key is not true at $(git rev-parse HEAD) (the caller refuses it)"
@@ -4295,7 +4401,6 @@ grant)
 			;;
 		*) gov=$(git rev-parse --show-toplevel) ;;
 	esac && [ -n "$gov" ] || unread "no tree governs the write"
-	# Scope uses the clone's verified web identity, including its web port.
 	scope_target=$want
 	case $tracker in
 		github | gitlab)
@@ -4307,8 +4412,7 @@ grant)
 			scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", store:$store}') || unread "the store"
 			;;
 	esac
-	# Require a published HEAD, origin's store base for local and any tracked origin tip.
-	# Step past only unpublished, single-parent commits confined to the literal store path.
+	# Allow only unpublished single-parent store commits above a published tip.
 	head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
 	store=$(printf '%s' "$want" | jq -r '.dir // empty')
 	store=${store#./}; store=${store%/}
@@ -4333,13 +4437,11 @@ grant)
 	pushed "$head" || refuse "$head is on no branch of origin"
 	revs=$head
 	if [ "$tracker" = local ]; then
-		# A detected base selects a store and grants nothing.
 		base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || refuse "pr.base is not set"
 		tip=$(git -C "$gov" rev-parse -q --verify "refs/remotes/origin/$base^{commit}") ||
 			refuse "origin/$base is not there to read"
 		revs="$revs $tip"
 	fi
-	# Recover configured upstreams outside the fetch refspec. Detached HEAD has none.
 	branch=$(git -C "$gov" symbolic-ref -q HEAD)
 	case $? in 0) ;; 1) branch= ;; *) unread "the branch of HEAD" ;; esac
 	if [ -n "$branch" ]; then
@@ -4414,8 +4516,7 @@ pending-write|pending-check)
 	issue=$(printf '%s' "$1" | git hash-object --stdin) || refuse 'cannot hash the issue reference'
 	umask 077
 	case $1 in local:*)
-		# The resolver checks live store identity and source exclusion. Never infer ordinary
-		# from an absent selection, a hold or a worker whose binding disappeared.
+		# Missing or changed bindings never imply ordinary delivery.
 		project=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || exit 1
 		route=$(printf '%s\n' "$project" | jq -ers 'select(length == 1) | .[0] |
 			if . == {mode:"ordinary"} and env.TITUSKIRCH_PROJECT_BINDING == null then .mode
@@ -4442,7 +4543,7 @@ pending-write|pending-check)
 		cat > "$scratch/append" && [ -s "$scratch/append" ] || refuse 'empty or unreadable append bytes'
 		hash=$(git hash-object --no-filters "$scratch/append") && mv "$scratch/append" "$scratch/$hash" &&
 			chmod 400 "$scratch/$hash" || refuse 'cannot prepare the proposal'
-		# A hard link publishes all bytes at once and cannot overwrite a prior proposal.
+		# Atomic publication without overwrite.
 		ln "$scratch/$hash" "$dir" 2>/dev/null || :
 	fi
 	path=$dir/$hash
@@ -4553,8 +4654,7 @@ unclaim)
 	[ $# -eq 4 ] && [ -n "$1" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
 	ordinary_store --check refine --check labels
 	[ "$main" -ef "$1" ] && ordinary_file || exit 1
-	# Drop refining separately from HEAD and the working copy. A scratch
-	# index keeps the append and staged edits out of the commit.
+	# Separate index preserves staged edits and the append.
 	unclaimed=
 	new=
 	failed='the claim was not taken back — the issue still carries refining; report it'
@@ -4564,7 +4664,7 @@ unclaim)
 		fm && $0 ~ ("^state:[ \t]*[\"" q "]?refining[\"" q "]?[ \t]*\r?$") { n++; next }
 		{ print }
 		END { exit n != 1 }'
-	# Undo awk's final newline if the input lacked one.
+	# Undo awk's newline.
 	unstate() {
 		awk -v q="'" "$drop" "$1" > "$2" && last=$(tail -c 1 "$1") &&
 			{ [ -z "$last" ] || { size=$(wc -c < "$2") && head -c "$((size - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
@@ -4583,7 +4683,6 @@ unclaim)
 		index_matches &&
 		store_git cat-file blob "$head" > "$tmp/head" &&
 		unstate "$tmp/head" "$tmp/committed" && unstate "$tmp/seen" "$tmp/working" &&
-		# Preserve mode and rename on the same filesystem.
 		new=$(mktemp "$f.XXXXXX") && cp -p "$f" "$new" && cat "$tmp/working" > "$new" &&
 		released=$(raw_hash "$new") &&
 		blob=$(store_git hash-object -w --no-filters "$tmp/committed") &&
@@ -4623,7 +4722,6 @@ stale-brief)
 		printf '%s\n' "$1"
 		exit 0
 	}
-	# A mismatch needs human judgment. A failed check gives no verdict.
 	holds() {
 		"$@"
 		case $? in 0) ;; 1) answer human ;; *) unread "$1 failed" ;; esac
@@ -4663,7 +4761,6 @@ stale-brief)
 	day=$(store_git log -1 --format=%cs "$claim") && [ -n "$day" ] || unread "the date of $claim"
 	refining="^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"
 	frontmatter='/^---\r?$/ { if (++d == 2) exit } d == 1'
-	# A claim may replace an empty state or awaitingApproval.
 	from='NR == 1 && /^---\r?$/ { fm = 1; next }
 		fm && /^---\r?$/ { exit }
 		fm && /^state:/ { n++; v = $0; sub(/^state:[ \t]*/, "", v); sub(/[ \t]*\r?$/, "", v)
@@ -4674,10 +4771,7 @@ stale-brief)
 		fm && /^---\r?$/ { fm = 0; print; next }
 		fm && /^state:/ { next }
 		{ print }'
-	# Require complete dated blocks through EOF. Questions need two or more
-	# options and one recommendation, except consensus questions, which
-	# forbid recommendations and require a final Found line only when
-	# open on both sides. Only a consensus header activates those markers.
+	# Validate complete dated blocks. Only consensus permits disputes and Found.
 	whole='function done() { return !q || (o >= 2 && (c ? r == 0 && f == (c == 2) : r == 1)) }
 		{ sub(/\r$/, "") }
 		NR == 1 { if ($0 != "") bad = 1; s = 1; next }
@@ -4699,15 +4793,11 @@ stale-brief)
 			o++; if ($0 ~ /^  - \*\*[a-z]\*\* \(recommended\)/) r++; next }
 		{ bad = 1 }
 		END { exit bad || s != 3 || !n || !done() }'
-	# Unique question ids and option letters across the original and append.
-	# Only questions with options count. Headers and fences are ignored
-	# (see the limits in refine-issue).
 	unique='{ sub(/\r$/, "") }
 		/^- \*\*OQ-[0-9]+\*\* — .*[^ \t]/ { o = 0; match($0, /^- \*\*OQ-[0-9]+\*\*/); id = substr($0, 1, RLENGTH); next }
 		id != "" && /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/ { if (!o++ && seen[id]++) bad = 1; if (seen[id, substr($0, 7, 1)]++) bad = 1 }
 		END { exit bad }'
-	# Only the state may change. Check path, mode and the last byte separately
-	# because awk supplies a final newline.
+	# Check the last byte separately because awk adds LF.
 	store_git diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
 		store_git diff-tree --no-commit-id -r --raw "$claim" > "$tmp/raw" &&
 		printf '%s\0' "$rel" > "$tmp/path" || unread "what $claim changed"
