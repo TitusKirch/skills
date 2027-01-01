@@ -109,14 +109,15 @@ function reviewSnapshot(
   overrides: {
     now?: number;
     deadline?: number;
+    timeout?: number | null;
     anchor?: number;
     binding?: typeof binding;
     previous?: ReturnType<typeof reviewSnapshot>;
   } = {}
 ): {
   ci: string;
-  left: number;
-  deadline: number;
+  left: number | null;
+  deadline: number | null;
   workflows: ProgressRow[];
   next?: string;
 } {
@@ -138,6 +139,29 @@ function reviewSnapshot(
 
 const gate = { file: 'ci.yml', state: 'green', run: 21, attempt: 1 };
 const analysis = { file: 'codeql.yml', state: 'queued', run: 22, attempt: 1 };
+
+test('review resumes after 600 seconds without a deadline only on the same head', () => {
+  const pending = reviewSnapshot([analysis], { timeout: null, now: 1700 });
+  assert.deepEqual(
+    [pending.ci, pending.deadline, pending.left],
+    ['pending', null, null]
+  );
+  const resume = { previous: pending, now: 1800, timeout: null };
+  const green = [{ ...analysis, state: 'green' }];
+  assert.equal(reviewSnapshot(green, resume).ci, 'green');
+  assert.equal(
+    reviewSnapshot(green, {
+      ...resume,
+      binding: { ...binding, head: 'changed' }
+    }).next,
+    'revalidate'
+  );
+  const prior = reviewSnapshot([analysis]);
+  assert.equal(
+    reviewSnapshot([analysis], { ...resume, previous: prior }).left,
+    0
+  );
+});
 
 test('review reports current CodeQL red immediately and separates missing checks', () => {
   const failed = { ...analysis, state: 'red' };

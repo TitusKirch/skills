@@ -74,7 +74,7 @@ With approval, announce order, dependencies, limits, branch strategy, capacity, 
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `implement`, drain `$run`. Preserve scope, counters, ten-start default and stricter limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
+Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `implement`, drain `$run`. Reconcile stable IDs. Refill within scope and confirmed limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
 
 Reconcile occupancy across both queues against fresh CPU, memory, disk and provider capacity. Check grants, effort, spend and isolated gates. Only atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check permit one start. Follow **Start, accept, wait, read** with fresh attempt IDs. On uncertainty retain charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry only with authority and new material evidence.
 
@@ -152,7 +152,7 @@ name the scope in one line. Show each actionable item, grouping others by count,
 - **Single-flight per scope** — one implement drain per checkout, one claim owner per issue, one writer per tree. Contributors lock separate trees under the owner's claim. Review locks are distinct. Across clones, re-reading labels and assignees only narrows the race.
 - **Reconcile first, select second** — never re-work an issue the sweep is about to reclaim.
 - **Claim-before-work, fresh fetch each iteration** — the worker leases each issue; the loop never snapshots the queue.
-- **The cap is mandatory** — never drain unbounded, and apply it **after** the ordering.
+- Apply explicit ceilings after ordering.
 - **Gate prerequisites at admission and refill.** Under `branch:<name>`, order the graph and defer until prerequisites land. Under `worktree`, keep priority order and require landing or step 3's verified GitHub stack edge. Skip and report cycles in either mode.
 - **Never overlap declared mutexes.** Bypass the conflict and reconsider it when its peer releases the slot.
 - **Never work an issue whose labels contradict each other** — `needsTriage` or a refinement state beside a lifecycle label is withheld and reported, never resolved by obeying the more permissive of the two, and never written to the tracker.

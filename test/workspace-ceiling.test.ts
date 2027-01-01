@@ -8,6 +8,47 @@ import {
   type Visit
 } from './fixtures/workspace.ts';
 
+test('uncapped visits keep one confirmed task and accept only explicit narrowing', () => {
+  using w = world();
+  const limits = { starts: null, seconds: null };
+  const pre = { ...w.pre[0], limits, deadline: null };
+  const plan = {
+    ...w.preview,
+    until: null,
+    choices: [{ ...w.choices[0], pre }]
+  };
+  for (const bad of [{ starts: null }, { starts: null, seconds: false }]) {
+    w.call(
+      'preview',
+      { ...plan, choices: [{ ...w.choices[0], pre: { ...pre, limits: bad } }] },
+      false
+    );
+  }
+  const auth = w.confirm(plan);
+  const dispatch = { ...w.dispatch(auth), pre };
+  const e = w.call('begin', dispatch);
+  assert.equal(e.deadline, null);
+  assert.deepEqual(e.limits, limits);
+  w.call('receipt', { ...auth, ...observed(e) });
+  w.call('settle', {
+    ...auth,
+    ...completion(e, { outcome: 'yield', remaining: ['next'] })
+  });
+  const next = w.call('status', auth).queue[0];
+  assert.equal(next.task, e.task);
+  assert.equal(next.pre.used.starts, 1);
+  const edit = { ...auth, repo: e.repo, operator: true };
+  w.call('narrow', { ...edit, limits: { starts: 10, seconds: 14400 } });
+  const again = w.call('begin', {
+    ...dispatch,
+    pre: { ...pre, used: next.pre.used }
+  });
+  assert.equal(again.task, e.task);
+  assert.deepEqual(again.limits, { starts: 10, seconds: 14400 });
+  assert.ok(again.deadline <= e.started + 14400);
+  w.call('narrow', { ...edit, limits: { starts: null } }, false);
+});
+
 test('one smaller grant changes a live ticket and expiry survives settlement', () => {
   using w = world(['one', 'two']);
   const { call, choices, preview, pre } = w;

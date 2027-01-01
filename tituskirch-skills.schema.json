@@ -686,8 +686,7 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "default": 5,
-          "description": "Maximum accepted dependency merges per task, including queued merges. Defaults to five. Stricter limits still apply."
+          "description": "Maximum accepted dependency merges per task, including queued merges. Stricter limits still apply."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
@@ -819,7 +818,7 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "description": "Explicit ceiling on assessments across the authorized task. Without it, a run defaults to ten assessments. Stricter limits still apply."
+          "description": "Explicit ceiling on assessments across the authorized task. Stricter limits still apply."
         }
       }
     },
@@ -998,7 +997,7 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "description": "Explicit ceiling on starts in each work loop across all drains of the authorized task. Ordinary drains default to ten starts. Stricter limits still apply."
+          "description": "Explicit ceiling on starts in each work loop across all drains of the authorized task. Stricter limits still apply."
         },
         "branch": {
           "oneOf": [

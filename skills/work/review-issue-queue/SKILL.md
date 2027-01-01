@@ -78,7 +78,7 @@ Announce the ordered queue and effective ceilings, then drain without fresh conf
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
 
-Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `review`, drain `$run`. Preserve scope, counters, ten-start default and stricter limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
+Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `review`, drain `$run`. Reconcile stable IDs. Refill within scope and confirmed limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
 
 Reconcile occupancy across both queues against fresh CPU, memory, disk and provider capacity. Check grants, effort, spend and isolated gates. Only atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check permit one start. Follow **Start, accept, wait, read** with fresh attempt IDs. On uncertainty retain charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry only with authority and new material evidence.
 
