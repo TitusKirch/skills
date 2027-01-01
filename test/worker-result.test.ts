@@ -156,6 +156,7 @@ describe('when a worker counts as finished', () => {
     };
     s.t3.root(grandchild.threadId, {
       ...child,
+      ...idle,
       threadId: grandchild.threadId,
       activeRunId: null
     });
