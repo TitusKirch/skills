@@ -42,9 +42,9 @@ esac
 #   hint-route <hardening | style>
 #   hint-issue <hint id> <source issue> <reviewed sha> <title>
 #   hint-collect <collection> <hint id> <source issue> <reviewed sha>
-#   label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
+#   label <github | gitlab | local> <marker or optional state key>
 #   mappings [resolved]
-#   candidates <github | gitlab>
+#   candidates <github | gitlab> [triage]
 #   grant [replace] [--proof]
 #   pending-write <issue> <revision fingerprint>
 #   pending-check <issue> <revision fingerprint> <proposal hash>
@@ -80,12 +80,14 @@ work_rules='
 		approved: "ai: approved", implementing: "ai: implementing", awaitingReview: "ai: awaiting review",
 		reviewing: "ai: reviewing", changesRequested: "ai: changes requested", escalated: "ai: escalated",
 		blocked: "ai: blocked", accepted: "ai: accepted"};
+	def routes: {triaging:"ai: triaging", needsRefinement:"ai: needs refinement",
+		awaitingDecision:"ai: awaiting decision", needsInformation:"needs more information"};
 	def markers: {needsTriage: "needs triage", hold: "ai: hold", repo: null};
-	def optional: ["needsTriage", "refining", "awaitingApproval", "reviewing", "hold"];
+	def optional: ["triaging","needsTriage", "refining", "awaitingApproval", "reviewing", "hold"];
 	def settings: if (.work | type) == "object" then .work else {} end;
 	def mapping($k): settings.labels[$k] as $v
 		| if $v == false or $k == "repo" then $v
-			elif $v == null then (states + markers)[$k]
+			elif $v == null then (states + markers + routes)[$k]
 			else error("reconcile work.labels." + $k + " before use") end;
 	def ladder: ["urgent", "high", "medium", "low"];
 	def same($value; $tracker):
@@ -438,9 +440,9 @@ github_issue_pages() {
 partition() {
 	jq -sc --arg tracker "$1" \
 		--arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
-		--arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
+		--argjson routed "${routed:-false}" --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
 		--arg hold "$hold" "$work_rules"'
-		ladder as $ladder
+		([$triage,$refining,$awaiting] + (if $routed then [routes[],"needs triage"] else [] end)) as $reserved | ladder as $ladder
 		| if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
 		| unique_by(.number // .iid)
 		| if $tracker == "gitlab" then
@@ -450,14 +452,15 @@ partition() {
 		| map(select(has($theirs | split("\n"); $tracker) | not))
 		| sort_by([priority($ladder; $tracker),
 							 (.createdAt // .created_at // ""), (.number // .iid)])
-		| {withheld: map(select(has([$triage, $refining, $awaiting]; $tracker))),
-			 queue: map(select(has([$triage, $refining, $awaiting, $hold]; $tracker) | not))}
+		| {withheld: map(select(has($reserved; $tracker))),
+			 queue: map(select(has($reserved + [$hold]; $tracker) | not))}
 			+ (if $tracker == "github" then
-				{held: map(select((has([$triage, $refining, $awaiting]; $tracker) | not) and has([$hold]; $tracker)))}
+				{held: map(select((has($reserved; $tracker) | not) and has([$hold]; $tracker)))}
 				else {} end)'
 }
 
 inputs() {
+	routed=$(printf %s "$resolved" | jq '(.work.triage.enabled? == true) // false') || exit 1
 	ready=$(label approved) && chreq=$(label changesRequested) &&
 		working=$(label implementing) && blocked=$(label blocked) &&
 		triage=$(label needsTriage) && refining=$(label refining) &&
@@ -795,7 +798,7 @@ EFFORT_HELP
 	parent_live=false
 	if [ "$1" = reserve ]; then
 		parent_owner=$(printf '%s\n' "$record" | jq -r --argjson request "$request" '
-			.entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine")))
+			.entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine", "triage")))
 			| [.station, .id] | join(":")') || exit 1
 		if [ -n "$parent_owner" ]; then
 			case $issue in
@@ -821,7 +824,7 @@ EFFORT_HELP
 		def ceilings: type == "object" and all(to_entries[]; (.key | word) and (.value | number)
 			and (if (.key == "starts" or .key == "attempts") then (.value | count) else true end));
 		def id: type == "string" and test("^[0-9]+-[0-9]+-[a-f0-9]{8}$");
-		def station: IN("implement", "review", "refine");
+		def station: IN("implement", "review", "refine", "triage");
 		def kind: IN("start", "attempt");
  def action:(.id|id) and (.station|station) and (.kind|kind)
 	and (.worker==null or (.worker|word)) and (.question==null or (.question|word))
@@ -2278,6 +2281,12 @@ HELP
 		fi
 		case ${1-}:${4-} in
 			admit:implement) config --task-limits --check work --check launch --check labels ;;
+			admit:triage)
+				config --check work --check launch --check labels --check triage
+				if ! printf %s "$resolved" | jq -e '.work.triage.enabled? == true' >/dev/null; then
+					echo '{"state":"disabled","stage":"triage"}'; exit
+				fi
+				config --task-limits ;;
 			admit:review|admit:refine) config --task-limits --check work --check launch --check labels --check "$4" ;;
 			admit:triageInbox) config --task-limits --check triage ;;
 			admit:mergeDeps|reserve-merge:*) config --task-limits --check merge ;;
@@ -2299,7 +2308,7 @@ import sys
 import time
 
 STAGES={
-	"implement": "work","review": "work","refine": "work",
+	"implement": "work","review": "work","refine": "work","triage": "work",
 	"triageInbox": "triageInbox","mergeDeps": "mergeDeps",
 }
 STOPS={"noStart","error","gateUnavailable"}
@@ -4285,7 +4294,7 @@ echo "added #$c"
 
 label)
 	case ${1-} in github | gitlab | local) ;; *) usage ;; esac
-	case ${2-} in needsTriage | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
+	case ${2-} in needsTriage | triaging | needsRefinement | awaitingDecision | needsInformation | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
 	config --check labels
 	name=$(optional_label "$1" "$2") || exit 1
 	printf '%s\n' "${name:-false}"
@@ -4293,14 +4302,14 @@ label)
 
 mappings)
 	case $#:$* in
-		0:) jq -nc "$work_rules"'{states: states, markers: markers, optional: optional, priority: ladder}' ;;
+		0:) jq -nc "$work_rules"'{states: states, routes: routes, markers: markers, optional: optional, priority: ladder}' ;;
 		1:resolved)
 			config --check labels
 			target_proof=
 			select_tracker || exit 1
 			printf '%s' "$resolved" | jq -c --arg t "$tracker" --argjson origin "${target_proof:-null}" "$work_rules"'
 				. as $c | ($t | if . == "" then null else . end) as $tracker
-				| {tracker: $tracker, labels: ((states + markers) | with_entries(.key as $k
+				| {tracker: $tracker, labels: ((states + markers + (if settings.triage.enabled then routes else {} end)) | with_entries(.key as $k
 					| .value = (if $tracker == "local" and $k == "reviewing" then false else ($c | mapping($k)) end))), priority: ladder}
 				+ ($c | if $tracker == "linear" then {linear: ((.issue.linear? // {}) * (settings.linear // {}))}
 					elif $tracker == "local" then {local: {dir: (settings.local.dir // (.issue // {}).local.dir // ".agents/issues")}}
@@ -4315,8 +4324,10 @@ candidates)
 	case ${1-} in github | gitlab) ;; *) usage ;; esac
 	config --check labels
 	tracker_context "$1" || exit 1
+	case ${2-} in triage|"") ;; *) usage ;; esac
 	lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
-		[states | keys[]] as $keys | [$keys[] as $k | mapping($k) | select(enabled)]') || exit 1
+		{exclude:[(states | keys[]) as $k | mapping($k) | select(enabled)],
+		 routed:(settings.triage.enabled == true), release:mapping("needsRefinement")}') || exit 1
 	if [ "$1" = github ]; then
 		# GitHub includes PRs here.
 		issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
@@ -4327,8 +4338,14 @@ candidates)
 			issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
 	fi
 	[ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --argjson lifecycle "$lifecycle" "$work_rules"'
-		map(select(has($lifecycle; $tracker) | not))'
+	printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --arg mode "${2-}" --argjson l "$lifecycle" "$work_rules"'
+		map(select(has($l.exclude; $tracker) | not) | select(
+			if $l.routed then
+				([routes[],markers.needsTriage]) as $all |
+				(if $mode=="triage" then $all-[routes.triaging] else [$l.release] end) as $allowed |
+				has($allowed;$tracker) and (has(($all-$allowed)+[markers.hold];$tracker)|not)
+				and ([.labels[] | select(any($all[] as $k | same($k;$tracker); .))] | length==1)
+			else $mode=="" end))'
 	;;
 
 grant)
