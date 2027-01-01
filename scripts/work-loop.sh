@@ -2595,11 +2595,15 @@ def schedule(conn,task,row,req,active,cap,write=True):
 		blocked=[]
 		if not pressure(view,other,active,now,job["cap"],blocked):
 			fitting.append(job)
-		elif blocked and not pressure(view,other,[],now,job["cap"]):
-			rivals.append((job,view))
+			# Rank already protects fitting jobs that spent their bypass.
+			if job.get("passed"):
+				continue
+		elif not blocked or pressure(view,other,[],now,job["cap"]):
+			continue
+		rivals.append((job,view))
 
 	def conflicts(candidate,job,view):
-		# A start can consume a newly free slot while disk is still short.
+		# A free slot can disappear while disk is still short.
 		r=candidate["row"]
 		keys=[]
 		pressure(view,job["row"],active + [r],now,job["cap"],keys)

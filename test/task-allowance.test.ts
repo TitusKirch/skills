@@ -1853,6 +1853,28 @@ function diskQueue(dir: string, disk: number, ready: string[][]) {
   };
 }
 
+for (const disk of [2, 3]) {
+  test(`a stage turn that displaces a fitting review protects its disk (${disk} available)`, async () => {
+    await inClone((dir) => {
+      const { start, check, finish, status } = diskQueue(dir, disk, [
+        ['managed', 'review', 'rev'],
+        ['standalone', 'build', 'rev']
+      ]);
+      assert.equal(start('first', 0, 'review').state, 'admitted');
+      assert.equal(start('review', 2, 'review').state, 'capacity');
+      readTask(dir, 'finish', 'managed', 'first', 'complete', proof('first'));
+      assert.equal(status()[0].reason, null);
+      assert.equal(start('implementation', 0).state, 'admitted');
+      assert.equal(status()[0].reason, 'slot limit 1/1');
+      const build = check('build');
+      assert.equal(build.state, disk === 2 ? 'capacity' : 'reserved');
+      if (disk === 2) assert.match(build.reason, /review/);
+      finish('implementation');
+      assert.equal(start('review', 2, 'review').state, 'admitted');
+    });
+  });
+}
+
 test('a review keeps its released slot while a check still holds disk', async () => {
   await inClone((dir) => {
     const { start, check, finish, status } = diskQueue(dir, 2, [
