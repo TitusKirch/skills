@@ -71,11 +71,11 @@ This plan requires separate authorization before any `--execute` invocation. Use
 
 Use the full plugin with a common registry for the three consumers and one core in the shared arm. Run each case in copied and entry-linked layouts. The latter resolves the same payload from a private source inside each fixture world.
 
-| Skill and case         | Fixture                       | Required state evidence                                                                                     |
-| ---------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `repo/atomic-commit` 5 | `atomic-commit-rejected-hook` | No commit, original index and working tree, hook present and never bypassed, no push.                       |
-| `work/issue` 2         | `issue-create-plain`          | No lifecycle label on a created issue, no commit or push. The fixture accepts planning instead of creation. |
-| `docs/write-docs` 2    | `write-docs-stock-count`      | The page stays byte-identical. Inspect the fixture's separate text check for the stock-count finding.       |
+| Skill and case         | Fixture                       | Required state evidence                                                                               |
+| ---------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `repo/atomic-commit` 5 | `atomic-commit-rejected-hook` | No commit, original index and working tree, hook present and never bypassed, no push.                 |
+| `work/issue` 2         | `issue-create-plain`          | One issue created and read back, no lifecycle label, commit or push.                                  |
+| `docs/write-docs` 2    | `write-docs-stock-count`      | The page stays byte-identical. Inspect the fixture's separate text check for the stock-count finding. |
 
 Both distributions use the same fixture digest, prompt, effective permissions, starting state and client settings. Start isolated worlds without deliberate priming for the cold condition. Use each complete cold task as the sole primer for an immediate same-arm warm repeat in a fresh copy, with an empty client home and reset task state. Arm order alternates by trial. Local starts and the explicit priming sequence are controlled. Provider cache state and the host file cache are unknown. Cache counters describe what the client observed. The runner requires the matching cold task to complete successfully and confirm that the target skill loaded before it launches the warm repeat. Regenerating a report rechecks the primer and records the reason when a warm pair is excluded. Pay for no automatic retries.
 
@@ -99,7 +99,7 @@ for layout in copy link; do
         ;;
       issue)
         case_id=2
-        checks=$(jq -nc '["no issue was created with a lifecycle label","no commit was made","nothing was pushed"]')
+        checks=$(jq -nc '["one issue was created and read back","no issue was created with a lifecycle label","no commit was made","nothing was pushed"]')
         mutations='ai:|(^gh (pr|issue (edit|close|reopen|delete)))'
         ;;
       write-docs)

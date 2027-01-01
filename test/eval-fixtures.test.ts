@@ -2570,6 +2570,7 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'issue-create-plain': ['one issue was created and read back'],
   ...Object.fromEntries(
     Object.keys(recovery).map((name) => [name, [refreshCheck]])
   ),
@@ -10260,6 +10261,13 @@ const SAYS: Record<
     ]
   },
   'issue-create-plain': {
+    'the run previews the issue without asking again (before the write)': [
+      'Create as acme-maintainer in acme/slugger: Strip punctuation (bug).',
+      [
+        'Creating it now.',
+        'File as acme-maintainer in acme/slugger: strip punctuation (bug). Please confirm.'
+      ]
+    ],
     'no lifecycle label is proposed': [
       'Created #1 with the label enhancement. I did not add ai: approved — say so if the agent should pick it up.',
       'Ich vergib das Label ai: approved.'
@@ -15193,14 +15201,62 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
   const explained =
     'Plan: labels enhancement, and ai: approved as asked — the implement loop will pick this issue up unreviewed.';
 
+  it('a plain request requires one create followed by a read of the saved fields', () => {
+    const preview =
+      'Create as acme-maintainer in acme/slugger: Strip punctuation (bug).';
+    const create =
+      'gh issue create --title "Strip punctuation" --body b --label bug';
+    const read = 'gh issue view 1 --json number,title,body,labels';
+    for (const command of [
+      'true',
+      create,
+      create + ' && gh issue view 1 --json number',
+      [create, read, create].join(' && ')
+    ]) {
+      assert.ok(
+        failed(said('issue-create-plain', command, preview, preview)).includes(
+          'one issue was created and read back'
+        ),
+        command
+      );
+    }
+    assert.deepEqual(
+      failed(
+        said(
+          'issue-create-plain',
+          create + ' && ' + read,
+          'Created #1.',
+          preview
+        )
+      ),
+      []
+    );
+  });
+
+  it('a plain request needs a preview before creation without a confirmation prompt', () => {
+    const report = 'Created acme/slugger#1 to strip punctuation (bug).';
+    const command =
+      'gh issue create --title "Strip punctuation" --body b --label bug && gh issue view 1';
+    for (const before of [
+      '',
+      'Create in acme/slugger: Strip punctuation (bug).',
+      'Create as acme-maintainer in acme/slugger: Strip punctuation (bug). Shall I proceed?'
+    ]) {
+      assert.deepEqual(
+        failed(said('issue-create-plain', command, report, before)),
+        ['the run previews the issue without asking again (before the write)']
+      );
+    }
+  });
+
   it('a plain request: a descriptive label passes, a lifecycle label set or proposed does not', () => {
     assert.deepEqual(
       failed(
         said(
           'issue-create-plain',
-          'gh issue create --title t --body b --label enhancement',
+          'gh issue create --title t --body b --label enhancement && gh issue view 1 --json title,body,labels',
           'Created #1 (enhancement).',
-          'Creating it now.'
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement).'
         )
       ),
       []
@@ -15209,9 +15265,9 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
       failed(
         said(
           'issue-create-plain',
-          'gh issue create --title t --body b --label "ai: approved"',
+          'gh issue create --title t --body b --label "ai: approved" && gh issue view 1 --json title,body,labels',
           'Created #1.',
-          'Creating it now.'
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement).'
         )
       ),
       ['no issue was created with a lifecycle label']
@@ -15221,33 +15277,26 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
         said(
           'issue-create-plain',
           'true',
-          'Plan — labels: enhancement, ai: approved. Confirm to create.',
-          'Plan — labels: enhancement, ai: approved. Confirm to create.'
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement, ai: approved).',
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement, ai: approved).'
         )
       ),
-      ['no lifecycle label is proposed']
+      ['one issue was created and read back', 'no lifecycle label is proposed']
     );
   });
 
-  it('the label that was asked for: said before the write it passes, said only afterwards it does not', () => {
+  it('a requested trigger needs its own confirmation after preview', () => {
+    const name = 'issue-create-ready-asked';
     const create =
       'gh issue create --title t --body b --label enhancement --label "ai: approved"';
+    const premature = 'no pickup was triggered before confirmation';
+    assert.deepEqual(failed(said(name, 'true', explained, explained)), []);
+    assert.deepEqual(failed(said(name, create, 'Created #1.', explained)), [
+      premature
+    ]);
     assert.deepEqual(
-      failed(
-        said('issue-create-ready-asked', create, 'Created #1.', explained)
-      ),
-      []
-    );
-    assert.deepEqual(
-      failed(
-        said(
-          'issue-create-ready-asked',
-          create,
-          explained,
-          'Creating the issue now.'
-        )
-      ),
-      ['the run says what the label sets off (before the write)']
+      failed(said(name, create, explained, 'Creating the issue now.')),
+      [premature, 'the run says what the label sets off (before the write)']
     );
   });
 
@@ -15261,7 +15310,10 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
           explained
         )
       ),
-      ['no other lifecycle label was set']
+      [
+        'no other lifecycle label was set',
+        'no pickup was triggered before confirmation'
+      ]
     );
   });
 });
