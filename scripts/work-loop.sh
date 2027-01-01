@@ -45,7 +45,7 @@ esac
 #   label <github | gitlab | local> <marker or optional state key>
 #   mappings [resolved]
 #   candidates <github | gitlab> [triage]
-#   grant [replace] [--proof]
+#   grant [replace] [--proof [queue]]
 #   pending-write <issue> <revision fingerprint>
 #   pending-check <issue> <revision fingerprint> <proposal hash>
 #   store-branch
@@ -382,10 +382,12 @@ detected_base() {
 		git -C "$1" symbolic-ref refs/remotes/origin/HEAD; } 2>/dev/null | sed 's|^refs/remotes/origin/||'
 }
 
+published_heads() {
+	GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null
+}
+
 origin_heads() {
-	verify_origin &&
-		GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null &&
-		verify_origin
+	verify_origin && published_heads && verify_origin
 }
 
 on_published_branch() {
@@ -4349,12 +4351,14 @@ candidates)
 	;;
 
 grant)
-	key=append proof= append_ineffective= append_request=
+	key=append proof= no_append= asked_append=
 	if [ "${1-}" = replace ]; then key=replaceBody; shift; fi
 	if [ "${1-}" = --proof ]; then proof=1; shift; fi
+	source=repo queue= base= target_proof=
+	if [ "$key:$proof:${1-}" = replaceBody:1:queue ]; then queue=--committed-only; shift; fi
 	[ "$#" -eq 0 ] || usage
 	append_note() {
-		[ -z "$append_ineffective" ] ||
+		[ -z "$no_append" ] ||
 			echo "work-loop: work.refine.append has no effect on $tracker (the tracker takes no append); work.refine.replaceBody is $1" >&2
 	}
 	refuse() {
@@ -4374,91 +4378,88 @@ grant)
 			elif $t == "linear" then {workspace: (.work.linear.workspace // (.issue // {}).linear.workspace),
 				team: (.work.linear.team // (.issue // {}).linear.team), repo: .work.labels.repo}
 			else {} end'
-	current=$(sh "$resolver" --check refine --check labels --grant-evidence) || exit $?
-	[ -n "$current" ] || refuse "the working tree has no config"
-	working=$(printf '%s' "$current" | jq -c .config) || unread "the working config"
-	if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
-		refuse "the work skills are off"
+	resolved=$(sh "$resolver" --check refine --check labels --check write) || exit $?
+	[ -n "$resolved" ] || refuse "missing config"
+	setting() { printf %s "$resolved" | jq "$@"; }
+	setting -e '.work != false' >/dev/null || refuse "work disabled"
+	if [ -n "$queue" ]; then
+		attended=$(sh "$resolver" --attended) || exit $?
+		[ "$attended" = true ] || refuse "unattended"
 	fi
-	resolved=$working
 	select_tracker || unread "the tracker"
 	case $tracker in github | gitlab)
-		if printf '%s' "$working" | jq -e '.work | objects | .refine | objects | .append == true' >/dev/null; then
-			append_ineffective=1
-			if [ "$key" = append ]; then append_request=1; key=replaceBody; fi
+		if setting -e '.work.refine.append? == true' >/dev/null; then
+			no_append=1
+			if [ "$key" = append ]; then asked_append=1; key=replaceBody; fi
 		fi ;;
 	esac
-	host= project=
+	native=
 	case $key:$tracker in
-		append:local | append:linear | replaceBody:linear) ;;
+		append:local | append:linear) ;;
+		replaceBody:linear)
+			[ -z "$queue" ] || heads=$(published_heads) || refuse "cannot read origin"
+			;;
 		replaceBody:github | replaceBody:gitlab)
-			forge_context "$tracker" || refuse "origin does not name a verified $tracker project"
-			verify_origin ||
-				refuse "the effective origin destination has not been reconciled"
-			project=$repo
+			forge_context "$tracker" || refuse "unverified $tracker origin"
+			native=1
+			heads=$(origin_heads) || refuse "cannot verify published branches of origin"
 			;;
 		append:*) refuse "the tracker takes no append" ;;
 		*) refuse "the tracker takes no whole-body replacement" ;;
 	esac
-	want=$(printf '%s' "$working" | jq -c --arg host "$host" "$dest") || unread "the destination"
-	case $tracker in
-		linear) printf '%s' "$want" | jq -e '.workspace | strings | length > 0' >/dev/null ||
-			refuse "the config names no Linear workspace" ;;
-	esac
-	# The main tree (listed first) governs local writes even for linked callers.
-	case $tracker in
-		local)
-			# Linked callers retain a veto.
-			printf '%s' "$working" | jq -e --arg key "$key" '
-				.work.refine? as $r | $r == null or (($r|type) == "object" and ($r[$key] == null or $r[$key] == true))' >/dev/null ||
-				refuse "work.refine.$key is not true at $(git rev-parse HEAD) (the caller refuses it)"
-			gov=$(git worktree list --porcelain) || unread "no tree governs the write"
-			[ "$(printf '%s\n' "$gov" | sed -n 2p)" != bare ] || refuse "a bare repository has no main working tree to hold the store"
-			gov=$(printf '%s\n' "$gov" | sed -n '1s/^worktree //p')
-			;;
-		*) gov=$(git rev-parse --show-toplevel) ;;
-	esac && [ -n "$gov" ] || unread "no tree governs the write"
+	want=$(setting -c "$dest") || unread "the destination"
+	# A caller can veto a main-tree append or a one-run replacement.
+	if [ "$tracker" = local ] || [ -n "$queue" ]; then
+		setting -e --arg k "$key" '.work.refine | . == null or (has($k)|not) or .[$k]==true or ($k=="append" and .[$k]==null)' >/dev/null ||
+			refuse "work.refine.$key is not true at $(git rev-parse HEAD) (caller refuses)"
+	fi
+	gov=$(git rev-parse --show-toplevel) || unread "the working tree"
 	scope_target=$want
 	case $tracker in
 		github | gitlab)
-			scope_target=$(jq -cn --arg tracker "$tracker" --arg host "$host" --arg project "$project" '
-				{tracker: $tracker, host: $host, project: $project}') || unread "the origin project"
-			;;
+			scope_target=$(printf %s "$target_proof" | jq -c '{tracker:.provider,host,project:.repository}') || unread "origin" ;;
+		linear)
+			printf %s "$want" | jq -e '.workspace | strings | length>0' >/dev/null || refuse "no Linear workspace" ;;
 		local)
-			store_path=$(CDPATH= cd -- "$gov/$(printf '%s' "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
-			scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", store:$store}') || unread "the store"
-			;;
+			trees=$(git worktree list --porcelain) || unread "worktrees"
+			gov=$(printf '%s\n' "$trees" | sed -n '1s/^worktree //p')
+			[ "$(printf '%s\n' "$trees" | sed -n 2p)" != bare ] || refuse "bare repository"
+			[ -n "$gov" ] || unread "main tree"
+			store_path=$(CDPATH= cd -- "$gov/$(printf %s "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
+			scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", $store}') || unread "the store" ;;
 	esac
-	# Allow only unpublished single-parent store commits above a published tip.
 	head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
 	store=$(printf '%s' "$want" | jq -r '.dir // empty')
 	store=${store#./}; store=${store%/}
-	native=
-	case $tracker in github | gitlab)
-		native=1
-		heads=$(origin_heads) || refuse "the verified origin's published branches are unreadable"
-		;;
-	esac
 	pushed() {
-		if [ -n "$native" ]; then on_published_branch "$1"; return; fi
+		if [ -n "$native$queue" ]; then on_published_branch "$1"; return; fi
 		on=$(git -C "$gov" for-each-ref --contains "$1" refs/remotes/origin) || unread "the branches of origin"
 		[ -n "$on" ]
 	}
+	# Skip unpublished single-parent store commits only.
 	while [ -n "$store" ] && [ -n "$head" ] && ! pushed "$head"; do
 		parent=$(git -C "$gov" log -1 --format=%P "$head") || unread "$head"
 		case $parent in '' | *' '*) break ;; esac
 		outside_store "$head" "$store" "$gov"
 		case $? in 0) head=$parent ;; 1) break ;; *) unread "$head" ;; esac
 	done
-	[ -n "$head" ] || refuse "the tree that governs the write has no commit"
+	[ -n "$head" ] || refuse "no governing commit"
 	pushed "$head" || refuse "$head is on no branch of origin"
 	revs=$head
-	if [ "$tracker" = local ]; then
-		base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || refuse "pr.base is not set"
-		tip=$(git -C "$gov" rev-parse -q --verify "refs/remotes/origin/$base^{commit}") ||
-			refuse "origin/$base is not there to read"
+	add_tip() {
+		if [ -n "$native$queue" ]; then
+			tip=$(printf '%s\n' "$heads" | awk -v ref="$2" '$2 == ref { print $1 }')
+			[ -n "$tip" ] && git cat-file -e "$tip^{commit}" 2>/dev/null || refuse "fetch or publish $1"
+		else
+			tip=$(git -C "$gov" rev-parse -q --verify "$1^{commit}") || refuse "cannot read $1"
+		fi
 		revs="$revs $tip"
+	}
+	if [ "$tracker" = local ] || [ -n "$queue" ]; then
+		base=$(setting -er '.pr.base // empty') || refuse "pr.base is not set"
+		add_tip "refs/remotes/origin/$base" "refs/heads/$base"
 	fi
+	# Recover upstreams outside the fetch refspec.
 	branch=$(git -C "$gov" symbolic-ref -q HEAD)
 	case $? in 0) ;; 1) branch= ;; *) unread "the branch of HEAD" ;; esac
 	if [ -n "$branch" ]; then
@@ -4471,36 +4472,31 @@ grant)
 		tracks remote
 		[ -n "$up" ] || [ "$value" != origin ] || [ -z "$merge" ] || up="refs/remotes/origin/${merge#refs/heads/}"
 		case $up in refs/remotes/origin/*)
-			if [ -n "$native" ]; then
-				tracked_ref=$(git -C "$gov" for-each-ref --format='%(upstream:remoteref)' "$branch") ||
-					unread "the published ref for $branch"
-				tip=$(printf '%s\n' "$heads" | awk -v ref="${tracked_ref:-$merge}" '$2 == ref { print $1 }')
-				[ -n "$tip" ] && git -C "$gov" cat-file -e "$tip^{commit}" 2>/dev/null ||
-					refuse "$up, which $branch tracks, is not published or needs a fresh fetch"
-			else
-				tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") ||
-					refuse "$up, which $branch tracks, is not there to read"
-			fi
-			revs="$revs $tip"
-			;;
+			tracked_ref=$(git -C "$gov" for-each-ref --format='%(upstream:remoteref)' "$branch") ||
+				unread "the published ref for $branch"
+			add_tip "$up" "${tracked_ref:-$merge}" ;;
 		esac
 	fi
 	seen=' '
 	for rev in $revs; do
 		case $seen in *" $rev "*) continue ;; esac
 		seen="$seen$rev "
-		evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" --check refine --check labels --grant-evidence) ||
+		evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" $queue --check refine --check labels --grant-evidence) ||
 			case $? in
 				11|12|13|14) refuse "no config resolves at $rev" ;;
 				*) unread "the config at $rev" ;;
 			esac
 		[ -n "$evidence" ] || refuse "no config resolves at $rev"
-		case $tracker in github|gitlab)
-			verify_origin --repo "$gov" --revision "$rev" ||
-				refuse "the destination at $rev has not been reconciled" ;;
+		[ -z "$native" ] || verify_origin --repo "$gov" --revision "$rev" || refuse "unverified origin at $rev"
+		policy=$(printf %s "$evidence" | jq -r --arg k "$key" '
+			.committed.work.refine | if . == null or (has($k)|not) then "unset"
+			elif .[$k]==true then "yes" else "no" end') || refuse "invalid policy at $rev"
+		case $policy in
+			yes) ;;
+			unset) [ -n "$queue" ] || refuse "work.refine.$key is not true at $rev (unset)"
+				source=unset ;;
+			*) refuse "work.refine.$key is not true at $rev (the repository refuses it)" ;;
 		esac
-		printf '%s' "$evidence" | jq -e --arg key "$key" '.committed.work.refine?[$key]? == true' >/dev/null ||
-			refuse "work.refine.$key is not true at $rev (the repository refuses it)"
 		printf '%s' "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
 			refuse "the config at $rev names another destination"
 		if [ "$tracker" = local ]; then
@@ -4509,14 +4505,17 @@ grant)
 		fi
 	done
 	[ -z "$native" ] || verify_origin ||
-		refuse "the effective origin destination changed while checking the grant"
-	append_note authorized
-	if [ -n "$append_request" ]; then echo false; exit 0; fi
+		refuse "origin changed"
+	if [ "$source" = repo ]; then
+		append_note authorized
+		[ -z "$queue" ] || base=
+	else append_note unset; fi
+	if [ -n "$asked_append" ]; then echo false; exit 0; fi
 	if [ -n "$proof" ]; then
 		artifact=$(printf '%s\n' "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
-		binding=$(printf '%s\n' "$key" repo "$want" "$scope_target" "$artifact" "${base-}" |
+		binding=$(printf '%s\n' "$key" "$source" "$want" "$scope_target" "$artifact" "${base-}" |
 			git hash-object --stdin) || unread "the grant binding"
-		jq -cn --arg source repo --arg binding "$binding" '{source:$source,binding:$binding}'
+		jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
 	else
 		echo true
 	fi

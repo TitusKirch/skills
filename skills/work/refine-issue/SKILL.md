@@ -87,7 +87,7 @@ Read [parent and child plans](REFERENCE.md#parent-and-child-plans) before claimi
 
 1. Use [`worklock.sh`](templates/worklock.sh) `acquire refine:<ref>`. If held, report and stop.
 2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, eligible marker and current route where required, no open sub-issue, and unchanged fingerprint. Except for private issues use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
-3. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. Use only the lock if the label is off or the queue passed proposal scope.
+3. For `replace BINDING`, verify [drain consent](REFERENCE.md#one-attended-drain) now and before replacing. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. Use only the lock if the label is off or the queue passed proposal scope.
 
 On exit, record step 8 or return the claim, then unlock. Uncertain launches retain claims and locks for reconciliation.
 
