@@ -222,6 +222,7 @@ describe("the real schema's marks", () => {
       'maintainRepo.schedule',
       'verifyCi',
       'work.refine.append',
+      'work.triage.enabled',
       'superviseRepo.closeAccepted',
       'triageInbox.comment'
     ])

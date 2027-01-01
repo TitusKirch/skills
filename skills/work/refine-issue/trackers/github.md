@@ -14,6 +14,7 @@ Follow [the GitHub rule](../SKILL.md#1-load-config--resolve-tracker) before inta
   | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | claim                              | `--add-label "<refining>"`; on a second pass also `--remove-label "<awaitingApproval>"`                                                                  |
   | record                             | `--add-label "<awaitingApproval>" --remove-label "<refining>"`                                                                                           |
+  | verified routed record             | add `awaitingApproval` with `--remove-label "<refining>,<needsRefinement>"`. Omit disabled claim.                                                        |
   | record of an **attended** pass     | the same with `--remove-label "<refining>,<needsTriage>"`, the marker only where it is on and the issue carries it; with `refining` off the marker alone |
   | way back, the inverse of the claim | `--remove-label "<refining>"`; `--add-label "<awaitingApproval>"` only where the claim replaced it                                                       |
 

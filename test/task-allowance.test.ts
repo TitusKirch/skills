@@ -110,7 +110,7 @@ function readTask(dir: string, ...args: string[]) {
   const [action, , id, stage] = args;
   if (
     action === 'admit' &&
-    ['implement', 'refine', 'review'].includes(stage!) &&
+    ['implement', 'refine', 'review', 'triage'].includes(stage!) &&
     args.length <= 8
   ) {
     if (args.length === 7) args.push('[]');
@@ -260,6 +260,26 @@ for (const managed of [false, true])
     assert.equal(status().length, managed ? 1 : 0);
     h.held(h.call(child, ['enter', worker.id]), /finished/);
   });
+
+test('a triage wake and competing refinement share one outstanding task charge', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't', '2');
+    const start = (id: string, stage: string) =>
+      readTask(dir, 'admit', 't', id, stage, 'local:42', 'rev', 'd');
+    assert.equal(start('a', 'triage').state, 'disabled');
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      '{"work":{"triage":{"enabled":true}}}'
+    );
+    commitConfig(dir);
+    assert.equal(start('a', 'triage').state, 'admitted');
+    assert.equal(start('a', 'triage').state, 'outstanding');
+    assert.equal(start('b', 'refine').state, 'outstanding');
+    readTask(dir, 'finish', 't', 'a', 'complete', proof('a'));
+    assert.equal(start('a', 'triage').state, 'finished');
+    assert.equal(start('b', 'refine').state, 'admitted');
+  });
+});
 
 test('reserves an entire worker group with the task charge and restores its occupancy', async () => {
   await inClone(async (dir) => {

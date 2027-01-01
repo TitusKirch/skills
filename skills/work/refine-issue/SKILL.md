@@ -60,9 +60,11 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 ### 3. Read the issue, and read its label
 
+For routed candidates follow [Routed intake](REFERENCE.md#routed-intake) before ordinary intake, saved work or recovery. Repeat under lock, excluding only proven own effects. Apply the evidence exception first.
+
 Read live body and comments. On GitHub check [plan comments](REFERENCE.md#github-plan-comments) before any body path, including saved proposals. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
 
-**Explicit evidence-only intake.** For a separately requested `refineEvidence` brief, hold on a selected GitHub plan, drift, missing proof, private storage or mixed scope. Verify the authorized human’s exact brief and grant under current trust policy, including any required manual adoption. Match issue, triage revision, discussion and tested head live. Independently confirm expected and actual results by reproduction or code and tests. Use only these findings in steps 4–7. Return a separate plan and stop. Leave the source unadopted. Never claim, update, save a proposal against or approve it.
+**Explicit evidence-only intake.** For an explicit or verified routed `refineEvidence` brief, hold on a selected GitHub plan, drift, missing proof, private storage or mixed scope. Verify the authorized human’s exact brief and grant under current trust policy, including any required manual adoption. Match issue, triage revision, discussion and tested head live. Independently confirm expected and actual results by reproduction or code and tests. Under the shared issue lock check eligibility again. Use only these findings in steps 4–7. Return a separate plan, record verified delivery, unlock and stop. Leave the source unadopted. Never claim, update, save a proposal against or approve it.
 
 **Before any claim**, set `saved` only for explicit publication or recovery of a saved proposal, including direct requests without questions. For saved requests check plans and effort, lock as below and require an open issue with no open child. Run this filter with the configured `refining` label (null if off) and the [publication recipe](REFERENCE.md#publishing-a-saved-proposal) inputs. Follow the returned phase, report, unlock and stop even on failure. Never rebuild or fall through to steps 4–8.
 
@@ -84,7 +86,7 @@ For ordinary passes follow intake below before any lock or claim.
 Read [parent and child plans](REFERENCE.md#parent-and-child-plans) before claiming. Recheck under lock and before any brief or state write and approval handoff, including recovery. [Check effort](REFERENCE.md#task-effort) before the [claim](REFERENCE.md#the-claim-the-record-and-the-way-back). Plan-only skips both lock and claim.
 
 1. Use [`worklock.sh`](templates/worklock.sh) `acquire refine:<ref>`. If held, report and stop.
-2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, untriaged where required, no open sub-issue, and unchanged fingerprint. Except for private issues use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
+2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, eligible marker and current route where required, no open sub-issue, and unchanged fingerprint. Except for private issues use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
 3. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. Use only the lock if the label is off or the queue passed proposal scope.
 
 On exit, record step 8 or return the claim, then unlock. Uncertain launches retain claims and locks for reconciliation.
@@ -174,7 +176,7 @@ In messages, show each decision’s ID and effect immediately in the terminal. G
 
 ## Guardrails
 
-- **No label of the implement or review loop**, neither applied nor removed, the approved one least of all. Beyond its own two states this run touches one label: `needsTriage`, removed only in an attended pass's `awaitingApproval` record.
+- **No label of the implement or review loop**, neither applied nor removed, the approved one least of all. On recording `awaitingApproval` remove the routed marker, or `needsTriage` only for attended direct intake.
 - **One issue per run.** Never touch siblings, never close, open, reassign or relabel anything beyond this issue's refinement states.
 - **Claim only after preflight and authority checks.** Preserve uncertain ownership.
 - **Read-only towards the code.** It writes the issue body and its two refinement states: no branch, no PR, and no commit but a `local` tracker's state transition.
