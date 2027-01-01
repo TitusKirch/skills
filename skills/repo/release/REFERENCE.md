@@ -606,9 +606,9 @@ git rev-list --count "refs/remotes/$remote/$base..refs/remotes/$remote/$head"   
 find_release() (
   start_wait discovery "$host" "$repository" "$base" "$tool"
   while revalidate; do
-    pages=$(gh api --hostname "$host" --paginate --slurp -X GET "repos/$repository/pulls" \
+    pages=$(gh api --hostname "$host" --paginate -X GET "repos/$repository/pulls" \
       -f state=open -f base="$base" -F per_page=100) || exit 1
-    n=$(printf '%s' "$pages" | jq -er --arg p "$prefix" --arg tool "$tool" --arg b "$base" --argjson id "$repo_id" '
+    n=$(printf '%s' "$pages" | jq -ser --arg p "$prefix" --arg tool "$tool" --arg b "$base" --argjson id "$repo_id" '
       select(length>0 and all(type=="array")) | add
       | select(all(.base.repo.id==$id and .base.ref==$b and (.head.ref|type=="string") and .head.repo.id and .number))
       | map(select(.head.repo.id == .base.repo.id and (.head.ref |

@@ -466,7 +466,17 @@ gh() {
     return
   fi
   record "list $*"
-  if [ "$(date +%s)" -lt "$arrival" ] || { [ "$arrival" = 1000 ] && [ ! -f "$dir/during" ] && [ "$events" = yes ]; }; then echo '[[]]'; else echo "$list"; fi
+  case " $* " in
+    *" --slurp "*) echo 'unknown flag: --slurp' >&2; return 1 ;;
+    *" --paginate "*) ;;
+    *) return 1 ;;
+  esac
+  if [ "$(date +%s)" -lt "$arrival" ] || { [ "$arrival" = 1000 ] && [ ! -f "$dir/during" ] && [ "$events" = yes ]; }; then
+    echo '[]'
+  else
+    printf '%s\\n' "$list"
+    return "\${listStatus:-0}"
+  fi
 }
 actor_id=42
 release_recheck() { sleep "\${repositoryDelay:-0}"; }
@@ -516,27 +526,55 @@ find_release`
     head: { ref: 'bumpthis/release/main', repo: { id: 1 } },
     base: { ref: 'main', repo: { id: 1 } }
   };
-  it('separates absence from incomplete and ambiguous discovery', () => {
-    for (const list of [
-      '[]',
-      'bad',
-      JSON.stringify([[{}]]),
-      JSON.stringify([[pr], [{ ...pr, number: 8 }]])
-    ]) {
+  const pageStream = (...pages: unknown[][]) =>
+    pages.map((page) => JSON.stringify(page)).join('\n');
+
+  it('finds a later page with gh 2.46 and no watch support', () => {
+    const out = discover(1000, pageStream([], [pr]), { events: 'no' });
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout.trim(), '7');
+  });
+
+  it('rejects matches on separate pages before checking either PR', () => {
+    const out = discover(1000, pageStream([pr], [{ ...pr, number: 8 }]), {
+      events: 'no',
+      recheck: '0'
+    });
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /ambiguous release PRs/);
+    assert.equal(out.stdout, '');
+    assert.equal(out.calls.length, 1);
+  });
+
+  it('discards a matching page when gh fails before completing the list', () => {
+    const out = discover(1000, pageStream([pr]), {
+      events: 'no',
+      recheck: '0',
+      listStatus: '1'
+    });
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    assert.doesNotMatch(out.stderr, /pending/);
+    assert.equal(out.calls.length, 1);
+    assert.match(out.calls[0]!, / list /);
+  });
+
+  it('separates absence from incomplete discovery', () => {
+    for (const list of ['', 'bad', pageStream([{}])]) {
       const out = discover(1000, list);
       assert.equal(out.status, 1, out.stderr);
       assert.equal(out.stdout, '');
       assert.equal(out.calls.length, 3, list);
       assert.doesNotMatch(out.stderr, /pending/);
     }
-    const manual = discover(1000, '[[]]', {
+    const manual = discover(1000, '[]', {
       events: 'no',
       wake: 'no',
       deadline: '1011'
     });
     assert.match(manual.stderr, /Manual check at 1011/);
     assert.equal(manual.status, 1);
-    const cli = discover(1030, JSON.stringify([[pr]]), { events: 'no' });
+    const cli = discover(1030, pageStream([pr]), { events: 'no' });
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(
       cli.calls.map((row) => row.split(' ')[0]),
@@ -545,7 +583,7 @@ find_release`
   });
 
   it('leaves discovery pending if repository verification uses the last second', () => {
-    const out = discover(1000, JSON.stringify([[pr]]), {
+    const out = discover(1000, pageStream([pr]), {
       deadline: '1001',
       repositoryDelay: '1'
     });
@@ -559,7 +597,7 @@ find_release`
 
   for (const deadline of ['1001', '1002']) {
     it(`starts no further reads when revalidation consumes discovery deadline ${deadline}`, () => {
-      const out = discover(1000, JSON.stringify([[pr]]), {
+      const out = discover(1000, pageStream([pr]), {
         deadline,
         target: 'stale',
         recheck: '1'
@@ -576,7 +614,7 @@ find_release`
   }
 
   it('waits on the exact managed PR for promotion coverage without extending discovery', () => {
-    const pages = JSON.stringify([[pr]]);
+    const pages = pageStream([pr]);
     const stale = discover(1000, pages, {
       target: 'stale',
       deadline: '1011',
@@ -599,10 +637,10 @@ find_release`
     for (const at of [1000, 1055]) {
       const result = discover(
         at,
-        JSON.stringify([
+        pageStream(
           [{ ...pr, head: { ...pr.head, ref: pr.head.ref + '-old' } }],
           [pr]
-        ])
+        )
       );
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout.trim(), '7');
