@@ -2748,12 +2748,21 @@ record "next $merged"`
     ]);
   });
 
+  it('keeps a resumed merge pending when the saved end precedes delivery', () => {
+    const out = readBack('60', [queued, merged], { deadline: '1010' });
+    assert.equal(out.waited, 10);
+    assert.deepEqual(out.calls, ['1000 view']);
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    assert.match(out.stderr, /#7 merge unconfirmed.*end 1010/);
+  });
+
   it('a queued PR stops the run at the timeout', () => {
     for (const timeout of ['0', '5', '50']) {
       const done = readBack(timeout, [queued]);
       assert.equal(done.status, 1);
       assert.equal(done.stdout, '');
-      assert.match(done.stderr, /#7 is not merged/);
+      assert.match(done.stderr, /#7 merge unconfirmed/);
       assert.equal(done.waited, Number(timeout));
     }
   });

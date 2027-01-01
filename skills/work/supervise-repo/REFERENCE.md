@@ -77,7 +77,7 @@ Only the winner proceeds. On 10 observe, on 11 report owner, age and removal com
 In the verified clone run `python3 -I "$skill/templates/visit.py" preflight` with checked bindings, trusted PATH and private JSON stdin. Repeat before launch and on resume. No fetch, project commands, model or writes. Supply fresh permitted observations only.
 
 - Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `billing` (sign-in, or an approved route), `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
-- `limits` for `starts` and `seconds`, cumulative `used` for both plus `upkeep` steps, original epoch `deadline` narrowed by the workspace and task `stageUsed` counts under `work.cap`.
+- `limits` for `starts` and `seconds`, cumulative `used` for both plus `upkeep` steps, original epoch `deadline` narrowed by the workspace (use `null` for each absent limit or deadline) and task `stageUsed` counts under `work.cap`.
 - Match `tracker`. Count all pages of eligible `sources` under queue holds, scope and dependencies. Include enabled `review`, `implement`, `refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report gaps as `"denied"`, `"blocked"`, `"unknown"` or e.g. `{"status":"partial","count":1}`. Keep causes. For upkeep pass the exit code of the schedule check in the verified `maintain-repo` as `schedule` (0 due, 10 empty, else unknown). With exit 0 pass the complete ordered `due` names from `due:`. If another policy narrows the schedule the aggregate status alone is insufficient. Run only a permitted due step, in order, and recheck it before admission.
 - Linear returns `probe` until confirmed. Then use `confirmed:true`, unattended mode and `linear` as `"complete"`, `"incomplete"` with verified access, or `"denied"`. Keep `trackerDenied` on subsequent visits. Never retry denial through a worker.
 
@@ -93,7 +93,7 @@ Name each issue's next deliverable, unmet step, prerequisite and owner. Follow *
 
 Owners integrate their branches after prerequisites land. Use isolated trees even for shared files. Serialize only conflicting integration under existing mutexes and limits. Later owners update the base and regenerate before checking the combined candidate.
 
-**Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, threads, open assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
+**Reconcile first.** On startup, resume, events and wakes run `task continue` with the original ID. Match drain `$run`, issue and `$worker_run` to starts, threads, assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Keep uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
 **Delegation.** Require `task-v4` and apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
 
@@ -101,11 +101,11 @@ Privately show the run, whole backlog including additions or fixed list, purpose
 
 Follow **Start, accept, wait, read** there. Use one ID per attempt and `nested: true` for queues. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. End the turn for live workers per those wake and fallback rules.
 
-**Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Pause refinement pending a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
+**Eligibility.** Recheck holds, filters, decisions and dependencies. Skip tracking parents. Approved children may start once prerequisites land or qualify for native stacks. Pause refinement awaiting a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 
-**Grant in priority order.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly. Reviewers must be fresh, read-only and independent. Escalate persistent or returning blockers immediately.
+**Priority.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly to fresh, independent read-only reviewers. Escalate persistent or returning blockers immediately.
 
-Preview only with **Rolling admission** in implement’s COORDINATION. Filter to authorized work. Supply qualified refs, one row per active issue, stage, aggregate needs, pools, fresh telemetry, `now`, deadline and reconciled occupancy including checks. Use `slots: 2` for requested or justified consensus. Set `scope: null` and `cap` to counted attempts plus one only if another start is allowed. Pass waits and stops.
+Preview authorized work per **Rolling admission** in implement’s COORDINATION. Include `stage` and `drain` per row. For finite `scope`, deduplicate ended attempts by ref, stage and drain. Live owners block the ref across stages. Pass null for authorized arrivals. Include checks, waits, stops and explicit `cap` or null. Use one row per active issue, `slots: 2` for requested or justified consensus. Bound waits by deadline or evidence expiry.
 
 ```sh
 # coordinate-next:begin
@@ -116,11 +116,11 @@ printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
 # coordinate-next:end
 ```
 
-Require atomic `task admit` per item and `task reserve` for checks and auxiliary groups. Start once on `admitted` or `reserved` respectively. Keep pairs whole and charge once. Unknown metrics permit one start only from reconciled idle. Preserve all ceilings, effort, isolation, locks and mandatory gates. Require all member proofs for `task finish`. Retry failures only with authorization and new material evidence.
+Start once on atomic `task admit` → `admitted` per item or `task reserve` → `reserved` for checks and auxiliary groups. Keep pairs whole and charge once. Apply the queue exception per stage. Unknown metrics allow only single unenrolled refinement from reconciled idle. Keep ceilings, effort, isolation, locks and gates. Require all proofs for `task finish`. Retry failures only with authority and new material evidence.
 
-**Serial.** For one available place or unsafe overlap, run review, implement, refine in order. Repeat for reachable work after a change or first station visit. Refine in round one, then on `work remaining`.
+**Serial.** With one place or unsafe overlap run review, implement, refine in order. Repeat reachable work after changes or first station visits. Refine in round one, then on `work remaining`.
 
-**Refill or stop.** Reselect on events or by `wakeAt`. Even when null, honor the earliest refresh, silence, capacity, check and run deadlines across peers. Stop at deadline. Repeat on `work remaining`. Follow `backpressure` to its feeder, otherwise treat as quiet. Quiet, preview and refusal yield no starts. Exhaustion stops its stage or all for a shared ceiling. Report waits and remedies. On user stop or whole-run failure halt grants, notify queues, preserve restart evidence and reconcile before reporting. Otherwise close and run upkeep once no eligible or active work remains.
+**Refill or stop.** Reselect on events or `wakeAt`. Even if null, honor the earliest peer refresh, silence, capacity, check and run deadlines. Stop at deadline. Repeat on `work remaining`. Follow `backpressure` to its feeder, otherwise treat as quiet. Never start on quiet, preview or refusal. Report waits and remedies. Exhaustion stops its stage or all for shared limits. On user stop or run failure halt grants, notify queues, retain restart evidence and reconcile before reporting. Otherwise close and run upkeep when no eligible or active work remains.
 
 ### Review after a handoff
 
@@ -153,12 +153,12 @@ Carry ID, options, recommendation, prerequisites, items and revisions in the han
 
 ### A loop another session holds
 
-Run other loops first. For a held drain or tree lock, recheck on an event or by the next wake. Supply absolute epoch seconds for `wakeAt` and the run deadline.
+Run other loops first. For a held drain or tree lock, recheck on an event or by the next wake. Supply `wakeAt` and any `deadline` in epoch seconds. Omit unset deadlines.
 
 ```sh
 # loop-wait:begin
 now=$(date +%s) || exit
-left=$((deadline - now))
+left=$((${deadline:-$wakeAt} - now))
 delay=$((wakeAt - now))
 [ "$delay" -le "$left" ] || delay=$left
 [ "$delay" -le 300 ] || delay=300
@@ -220,7 +220,8 @@ Take the maintenance branch and its worktree path from the pass's report. The pu
 
 ```sh
 # upkeep-push:begin
-# deadline in epoch seconds, run from tree lock, branch=work.branch, base=pr.base,
+# deadline bounds fresh push evidence and any run limit, run from tree lock,
+# branch=work.branch, base=pr.base,
 # upkeep=maintain/<n> as reported, made=its verified commits, one per line.
 lock() { sh "$skill/templates/worklock.sh" "$@"; }
 stay() {

@@ -56,8 +56,8 @@
       "markdown": 3009
     },
     "repo/merge-deps": {
-      "skillMd": 15340,
-      "markdown": 77619
+      "skillMd": 15395,
+      "markdown": 77674
     },
     "repo/model-check": {
       "skillMd": 3796,
@@ -92,8 +92,8 @@
       "markdown": 38023
     },
     "repo/release": {
-      "skillMd": 8180,
-      "markdown": 73249
+      "skillMd": 8244,
+      "markdown": 73338
     },
     "repo/review-external-pr": {
       "skillMd": 5115,
@@ -153,11 +153,11 @@
     },
     "work/implement-issue": {
       "skillMd": 18229,
-      "markdown": 172602
+      "markdown": 172652
     },
     "work/implement-issue-queue": {
-      "skillMd": 15640,
-      "markdown": 16091
+      "skillMd": 15590,
+      "markdown": 16041
     },
     "work/issue": {
       "skillMd": 8014,
@@ -173,11 +173,11 @@
     },
     "work/refine-issue": {
       "skillMd": 17384,
-      "markdown": 105688
+      "markdown": 101890
     },
     "work/refine-issue-queue": {
-      "skillMd": 18730,
-      "markdown": 19123
+      "skillMd": 18747,
+      "markdown": 19140
     },
     "work/report-loop": {
       "skillMd": 5511,
@@ -185,23 +185,23 @@
     },
     "work/review-issue": {
       "skillMd": 16724,
-      "markdown": 107294
+      "markdown": 107528
     },
     "work/review-issue-queue": {
-      "skillMd": 14055,
-      "markdown": 14460
+      "skillMd": 14054,
+      "markdown": 14459
     },
     "work/solve-problem": {
       "skillMd": 3408,
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 8164,
-      "markdown": 39685
+      "skillMd": 8186,
+      "markdown": 39736
     },
     "work/supervise-workspace": {
       "skillMd": 2116,
-      "markdown": 14217
+      "markdown": 14380
     },
     "work/tldr": {
       "skillMd": 6638,
@@ -209,15 +209,15 @@
     },
     "work/triage-inbox": {
       "skillMd": 6865,
-      "markdown": 43139
+      "markdown": 43286
     },
     "work/triage-issue": {
       "skillMd": 3194,
       "markdown": 14522
     },
     "work/triage-issue-queue": {
-      "skillMd": 9824,
-      "markdown": 9824
+      "skillMd": 9810,
+      "markdown": 9810
     },
     "docs/build-brand": {
       "skillMd": 1190,
