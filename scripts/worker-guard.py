@@ -543,8 +543,11 @@ def check_context(a, t):
         require(a["cwd"] in worktrees(a["cwd"]) and git(a["cwd"], "rev-parse", "HEAD") == a["head"],
                 "maintenance worktree changed")
     elif a["writer"]:
-        require(t.get("worktreePath") == a["cwd"] and a["cwd"] in worktrees(a["cwd"]),
-                "T3 worktree changed")
+        cwd = t.get("worktreePath")
+        require(isinstance(cwd, str) and os.path.isabs(cwd), "missing T3 worktree")
+        if cwd != a["cwd"]:
+            raise ExitConflict("Hold: T3 worktree changed.")
+        require(cwd in worktrees(cwd), "T3 worktree changed")
 
 
 def verify_child(a, settled=False):

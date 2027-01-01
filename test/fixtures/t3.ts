@@ -402,3 +402,31 @@ export function parent(h: Harness, change = {}) {
   const vars = { TITUSKIRCH_ASSIGNMENT: w.id };
   return { ...w, dry: (change = {}) => dry(h, change, w.child, vars), vars };
 }
+
+export function pendingWriter(h: Harness) {
+  const watcher = parent(h, {
+    use: 'watch',
+    skill: 'implement-issue-queue',
+    issue: 'queue:implement',
+    phase: 'drain',
+    authorization: { ...h.selection().authorization, uses: ['watch'] }
+  });
+  const plan = h.preflight({}, watcher.child, watcher.vars);
+  const id = plan.assignment;
+  const revoke = (assignment: string) =>
+    h.ok(h.call('main', ['revoke-assignment', assignment]));
+  const loseWatcher = () => {
+    revoke(watcher.id);
+    h.t3.change(watcher.child, { activeRunId: null, status: 'cancelled' });
+  };
+  const recover = (change = {}) =>
+    h.call('main', ['settle', id], {
+      watcher: watcher.id,
+      task: h.selection().task,
+      reconciled: true,
+      survivors: [],
+      proof: 'exit-record',
+      ...change
+    });
+  return { watcher, plan, id, revoke, loseWatcher, recover };
+}
