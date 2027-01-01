@@ -492,7 +492,7 @@ const afterNineCompletions = preparedClone((dir) => {
   }
 });
 
-test('only an explicitly bounded work drain can pass the ten-start default', async () => {
+test('both continuous and finite work can pass ten starts', async () => {
   await afterNineCompletions((dir) => {
     const items = backlog.slice(0, 11);
     readTask(dir, 'begin', 'ordinary');
@@ -507,16 +507,15 @@ test('only an explicitly bounded work drain can pass the ten-start default', asy
         'rev',
         'd'
       ).state;
-      assert.equal(state, i < 10 ? 'admitted' : 'drainLimit');
-      if (i < 10)
-        readTask(
-          dir,
-          'finish',
-          'ordinary',
-          `ordinary${i}`,
-          'complete',
-          proof(`ordinary${i}`)
-        );
+      assert.equal(state, 'admitted');
+      readTask(
+        dir,
+        'finish',
+        'ordinary',
+        `ordinary${i}`,
+        'complete',
+        proof(`ordinary${i}`)
+      );
     }
 
     for (let n = 10; n <= backlog.length; n++) {
@@ -724,7 +723,7 @@ function commitConfig(dir: string) {
   return git('rev-parse', 'HEAD');
 }
 
-test('the printed triage admission keeps one ordinary ten-item drain across a resume', async () => {
+test('the printed triage admission keeps one uncapped drain across a resume', async () => {
   const skill = join(ROOT, 'skills/work/triage-inbox');
   const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8')
     .split('# triage admission\n')[1]!
@@ -758,8 +757,21 @@ test('the printed triage admission keeps one ordinary ten-item drain across a re
       readTask(dir, 'finish', 't', 'a' + n);
     }
     assert.equal(admit(4), 'finished');
-    assert.equal(admit(11), 'drainLimit');
-    assert.equal(readTask(dir, 'continue', 't').used, 10);
+    assert.equal(
+      readTask(
+        dir,
+        'admit',
+        't',
+        'replacement',
+        'triageInbox',
+        'local:4',
+        'r',
+        'batch-one'
+      ).state,
+      'attempted'
+    );
+    assert.equal(admit(11), 'admitted');
+    assert.equal(readTask(dir, 'continue', 't').used, 11);
   });
 });
 
@@ -767,7 +779,7 @@ for (const [section, stage] of [
   ['work', 'implement'],
   ['triageInbox', 'triageInbox']
 ] as const) {
-  test(`${section}.cap cannot widen a drain and still binds across drains`, async () => {
+  test(`${section}.cap binds across drains`, async () => {
     await inClone((dir) => {
       writeFileSync(
         join(dir, '.tituskirch-skills.json'),
@@ -782,9 +794,9 @@ for (const [section, stage] of [
         readTask(dir, 'admit', 't', `p${n}`, stage, `local:${n}`, 'rev', drain);
       for (let n = 1; n <= 10; n++)
         assert.equal(admit(n, 'd1').state, 'admitted');
-      assert.equal(admit(11, 'd1').state, 'drainLimit');
+      assert.equal(admit(11, 'd1').state, 'admitted');
       readTask(dir, 'continue', 't');
-      for (let n = 11; n <= 18; n++)
+      for (let n = 12; n <= 18; n++)
         assert.equal(admit(n, 'd2').state, 'admitted');
       assert.equal(admit(19, 'd3').limit, `${section}.cap`);
     });
@@ -825,10 +837,49 @@ test('private overrides cannot re-enable a disabled stage or change committed ce
   });
 });
 
-test('a governing default of five remains binding across resumed dependency submissions', async () => {
+test('six authorized dependency submissions survive uncertain replies and queue settlement', async () => {
+  await inClone((dir) => {
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      '{"mergeDeps":{"merge":"patch"}}'
+    );
+    const base = commitConfig(dir);
+    assert.equal(readTask(dir, 'begin', 't').merges.limit, null);
+    for (const id of ['1', '2', '3', '4', '5', '6']) {
+      readTask(
+        dir,
+        'admit',
+        't',
+        id,
+        'mergeDeps',
+        'github:org/repo#' + id,
+        'head',
+        'd'
+      );
+      const reserve = (suffix: string) =>
+        readTask(dir, 'reserve-merge', 't', id, id + suffix, base);
+      assert.equal(reserve('1').state, 'reserved');
+      assert.equal(reserve('2').state, 'pending');
+      readTask(dir, 'resolve-merge', 't', id + '1', 'queued');
+      assert.equal(reserve('2').state, 'queued');
+      readTask(dir, 'resolve-merge', 't', id + '1', 'merged');
+    }
+    assert.notEqual(task(dir, 'reserve-merge', 't', '7', 'm7', base).status, 0);
+    const resumed = readTask(dir, 'continue', 't');
+    assert.deepEqual(
+      [resumed.merges.used, resumed.merges.remaining, resumed.merges.queued],
+      [6, null, []]
+    );
+  });
+});
+
+test('an explicit five remains binding across resumed dependency submissions', async () => {
   await inClone((dir) => {
     const path = join(dir, '.tituskirch-skills.json');
-    writeFileSync(path, JSON.stringify({ mergeDeps: { merge: 'patch' } }));
+    writeFileSync(
+      path,
+      JSON.stringify({ mergeDeps: { cap: 5, merge: 'patch' } })
+    );
     const governing = commitConfig(dir);
     writeFileSync(
       path,
@@ -1026,6 +1077,51 @@ test('scoped exhaustion preserves other stages and report-only assessments count
   });
 });
 
+const verified = ['adapter', 'account', 'scope', 'slots'];
+function healthy(sample: { observedAt: number; expiresAt: number }, slots = 1) {
+  return {
+    ...sample,
+    available: 'unreported',
+    verified,
+    overlap: {
+      verified,
+      slots,
+      observedAt: sample.observedAt,
+      expiresAt: sample.expiresAt
+    }
+  };
+}
+
+test('recent verified overlap permits growth across tasks but expiry, pressure and account drift need idle', async () => {
+  await inClone((dir) => {
+    for (const name of ['old', 'new']) readTask(dir, 'begin', name);
+    const start = (id: string, changes: object = {}, name = 'new') => {
+      const { telemetry } = reservation([id]);
+      const provider = { ...healthy(telemetry.provider, 2), ...changes };
+      return readTask(
+        dir,
+        ...queued(name, id, 'implement', id, {
+          telemetry: { ...telemetry, provider }
+        })
+      );
+    };
+    assert.equal(start('first', { overlap: null }, 'old').state, 'admitted');
+    for (const change of [
+      { overlap: null },
+      { overlap: 'unreadable' },
+      { pressure: true },
+      { verified: ['adapter', 'other', 'scope', 'slots'] },
+      { overlap: { verified, slots: 3, observedAt: 1, expiresAt: 2 } }
+    ]) {
+      assert.equal(start('second', change).state, 'capacity');
+    }
+    assert.equal(start('second').state, 'admitted');
+    assert.equal(start('third').state, 'admitted');
+    assert.equal(start('fourth').state, 'capacity');
+    assert.equal(readTask(dir, 'continue', 'new').used, 2);
+  });
+});
+
 function queued(
   taskName: string,
   id: string,
@@ -1048,11 +1144,142 @@ function queued(
       queue: stage,
       telemetry: {
         ...request.telemetry,
-        provider: { ...request.telemetry.provider, available: 'unreported' }
+        provider: healthy(request.telemetry.provider)
       },
       ...options
     })
   ];
+}
+
+// A fresh drain would hide the ordinary cutoff. Keep the same task and drain
+// while a restarted caller reconciles its last worker and sees new arrivals.
+for (const caller of ['standalone', 'supervised']) {
+  for (const intake of ['continuous', 'finite', 'capped']) {
+    test(`${caller} one-slot continuation with ${intake} intake`, async () => {
+      await inClone((dir) => {
+        const standalone = caller === 'standalone';
+        const skill = standalone
+          ? join(dir, 'queue')
+          : join(ROOT, 'skills/work/supervise-repo');
+        if (standalone) copyStandalone('work/implement-issue-queue', skill);
+        const env = { ...process.env, ...checkoutRuntime(skill) };
+        const run = (args: string[], input?: object) =>
+          JSON.parse(
+            execFileSync(
+              'sh',
+              [join(skill, 'templates/work-loop.sh'), ...args],
+              {
+                cwd: dir,
+                env,
+                encoding: 'utf8',
+                input: JSON.stringify(input)
+              }
+            )
+          );
+        const ledger = (action: string, ...args: string[]) =>
+          run(['task', action, 't', ...args]);
+        const item = (n: number) => `gitlab:org/repo#${n}`;
+        const initial = Array.from({ length: 12 }, (_, i) => i + 1);
+        const capped = intake === 'capped';
+        const finite = intake === 'finite';
+        ledger('begin', ...(capped ? ['3'] : []));
+        if (finite)
+          ledger('drain', 'implement', 'd', JSON.stringify(initial.map(item)));
+
+        const admit = (n: number) =>
+          ledger(
+            'admit',
+            `p${n}`,
+            'implement',
+            item(n),
+            'rev',
+            'd',
+            '[]',
+            JSON.stringify({
+              ...reservation([`p${n}`]),
+              queue: 'implement',
+              slotLimit: 1
+            })
+          );
+        const starts: string[][] = [];
+        const start = (n: number) => {
+          const result = admit(n);
+          assert.equal(result.state, 'admitted', `${item(n)}: ${result.state}`);
+          const { id, item: ref } = result.admission;
+          starts.push([id, ref]);
+          assert.equal(result.used, starts.length);
+          assert.deepEqual(result.outstanding, [result.admission]);
+        };
+        const finish = (n: number) => {
+          const done = ledger('finish', `p${n}`, 'complete', proof(`p${n}`));
+          assert.equal(done.used, starts.length);
+          assert.deepEqual(done.outstanding, []);
+        };
+
+        const boundary = capped ? 3 : 10;
+        for (let n = 1; n <= boundary; n++) {
+          start(n);
+          if (n === 1) assert.equal(admit(2).state, 'capacity');
+          if (n < boundary) finish(n);
+        }
+
+        for (const wake of ['restart', 'duplicate']) {
+          const resumed = ledger('continue');
+          assert.equal(resumed.task, 't', wake);
+          assert.equal(resumed.requestLimit, capped ? 3 : null, wake);
+          assert.equal(resumed.used, boundary, wake);
+          assert.equal(resumed.remaining, capped ? 0 : null, wake);
+          const replay = admit(boundary);
+          assert.equal(replay.state, 'outstanding', wake);
+          assert.equal(replay.admission.id, `p${boundary}`, wake);
+          assert.deepEqual(replay.admission.workers, [`p${boundary}`], wake);
+          assert.deepEqual(resumed.outstanding, [replay.admission], wake);
+          assert.equal(replay.used, boundary, wake);
+        }
+        finish(boundary);
+        assert.equal(admit(boundary).state, 'finished');
+
+        const arrivals = run(
+          ['partition'],
+          [
+            { iid: 13, labels: ['ai: approved'] },
+            { iid: 14, labels: ['ai: approved', 'ai: awaiting approval'] }
+          ]
+        );
+        const ids = (rows: { iid: number }[]) => rows.map((row) => row.iid);
+        assert.deepEqual(ids(arrivals.withheld), [14]);
+        assert.deepEqual(ids(arrivals.queue), [13]);
+        const pending = initial.slice(boundary);
+        if (capped) {
+          for (const n of [pending[0]!, ...ids(arrivals.queue)]) {
+            const denied = admit(n);
+            assert.equal(denied.state, 'exhausted');
+            assert.equal(denied.limit, 'request');
+            assert.equal(denied.used, 3);
+          }
+        } else {
+          if (finite) assert.equal(admit(13).state, 'outsideScope');
+          else pending.push(...ids(arrivals.queue));
+          for (const n of pending) {
+            start(n);
+            finish(n);
+          }
+        }
+
+        const expected = initial.slice(0, capped ? 3 : 12);
+        if (intake === 'continuous') expected.push(13);
+        assert.deepEqual(
+          starts,
+          expected.map((n) => [`p${n}`, item(n)])
+        );
+        const final = ledger('continue');
+        assert.equal(final.used, expected.length);
+        assert.equal(final.stages.implement.used, expected.length);
+        assert.equal(final.remaining, capped ? 0 : null);
+        assert.deepEqual(final.outstanding, []);
+      });
+    });
+  }
 }
 
 for (const resource of ['cpu', 'memory'] as const) {
@@ -1146,16 +1373,23 @@ test('linked queues race for one unreported slot across tasks and resume without
   });
 });
 
-test('a configured lower cap also limits overlap between queues', async () => {
+test('a configured lower cap also limits overlap between independent pools', async () => {
   await inClone((dir) => {
     writeFileSync(join(dir, '.tituskirch-skills.json'), '{"work":{"cap":1}}');
     commitConfig(dir);
     readTask(dir, 'begin', 't');
-    assert.equal(
-      readTask(dir, ...queued('t', 'a', 'implement')).state,
-      'admitted'
-    );
-    const other = queued('t', 'b', 'review');
+    const start = (id: string, stage: string) => {
+      const { telemetry } = reservation([id]);
+      return queued('t', id, stage, id, {
+        pools: { provider: id },
+        telemetry: {
+          ...telemetry,
+          provider: { [id]: { ...telemetry.provider, available: 'unreported' } }
+        }
+      });
+    };
+    assert.equal(readTask(dir, ...start('a', 'implement')).state, 'admitted');
+    const other = start('b', 'review');
     assert.equal(readTask(dir, ...other).state, 'capacity');
     assert.equal(readTask(dir, 'continue', 't').used, 1);
     readTask(dir, 'finish', 't', 'a', 'complete', proof('a'));
@@ -1163,12 +1397,79 @@ test('a configured lower cap also limits overlap between queues', async () => {
   });
 });
 
+function previewNext(dir: string, request: string[], attempt: object) {
+  const snapshot = JSON.parse(request[8]!);
+  return JSON.parse(
+    execFileSync('sh', [script, 'admit'], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({
+        ...snapshot,
+        cap: 3,
+        scope: null,
+        now: Math.floor(Date.now() / 1000),
+        candidates: [
+          { ref: request[4], needs: snapshot.needs, pools: snapshot.pools }
+        ],
+        attempts: [attempt]
+      })
+    })
+  );
+}
+
+test('a cold probe uses its own provider pool and still needs global headroom', async () => {
+  for (const [first, next, slotLimit, cpu, fits] of [
+    ['west', 'west', 4, 8, false],
+    [undefined, 'east', 4, 8, false],
+    ['west', undefined, 4, 8, false],
+    ['west', 'east', 1, 8, false],
+    ['west', 'east', 4, 1, false],
+    ['west', 'east', 4, 8, true]
+  ] as const) {
+    await inClone((dir) => {
+      readTask(dir, 'begin', 't');
+      const request = (id: string, pool?: string) => {
+        const { telemetry } = reservation([id], 8);
+        const reading = {
+          ...telemetry.provider,
+          available: 'unreported',
+          verified: pool && ['adapter', pool, 'scope', 'slots']
+        };
+        return queued('t', id, 'review', id, {
+          pools: { provider: pool },
+          slotLimit,
+          telemetry: {
+            ...telemetry,
+            cpu: { ...telemetry.cpu, available: cpu },
+            provider: pool ? { [pool]: reading } : reading
+          }
+        });
+      };
+      const a = readTask(dir, ...request('a', first));
+      assert.equal(a.state, 'admitted');
+      const b = request('b', next);
+      const preview = previewNext(dir, b, {
+        ...a.admission,
+        ref: 'a',
+        state: 'live'
+      });
+      const result = readTask(dir, ...b);
+      assert.deepEqual(
+        [preview.start, result.state, result.used],
+        fits ? ['local:b', 'admitted', 2] : [null, 'capacity', 1],
+        result.reason
+      );
+      if (!fits) assert.equal(preview.waiting[0].reason, result.reason);
+    });
+  }
+});
+
 test('preview and reservation honor the same pressure, authorization and explicit limits', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 't');
     const active = readTask(dir, ...queued('t', 'a', 'implement')).admission;
     const { telemetry, needs } = reservation(['b']);
-    const provider = { ...telemetry.provider, available: 'unreported' };
+    const provider = healthy(telemetry.provider);
     const memory = { ...telemetry.memory, available: 1 };
     const attempt = {
       ...active,
@@ -1199,21 +1500,7 @@ test('preview and reservation honor the same pressure, authorization and explici
       [{}, true]
     ] as const) {
       const request = queued('t', 'b', 'review', 'b', options);
-      const snapshot = JSON.parse(request[8]!);
-      const preview = JSON.parse(
-        execFileSync('sh', [script, 'admit'], {
-          cwd: dir,
-          encoding: 'utf8',
-          input: JSON.stringify({
-            ...snapshot,
-            cap: 3,
-            scope: null,
-            now: Math.floor(Date.now() / 1000),
-            candidates: [{ ref: 'local:b', needs: snapshot.needs }],
-            attempts: [attempt]
-          })
-        })
-      );
+      const preview = previewNext(dir, request, attempt);
       assert.equal(preview.start, fits ? 'local:b' : null);
       const result = readTask(dir, ...request);
       assert.equal(result.state, fits ? 'admitted' : 'capacity');
@@ -1512,7 +1799,7 @@ test('uncertain and queued submissions reserve a merge slot without blocking ass
   });
 });
 
-test('a default drain ceiling can renew without renewing the task', async () => {
+test('a refinement drain keeps charging the same task past ten', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 't');
     for (let n = 1; n <= 10; n++) {
@@ -1529,8 +1816,8 @@ test('a default drain ceiling can renew without renewing the task', async () => 
       assert.equal(result.state, 'admitted');
     }
     const next = ['t', 'p11', 'refine', 'local:11', 'rev'];
-    assert.equal(readTask(dir, 'admit', ...next, 'd1').state, 'drainLimit');
-    const continued = readTask(dir, 'admit', ...next, 'd2');
+    const continued = readTask(dir, 'admit', ...next, 'd1');
+    assert.equal(continued.state, 'admitted');
     assert.equal(continued.used, 11);
     assert.equal(continued.remaining, null);
     assert.notEqual(task(dir, 'begin', 't').status, 0);
@@ -3153,6 +3440,9 @@ test('pool owner holds stale, conflicting and failed reads apart from zero and b
     assert.equal((await east.call(...capped)).remainingCapacity, 0);
     const queued = (id: string) =>
       east.request(id, { blue: 1 }, [id], { queue: 'implement' });
+    assert.equal((await east.call(...queued('two'))).remainingCapacity, 0);
+    policy.limits.blue = { ...base, ...healthy(sample) };
+    publish();
     assert.equal((await east.call(...queued('two'))).state, 'admitted');
     assert.equal((await east.call(...queued('three'))).remainingCapacity, 0);
     policy.instances.east = { ...instance, epoch: 'two' };

@@ -282,7 +282,7 @@ Show proof and exact head. After explicit confirmation recheck identity, protect
 
 ### Observe a wait
 
-For discovery, checks and merge readback, map these functions to verified host capabilities within scope, privacy and cost limits. Events only schedule live GitHub reads. Never execute repository input.
+For discovery, checks, merge readback, tags and publication, map these functions to verified host capabilities within scope, privacy and cost limits. Events only schedule live GitHub reads. Never execute repository input.
 
 - Set `events=yes` only with verified support. `subscribe` registers or reuses the given scope before the first read, including on resume. Set `coverage=full` only for all relevant changes, loss notification and timely wake including silent stalls. Otherwise use partial coverage with timed inspection for gaps. `receive` waits for an event or its absolute time argument. On loss return nonzero for immediate reconciliation and bounded fallback. Without events use timers alone, or `wake=no` for manual inspection.
 - Set `owned` only to a proven exclusive registration. On completion, stop or restart recheck ownership before `unsubscribe`. Preserve shared watches and report uncertain cleanup. Across a host yield keep the pending watch and restore it before reading.
@@ -759,7 +759,7 @@ read_merge() (
     fi
     pause_wait || break
   done
-  echo "#$n is not merged: unresolved, end $end" >&2
+  echo "#$n merge unconfirmed, unresolved at end $end" >&2
   exit 1
 )
 merged=$(read_merge) || exit 1
