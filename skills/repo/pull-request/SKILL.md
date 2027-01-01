@@ -68,11 +68,11 @@ Stop there. Report state, proof, open steps and owners.
 - **Refresh** — run the [base recipe](REFERENCE.md#forge--base-branch) for the verified base remote without asking, **also where the user named the base**. It fetches every branch, since step 2 needs the published head and stack parents, and gives the base with its source to show. Stop on exit 1: the base is missing on the remote. For a head published on another remote also run `sh "$skill/templates/fetch-base.sh" <that remote> <head>`, where exit 1 only means that the head is gone. On any other failure, such as a lost connection or a blocked command, plan with the base it names, else the resolver's, and the refs on hand, say so and ask at step 5.
 - **Stacked branch?** — without an explicit base, find the nearest open same-repo PR whose head this branch builds on. Stop on ambiguous or out-of-sync parents. Skip forks, missing remote heads and heads already on the trunk. See [Stacked branches](REFERENCE.md#stacked-branches) for the read-only recipe and plan notes.
 - **Template** — the forge's own convention first, the other forge's only when that yields nothing ([paths](REFERENCE.md#merge-request-template)). Use the file verbatim as the body skeleton; if none, fall back to Summary / Changes / Related issues.
-- **Title convention** — read the enforced rules and selected template first. Then apply compatible guidance and exceptions, infer from commit conventions, or default to Conventional. Show the sources and conflicts in the plan. [Recipe](REFERENCE.md#title-convention).
+- **Title convention** — apply current rules and template, compatible guidance, then commit conventions. Default to Conventional. Show sources and conflicts. [Recipe](REFERENCE.md#title-convention).
 - **Existing PR / MR** — list every open one from the pushed branch with its author and actual base ([lookup](REFERENCE.md#existing-pr--mr-and-who-owns-it)).
 - **Config** — resolve the optional root config via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config), [keys](REFERENCE.md#config)).
 
-Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-conventions).
+Use the [shared cache](REFERENCE.md#title-convention) for counts only. Honor explicit refresh. Label reused evidence.
 
 ### 2. Gather the branch's content
 
@@ -118,16 +118,7 @@ Then publish. Recheck destination, account, head and existing requests before ea
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 

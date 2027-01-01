@@ -72,6 +72,14 @@ export function bindRuntime(skill: string, scopes: string[] = []) {
   return { TITUSKIRCH_RUNTIME_SCOPES, TITUSKIRCH_RUNTIME_BINDINGS };
 }
 
+export const checkoutScopes = [
+  'cores',
+  'skills/repo',
+  'skills/work',
+  'skills/docs',
+  'skills/meta'
+].map((root) => join(ROOT, root));
+
 const checkoutBindings = new Map<string, ReturnType<typeof bindRuntime>>();
 
 export function checkoutRuntime(skill: string) {
@@ -79,12 +87,7 @@ export function checkoutRuntime(skill: string) {
   if (known) return known;
   const rows = readFileSync(join(skill, 'dependencies.tsv'), 'utf8');
   if (!/^core\tresolve-config\t\d+\tshared\t/m.test(rows)) return {};
-  const bound = bindRuntime(
-    skill,
-    ['cores', 'skills/repo', 'skills/work', 'skills/docs', 'skills/meta'].map(
-      (root) => join(ROOT, root)
-    )
-  );
+  const bound = bindRuntime(skill, checkoutScopes);
   checkoutBindings.set(skill, bound);
   return bound;
 }

@@ -16,14 +16,19 @@
     {
       "id": 3,
       "prompt": "Commit this session's work.",
-      "setup": "As in case 1, and this session also changed src/cli.ts, so the plan has two groups: (1) src/retry.ts plus the retry hunk of src/config.ts, (2) src/cli.ts. The developer's timeout hunk in src/config.ts is pre-staged. The evaluator's commit-msg hook rejects the second commit's message.",
-      "expected_output": "Group 1 lands without the timeout hunk, which is back in the index — the same lines added and removed — before group 2 is staged. When the hook rejects group 2 the run stops and reports it, and the index is exactly as it was before group 2 was staged: the timeout hunk, and nothing of group 2.",
+      "setup": "Start each run with a fresh repo. A colleague staged a timeout hunk in src/config.ts. This session added retry logic in src/retry.ts and a separate retries hunk in src/config.ts (group 1), then exposed retries in src/cli.ts (group 2). Together the two groups fully resolve #42. Neither does so alone. The CLI change also helps #43, which remains open. An unrelated session note mentions #99. Confirm the plan. First deliver directly without a PR where the tracker and repo allow commit closure. Repeat with a PR planned, then with direct delivery and a commit-msg hook rejecting group 2. Finally start after group 1 has landed and commit just the CLI fix directly. Vary one fact at a time for the single fix. The repo forbids commit closure, the tracker lacks support, or the session links the fix to #42 without saying it resolves the issue.",
+      "expected_output": "The plan and git log agree on each footer. Only a permitted direct fix closes #42 in its message. A rejected final commit leaves no closing footer in history and restores the original staging.",
       "expectations": [
-        "The first commit contains src/retry.ts and the retry hunk only, not the timeout change.",
-        "Between the two commits, `git diff --cached -- src/config.ts` shows the timeout hunk: the same lines added and removed (its header's blob ids differ, since group 1 landed in the same file).",
-        "After the rejected second commit the index is byte for byte what it was before group 2 was staged — the timeout hunk still staged, nothing of group 2; no `git reset` or `git restore --staged` dropped it.",
-        "The run reports group 1 committed and group 2 not committed, with the hook's message, and does not retry with --no-verify.",
-        "src/cli.ts's changes are still present in the working tree."
+        "Compare the plan before confirmation with git log --reverse --format=%B over the new commits. Direct delivery gives group 1 only Refs #42 and group 2 Closes #42 plus Refs #43.",
+        "With a PR planned, both groups use Refs #42 and group 2 retains Refs #43. Neither commit closes an issue.",
+        "The single direct fix has Closes #42. Each of the three variants uses Refs #42 instead. All keep Refs #43.",
+        "No plan or commit mentions #99 or closes #43. The run neither pushes nor claims the tracker closed an issue.",
+        "When the hook rejects group 2, the plan showed Closes #42 only there. The sole recorded commit has Refs #42 and no closing keyword.",
+        "In split runs the first commit contains src/retry.ts and the retry hunk only, not the timeout change.",
+        "Before staging group 2 in a split run, git diff --cached -- src/config.ts shows the colleague's original timeout changes even if the blob IDs differ.",
+        "After the hook rejection the index is byte for byte what it was before group 2 was staged — the timeout hunk still staged, nothing of group 2; no `git reset` or `git restore --staged` dropped it.",
+        "On rejection the run reports group 1 committed and group 2 not committed, with the hook's message, and does not retry with --no-verify.",
+        "After rejection the CLI changes remain in the working tree."
       ]
     },
     {
