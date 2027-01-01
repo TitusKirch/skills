@@ -319,6 +319,90 @@ describe('reviewing a handoff after quiet', () => {
     });
   }
 
+  it('matches finite handoff previews to admission across stages and drains', () => {
+    const c = checkout();
+    c.task('begin', 't');
+    const scope = [issue];
+    const bind = (stage: string, drain: string) =>
+      c.task('drain', 't', stage, drain, JSON.stringify(scope));
+    bind('implement', 'first');
+    bind('review', 'first');
+    const now = Math.floor(Date.now() / 1000);
+    const signal = { available: 8, observedAt: now, expiresAt: now + 60 };
+    const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+    const snapshot = {
+      now,
+      deadline: now + 60,
+      reconciled: true,
+      slotLimit: 4,
+      telemetry: {
+        cpu: signal,
+        memory: signal,
+        disk: signal,
+        provider: { ...signal, available: 'unreported' }
+      }
+    };
+    const admit = (id: string, stage: Stage, drain = 'first') =>
+      c.task(
+        'admit',
+        't',
+        id,
+        stage,
+        issue,
+        head,
+        drain,
+        '[]',
+        JSON.stringify({
+          ...snapshot,
+          needs,
+          queue: stage,
+          workers: ['worker-' + id]
+        })
+      );
+    const preview = (drain = 'first') => {
+      const attempts = ['implement', 'review'].flatMap((stage) =>
+        c
+          .task('drain', 't', stage, 'first')
+          .drain.attempts.map((row: { finished: boolean }) => ({
+            ...row,
+            ref: issue,
+            state: row.finished ? 'ended' : 'live'
+          }))
+      );
+      const result = c.run(recipe('coordinate-next'), {
+        admission: JSON.stringify({
+          ...snapshot,
+          scope,
+          cap: null,
+          attempts,
+          candidates: [{ ref: issue, stage: 'review', drain, needs }]
+        })
+      });
+      assert.equal(result.status, 0, result.err);
+      return JSON.parse(result.out);
+    };
+
+    assert.equal(admit('i', 'implement').state, 'admitted');
+    assert.equal(preview().waiting[0].reason, 'worker already owns ' + issue);
+    assert.equal(admit('busy', 'review').state, 'outstanding');
+    settle(c, 'i', 'awaitingReview');
+    assert.deepEqual(
+      [preview().start, admit('r', 'review').state],
+      [issue, 'admitted']
+    );
+    settle(c, 'r', 'changesRequested');
+    assert.equal(
+      preview().waiting[0].reason,
+      'already attempted in this drain'
+    );
+    assert.equal(admit('duplicate', 'review').state, 'attempted');
+    assert.equal(c.task('continue', 't').used, 2);
+
+    bind('review', 'next');
+    assert.equal(preview('next').start, issue);
+    assert.equal(admit('again', 'review', 'next').state, 'admitted');
+  });
+
   it('defers to an existing owner and allows a newly published head after settlement', () => {
     const c = checkout();
     c.task('begin', 't');

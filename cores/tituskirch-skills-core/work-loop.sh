@@ -2551,12 +2551,13 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 
 def preview(run):
 	candidates,attempts,scope=run["candidates"],run["attempts"],run["scope"]
-	now=run["now"]
+	now,cap=run["now"],run["cap"]
 	active=[r for r in attempts if r["state"] in ("starting","live","unresolved")]
-	check((run["cap"] is None or count(run["cap"])) and count(now) and count(run["deadline"])
+	check((cap is None or count(cap)) and count(now) and count(run["deadline"])
 			and not {"mode","concurrency"} & run.keys()
 			and isinstance(candidates,list) and isinstance(attempts,list),"invalid snapshot")
-	if scope is not None:
+	finite=scope is not None
+	if finite:
 		words(scope)
 	for rows in active,candidates:
 		check(len({r["ref"] for r in rows}) == len(rows),"duplicate ref")
@@ -2573,23 +2574,25 @@ def preview(run):
 	waiting=[]
 	wakes=[]
 	for row in candidates:
-		ref=row["ref"]
+		ref,wait=row["ref"],row.get("wait")
 		mutex=next((r["ref"] for r in active if r["mutex"] & row["mutex"]),None)
-		if scope is not None and ref not in scope:
+		if finite and ref not in scope:
 			reason,until="outside this drain","a new authorized drain"
 		elif any(r["ref"] == ref for r in active):
 			reason,until="worker already owns " + ref,"worker completion and retry checks"
-		elif row.get("wait") is not None:
-			reason,until=row["wait"]["reason"],row["wait"]["until"]
+		elif wait is not None:
+			reason,until=wait["reason"],wait["until"]
 			check(word(reason) and word(until),"invalid wait")
-			retry=row["wait"].get("wakeAt")
+			retry=wait.get("wakeAt")
 			if count(retry) and retry > now:
 				wakes.append(min(retry,run["deadline"]))
-		elif scope is not None and any(r["ref"] == ref and r["state"] == "ended" for r in attempts):
+		elif finite and any(
+			r["state"] == "ended" and all(r[k] == row[k]
+				for k in {"ref","stage","drain"} & r.keys() & row.keys()) for r in attempts):
 			reason,until="already attempted in this drain","a new authorized drain"
 		elif stop:
 			reason,until=stop,"reconciliation and a new drain"
-		elif run["cap"] is not None and reserved >= run["cap"]:
+		elif cap is not None and reserved >= cap:
 			reason,until="launch cap","a new drain"
 		elif mutex:
 			reason,until="mutex with " + mutex,"that worker releases the mutex"
