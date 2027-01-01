@@ -20,6 +20,8 @@ LABELS = {
     "awaitingReview": "ai: awaiting review", "reviewing": "ai: reviewing",
     "changesRequested": "ai: changes requested", "escalated": "ai: escalated",
     "accepted": "ai: accepted", "blocked": "ai: blocked", "needsTriage": "needs triage",
+    "triaging": "ai: triaging", "awaitingDecision": "ai: awaiting decision",
+    "needsRefinement": "ai: needs refinement", "needsInformation": "needs more information",
     "refining": "ai: refining", "awaitingApproval": "ai: awaiting approval", "hold": "ai: hold",
 }
 ALIASES = dict(ready="approved", working="implementing", reviewRequested="awaitingReview",
@@ -49,7 +51,7 @@ STEPS = {"tituskirch-skills-setup", "tituskirch-skills-config", "configure-titus
 SCHEDULE, LIFECYCLE, STAGES = ("maintainRepo", "schedule"), ("work", "labels"), ("release", "stages")
 # Settings inside these are decided one by one. Any other object is one decision.
 SECTIONS = {tuple(name.split(".")) for name in """commit pr release mergeDeps pruneBranches maintainRepo issue docs
-    maintainRepo.schedule triageInbox superviseRepo trust work work.labels work.review work.refine work.loop
+    maintainRepo.schedule triageInbox superviseRepo trust work work.labels work.review work.refine work.triage work.loop
     work.lock""".split()}
 SWITCHES = {new for new, _ in INTEGRATIONS.values()}
 RECORDS = {"syncTemplate": {"$ref": "#/$defs/syncTemplateRecord"}, "featuresOffered": {"$ref": "#/$defs/featureOfferRecord"}}
@@ -70,7 +72,7 @@ FORMER = {tuple(name.split(".")) for name in (
 )}
 ISSUE = re.compile(r"(\d+)(-[^/]*)?\.md")
 # States nobody works in. Any other state counts as a claim.
-RESTING = {None, "", *LABELS, *ALIASES} - {"implementing", "working", "reviewing", "refining", "needsTriage", "hold"}
+RESTING = {None, "", *LABELS, *ALIASES} - {"implementing", "working", "reviewing", "refining", "triaging", "needsTriage", "needsRefinement", "awaitingDecision", "needsInformation", "hold"}
 # What a value can say besides a plain value: only the default, or nothing its setting can express.
 DEFAULT, LOST, MISSING = object(), object(), object()
 AUTO, ASK, KEPT, JOINED = "automatic", "question", "kept", "joined"

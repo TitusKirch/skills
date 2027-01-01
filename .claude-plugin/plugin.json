@@ -59,6 +59,7 @@
     "./skills/work/tldr",
     "./skills/work/triage-inbox",
     "./skills/work/triage-issue",
+    "./skills/work/triage-issue-queue",
     "./skills/docs/build-brand",
     "./skills/docs/compact-readme",
     "./skills/docs/design-brand",

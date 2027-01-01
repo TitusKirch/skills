@@ -5872,6 +5872,24 @@ describe('the implement loop selects what its labels say, in working order', () 
     );
   });
 
+  it('routed intake reserves waiting and handed-off reports even without approval', () => {
+    const rows = [
+      'ai: triaging',
+      'ai: awaiting decision',
+      'needs more information',
+      'ai: needs refinement',
+      'bug'
+    ].map((name, i) => row(i + 1, name));
+    for (const enabled of [false, true]) {
+      const result = workLoop(
+        { work: { triage: { enabled }, labels: { approved: false } } },
+        ['partition'],
+        JSON.stringify(rows)
+      );
+      assert.deepEqual(numbers(result).queue, enabled ? [5] : [1, 2, 3, 4, 5]);
+    }
+  });
+
   it('the untriaged and refinement labels have defaults: unset, they withhold', () => {
     assert.deepEqual(
       numbers(
@@ -6774,6 +6792,10 @@ for (const [what, args, path] of [
 describe('a label the tracker may not have yet', () => {
   const DEFAULTS = {
     needsTriage: 'needs triage',
+    triaging: 'ai: triaging',
+    needsRefinement: 'ai: needs refinement',
+    awaitingDecision: 'ai: awaiting decision',
+    needsInformation: 'needs more information',
     refining: 'ai: refining',
     awaitingApproval: 'ai: awaiting approval',
     reviewing: 'ai: reviewing',

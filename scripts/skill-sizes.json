@@ -3,7 +3,7 @@
     "repo/update-deps": 22674
   },
   "blocks": {
-    "authority-block.md": 6266,
+    "authority-block.md": 4713,
     "config-block.md": 2225,
     "decision-block.md": 8275,
     "delivery-block.md": 13115,
@@ -152,8 +152,8 @@
       "markdown": 30514
     },
     "work/implement-issue": {
-      "skillMd": 18061,
-      "markdown": 178963
+      "skillMd": 18229,
+      "markdown": 179330
     },
     "work/implement-issue-queue": {
       "skillMd": 15683,
@@ -172,12 +172,12 @@
       "markdown": 8662
     },
     "work/refine-issue": {
-      "skillMd": 17076,
-      "markdown": 99186
+      "skillMd": 17384,
+      "markdown": 101890
     },
     "work/refine-issue-queue": {
-      "skillMd": 18299,
-      "markdown": 18692
+      "skillMd": 18747,
+      "markdown": 19140
     },
     "work/report-loop": {
       "skillMd": 5511,
@@ -212,8 +212,12 @@
       "markdown": 43286
     },
     "work/triage-issue": {
-      "skillMd": 3153,
-      "markdown": 14149
+      "skillMd": 3194,
+      "markdown": 14522
+    },
+    "work/triage-issue-queue": {
+      "skillMd": 9810,
+      "markdown": 9810
     },
     "docs/build-brand": {
       "skillMd": 1190,
@@ -265,7 +269,7 @@
     },
     "meta/update-tituskirch-skills": {
       "skillMd": 7768,
-      "markdown": 41167
+      "markdown": 41546
     },
     "meta/validate-skills": {
       "skillMd": 14960,

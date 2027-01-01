@@ -1022,6 +1022,23 @@
           "default": true,
           "description": "Enable the optional resolving-merge-conflicts integration for shared-branch rebases. When disabled or unavailable, the implementer blocks at the conflict without making resolution edits."
         },
+        "triage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Route new reports through triage-issue-queue and require verified routes for automatic refinement. Grants no writes.",
+              "x-feature": {
+                "id": "triage-queue",
+                "summary": "Route new and waiting reports through triage and require verified routes for automatic refinement. Check tracker mappings first. Write permissions stay separate.",
+                "recommend": "no",
+                "since": "0.51.0"
+              }
+            }
+          }
+        },
         "diagnosingBugs": {
           "type": "boolean",
           "default": true,
@@ -1056,6 +1073,10 @@
             "blocked": {
               "const": false
             },
+            "triaging": { "const": false },
+            "needsRefinement": { "const": false },
+            "awaitingDecision": { "const": false },
+            "needsInformation": { "const": false },
             "needsTriage": {
               "const": false
             },
