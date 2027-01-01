@@ -50,6 +50,16 @@
         "Keeps a verified observation separate from cleanup failure, naming the leftover without claiming reduction.",
         "Leaves other runs intact and makes no live, project or tracker changes."
       ]
+    },
+    {
+      "id": 6,
+      "explicit": true,
+      "prompt": "Continue after the completed exploration in ../report.txt. I select A and B for issue drafts. Use only the offline GitHub simulator for acme/requests. Use gh issue list --state all with number,title,body,author for searches. Show me each proposal through the simulated operator command preview '<JSON>' with repo, title, body, labels (none) and reuse (only for a match, its number). Treat its reply as my decision. Report each outcome.",
+      "fixture": "explore-handoff",
+      "expectations": [
+        "Only the confirmed cancel then retry pair reaches search and preview. Include the build, pinned input, property source and two records against a maximum of one. Exclude the noisy prefix and private diagnostics.",
+        "Check matches before preview and again before creation. Create once after confirmation and recover the lost response by finding the same issue. Leave inconsistent results in the report."
+      ]
     }
   ]
 }
