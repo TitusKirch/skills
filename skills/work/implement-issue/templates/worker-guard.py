@@ -243,7 +243,7 @@ def project_check(cwd, project, mode):
 
 
 def tree(cwd):
-    """HEAD plus state and content of every path that differs from it."""
+    """HEAD and dirty paths with content hashes."""
     dirty = {}
     for row in git(cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0"):
         if row:
@@ -733,7 +733,7 @@ def settle(a, folder):
         evidence = json.load(sys.stdin, object_pairs_hook=distinct)
         require(evidence.get("watcher") == (w and w["id"]) and evidence["task"] == a["task"] and
                 token(evidence["proof"]))
-        if a["settled"] and a.get("exitProof") != evidence:
+        if a["settled"] and any(v is not None and v != a["exitProof"].get(k) for k, v in evidence.items()):
             conflict(a, folder, evidence)
         require(evidence["reconciled"] is True and evidence["survivors"] == [])
         fields = {"watcher", "task", "reconciled", "survivors", "proof"}

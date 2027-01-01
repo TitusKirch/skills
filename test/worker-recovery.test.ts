@@ -15,6 +15,10 @@ it('settles a late receipt after watcher loss without reopening entry', () => {
   loseWatcher();
   h.t3.change(child, { activeRunId: null, status: 'cancelled' });
   h.ok(recover());
+  for (const partial of [{ survivors: undefined }, { reconciled: null }]) {
+    h.held(recover(partial));
+    h.ok(recover());
+  }
   const exit = h.t3.get(child);
   h.t3.root('other');
   h.held(recover({}, 'other'));
