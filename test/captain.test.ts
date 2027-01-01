@@ -1,94 +1,19 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { approval, dry, harness, issue, paid } from './fixtures/t3.ts';
 import { ROOT } from './helpers.ts';
 
-const captain = join(ROOT, 'skills/work/captain');
-const indexArgs = ['-I', join(captain, 'templates/index.py')];
-const run = { task: 'task-a', supervisor: 'lock-a' };
-
-function index(cwd: string) {
-  let version = 0;
-  return (op: string, fields: object = {}) => {
-    const reply = JSON.parse(
-      execFileSync('python3', indexArgs, {
-        cwd,
-        input: JSON.stringify({
-          ...run,
-          version,
-          op,
-          ...fields
-        }),
-        encoding: 'utf8'
-      })
-    );
-    version = reply.version;
-    return reply;
-  };
-}
-
-function watcher(h: ReturnType<typeof harness>, attempt: string) {
-  return {
-    issue: 'queue:implement',
-    use: 'watch',
-    skill: 'implement-issue-queue',
-    phase: 'drain',
-    authorization: {
-      ...h.selection().authorization,
-      uses: ['watch'],
-      issues: ['queue:implement']
-    },
-    callers: [
-      join(captain, 'REFERENCE.md'),
-      join(captain, '../implement-issue-queue/SKILL.md'),
-      h.reference
-    ],
-    nested: true,
-    attempt
-  };
-}
-
-function taskCommands({ clone, env }: ReturnType<typeof harness>) {
-  const task = async (cwd: string, ...args: string[]) =>
-    JSON.parse(
-      (
-        await promisify(execFile)(
-          'sh',
-          [join(ROOT, 'scripts/work-loop.sh'), 'task', ...args],
-          { cwd, env }
-        )
-      ).stdout
-    );
-
-  function finish(id: string, assignment: string, outcome: string) {
-    return task(
-      clone,
-      'finish',
-      'task-a',
-      id,
-      outcome,
-      JSON.stringify([{ id, state: 'ended', proof: assignment }])
-    );
-  }
-
-  return { task, finish };
-}
-
-function reservation(id: string, fields: object = {}) {
-  const now = Math.floor(Date.now() / 1000);
-  const signal = { available: 3, observedAt: now, expiresAt: now + 60 };
-  return JSON.stringify({
-    workers: [id],
-    deadline: now + 60,
-    reconciled: true,
-    needs: { cpu: 1, memory: 1, disk: 1, provider: 1 },
-    telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal },
-    ...fields
-  });
-}
+import {
+  index,
+  indexArgs,
+  run,
+  taskCommands,
+  reservation,
+  watcher
+} from './fixtures/captain.ts';
 
 test('a started watcher that exits before bind stays charged and can settle during cleanup', async () => {
   using h = harness();
