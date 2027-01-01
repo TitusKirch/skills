@@ -1,4 +1,5 @@
 """Private recovery hints shared by a clone's worktrees. Never grants authority."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,13 +19,55 @@ def key(event, field):
     return value
 
 
+def route(run, event):
+    n = event["notice"]
+    require(n == event["current"] and n["task"] == run["task"] and n["project"] == run["project"])
+    source, target = n["source"][0], n["recipient"][0]
+    outcome = n["outcome"]
+    fields = "item revision"
+    if outcome in ("incident", "recovered"):
+        owner = (source, target) if outcome == "incident" else (target, source)
+        require(owner[1] == "recover-ci" and owner[0] in ("deliver", "review", "implement"))
+        fields += " target tip run"
+        if "pr" in n or owner[0] != "deliver":
+            fields += " pr head candidate"
+    else:
+        require((source, target) == {
+            "needsRefinement": ("triage", "refine"), "approved": ("refine", "implement"),
+            "awaitingReview": ("implement", "review"), "changesRequested": ("review", "implement"),
+            "accepted": ("review", "deliver")
+        }[outcome])
+        if outcome not in ("approved", "needsRefinement"):
+            fields += " pr head target"
+    for role, thread, assignment in (n["source"], n["recipient"]):
+        if role not in run["roles"]:
+            return "excluded"
+        row = run["roles"][role]
+        require(thread == row["thread"] and assignment ==
+                row["assignment" if "attempt" in row else "follows"])
+    row = run["roles"][target]
+    require(not row["paused"])
+    identity = [target, outcome] + [key(n, k) for k in fields.split()]
+    digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    seen = run.setdefault("seen", {})
+    require(digest not in seen)
+    seen[digest] = True
+    row["pending"] = True
+    return target
+
+
 def update(run, event):
     op = event["op"]
     if op == "begin":
         roles = event["roles"]
         require(not run and isinstance(roles, list) and
-                set(roles) <= {"implement", "review", "refine"} and
+                set(roles) <= {"implement", "review", "refine", "triage", "deliver", "recover-ci"} and
                 len(roles) == len(set(roles)) > 0)
+        if set(roles) & {"triage", "deliver", "recover-ci"} or "project" in event:
+            run["project"] = key(event, "project")
+            if "triage" in roles and event.get("routed") is not True:
+                roles.remove("triage")
+                require(roles)
         run.update(task=key(event, "task"), owner=key(event, "owner"),
                    supervisor=key(event, "supervisor"),
                    roles={role: dict(children=[], paused=False) for role in roles},
@@ -84,13 +127,16 @@ def update(run, event):
             return "reconcile"
         return "waiting" if now < event.get("waitingUntil", now) else "inspect"
     if op == "route":
+        require(not run["stopped"])
+        if "project" in run:
+            return route(run, event)
         target = {"awaitingReview": "review", "changesRequested": "implement",
                   "needsTriage": "refine", "awaitingApproval": "human"}[event["outcome"]]
         if target == "human":
             return target
         if target not in roles:
             return "excluded"
-        require(not run["stopped"] and not roles[target]["paused"])
+        require(not roles[target]["paused"])
         roles[target]["pending"] = True
         return target
     row = roles[event["role"]]
@@ -177,7 +223,7 @@ def main(event):
             return dict(run, action="hold", version=version)
         try:
             action = update(run, event)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, IndexError):
             return dict(action="hold", version=version)
         run["version"] = version + 1
         db.execute("INSERT OR REPLACE INTO runs VALUES (?,?)", (task, json.dumps(run)))
