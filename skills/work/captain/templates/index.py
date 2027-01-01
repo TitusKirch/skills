@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -37,7 +38,11 @@ def route(run, event):
             "awaitingReview": ("implement", "review"), "changesRequested": ("review", "implement"),
             "accepted": ("review", "deliver")
         }[outcome])
-        if outcome not in ("approved", "needsRefinement"):
+        if "branch" in run and outcome in ("awaitingReview", "changesRequested"):
+            require("pr" not in n and n["target"] == run["branch"] and
+                    re.fullmatch("[0-9a-f]{40}([0-9a-f]{24})?", n["head"]))
+            fields += " head target"
+        elif outcome not in ("approved", "needsRefinement"):
             fields += " pr head target"
     for role, thread, assignment in (n["source"], n["recipient"]):
         if role not in run["roles"]:
@@ -63,11 +68,13 @@ def update(run, event):
         require(not run and isinstance(roles, list) and
                 set(roles) <= {"implement", "review", "refine", "triage", "deliver", "recover-ci"} and
                 len(roles) == len(set(roles)) > 0)
-        if set(roles) & {"triage", "deliver", "recover-ci"} or "project" in event:
+        if set(roles) - {"review", "implement", "refine"} or "project" in event or "branch" in event:
             run["project"] = key(event, "project")
             if "triage" in roles and event.get("routed") is not True:
                 roles.remove("triage")
                 require(roles)
+        if "branch" in event:
+            run["branch"] = key(event, "branch")
         run.update(task=key(event, "task"), owner=key(event, "owner"),
                    supervisor=key(event, "supervisor"),
                    roles={role: dict(children=[], paused=False) for role in roles},

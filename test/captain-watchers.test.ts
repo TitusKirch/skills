@@ -146,3 +146,43 @@ test('disabled intake leaves direct refinement available and omitted triage cann
     );
   }
 });
+
+test('shared branch handoffs bind the issue head and survive restart in both directions', () => {
+  const branch = 'release/v1';
+  const head = 'a'.repeat(40);
+  const roles = ['review', 'implement', 'deliver'];
+  for (const shared of [false, true]) {
+    using h = harness();
+    const send = index(h.clone);
+    send('begin', { ...start, roles, ...(shared && { branch }) });
+    for (const role of roles) bind(send, role);
+    const restarted = index(h.launch);
+    for (const [from, to, outcome] of [
+      ['implement', 'review', 'awaitingReview'],
+      ['review', 'implement', 'changesRequested'],
+      ['review', 'deliver', 'accepted']
+    ]) {
+      const event = notice(from, to, outcome, { target: branch, head });
+      assert.equal(
+        route(send, event, { ...event, head: 'b'.repeat(40) }),
+        'hold'
+      );
+      if (shared) {
+        assert.equal(route(send, { ...event, target: 'dev' }), 'hold');
+        assert.equal(route(send, { ...event, head: 'abc' }), 'hold');
+      }
+      assert.equal(send('status').roles[to].pending, false);
+      if (!shared || to === 'deliver') {
+        assert.equal(route(send, event), 'hold');
+        assert.equal(send('status').roles[to].pending, false);
+        if (!shared) assert.equal(route(send, { ...event, pr: '51' }), to);
+        continue;
+      }
+      assert.equal(route(send, event), to);
+      assert.equal(route(send, { ...event, pr: '51' }), 'hold');
+      assert.equal(restarted('status').roles[to].pending, true);
+      assert.equal(route(restarted, event), 'hold');
+      assert.equal(route(send, { ...event, head: 'b'.repeat(40) }), to);
+    }
+  }
+});
