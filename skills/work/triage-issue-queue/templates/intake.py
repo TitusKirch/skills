@@ -120,9 +120,14 @@ if state == "triaging" and (not event or record.get("claim") != event):
 no_start = ((pending == "assessment" or retry_restore) and not result
             and live.get("noStart") == record["attempt"])
 if (not same or no_start) and state == "triaging" and pending not in ("comment", "labels"):
-    if not labels or pending == "assessment" and not no_start and (not result or result["attempt"] != record["attempt"]):
+    # A reply can disappear before label permission returns.
+    record["stale"] = not same
+    if pending == "assessment" and result and result["attempt"] == record["attempt"]:
+        record["pending"] = None
+    if not labels or (record.get("pending") == "assessment" and not no_start):
+        save()
         finish("reconcile")
-    record.update(pending="labels", to=record["from"], stale=not same)
+    record.update(pending="labels", to=record["from"])
     save()
     finish("labels", remove=state, add=record["from"])
 if pending == "assessment":

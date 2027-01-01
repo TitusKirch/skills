@@ -462,3 +462,47 @@ test('a reply withdrawn after claim readback still invalidates the undispatched 
   assert.equal(step(next).action, 'assess');
   assert.equal(step(next).action, 'reconcile');
 });
+
+for (const timing of ['stored', 'with reply', 'after deletion']) {
+  test(`deleting a reply during permission loss invalidates a result (${timing})`, () => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
+    const step = (changes: object) => wake(dir.path, changes);
+    const claimed = { states: ['triaging'], event: 'claim:14' };
+    const denied = { ...claimed, grants: {} };
+    assert.equal(step({ claim: true }).add, 'triaging');
+    assert.equal(step(claimed).action, 'assess');
+    if (timing === 'stored') {
+      assert.equal(step({ ...denied, ...result(feature) }).action, 'report');
+    }
+    const reply = {
+      ...denied,
+      discussion: 'reply',
+      ...(timing === 'with reply' && result(feature))
+    };
+    assert.equal(step(reply).action, 'reconcile');
+    if (timing === 'after deletion') {
+      assert.equal(step({ ...claimed, attempt: 'two' }).action, 'reconcile');
+      assert.equal(
+        step({ ...claimed, ...result(feature, 'old') }).action,
+        'reconcile'
+      );
+    }
+    const settled = {
+      ...claimed,
+      ...(timing === 'after deletion' && result(feature))
+    };
+    if (timing === 'with reply') {
+      assert.equal(step({ ...settled, event: 'foreign' }).action, 'hold');
+      assert.equal(step({ ...settled, mapped: false }).action, 'reconcile');
+    }
+    assert.deepEqual(step(settled), {
+      action: 'labels',
+      remove: 'triaging',
+      add: 'needsTriage'
+    });
+    assert.equal(step({ ...claimed, attempt: 'two' }).action, 'reconcile');
+    const next = { event: 'restore:15', attempt: 'two' };
+    assert.equal(step(next).action, 'assess');
+    assert.equal(step(next).action, 'reconcile');
+  });
+}
