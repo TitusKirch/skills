@@ -69,6 +69,11 @@ export function completion(
     waitingForInput: false,
     pendingBackgroundTasks: [] as object[]
   };
+  const sparse = {
+    pendingBackgroundTasks: undefined,
+    waitingForInput: undefined,
+    latestRunId: undefined
+  };
   const run = (evidence: object, id = w.id) =>
     spawnSync('sh', [script, 'worker-result', id], {
       cwd: h.clone,
@@ -116,5 +121,5 @@ export function completion(
       'Done.\n\n' + block({ assignment: w.id, ...value }),
       runId
     );
-  return { ...h, h, w, done, idle, run, read, reading, say };
+  return { ...h, h, w, done, idle, sparse, run, read, reading, say };
 }
