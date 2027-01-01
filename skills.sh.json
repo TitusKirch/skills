@@ -40,11 +40,14 @@
         "captain",
         "catch-up",
         "decide",
+        "deliver-issue",
+        "deliver-issue-queue",
         "handoff",
         "implement-issue",
         "implement-issue-queue",
         "issue",
         "recover-ci",
+        "recover-ci-queue",
         "refine-issue",
         "refine-issue-queue",
         "report-loop",
@@ -54,7 +57,8 @@
         "supervise-repo",
         "supervise-workspace",
         "tldr",
-        "triage-inbox"
+        "triage-inbox",
+        "triage-issue"
       ]
     },
     {

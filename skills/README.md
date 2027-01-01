@@ -125,6 +125,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `trust`, `triageInbox.*`, `work.*`
+- [`triage-issue`](work/triage-issue/REFERENCE.md#config) — `language`, `issue.*`, `work.*`, `trust.refine`, `trustedBots`
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `trustedBots` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language` (owns no section of its own)
 
@@ -221,15 +222,16 @@ A reference that is only a **mention** — naming another skill as whose job som
 
 [ADR-0003](../docs/99.adr/0003-mirror-shared-content-into-each-skill.md) keeps each folder installable alone. A **required** call means the workflow cannot start without the provider. Check it before any work. For an **optional** call, document the fallback at the point of use.
 
-| The call names                                                                                | Kind         | Why                                                                                        |
-| :-------------------------------------------------------------------------------------------- | :----------- | :----------------------------------------------------------------------------------------- |
-| **External skills** such as `grilling`                                                        | **optional** | Each caller keeps its fallback. Only workspace discovery has an exception.                 |
-| **Workspace discovery** — `supervise-workspace` → `forgemap`                                  | **required** | The workspace uses the complete local Forgemap listing as its sole source of repositories. |
-| **Repository supervisor** — `supervise-workspace` → `supervise-repo`                          | **required** | Each selected checkout needs its own supervisor.                                           |
-| **Other siblings** — `atomic-commit`, `pull-request`, `write-docs`, …                         | **optional** | Each caller can start without the sibling and has a fallback.                              |
-| **A queue's worker** — the implement, review and refine queues call their corresponding units | **required** | A drain needs its worker to do the work. Check before config or locks.                     |
-| **Lifecycle source** — `review-issue`, `review-issue-queue` → `implement-issue`               | **required** | Both reviews use its lifecycle, reconcile, feedback and artifact-binding contracts.        |
-| **ADR source** — `prune-adrs` → `write-adr`                                                   | **required** | Pruning and imports use its decision and format rules.                                     |
+| The call names                                                                  | Kind         | Why                                                                                        |
+| :------------------------------------------------------------------------------ | :----------- | :----------------------------------------------------------------------------------------- |
+| **External skills** such as `grilling`                                          | **optional** | Each caller keeps its fallback. Only workspace discovery has an exception.                 |
+| **Workspace discovery** — `supervise-workspace` → `forgemap`                    | **required** | The workspace uses the complete local Forgemap listing as its sole source of repositories. |
+| **Repository supervisor** — `supervise-workspace` → `supervise-repo`            | **required** | Each selected checkout needs its own supervisor.                                           |
+| **Other siblings** — `atomic-commit`, `pull-request`, `write-docs`, …           | **optional** | Each caller can start without the sibling and has a fallback.                              |
+| **A queue's worker** — each queue calls its corresponding unit                  | **required** | A drain needs its worker to do the work. Check before config or locks.                     |
+| **CI recovery** — `recover-ci-queue` → `implement-issue`, `review-issue`        | **required** | Binds worker coordination and current PR evidence without running either issue loop.       |
+| **Lifecycle source** — `review-issue`, `review-issue-queue` → `implement-issue` | **required** | Both reviews use its lifecycle, reconcile, feedback and artifact-binding contracts.        |
+| **ADR source** — `prune-adrs` → `write-adr`                                     | **required** | Pruning and imports use its decision and format rules.                                     |
 
 An **optional** call can still have a costly fallback. For example, if `implement-issue` cannot resolve a rebase conflict and `resolving-merge-conflicts` is unavailable, the issue becomes `blocked`. Work could begin without that provider. A **required** call means the whole workflow needs its provider from the start. State the stop or fallback where you name the provider.
 

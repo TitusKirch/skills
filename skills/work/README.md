@@ -7,11 +7,14 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[captain](./captain/SKILL.md)** — Supervises independent T3 Code queue threads from one conversation.
 - **[catch-up](./catch-up/SKILL.md)** — Tells you what a session you lost track of is about, where it stands, what waits on you and what to do next.
 - **[decide](./decide/SKILL.md)** — Asks named decisions in dependency order while letting independent work continue.
+- **[deliver-issue](./deliver-issue/SKILL.md)** — Delivers one independently accepted GitHub PR through protected dev or reports its outstanding gate.
+- **[deliver-issue-queue](./deliver-issue-queue/SKILL.md)** — Coordinates protected delivery of accepted GitHub PRs to dev and follows each merge through push CI.
 - **[handoff](./handoff/SKILL.md)** — Hands off in-progress work to another agent or session via a committed handoff document.
 - **[implement-issue](./implement-issue/SKILL.md)** — Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 - **[implement-issue-queue](./implement-issue-queue/SKILL.md)** — Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
 - **[issue](./issue/SKILL.md)** — Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.
 - **[recover-ci](./recover-ci/SKILL.md)** — Diagnoses one failed CI check, finds existing repairs and recommends an owner and verification step.
+- **[recover-ci-queue](./recover-ci-queue/SKILL.md)** — Coordinates shared CI repairs and verifies recovery per PR and target.
 - **[refine-issue](./refine-issue/SKILL.md)** — Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 - **[refine-issue-queue](./refine-issue-queue/SKILL.md)** — Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
 - **[report-loop](./report-loop/SKILL.md)** — Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates.
@@ -22,5 +25,6 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[supervise-workspace](./supervise-workspace/SKILL.md)** — Gives selected repositories one turn each, then resumes unfinished work in order.
 - **[tldr](./tldr/SKILL.md)** — Summarises the last answer, the task just finished, or the whole session into a fixed section order.
 - **[triage-inbox](./triage-inbox/SKILL.md)** — Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.
+- **[triage-issue](./triage-issue/SKILL.md)** — Assess one issue and distinguish a confirmed defect, a product decision and a proposal ready for refinement.
 
 Back to [all skills](../README.md).

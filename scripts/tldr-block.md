@@ -19,6 +19,6 @@ because a skill that should carry the block and does not looks exactly like one 
 
 ## Leading the report
 
-Open with `## TL;DR` (German `## Kurzfassung`). In a few lines give the result, total, counts by named group, actual or proposed actions, unknowns (including skipped checks and unreadable inputs) and the decision needed or **no decision needed**.
-
-Show every actionable item in full. Other groups need a count, reason and listing command. For no results give one line naming the search scope. Use the same opening for `tldr` summaries.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.

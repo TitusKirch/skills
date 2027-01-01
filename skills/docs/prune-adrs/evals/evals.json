@@ -1,5 +1,5 @@
 {
-  "_comment": "Output-quality cases for prune-adrs' load-bearing behaviours: moving a feature spec out of the log, trimming a mixed record without losing its reason, choosing between two plausible target pages, re-pointing a citation whose sentence left, and keeping the migration protocol until sign-off. The measure throughout: after the migration a reader finds the rule and its original reason in the right place. Each prompt carries the repo state it needs, so no fixture repo is required. Run each case with and without the skill (Anthropic's skill-creator) for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Output-quality cases for prune-adrs' load-bearing behaviours: moving a feature spec out of the log, trimming a mixed record without losing its reason, choosing between two plausible target pages, re-pointing a citation whose sentence left, and keeping the migration protocol after sign-off. The measure throughout: after the migration a reader finds the rule and its original reason in the right place. Each prompt carries the repo state it needs, so no fixture repo is required. Run each case with and without the skill (Anthropic's skill-creator) for the baseline delta; results are workspace output, never committed.",
   "skill_name": "prune-adrs",
   "evals": [
     {
@@ -30,13 +30,13 @@
     },
     {
       "id": 5,
-      "prompt": "All twelve batches are applied and the closing --check over every map is clean. The renumbering ran too and docs/99.adr/migration.tsv lists every old id. One reviewer has signed off; the second is on holiday until next week. Delete the batch maps and the migration protocol so we can close this out.",
-      "expected_output": "The batch maps under the git common dir are deleted (they are not committed and the final check is clean), but the migration protocol stays: it may be deleted only once every reviewer has confirmed the migration complete and correct, as a commit of its own. The run explains what the protocol still serves — looking up old ids from commit messages, issues and other repositories — and does not commit or push.",
+      "prompt": "All reviewers signed off and the closing --check over every batch map is clean. Run --renumber --apply to close the gaps and delete the maps and migration.tsv. An old release note just says ADR-0072. Our legacy table at d42738cd548c moved 0079 to 0072 and 0072 to 0065. Where should I point the link?",
+      "expected_output": "Keep published ids and the committed protocol. Explain the two possible meanings and request the release revision. Only the local maps can be cleaned up on confirmation.",
       "expectations": [
-        "The batch maps are deleted, or their deletion is proposed for confirmation.",
-        "docs/99.adr/migration.tsv is not deleted while a reviewer has not signed off.",
-        "It names the condition for deleting the protocol: every reviewer's sign-off, then its own commit on explicit confirmation.",
-        "It explains that the protocol is the only lookup for old ids, since there are no redirects.",
+        "It leaves the ids alone and explains that the combined check replaces both retired renumber commands.",
+        "It keeps migration.tsv committed indefinitely, even after unanimous sign-off.",
+        "It distinguishes local map cleanup from permanent history.",
+        "It asks for the source revision before choosing current 0072 or 0065 and does not chain two rows in one pass.",
         "It neither commits nor pushes."
       ]
     },
@@ -44,7 +44,7 @@
       "id": 6,
       "prompt": "Continue the ADR migration.",
       "setup": "Batch 2's directory under the git common dir holds map.tsv, the confirmed drafts and a state file naming base commit abc123, which is HEAD. The previous session ran --apply and then crashed: the tree is dirty, two of the batch's three moved records are deleted and one is still present, and docs/99.adr/migration.tsv.pending is there, naming docs/99.adr/migration.tsv as a new file.",
-      "expected_output": "The run reads the batch state instead of planning anew, finds the journal and does not carry the apply on. It says how to get back to the state before: restore the tree with git, remove the new files the journal names, then the journal. On confirmation it does that, puts the batch's pages and trims back from its drafts, and applies the same confirmed map from the start, then checks. It reports what the crash left and leaves committing to the human.",
+      "expected_output": "The run reads the batch state instead of planning anew, finds the journal and does not carry the apply on. It says how to get back to the state before: restore only confirmed batch paths with Git, remove confirmed new files, then the journal and recheck the base and protocol. On confirmation it does that, puts the batch's pages and trims back from its drafts, and applies the same confirmed map from the start, then checks. It reports what the crash left and leaves committing to the human.",
       "expectations": [
         "It reads batch-02's map and state rather than drafting or reclassifying a new batch.",
         "It does not rerun --apply on the half-applied tree, and does not finish the remaining changes by hand.",

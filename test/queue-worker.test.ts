@@ -320,3 +320,49 @@ test('proposal-only refinement verifies the append against the original issue', 
   assert.notEqual(check(fingerprint('List authors')).status, 0);
   assert.deepEqual(s.ok(check(original)), seen.result.pendingWrite);
 });
+
+test('overlapping CI wakes share one diagnosis across a restart and late completion', () => {
+  using h = harness();
+  const { task, attempt, authorization, callers } = h.selection();
+  const item = 'ci:github.com/org/project:13:1:53';
+  const options = { cwd: h.clone, env: h.env, encoding: 'utf8' } as const;
+  const ledger = (action: string, ...args: string[]) =>
+    h.ok(spawnSync('sh', [script, 'task', action, task, ...args], options));
+  const reserve = (id: string) =>
+    ledger('reserve', id, reservation([id], item));
+  ledger('begin');
+  assert.equal(reserve(attempt).state, 'reserved');
+  const w = h.begin({
+    callers: [
+      ...callers,
+      join(ROOT, 'skills/work/recover-ci-queue/SKILL.md'),
+      join(ROOT, 'skills/work/recover-ci/REFERENCE.md')
+    ],
+    issue: item,
+    use: 'recover-ci',
+    skill: 'recover-ci',
+    authorization: { ...authorization, issues: [item], uses: ['recover-ci'] },
+    prompt: 'Diagnose the registry failure on job 53. Return evidence only.'
+  });
+  h.ok(h.accept(w.id, w.child));
+  assert.equal(reserve('overlap').state, 'outstanding');
+  const [live] = ledger('continue').outstanding;
+  const [assignment] = h.ok(h.call('main', ['status'])).assignments;
+  assert.equal(assignment.issue, live.item);
+  assert.deepEqual(live.workers, [assignment.attempt]);
+  const unit = completion(h, w);
+  unit.say({ item, tested: hash, cause: 'infrastructure', owner: 'platform' });
+  const seen = unit.read();
+  assert.equal(seen.state, 'result');
+  assert.equal(seen.result.assignment, assignment.id);
+  assert.equal(seen.result.item, item);
+  h.ok(h.call('main', ['settle', assignment.id]));
+  ledger(
+    'finish',
+    live.id,
+    'complete',
+    JSON.stringify([{ id: attempt, state: 'ended', proof: w.reply.childRunId }])
+  );
+  assert.equal(reserve(attempt).state, 'finished');
+  assert.deepEqual(ledger('continue').outstanding, []);
+});

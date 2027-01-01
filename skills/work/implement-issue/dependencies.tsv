@@ -34,6 +34,8 @@ candidate	compact-readme
 candidate	create-formal-verification-skill
 candidate	create-verification-skill
 candidate	decide
+candidate	deliver-issue
+candidate	deliver-issue-queue
 candidate	design-brand
 candidate	explain-why
 candidate	explore-behavior
@@ -57,6 +59,7 @@ candidate	prune-instructions
 candidate	pull-request
 candidate	record-demo
 candidate	recover-ci
+candidate	recover-ci-queue
 candidate	refine-issue
 candidate	refine-issue-queue
 candidate	release
@@ -72,6 +75,7 @@ candidate	sync-manifest-links
 candidate	sync-template
 candidate	tldr
 candidate	triage-inbox
+candidate	triage-issue
 candidate	triage-security
 candidate	unslop
 candidate	update-deps

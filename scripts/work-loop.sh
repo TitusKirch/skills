@@ -58,6 +58,7 @@ esac
 #
 # Failed reads return no verdict. Exit 2 means invalid usage.
 
+# landing:begin
 usage() {
   sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
@@ -72,6 +73,7 @@ config() {
   [ -n "$resolved" ] || resolved='{}'
 }
 
+# landing:end
 # Shared lifecycle and independent markers.
 work_rules='
   def states: {
@@ -309,6 +311,7 @@ optional_label() {
   fi
 }
 
+# landing:begin
 proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
 
 # Tracker commands bind origin. Requests may use a matching remote.
@@ -336,6 +339,7 @@ forge_resolve() {
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
+# landing:end
 active_tracker() {
   printf '%s\n' "$resolved" | jq -r '
     (.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
@@ -760,6 +764,7 @@ CANDIDATES
   } | jq -sec 'if length == 1 then first else empty end'
 )
 
+# landing:begin
 verb=${1-}
 requested_target=
 [ "$verb" != --forge-target ] || {
@@ -770,6 +775,7 @@ requested_target=
 }
 [ $# -eq 0 ] || shift
 case $verb in
+# landing:end
 effort)
   if [ "$#" -eq 1 ] && [ "$1" = help ]; then
     cat <<'EFFORT_HELP'
@@ -833,137 +839,137 @@ EFFORT_HELP
     def id: type == "string" and test("^[0-9]+-[0-9]+-[a-f0-9]{8}$");
     def station: IN("implement", "review", "refine");
     def kind: IN("start", "attempt");
-    def action: (.id | id) and (.station | station) and (.kind | kind)
-      and (.worker == null or (.worker | word)) and (.question == null or (.question | word))
-      and (.extra == null or (.extra | type == "boolean"));
-    def actions: type == "array" and all(.[]; action)
-      and (map(.id) | length == (unique | length));
-    def outcome: IN("complete", "failed", "indeterminate", "noStart");
-    def stop($reason): {decision: "stop", reason: $reason, record: .};
-    def entry($id): first(.entries[] | select(.id == $id));
-    def model_allowed($models): . as $worker | $models == null or ($models | index($worker) != null);
-    def used($unit):
-      if $unit == "rounds" then .rounds.used
-      elif .prior[$unit] == null then null
-      else .prior[$unit] + ([.entries[] | select(.state != "noStart" and ($unit == "attempts" or .kind == "start"))] | length) end;
-    def remaining:
-      . as $record | .limits | with_entries(.key as $unit | ($record | used($unit)) as $used
-        | .value = (if $used == null then null else .value - $used end));
-    def round_evidence:
-      if ($request.rounds | (.used | count) and (.next | count) and (.evidence | word))
-      then .rounds = $request.rounds else error("invalid review round evidence") end;
-    def constraints:
-      ($request.baseline // {counts: {}}) as $baseline
-      | ($request.renewal // {}) as $renewal
-      | ($request.limits // {}) as $limits
-      | if ($baseline.counts | prior | not) or ($request.baseline != null and ($baseline.evidence | word | not))
-        or ($limits | ceilings | not) or ($request.models != null and ($request.models | words | not))
-        or ($request.retry != null and ($request.retry | type != "array" or any(.[]; id | not)))
-        or ($request.renewal != null and (($renewal.id | word | not) or (($renewal.limits // {}) | ceilings | not)
-          or ($renewal.models != null and ($renewal.models | words | not))))
-      then error("invalid effort constraints or evidence") else . end
-      | reduce ($baseline.counts | to_entries[]) as $fact (.;
-          if .prior[$fact.key] != null and .prior[$fact.key] != $fact.value then error("prior effort evidence changed")
-          elif .prior[$fact.key] == null then .prior[$fact.key] = $fact.value | .evidence[$fact.key] = $baseline.evidence
-          else . end)
-      | if $renewal.id != null and (.renewals | index($renewal.id) == null) then
-          .renewals += [$renewal.id] | .limits += ($renewal.limits // {})
-          | if $renewal | has("models") then .models = $renewal.models else . end
-        else . end
-      | reduce ($limits | to_entries[]) as $limit (.;
-          .limits[$limit.key] = ([.limits[$limit.key], $limit.value] | map(numbers) | min))
-      | if $request.models == null then .
-        elif .models == null then .models = $request.models
-        else .models |= map(select(model_allowed($request.models))) end
-      | if $request.rounds == null then .rounds = null else round_evidence end;
-    if length != 1 then error("invalid effort history") else .[0] end
-    | if . == null then {version: 1, issue: $issue, openedAt: (now | floor), entries: [],
-        prior: {}, evidence: {}, limits: {}, models: null, renewals: [], retried: []}
-      elif .version == 1 and .issue == $issue and (.entries | actions
-        and all(.[]; .state == "reserved" or (.state | outcome))) and (.prior | prior)
-        and (.limits | ceilings) and (.models == null or (.models | words)) and (.renewals | words)
-        and (.retried | type == "array" and all(.[]; id)) then .
-      else error("invalid effort history") end
-    | if $operation == "status" then {decision: "recorded", record: .}
-      elif $operation == "reserve" then
-        if ($request.actions | actions and length > 0 | not) then error("invalid planned actions") else . end
-        | constraints
-        | .models as $models | remaining as $remaining
-        | ($request.parent // null) as $parent
-        | ($request.coordinator // null) as $coordinator
-        | (entry($parent) // null) as $active
-        | if $coordinator != null and ($parent != null or all($request.actions[]; .id != $coordinator))
-          then error("coordinator must be a planned action") else . end
-        | if $coordinator != null and any($request.actions[]; .station != "refine")
-          then error("only refinement phases may use a coordinator reservation") else . end
-        | ($request.actions | map(select(.kind == "start")) | length) as $starts
-        | [$request.actions[].id] as $ids
-        | (first($remaining | to_entries[] | select(.value == null) | .key) // null) as $unknown
-        | .rounds.next as $next
-        | (first($remaining | to_entries[] | select(.value < (if .key == "starts" then $starts
-            elif .key == "rounds" then $next else ($ids | length) end)) | .key) // null) as $short
-        | (first(.entries[] | select(.id != $parent and (.state == "reserved" or .state == "indeterminate"))) // null) as $pending
-        | . as $record
-        | if any(($request.retry // [])[]; . as $id | ([$record.entries[] | select(.id == $id and .state == "failed"
-            and (.station as $station | any($request.actions[]; .station == $station)))] | length) != 1)
-          then error("retry must name an observed failed action") else . end
-        | (.retried + ($request.retry // []) | unique) as $retried
-        | ([.entries[] | select(.state == "failed" and (.id as $id | $retried | index($id) == null))]
-            | map(.station) | unique) as $failed
-        | if $parent != null and ($parent_live == false or $active.state != "reserved" or $active.parent != null)
-          then stop("parent must be the outstanding action of the live issue lock owner")
-          elif $parent != null and (($request.actions | length == 1 and
-            all(.[]; .kind == "attempt" and .station == $active.station and .worker == $active.worker))
-            or ($active.station == "refine" and all($request.actions[]; .station == "refine" and .kind == "start")) | not)
-          then stop("parent permits only its own retry or refinement phase starts")
-          elif any(.entries[]; .id as $id | $ids | index($id) != null) then stop("action already recorded")
-          elif any($request.actions[]; .station == "review" and .extra == true) or
-            ([$request.actions[] | select(.station == "review")] | length) > 1
-          then stop("review uses one independent reviewer")
-          elif any($request.actions[]; .extra == true and .question == null)
-          then stop("additional work needs a named risk or disputed question")
-          elif any($request.actions[]; .worker | model_allowed($models) | not)
-          then stop("planned worker does not meet the authorized client, model and effort")
-          elif $unknown then stop("prior consumption or action cost in \($unknown) is unknown")
-          elif $short then stop("issue allowance in \($short) is exhausted for the planned work")
-          elif $pending then stop("reconcile outstanding or indeterminate action \($pending.id)")
-          elif any($request.actions[]; .station as $station | $failed | index($station) != null)
-          then stop("earlier failed action needs authorized retry")
-          elif (($request.retry // []) | length) > 0 and
-            (($request.progress | type != "string" or test("[^[:space:]]") == false)
-             or any(.entries[]; .proof == $request.progress or .progress == $request.progress)
-             or any($request.retry[]; . as $id | $record.retried | index($id) != null))
-          then stop("retry needs fresh evidence or changed conditions")
-          else .retried = $retried
-          | .entries += ($request.actions | map({id, station, kind, worker}
-            + (with_entries(select(.key == "extra" or .key == "question")))
-            + (if ($request.retry // [] | length) > 0 then {progress:$request.progress} else {} end) + {state: "reserved"}
-            + if $parent != null then {parent: $parent}
-              elif $coordinator != null and .id != $coordinator then {parent: $coordinator}
-              else {} end))
-          | {decision: "reserved", record: .} end
-      elif ($request.id | id | not) then error("invalid effort action id")
-      else (entry($request.id) // null) as $entry
-        | if $entry == null then stop("no reservation for this action")
-          elif $operation == "check" then
-            (if $request.rounds == null then . else round_evidence end)
-            | .models as $models | .rounds.next as $next | remaining as $remaining
-            | if $entry.state != "reserved" or $entry.station != $request.station or $entry.worker != $request.worker
-              or ($request.worker | model_allowed($models) | not) then stop("reservation does not match this worker")
-              elif any($remaining | to_entries[]; .value == null or .value < (if .key == "rounds" then $next else 0 end))
-              then stop("remaining authorization does not cover this action")
-              else {decision: "reserved", entry: $entry, record: .} end
-          elif ($request.state | outcome | not) or ($request.proof | word | not) then error("invalid effort outcome or proof")
-          elif $request.state == "complete" and any(.entries[]; .parent == $entry.id and (.state == "reserved" or .state == "indeterminate"))
-          then stop("dependent actions still need reconciliation")
-          elif $entry.state == "reserved" or $entry.state == "indeterminate" then
-            .entries |= map(if .id == $request.id then . + {state: $request.state, proof: $request.proof} else . end)
-            | {decision: "recorded", record: .}
-          else stop("action already settled") end
-      end
-    | if .record then .record as $record | . + ($record | {issue, openedAt, entries, prior, evidence, models, limits, rounds,
-        remaining: remaining, unknown: ([units[], (.limits | keys[])] | unique
-          | map(select(. as $unit | ($record | used($unit)) == null)))}) else . end') || exit 1
+ def action:(.id|id) and (.station|station) and (.kind|kind)
+  and (.worker==null or (.worker|word)) and (.question==null or (.question|word))
+  and (.extra==null or (.extra|type=="boolean"));
+ def actions:type=="array" and all(.[]; action)
+  and (map(.id)|length==(unique|length));
+ def outcome:IN("complete","failed","indeterminate","noStart");
+ def stop($reason):{decision:"stop",reason:$reason,record:.};
+ def entry($id):first(.entries[]|select(.id==$id));
+ def model_allowed($models):. as $worker|$models==null or ($models|index($worker)!=null);
+ def used($unit):
+  if $unit=="rounds" then .rounds.used
+  elif .prior[$unit]==null then null
+  else .prior[$unit] + ([.entries[]|select(.state!="noStart" and ($unit=="attempts" or .kind=="start"))]|length) end;
+ def remaining:
+  . as $record|.limits|with_entries(.key as $unit|($record|used($unit)) as $used
+  |.value = (if $used==null then null else .value - $used end));
+ def round_evidence:
+  if ($request.rounds|(.used|count) and (.next|count) and (.evidence|word))
+  then .rounds = $request.rounds else error("invalid review round evidence") end;
+ def constraints:
+  ($request.baseline//{counts:{}}) as $baseline
+ |($request.renewal//{}) as $renewal
+ |($request.limits//{}) as $limits
+ |if ($baseline.counts|prior|not) or ($request.baseline!=null and ($baseline.evidence|word|not))
+   or ($limits|ceilings|not) or ($request.models!=null and ($request.models|words|not))
+   or ($request.retry!=null and ($request.retry|type!="array" or any(.[]; id|not)))
+   or ($request.renewal!=null and (($renewal.id|word|not) or (($renewal.limits//{})|ceilings|not)
+    or ($renewal.models!=null and ($renewal.models|words|not))))
+  then error("invalid effort constraints or evidence") else . end
+ |reduce ($baseline.counts|to_entries[]) as $fact (.;
+    if .prior[$fact.key]!=null and .prior[$fact.key]!=$fact.value then error("prior effort evidence changed")
+    elif .prior[$fact.key]==null then .prior[$fact.key] = $fact.value|.evidence[$fact.key] = $baseline.evidence
+    else . end)
+ |if $renewal.id!=null and (.renewals|index($renewal.id)==null) then
+    .renewals += [$renewal.id]|.limits += ($renewal.limits//{})
+   |if $renewal|has("models") then .models = $renewal.models else . end
+   else . end
+ |reduce ($limits|to_entries[]) as $limit (.;
+    .limits[$limit.key] = ([.limits[$limit.key],$limit.value]|map(numbers)|min))
+ |if $request.models==null then .
+   elif .models==null then .models = $request.models
+   else .models |= map(select(model_allowed($request.models))) end
+ |if $request.rounds==null then .rounds = null else round_evidence end;
+ if length!=1 then error("invalid effort history") else .[0] end
+|if .==null then {version:1,issue:$issue,openedAt:(now|floor),entries:[],
+   prior:{},evidence:{},limits:{},models:null,renewals:[],retried:[]}
+  elif .version==1 and .issue==$issue and (.entries|actions
+   and all(.[]; .state=="reserved" or (.state|outcome))) and (.prior|prior)
+   and (.limits|ceilings) and (.models==null or (.models|words)) and (.renewals|words)
+   and (.retried|type=="array" and all(.[]; id)) then .
+  else error("invalid effort history") end
+|if $operation=="status" then {decision:"recorded",record:.}
+  elif $operation=="reserve" then
+   if ($request.actions|actions and length>0|not) then error("invalid planned actions") else . end
+  |constraints
+  |.models as $models|remaining as $remaining
+  |($request.parent//null) as $parent
+  |($request.coordinator//null) as $coordinator
+  |(entry($parent)//null) as $active
+  |if $coordinator!=null and ($parent!=null or all($request.actions[]; .id!=$coordinator))
+    then error("coordinator must be a planned action") else . end
+  |if $coordinator!=null and any($request.actions[]; .station!="refine")
+    then error("only refinement phases may use a coordinator reservation") else . end
+  |($request.actions|map(select(.kind=="start"))|length) as $starts
+  |[$request.actions[].id] as $ids
+  |(first($remaining|to_entries[]|select(.value==null)|.key)//null) as $unknown
+  |.rounds.next as $next
+  |(first($remaining|to_entries[]|select(.value<(if .key=="starts" then $starts
+     elif .key=="rounds" then $next else ($ids|length) end))|.key)//null) as $short
+  |(first(.entries[]|select(.id!=$parent and (.state=="reserved" or .state=="indeterminate")))//null) as $pending
+  |. as $record
+  |if any(($request.retry//[])[]; . as $id|([$record.entries[]|select(.id==$id and .state=="failed"
+     and (.station as $station|any($request.actions[]; .station==$station)))]|length)!=1)
+    then error("retry must name an observed failed action") else . end
+  |(.retried + ($request.retry//[])|unique) as $retried
+  |([.entries[]|select(.state=="failed" and (.id as $id|$retried|index($id)==null))]
+    |map(.station)|unique) as $failed
+  |if $parent!=null and ($parent_live==false or $active.state!="reserved" or $active.parent!=null)
+    then stop("parent must be the outstanding action of the live issue lock owner")
+    elif $parent!=null and (($request.actions|length==1 and
+     all(.[]; .kind=="attempt" and .station==$active.station and .worker==$active.worker))
+     or ($active.station=="refine" and all($request.actions[]; .station=="refine" and .kind=="start"))|not)
+    then stop("parent permits only its own retry or refinement phase starts")
+    elif any(.entries[]; .id as $id|$ids|index($id)!=null) then stop("action already recorded")
+    elif any($request.actions[]; .station=="review" and .extra==true) or
+     ([$request.actions[]|select(.station=="review")]|length)>1
+    then stop("review uses one independent reviewer")
+    elif any($request.actions[]; .extra==true and .question==null)
+    then stop("additional work needs a named risk or disputed question")
+    elif any($request.actions[]; .worker|model_allowed($models)|not)
+    then stop("planned worker does not meet the authorized client, model and effort")
+    elif $unknown then stop("prior consumption or action cost in \($unknown) is unknown")
+    elif $short then stop("issue allowance in \($short) is exhausted for the planned work")
+    elif $pending then stop("reconcile outstanding or indeterminate action \($pending.id)")
+    elif any($request.actions[]; .station as $station|$failed|index($station)!=null)
+    then stop("earlier failed action needs authorized retry")
+    elif (($request.retry//[])|length)>0 and
+     (($request.progress|type!="string" or test("[^[:space:]]")==false)
+     or any(.entries[]; .proof==$request.progress or .progress==$request.progress)
+     or any($request.retry[]; . as $id|$record.retried|index($id)!=null))
+    then stop("retry needs fresh evidence or changed conditions")
+    else .retried = $retried
+   |.entries += ($request.actions|map({id,station,kind,worker}
+     + (with_entries(select(.key=="extra" or .key=="question")))
+     + (if ($request.retry//[]|length)>0 then {progress:$request.progress} else {} end) + {state:"reserved"}
+     + if $parent!=null then {parent:$parent}
+      elif $coordinator!=null and .id!=$coordinator then {parent:$coordinator}
+      else {} end))
+   |{decision:"reserved",record:.} end
+  elif ($request.id|id|not) then error("invalid effort action id")
+  else (entry($request.id)//null) as $entry
+  |if $entry==null then stop("no reservation for this action")
+    elif $operation=="check" then
+     (if $request.rounds==null then . else round_evidence end)
+    |.models as $models|.rounds.next as $next|remaining as $remaining
+    |if $entry.state!="reserved" or $entry.station!=$request.station or $entry.worker!=$request.worker
+      or ($request.worker|model_allowed($models)|not) then stop("reservation does not match this worker")
+      elif any($remaining|to_entries[]; .value==null or .value<(if .key=="rounds" then $next else 0 end))
+      then stop("remaining authorization does not cover this action")
+      else {decision:"reserved",entry:$entry,record:.} end
+    elif ($request.state|outcome|not) or ($request.proof|word|not) then error("invalid effort outcome or proof")
+    elif $request.state=="complete" and any(.entries[]; .parent==$entry.id and (.state=="reserved" or .state=="indeterminate"))
+    then stop("dependent actions still need reconciliation")
+    elif $entry.state=="reserved" or $entry.state=="indeterminate" then
+     .entries |= map(if .id==$request.id then . + {state:$request.state,proof:$request.proof} else . end)
+    |{decision:"recorded",record:.}
+    else stop("action already settled") end
+  end
+|if .record then .record as $record|. + ($record|{issue,openedAt,entries,prior,evidence,models,limits,rounds,
+   remaining:remaining,unknown:([units[],(.limits|keys[])]|unique
+   |map(select(. as $unit|($record|used($unit))==null)))}) else . end') || exit 1
   updated=$(printf '%s\n' "$result" | jq -c --arg operation "$1" \
     'select($operation == "reserve" or ($operation == "finish" and .decision == "recorded")) | .record // empty') || exit 1
   if [ -n "$updated" ]; then
@@ -2325,533 +2331,506 @@ import sqlite3
 import sys
 import time
 
-STAGES = {
-	"implement": "work", "review": "work", "refine": "work",
-	"triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
+STAGES={
+	"implement": "work","review": "work","refine": "work",
+	"triageInbox": "triageInbox","mergeDeps": "mergeDeps",
 }
-STOPS = {"noStart", "error", "gateUnavailable"}
-QUEUES = ("implement", "review")
+STOPS={"noStart","error","gateUnavailable"}
+QUEUES=("implement","review")
 
-
-def require(valid, message):
+def check(valid,message):
 	if not valid:
 		raise ValueError(message)
 
-
 def minimum(*values):
-	return min((v for v in values if v is not None), default=None)
+	return min((v for v in values if v is not None),default=None)
 
+def balance(limit,used):
+	return None if limit is None else max(0,limit - used)
 
-def balance(limit, used):
-	return None if limit is None else max(0, limit - used)
+def all_rows(data):
+	return {**data["admissions"],**data.get("reservations",{})}
 
-
-def all_rows(record):
-	return {**record["admissions"], **record.get("reservations", {})}
-
-
-def report(record):
-	rows = all_rows(record).values()
-	limits = record["limits"]
-	used = len(record["admissions"])
-	request = record["request"]
-	allowance = minimum(limits["taskAllowance"], request)
-	stages = {}
-	for stage, key in STAGES.items():
-		limit = None if stage == "mergeDeps" else limits[key]
-		n = sum(r["stage"] == stage for r in rows)
-		stages[stage] = dict(limit=limit, used=n, remaining=balance(limit, n),
-							 drainLimit=None if stage == "mergeDeps" else minimum(10, limit))
-	merges = record["merges"].values()
-	uncertain = [r for r in merges if r["state"] == "reserved"]
-	queued = [r for r in merges if r["state"] == "queued"]
-	n = len(queued) + sum(r["state"] == "merged" for r in merges)
-	limit = limits["mergeDeps"]
-	return dict(limits=limits, requestLimit=request, allowance=allowance, used=used,
-				remaining=balance(allowance, used), stages=stages,
+def report(data):
+	rows=all_rows(data).values()
+	limits=data["limits"]
+	used=len(data["admissions"])
+	request=data["request"]
+	allowance=minimum(limits["taskAllowance"],request)
+	stages={}
+	for stage,key in STAGES.items():
+		limit=None if stage == "mergeDeps" else limits[key]
+		n=sum(r["stage"] == stage for r in rows)
+		stages[stage]=dict(limit=limit,used=n,remaining=balance(limit,n),
+							 drainLimit=None if stage == "mergeDeps" else minimum(10,limit))
+	merges=data["merges"].values()
+	uncertain=[r for r in merges if r["state"] == "reserved"]
+	queued=[r for r in merges if r["state"] == "queued"]
+	n=len(queued) + sum(r["state"] == "merged" for r in merges)
+	limit=limits["mergeDeps"]
+	return dict(limits=limits,requestLimit=request,allowance=allowance,used=used,
+				remaining=balance(allowance,used),stages=stages,
 				outstanding=[r for r in rows if not r["finished"]],
-				merges=dict(limit=limit, used=n, remaining=balance(limit, n + len(uncertain)),
-							uncertain=uncertain, queued=queued))
+				merges=dict(limit=limit,used=n,remaining=balance(limit,n + len(uncertain)),
+							uncertain=uncertain,queued=queued))
 
-
-def drain_rows(record, stage, drain):
-	return [r for r in record["admissions"].values() if (r["stage"], r["drain"]) == (stage, drain)]
-
+def drain_rows(data,stage,drain):
+	return [r for r in data["admissions"].values() if (r["stage"],r["drain"]) == (stage,drain)]
 
 def stopping_attempt(rows):
-	return next((r for r in rows if r.get("outcome") in STOPS and not r.get("issueLocal")), None)
-
+	return next((r for r in rows if r.get("outcome") in STOPS and not r.get("issueLocal")),None)
 
 def word(v):
-	return isinstance(v, str) and v.strip()
-
+	return isinstance(v,str) and v.strip()
 
 def words(values):
-	require(isinstance(values, list) and all(map(word, values)), "expected nonempty strings")
+	check(isinstance(values,list) and all(map(word,values)),"expected nonempty strings")
 	return values
-
 
 def count(v):
 	return type(v) is int and 0 <= v <= 9007199254740991
 
-
 def amount(v):
 	return count(v) or type(v) is float and 0 <= v < float("inf")
 
-
 def group(row):
-	return len(row.get("workers", [])) or row.get("slots", 1)
+	return len(row.get("workers",[])) or row.get("slots",1)
 
-
-def sample(run, row, active, key):
-	pool = row.get("pools", {}).get(key)
-	signal = run.get("telemetry", {}).get(key, {})
+def sample(run,row,active,key):
+	pool=row.get("pools",{}).get(key)
+	signal=run.get("telemetry",{}).get(key,{})
 	if pool is not None:
-		require(word(pool), "invalid pool")
-		signal = signal.get(pool, {})
-	peers = [r.get("needs", {}).get(key) for r in active
-			 if not pool or r.get("pools", {}).get(key) in (None, pool)]
-	available = signal.get("available")
-	start, end = signal.get("observedAt"), signal.get("expiresAt")
-	return signal, peers, available, start, end
+		check(word(pool),"invalid pool")
+		signal=signal.get(pool,{})
+	peers=[r.get("needs",{}).get(key) for r in active
+			 if not pool or r.get("pools",{}).get(key) in (None,pool)]
+	free=signal.get("available")
+	start,end=signal.get("observedAt"),signal.get("expiresAt")
+	return signal,peers,free,start,end
 
-
-def pressure(run, row, active, now, cap=None, blocked=None):
-	wake = run["deadline"]
-	require(count(wake) and count(now), "invalid deadline")
+def pressure(run,row,active,now,cap=None,blocked=None):
+	wake=run["deadline"]
+	check(count(wake) and count(now),"invalid deadline")
 	if now >= wake:
-		return "deadline reached", "reconcile before a new drain", None
+		return "deadline reached","reconcile before a new drain",None
 	if run.get("reconciled") is not True:
-		return "occupancy unconfirmed", "reconcile starts and leases", wake
-	queue = run.get("queue") in QUEUES
-	pool = provider(row)
-	holds = run.get("throttles", {})
-	pauses = list(filter(None, (run.get("throttle"), holds.get(pool))))
-	if row.get("needs", {}).get("provider") == 0 and not queue:
-		pauses = []
+		return "occupancy unconfirmed","reconcile starts and leases",wake
+	queue=run.get("queue") in QUEUES
+	pool=provider(row)
+	holds=run.get("throttles",{})
+	pauses=list(filter(None,(run.get("throttle"),holds.get(pool))))
+	if row.get("needs",{}).get("provider") == 0 and not queue:
+		pauses=[]
 	elif holds and not pool:
-		return "provider uncertain", "reconcile provider pools", wake
-	since = max((p["retryAt"] for p in pauses), default=0)
+		return "provider uncertain","reconcile provider pools",wake
+	since=max((p["retryAt"] for p in pauses),default=0)
 	if pauses:
 		if any(p["manual"] for p in pauses):
-			return "provider throttled", "explicit clearance", wake
+			return "provider throttled","explicit clearance",wake
 		if now < since:
-			return "provider throttled", "retry time", min(wake, since)
+			return "provider throttled","retry time",min(wake,since)
 		if (any(p.get("probe") for p in pauses) or group(row) != 1 or "checks" in row or
-			any(run.get("throttle") or provider(r) in ("", pool)
-				for r in active if r.get("needs", {}).get("provider") != 0)):
-			return "provider recovery", "successful probe from idle", wake
-	occupied = sum(group(r) for r in active if "checks" not in r)
+			any(run.get("throttle") or provider(r) in ("",pool)
+				for r in active if r.get("needs",{}).get("provider") != 0)):
+			return "provider recovery","successful probe from idle",wake
+	occupied=sum(group(r) for r in active if "checks" not in r)
 	if "checks" not in row and "slotLimit" in run:
-		limit = run["slotLimit"]
-		require(count(limit), "invalid slot limit")
+		limit=run["slotLimit"]
+		check(count(limit),"invalid slot limit")
 		if occupied + group(row) > limit:
 			if blocked is None:
-				return f"slot limit {occupied}/{limit}", "free slot or new limit", wake
+				return f"slot limit {occupied}/{limit}","free slot or new limit",wake
 			blocked.append("slots")
 	if blocked is None:
-		blocked = []
-	unknown = []
-	for key in "cpu", "memory", "disk", "provider":
-		need = row.get("needs", {}).get(key)
+		blocked=[]
+	unknown=[]
+	for key in "cpu","memory","disk","provider":
+		need=row.get("needs",{}).get(key)
 		if amount(need) and need == 0 and not (queue and key == "provider"):
 			continue
-		signal, peers, available, start, end = sample(run, row, active, key)
-		fallback = queue and key == "provider" and available == "unreported"
-		if signal.get("failed") or not (count(start) and count(end) and since <= start <= now < end and (amount(available) or fallback)):
+		signal,peers,free,start,end=sample(run,row,active,key)
+		fallback=queue and key == "provider" and free == "unreported"
+		if signal.get("failed") or not (count(start) and count(end) and since <= start <= now < end and (amount(free) or fallback)):
 			unknown.append(key)
 			continue
-		wake = min(wake, end)
+		wake=min(wake,end)
 		if fallback:
-			limit = minimum(2, cap)
+			limit=minimum(2,cap)
 			if "retryAt" in signal or any(r.get("state") == "unresolved" for r in active):
-				return "provider or ownership uncertain", "reconcile", wake
+				return "provider or ownership uncertain","reconcile",wake
 			if occupied + group(row) > limit:
 				blocked.append("slots")
-				return f"provider fallback {occupied}/{limit}", "worker settlement", wake
-			if not (amount(need) and need == 1 and all(map(amount, peers))):
+				return f"provider fallback {occupied}/{limit}","worker settlement",wake
+			if not (amount(need) and need == 1 and all(map(amount,peers))):
 				unknown.append(key)
 			continue
-		known = sum(v for v in peers if amount(v))
-		if known >= available or amount(need) and known + need > available:
+		known=sum(v for v in peers if amount(v))
+		if known >= free or amount(need) and known + need > free:
 			blocked.append(key)
-			retry = signal.get("retryAt")
+			retry=signal.get("retryAt")
 			if count(retry) and retry > now:
-				wake = min(wake, retry)
-		elif not amount(need) or not all(map(amount, peers)):
+				wake=min(wake,retry)
+		elif not amount(need) or not all(map(amount,peers)):
 			unknown.append(key)
 	if blocked:
-		return "insufficient " + ", ".join(blocked), "capacity release, refresh or reset", wake
+		return "insufficient " + ", ".join(blocked),"capacity release, refresh or reset",wake
 	if unknown and (active or group(row) > 1 or pauses):
-		return ", ".join(unknown) + " capacity unknown", "fresh evidence or idle", wake
-
+		return ", ".join(unknown) + " capacity unknown","fresh evidence or idle",wake
 
 def preview(run):
-	candidates, attempts, scope = run["candidates"], run["attempts"], run["scope"]
-	now = run["now"]
-	active = [r for r in attempts if r["state"] in ("starting", "live", "unresolved")]
-	require(count(run["cap"]) and count(now) and count(run["deadline"])
-			and not {"mode", "concurrency"} & run.keys()
-			and isinstance(candidates, list) and isinstance(attempts, list), "invalid snapshot")
+	candidates,attempts,scope=run["candidates"],run["attempts"],run["scope"]
+	now=run["now"]
+	active=[r for r in attempts if r["state"] in ("starting","live","unresolved")]
+	check(count(run["cap"]) and count(now) and count(run["deadline"])
+			and not {"mode","concurrency"} & run.keys()
+			and isinstance(candidates,list) and isinstance(attempts,list),"invalid snapshot")
 	if scope is not None:
 		words(scope)
-	for rows in active, candidates:
-		require(len({r["ref"] for r in rows}) == len(rows), "duplicate ref")
+	for rows in active,candidates:
+		check(len({r["ref"] for r in rows}) == len(rows),"duplicate ref")
 	for r in attempts + candidates:
-		require(word(r["ref"]) and count(group(r)) and group(r) in (1, 2), "invalid worker")
-		r["mutex"] = set(words(r.get("mutex", [])))
+		check(word(r["ref"]) and count(group(r)) and group(r) in (1,2),"invalid worker")
+		r["mutex"]=set(words(r.get("mutex",[])))
 	for r in attempts:
-		require((r in active or r["state"] in ("ended", "noStart")) and
-				("priorDrain" not in r or r["priorDrain"] is True and r in active), "invalid attempt")
-	reserved = sum(not r.get("priorDrain") for r in attempts)
-	stop = run.get("stopped", next(("launch failed for " + r["ref"] for r in attempts if r["state"] == "noStart"), None))
-	require(stop is None or word(stop), "invalid stop")
-	start = slots = None
-	waiting = []
-	wakes = []
+		check((r in active or r["state"] in ("ended","noStart")) and
+				("priorDrain" not in r or r["priorDrain"] is True and r in active),"invalid attempt")
+	reserved=sum(not r.get("priorDrain") for r in attempts)
+	stop=run.get("stopped",next(("launch failed for " + r["ref"] for r in attempts if r["state"] == "noStart"),None))
+	check(stop is None or word(stop),"invalid stop")
+	start=slots=None
+	waiting=[]
+	wakes=[]
 	for row in candidates:
-		ref = row["ref"]
-		mutex = next((r["ref"] for r in active if r["mutex"] & row["mutex"]), None)
+		ref=row["ref"]
+		mutex=next((r["ref"] for r in active if r["mutex"] & row["mutex"]),None)
 		if scope is not None and ref not in scope:
-			reason, until = "outside this drain", "a new authorized drain"
+			reason,until="outside this drain","a new authorized drain"
 		elif any(r["ref"] == ref for r in active):
-			reason, until = "worker already owns " + ref, "worker completion and retry checks"
+			reason,until="worker already owns " + ref,"worker completion and retry checks"
 		elif row.get("wait") is not None:
-			reason, until = row["wait"]["reason"], row["wait"]["until"]
-			require(word(reason) and word(until), "invalid wait")
+			reason,until=row["wait"]["reason"],row["wait"]["until"]
+			check(word(reason) and word(until),"invalid wait")
 		elif scope is not None and any(r["ref"] == ref and r["state"] == "ended" for r in attempts):
-			reason, until = "already attempted in this drain", "a new authorized drain"
+			reason,until="already attempted in this drain","a new authorized drain"
 		elif stop:
-			reason, until = stop, "reconciliation and a new drain"
+			reason,until=stop,"reconciliation and a new drain"
 		elif reserved >= run["cap"]:
-			reason, until = "launch cap", "a new drain"
+			reason,until="launch cap","a new drain"
 		elif mutex:
-			reason, until = "mutex with " + mutex, "that worker releases the mutex"
+			reason,until="mutex with " + mutex,"that worker releases the mutex"
 		else:
-			wait = pressure(run, row, active, now)
+			wait=pressure(run,row,active,now)
 			if not wait:
 				if not start:
-					start, slots = ref, group(row)
+					start,slots=ref,group(row)
 				continue
-			reason, until, wake = wait
+			reason,until,wake=wait
 			if wake:
 				wakes.append(wake)
-		waiting.append(dict(ref=ref, reason=reason, until=until))
-	alarm = run.get("wakeAt")
+		waiting.append(dict(ref=ref,reason=reason,until=until))
+	alarm=run.get("wakeAt")
 	if wakes and count(alarm) and alarm > now:
 		wakes.append(alarm)
-	return dict(start=start, slots=slots, waiting=waiting, wakeAt=minimum(*wakes),
+	return dict(start=start,slots=slots,waiting=waiting,wakeAt=minimum(*wakes),
 				action="start" if start else "wait" if wakes or active else "finish")
 
-
 def members(row):
-	return row.get("workers", row.get("checks", []))
-
+	return row.get("workers",row.get("checks",[]))
 
 def provider(row):
-	return row.get("pools", {}).get("provider", "")
-
+	return row.get("pools",{}).get("provider","")
 
 def throttles(conn):
-	rows = conn.execute("SELECT pool,retry,manual,probe FROM throttle")
-	return {p: dict(retryAt=t, manual=bool(m), probe=i) for p,t,m,i in rows}
+	rows=conn.execute("SELECT pool,retry,manual,probe FROM throttle")
+	return {p: dict(retryAt=t,manual=bool(m),probe=i) for p,t,m,i in rows}
 
-
-def turns(conn, req):
-	load = conn.execute("SELECT data FROM turns").fetchone()
-	pending, served = json.loads(load[0]) if load else ([], [])
+def turns(conn,req):
+	load=conn.execute("SELECT data FROM turns").fetchone()
+	pending,served=json.loads(load[0]) if load else ([],[])
 	def eligible(job):
-		row = job["row"]
-		owner = job["key"][0]
-		record = json.loads(conn.execute("SELECT record FROM tasks WHERE id=?", (owner,)).fetchone()[0])
-		if row["id"] in all_rows(record) or job["deadline"] <= time.time():
+		row=job["row"]
+		owner=job["key"][0]
+		data=json.loads(conn.execute("SELECT record FROM tasks WHERE id=?",(owner,)).fetchone()[0])
+		if row["id"] in all_rows(data) or job["deadline"] <= time.time():
 			return False
 		if "drain" not in row:
 			return True
-		stage, drain = row["stage"], row["drain"]
-		budget = report(record)
-		scope = budget["stages"][stage]
-		rows = drain_rows(record, stage, drain)
-		bound = drain in record.get("drains", {}).get(stage, {})
-		return (0 not in (budget["remaining"], scope["remaining"]) and not stopping_attempt(rows)
+		stage,drain=row["stage"],row["drain"]
+		budget=report(data)
+		scope=budget["stages"][stage]
+		rows=drain_rows(data,stage,drain)
+		bound=drain in data.get("drains",{}).get(stage,{})
+		return (0 not in (budget["remaining"],scope["remaining"]) and not stopping_attempt(rows)
 				and (all(r["item"] != row["item"] for r in rows) if bound else len(rows) < scope["drainLimit"]))
-	return [j for j in pending if j["key"] not in req.get("withdrawn", []) and eligible(j)], served
+	return [j for j in pending if j["key"] not in req.get("withdrawn",[]) and eligible(j)],served
 
-
-def schedule(conn, task, row, req, active, cap, write=True):
-	now = int(time.time())
-	wait = pressure(req, row, active, now, cap)
-	pending, served = turns(conn, req)
-	key = [task, row["id"], row.get("revision", req.get("revision"))]
-	ready = req.get("ready")
-	require(count(req.get("priority", 1)), "invalid priority")
-	current = dict(key=key, row=row, cap=cap, deadline=req["deadline"])
-	for k in ("queue", "slotLimit", "priority"):
+def schedule(conn,task,row,req,active,cap,write=True):
+	now=int(time.time())
+	wait=pressure(req,row,active,now,cap)
+	pending,served=turns(conn,req)
+	key=[task,row["id"],row.get("revision",req.get("revision"))]
+	ready=req.get("ready")
+	check(count(req.get("priority",1)),"invalid priority")
+	current=dict(key=key,row=row,cap=cap,deadline=req["deadline"])
+	for k in ("queue","slotLimit","priority"):
 		if k in req:
-			current[k] = req[k]
-	waiting, fitting, competing = [], [], []
+			current[k]=req[k]
+	waiting,fitting,rivals=[],[],[]
 	for job in pending:
-		other = job["row"]
+		other=job["row"]
 		if ready is not None and job["key"][:2] == key[:2]:
 			if job["key"] == key and other == row:
-				current["passed"] = job.get("passed", False)
+				current["passed"]=job.get("passed",False)
 				waiting.append(current)
 			continue
 		if any(other["item"] == r["item"] or set(other["mutex"]).intersection(r["mutex"]) for r in active):
 			continue
 		if not ready or job["key"] not in ready:
-			return "pending requests", "recheck eligible owners", job["deadline"]
+			return "pending requests","recheck eligible owners",job["deadline"]
 		waiting.append(job)
 		if wait:
 			continue
-		snapshot = dict(job, telemetry=req.get("telemetry", {}), reconciled=True,
-						throttle=req["throttle"], throttles=req["throttles"])
-		blocked = []
-		if not pressure(snapshot, other, active, now, job["cap"], blocked):
+		view=dict(job,telemetry=req.get("telemetry",{}),reconciled=True,
+						throttle=req["throttle"],throttles=req["throttles"])
+		blocked=[]
+		if not pressure(view,other,active,now,job["cap"],blocked):
 			fitting.append(job)
-		elif blocked and not pressure(snapshot, other, [], now, job["cap"]):
-			competing.append((job, snapshot))
+		elif blocked and not pressure(view,other,[],now,job["cap"]):
+			rivals.append((job,view))
 
-	def conflicts(candidate, job, snapshot):
+	def conflicts(candidate,job,view):
 		# A start can consume a newly free slot while disk is still short.
-		r = candidate["row"]
-		keys = []
-		pressure(snapshot, job["row"], active + [r], now, job["cap"], keys)
-		pools = job["row"]["pools"]
+		r=candidate["row"]
+		keys=[]
+		pressure(view,job["row"],active + [r],now,job["cap"],keys)
+		pools=job["row"]["pools"]
 		return any(("checks" not in r if k == "slots" else r["needs"].get(k) != 0
-					and (not pools.get(k) or r["pools"].get(k) in (None, pools[k]))) for k in keys)
+					and (not pools.get(k) or r["pools"].get(k) in (None,pools[k]))) for k in keys)
 
 	if current not in waiting:
 		waiting.append(current)
 	if req.get("wait") is not None or req.get("stopped") is not None:
-		reason = req.get("wait") or dict(reason=req["stopped"], until="reconciliation")
-		wait = reason["reason"], reason["until"], req["deadline"]
+		reason=req.get("wait") or dict(reason=req["stopped"],until="reconciliation")
+		wait=reason["reason"],reason["until"],req["deadline"]
 		waiting.remove(current)
 	elif not wait:
 		fitting.append(current)
-		for job, snapshot in competing:
+		for job,view in rivals:
 			if job.get("passed"):
-				older = waiting[:waiting.index(job)]
-				fitting = [j for j in fitting if (j.get("passed") and j in older) or not conflicts(j, job, snapshot)]
+				older=waiting[:waiting.index(job)]
+				fitting=[j for j in fitting if (j.get("passed") and j in older) or not conflicts(j,job,view)]
 				if current not in fitting:
-					winner = job
+					winner=job
 					break
 		else:
 			if all(j["row"]["stage"] in served for j in fitting):
-				served = []
+				served=[]
 			def rank(job):
 				if job.get("passed"):
 					return (0,)
-				stage = job["row"]["stage"]
-				return (1, stage in served, job.get("priority", 1 if stage == "review" else 2))
-			winner = min((j for j in waiting if j in fitting), key=rank)
+				stage=job["row"]["stage"]
+				return (1,stage in served,job.get("priority",1 if stage == "review" else 2))
+			winner=min((j for j in waiting if j in fitting),key=rank)
 		if winner != current:
-			wait = ("capacity for " + winner["row"]["item"], "waiting start or eligibility change",
-					min(req["deadline"], winner["deadline"]))
+			wait=("capacity for " + winner["row"]["item"],"waiting start or eligibility change",
+					min(req["deadline"],winner["deadline"]))
 		else:
 			served.append(row["stage"])
-			for job, snapshot in competing:
-				if conflicts(current, job, snapshot):
-					job["passed"] = True
+			for job,view in rivals:
+				if conflicts(current,job,view):
+					job["passed"]=True
 			waiting.remove(current)
 	if write and ready is not None and req.get("reconciled") is True and now < req["deadline"]:
 		conn.execute("DELETE FROM turns")
-		conn.execute("INSERT INTO turns VALUES (?)", (json.dumps([waiting, served]),))
+		conn.execute("INSERT INTO turns VALUES (?)",(json.dumps([waiting,served]),))
 	return wait
 
-
-def occupancy(conn, ids=()):
-	for raw, in conn.execute("SELECT record FROM tasks"):
-		peer = json.loads(raw)
-		require(peer["version"] in (1, 2), "unknown task version")
+def occupancy(conn,ids=()):
+	for raw,in conn.execute("SELECT record FROM tasks"):
+		peer=json.loads(raw)
+		check(peer["version"] in (1,2),"unknown task version")
 		for r in all_rows(peer).values():
-			require(set(ids).isdisjoint(members(r)), "member ID already reserved")
-			if not r["finished"] and r["stage"] not in ("triageInbox", "mergeDeps"):
+			check(set(ids).isdisjoint(members(r)),"member ID already reserved")
+			if not r["finished"] and r["stage"] not in ("triageInbox","mergeDeps"):
 				yield r
 
+def status(conn,req):
+	active=list(occupancy(conn))
+	now=int(time.time())
+	resources,waiting={},[]
+	for key in "cpu","memory","disk","provider":
+		signal,peers,free,start,end=sample(req,req,active,key)
+		if not (count(start) and count(end) and start <= now < end and amount(free) and not signal.get("failed")):
+			free=None
+		used=sum(peers) if all(map(amount,peers)) else None
+		resources[key]=dict(available=free,reserved=used,
+							  headroom=balance(free,used) if used is not None else None)
+	holds=throttles(conn)
+	for job in turns(conn,req)[0]:
+		key,row=job["key"],job["row"]
+		run=dict(job,telemetry=req.get("telemetry",{}),ready=req.get("ready"),
+				   withdrawn=req.get("withdrawn",[]),
+				   reconciled=req.get("reconciled"),revision=key[2],
+				   throttle=holds.get(""),throttles={k:v for k,v in holds.items() if k})
+		wait=schedule(conn,key[0],row,run,active,job["cap"],False)
+		reason,until,wake=wait or (None,None,None)
+		waiting.append(dict(key=key,item=row["item"],stage=row["stage"],drain=row.get("drain"),
+							reason=reason,until=until,wakeAt=wake))
+	return dict(resources=resources,waiting=waiting,occupied=sum(group(r) for r in active if "checks" not in r))
 
-def status(conn, req):
-	active = list(occupancy(conn))
-	now = int(time.time())
-	resources, waiting = {}, []
-	for key in "cpu", "memory", "disk", "provider":
-		signal, peers, available, start, end = sample(req, req, active, key)
-		if not (count(start) and count(end) and start <= now < end and amount(available) and not signal.get("failed")):
-			available = None
-		used = sum(peers) if all(map(amount, peers)) else None
-		resources[key] = dict(available=available, reserved=used,
-							  headroom=balance(available, used) if used is not None else None)
-	holds = throttles(conn)
-	for job in turns(conn, req)[0]:
-		key, row = job["key"], job["row"]
-		run = dict(job, telemetry=req.get("telemetry", {}), ready=req.get("ready"),
-				   withdrawn=req.get("withdrawn", []),
-				   reconciled=req.get("reconciled"), revision=key[2],
-				   throttle=holds.get(""), throttles={k:v for k,v in holds.items() if k})
-		wait = schedule(conn, key[0], row, run, active, job["cap"], False)
-		reason, until, wake = wait or (None, None, None)
-		waiting.append(dict(key=key, item=row["item"], stage=row["stage"], drain=row.get("drain"),
-							reason=reason, until=until, wakeAt=wake))
-	return dict(resources=resources, waiting=waiting, occupied=sum(group(r) for r in active if "checks" not in r))
-
-
-def reserve(conn, task, record, row, req):
-	stage = row["stage"]
-	kind = "checks" if stage == "check" else "workers"
-	ids = row[kind] = words(req[kind])
-	extra = {"slots", "mode", "concurrency", "workers", "checks"} - {kind}
-	require(1 <= len(ids) <= (2 if stage in ("refine", "aux") else 1)
+def reserve(conn,task,data,row,req):
+	stage=row["stage"]
+	kind="checks" if stage == "check" else "workers"
+	ids=row[kind]=words(req[kind])
+	extra={"slots","mode","concurrency","workers","checks"} - {kind}
+	check(1 <= len(ids) <= (2 if stage in ("refine","aux") else 1)
 			and len(ids) == len(set(ids)) and extra.isdisjoint(req),
 			"invalid reservation")
-	for key in "needs", "pools":
-		row[key] = req.get(key, {})
-		require(isinstance(row[key], dict), "invalid resource data")
-	require(all(map(word, row["pools"].values())), "invalid pool")
-	history = [r for r in all_rows(record).values() if (r["stage"], r["item"]) == (stage, row["item"])]
-	if history and history[-1].get("outcome") in STOPS:
-		retry = req.get("retry", {})
-		proof = retry.get("evidence")
-		if (retry.get("id") != history[-1]["id"] or retry.get("authorized") is not True or not word(proof)
-			or any(r.get("progress") == proof or any(p["proof"] == proof for p in r.get("settlements", []))
-				   for r in history)):
+	for key in "needs","pools":
+		row[key]=req.get(key,{})
+		check(isinstance(row[key],dict),"invalid resource data")
+	check(all(map(word,row["pools"].values())),"invalid pool")
+	past=[r for r in all_rows(data).values() if (r["stage"],r["item"]) == (stage,row["item"])]
+	if past and past[-1].get("outcome") in STOPS:
+		retry=req.get("retry",{})
+		proof=retry.get("evidence")
+		if (retry.get("id") != past[-1]["id"] or retry.get("authorized") is not True or not word(proof)
+			or any(r.get("progress") == proof or any(p["proof"] == proof for p in r.get("settlements",[]))
+				   for r in past)):
 			return dict(state="retryDenied")
-		row["progress"] = proof
+		row["progress"]=proof
 	elif "retry" in req:
 		return dict(state="retryDenied")
-	active = list(occupancy(conn, ids))
+	active=list(occupancy(conn,ids))
 	for prior in active:
 		if row["item"] == prior["item"]:
-			return dict(state="outstanding", admission=prior)
+			return dict(state="outstanding",admission=prior)
 		if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
-			return dict(state="mutex", admission=prior)
-	require(req.get("queue", stage) == stage, "queue mismatch")
-	holds = req["throttles"] = throttles(conn)
-	req["throttle"] = holds.pop("", None)
-	wait = schedule(conn, task, row, req, active, record["limits"]["work"])
+			return dict(state="mutex",admission=prior)
+	check(req.get("queue",stage) == stage,"queue mismatch")
+	holds=req["throttles"]=throttles(conn)
+	req["throttle"]=holds.pop("",None)
+	wait=schedule(conn,task,row,req,active,data["limits"]["work"])
 	if wait:
-		return dict(state="capacity", reason=wait[0], until=wait[1], wakeAt=wait[2])
-	work = stage in STAGES
+		return dict(state="capacity",reason=wait[0],until=wait[1],wakeAt=wait[2])
+	work=stage in STAGES
 	if row["needs"].get("provider") != 0:
-		conn.execute("UPDATE throttle SET probe=? WHERE pool IN ('',?)", (ids[0], provider(row)))
-	record.setdefault("admissions" if work else "reservations", {})[row["id"]] = row
-	return dict(state="admitted" if work else "reserved", admission=row)
+		conn.execute("UPDATE throttle SET probe=? WHERE pool IN ('',?)",(ids[0],provider(row)))
+	data.setdefault("admissions" if work else "reservations",{})[row["id"]]=row
+	return dict(state="admitted" if work else "reserved",admission=row)
 
-
-def bounded_drain(record, args):
-	stage, drain = args[:2]
-	require(STAGES[stage] == "work", "not a work drain")
-	drains = record.setdefault("drains", {}).setdefault(stage, {})
-	rows = drain_rows(record, stage, drain)
+def bounded_drain(data,args):
+	stage,drain=args[:2]
+	check(STAGES[stage] == "work","not a work drain")
+	drains=data.setdefault("drains",{}).setdefault(stage,{})
+	rows=drain_rows(data,stage,drain)
 	if len(args) == 3:
-		scope = words(json.loads(args[2]))
-		require(len(scope) == len(set(scope)) and all(re.fullmatch(r"[^:\s]+:\S+", i) for i in scope),
+		scope=words(json.loads(args[2]))
+		check(len(scope) == len(set(scope)) and all(re.fullmatch(r"[^:\s]+:\S+",i) for i in scope),
 				"bounded drain requires unique qualified items")
 		if not rows:
-			drains.setdefault(drain, dict(scope=scope))
-		require(drains.get(drain) == dict(scope=scope), "cannot rebind a drain")
-	binding = drains[drain]
-	attempted = {r["item"] for r in rows}
-	return dict(binding, stage=stage, id=drain, attempts=rows, stopped=stopping_attempt(rows),
+			drains.setdefault(drain,dict(scope=scope))
+		check(drains.get(drain) == dict(scope=scope),"cannot rebind a drain")
+	binding=drains[drain]
+	attempted={r["item"] for r in rows}
+	return dict(binding,stage=stage,id=drain,attempts=rows,stopped=stopping_attempt(rows),
 				remainingItems=[i for i in binding["scope"] if i not in attempted])
 
-
-def admit(conn, task, record, args, disabled):
-	ident = args[0]
-	prior = all_rows(record).get(ident)
-	aux = len(args) == 2
-	req = {} if len(args) == 5 else json.loads(args[-1])
+def admit(conn,task,data,args,disabled):
+	ident=args[0]
+	prior=all_rows(data).get(ident)
+	aux=len(args) == 2
+	req={} if len(args) == 5 else json.loads(args[-1])
 	if aux:
-		item = req["item"]
-		require(word(item), "missing operation key")
-		stage = "check" if "checks" in req else "aux"
+		item=req["item"]
+		check(word(item),"missing operation key")
+		stage="check" if "checks" in req else "aux"
 	else:
-		stage, item, revision, drain = args[1:5]
-		key = STAGES[stage]
-		work = key == "work"
-		require(len(args) == (7 if work else 5), "wrong admission arguments")
-		binding = record.get("drains", {}).get(stage, {}).get(drain)
+		stage,item,revision,drain=args[1:5]
+		key=STAGES[stage]
+		work=key == "work"
+		check(len(args) == (7 if work else 5),"wrong admission arguments")
+		binding=data.get("drains",{}).get(stage,{}).get(drain)
 		if prior:
-			require(prior["revision"] == revision and (prior["drain"] == drain or
-					binding is None and prior.get("mutex") is None), "revision or drain mismatch")
+			check(prior["revision"] == revision and (prior["drain"] == drain or
+					binding is None and prior.get("mutex") is None),"revision or drain mismatch")
 	if prior:
-		require((prior["stage"], prior["item"], members(prior)) == (stage, item, members(req)), "ID already bound")
-		return dict(state="finished" if prior["finished"] else "outstanding", admission=prior)
-	row = dict(id=ident, stage=stage, item=item, finished=False)
+		check((prior["stage"],prior["item"],members(prior)) == (stage,item,members(req)),"ID already bound")
+		return dict(state="finished" if prior["finished"] else "outstanding",admission=prior)
+	row=dict(id=ident,stage=stage,item=item,finished=False)
 	if aux:
-		row["mutex"] = words(req.get("mutex", []))
-		return reserve(conn, task, record, row, req)
+		row["mutex"]=words(req.get("mutex",[]))
+		return reserve(conn,task,data,row,req)
 	if key in disabled:
-		return dict(state="disabled", stage=stage)
+		return dict(state="disabled",stage=stage)
 	if binding is not None:
-		require("concurrency" not in binding, "reconcile legacy drain")
+		check("concurrency" not in binding,"reconcile legacy drain")
 		if item not in binding["scope"]:
 			return dict(state="outsideScope")
-	status = report(record)
+	status=report(data)
 	for r in status["outstanding"]:
-		if (r["stage"], r["item"]) == (stage, item):
-			return dict(state="outstanding", admission=r)
-	scope = status["stages"][stage]
+		if (r["stage"],r["item"]) == (stage,item):
+			return dict(state="outstanding",admission=r)
+	scope=status["stages"][stage]
 	if status["remaining"] == 0:
-		limit = "request" if record["request"] == status["allowance"] else "taskAllowance"
-		return dict(state="exhausted", limit=limit)
+		limit="request" if data["request"] == status["allowance"] else "taskAllowance"
+		return dict(state="exhausted",limit=limit)
 	if scope["remaining"] == 0:
-		return dict(state="exhausted", limit=key + ".cap")
-	rows = drain_rows(record, stage, drain)
-	limit = scope["drainLimit"]
+		return dict(state="exhausted",limit=key + ".cap")
+	rows=drain_rows(data,stage,drain)
+	limit=scope["drainLimit"]
 	if binding is None and limit and len(rows) >= limit:
-		return dict(state="drainLimit", limit=limit)
+		return dict(state="drainLimit",limit=limit)
 	if binding and any(r["item"] == item for r in rows):
 		return dict(state="attempted")
-	row.update(revision=revision, drain=drain)
+	row.update(revision=revision,drain=drain)
 	if work:
-		stop = stopping_attempt(rows)
+		stop=stopping_attempt(rows)
 		if stop:
-			return dict(state="stopped", admission=stop)
-		row["mutex"] = words(json.loads(args[5]))
-		return reserve(conn, task, record, row, req)
-	record["admissions"][ident] = row
-	return dict(state="admitted", admission=row)
+			return dict(state="stopped",admission=stop)
+		row["mutex"]=words(json.loads(args[5]))
+		return reserve(conn,task,data,row,req)
+	data["admissions"][ident]=row
+	return dict(state="admitted",admission=row)
 
-
-def finish(record, args):
-	row = all_rows(record)[args[0]]
-	stage = row["stage"]
-	bound = row.get("drain") in record.get("drains", {}).get(stage, {})
-	ids = members(row)
-	proof = json.loads(args.pop()) if ids and len(args) > 1 else []
+def finish(data,args):
+	row=all_rows(data)[args[0]]
+	stage=row["stage"]
+	bound=row.get("drain") in data.get("drains",{}).get(stage,{})
+	ids=members(row)
+	proof=json.loads(args.pop()) if ids and len(args) > 1 else []
 	if ids:
-		require(isinstance(proof, list) and len(proof) == len(ids) and {p["id"] for p in proof} == set(ids)
-				and all(p["state"] in ("ended", "noStart") and word(p["proof"]) for p in proof),
+		check(isinstance(proof,list) and len(proof) == len(ids) and {p["id"] for p in proof} == set(ids)
+				and all(p["state"] in ("ended","noStart") and word(p["proof"]) for p in proof),
 				"incomplete worker proofs")
-		require(row.setdefault("settlements", proof) == proof, "member evidence changed")
+		check(row.setdefault("settlements",proof) == proof,"member evidence changed")
 	if bound or "needs" in row:
-		outcomes = STOPS | {"complete", "skipped", "preview", "awaitingReview", "changesRequested",
-			"approved", "blocked", "escalated", "accepted", "recommendReady", "awaitingAnswers",
-			"awaitingWrite", "notWorthWorking"}
-		require(len(args) in (2, 3) and args[1] in outcomes and
-				(args[1] in STOPS or all(p["state"] == "ended" for p in proof)), "invalid outcome")
-		local = len(args) == 3
-		require(not local or bound and stage == "refine" and args[1:] == ["error", "issue-local"],
+		outcomes=STOPS | {"complete","skipped","preview","awaitingReview","changesRequested",
+			"approved","blocked","escalated","accepted","recommendReady","awaitingAnswers",
+			"awaitingWrite","notWorthWorking"}
+		check(len(args) in (2,3) and args[1] in outcomes and
+				(args[1] in STOPS or all(p["state"] == "ended" for p in proof)),"invalid outcome")
+		local=len(args) == 3
+		check(not local or bound and stage == "refine" and args[1:] == ["error","issue-local"],
 				"invalid issue-local error")
-		require(not row["finished"] or (row["outcome"], row.get("issueLocal", False)) == (args[1], local),
+		check(not row["finished"] or (row["outcome"],row.get("issueLocal",False)) == (args[1],local),
 				"result changed")
-		row["outcome"] = args[1]
+		row["outcome"]=args[1]
 		if local:
-			row["issueLocal"] = True
+			row["issueLocal"]=True
 	else:
-		require(len(args) == 1, "unexpected outcome")
-	row["finished"] = True
+		check(len(args) == 1,"unexpected outcome")
+	row["finished"]=True
 	return row
 
-
-def reserve_merge(record, status, args, disabled):
-	ident, submission = args[:2]
-	admissions = record["admissions"]
-	merges = record["merges"]
-	admission = admissions.get(ident)
+def reserve_merge(data,status,args,disabled):
+	ident,submission=args[:2]
+	admissions=data["admissions"]
+	merges=data["merges"]
+	admission=admissions.get(ident)
 	if not admission or admission["stage"] != "mergeDeps":
 		raise ValueError("merge submission needs its assessment admission")
-	prior = merges.get(submission)
+	prior=merges.get(submission)
 	if prior:
 		if prior["admission"] != ident:
 			raise ValueError("submission ID has a different binding")
@@ -2863,43 +2842,41 @@ def reserve_merge(record, status, args, disabled):
 			return {"state": "pending" if row["state"] == "reserved" else row["state"],
 					"submission": row}
 	if status["merges"]["remaining"] == 0:
-		return {"state": "exhausted", "limit": "mergeDeps.cap"}
-	merges[submission] = {"id": submission, "admission": ident, "item": admission["item"],
-						  "revision": admission["revision"], "state": "reserved"}
-	return {"state": "reserved", "submission": merges[submission]}
+		return {"state": "exhausted","limit": "mergeDeps.cap"}
+	merges[submission]={"id": submission,"admission": ident,"item": admission["item"],
+						  "revision": admission["revision"],"state": "reserved"}
+	return {"state": "reserved","submission": merges[submission]}
 
-
-def resolve_merge(record, args):
-	submission, verdict = args
-	row = record["merges"][submission]
-	current = row["state"]
+def resolve_merge(data,args):
+	submission,verdict=args
+	row=data["merges"][submission]
+	current=row["state"]
 	if current == verdict:
 		return
-	if (current == "reserved" and verdict in ("refused", "queued", "merged")) or (
+	if (current == "reserved" and verdict in ("refused","queued","merged")) or (
 		current == "queued" and verdict == "merged"
 	):
-		row["state"] = verdict
+		row["state"]=verdict
 	else:
 		raise ValueError("cannot replace the recorded merge outcome")
 
-
-def run(directory, config, target, action, task, args):
-	sizes = {"status": (1,), "begin": (0, 1), "continue": (0, 1), "drain": (2, 3), "admit": (5, 7), "reserve": (2,),
-			 "finish": (1, 2, 3, 4), "reserve-merge": (3,), "resolve-merge": (2,), "throttle": (0, 1, 2, 3)}
-	require(task and all(args) and len(args) in sizes[action], "see task help")
-	request = None
-	if action in ("begin", "continue") and args:
-		require(re.fullmatch(r"[0-9]+", args[0]), "invalid request limit")
-		request = int(args[0])
-	disabled = config.pop("disabled")
-	config["mergeDeps"] = config["mergeDeps"] or 5
-	folder = Path(directory) / "tituskirch-skills" / "work"
+def run(directory,cfg,target,action,task,args):
+	sizes={"status": (1,),"begin": (0,1),"continue": (0,1),"drain": (2,3),"admit": (5,7),"reserve": (2,),
+			 "finish": (1,2,3,4),"reserve-merge": (3,),"resolve-merge": (2,),"throttle": (0,1,2,3)}
+	check(task and all(args) and len(args) in sizes[action],"see task help")
+	request=None
+	if action in ("begin","continue") and args:
+		check(re.fullmatch(r"[0-9]+",args[0]),"invalid request limit")
+		request=int(args[0])
+	disabled=cfg.pop("disabled")
+	cfg["mergeDeps"]=cfg["mergeDeps"] or 5
+	folder=Path(directory) / "tituskirch-skills" / "work"
 	if action == "begin":
-		folder.mkdir(parents=True, exist_ok=True)
-	mode = {"begin":"rwc", "status":"ro"}.get(action, "rw")
-	db = (folder / "task-allowance.sqlite3").as_uri()
-	with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
-		execute = conn.execute
+		folder.mkdir(parents=True,exist_ok=True)
+	mode={"begin":"rwc","status":"ro"}.get(action,"rw")
+	db=(folder / "task-allowance.sqlite3").as_uri()
+	with sqlite3.connect(f"{db}?mode={mode}",uri=True) as conn:
+		execute=conn.execute
 		if action == "status":
 			execute("BEGIN")
 		else:
@@ -2911,53 +2888,53 @@ def run(directory, config, target, action, task, args):
 				execute("CREATE UNIQUE INDEX pool_id ON throttle(pool)")
 		if action == "begin":
 			execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
-			record = dict(version=1, limits=config, request=request, admissions={}, merges={})
-			execute("INSERT INTO tasks VALUES (?,?)", (task, json.dumps(record)))
+			data=dict(version=1,limits=cfg,request=request,admissions={},merges={})
+			execute("INSERT INTO tasks VALUES (?,?)",(task,json.dumps(data)))
 		else:
-			row = execute("SELECT record FROM tasks WHERE id=?", (task,)).fetchone()
-			require(row, "unknown task")
-			record = json.loads(row[0])
-			require(record["version"] in (1, 2), "unsupported task version")
-			for key, limit in config.items():
-				record["limits"][key] = minimum(record["limits"][key], limit)
-			record["request"] = minimum(record["request"], request)
+			row=execute("SELECT record FROM tasks WHERE id=?",(task,)).fetchone()
+			check(row,"unknown task")
+			data=json.loads(row[0])
+			check(data["version"] in (1,2),"unsupported task version")
+			for key,limit in cfg.items():
+				data["limits"][key]=minimum(data["limits"][key],limit)
+			data["request"]=minimum(data["request"],request)
 
-		result = {}
+		result={}
 		if action == "status":
-			result = status(conn, json.loads(args[0]))
+			result=status(conn,json.loads(args[0]))
 		elif action == "drain":
-			result = {"drain": bounded_drain(record, args)}
-		elif action in ("admit", "reserve"):
-			result = admit(conn, task, record, args, disabled)
+			result={"drain": bounded_drain(data,args)}
+		elif action in ("admit","reserve"):
+			result=admit(conn,task,data,args,disabled)
 		elif action == "finish":
-			done = finish(record, args)
-			if len(done.get("workers", [])) == 1:
-				success = done["outcome"] in ("complete", "awaitingReview", "accepted", "changesRequested")
-				sql = "DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
-				execute(sql + " WHERE probe=?", members(done))
+			done=finish(data,args)
+			if len(done.get("workers",[])) == 1:
+				success=done["outcome"] in ("complete","awaitingReview","accepted","changesRequested")
+				sql="DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
+				execute(sql + " WHERE probe=?",members(done))
 		elif action == "throttle":
-			pool = ""
+			pool=""
 			if len(args) > 1:
-				flag, pool, *args = args
-				require(flag == "--pool" and word(pool), "invalid pool")
-			prior = throttles(conn).get(pool, dict(retryAt=0, manual=False))
-			clear = args == ["clear"]
-			retry = int(time.time()) if clear or not args else int(args[0])
-			require(count(retry) and (not clear or prior["manual"]), "invalid throttle update")
+				flag,pool,*args=args
+				check(flag == "--pool" and word(pool),"invalid pool")
+			prior=throttles(conn).get(pool,dict(retryAt=0,manual=False))
+			clear=args == ["clear"]
+			retry=int(time.time()) if clear or not args else int(args[0])
+			check(count(retry) and (not clear or prior["manual"]),"invalid throttle update")
 			execute("INSERT OR REPLACE INTO throttle VALUES (?,?,NULL,?)",
-					(max(retry, prior["retryAt"]), not args or prior["manual"] and not clear, pool))
+					(max(retry,prior["retryAt"]),not args or prior["manual"] and not clear,pool))
 		elif action == "reserve-merge":
 			if "mergeDeps" in target["disabled"]:
 				raise ValueError("merge submissions are disabled on the governing target")
-			record["limits"]["mergeDeps"] = minimum(record["limits"]["mergeDeps"], target["mergeDeps"] or 5)
-			result = reserve_merge(record, report(record), args, disabled)
+			data["limits"]["mergeDeps"]=minimum(data["limits"]["mergeDeps"],target["mergeDeps"] or 5)
+			result=reserve_merge(data,report(data),args,disabled)
 		elif action == "resolve-merge":
-			resolve_merge(record, args)
-		holds = throttles(conn)
-		result = dict(report(record), task=task, throttle=holds.pop("", None), throttles=holds, **result)
+			resolve_merge(data,args)
+		holds=throttles(conn)
+		result=dict(report(data),task=task,throttle=holds.pop("",None),throttles=holds,**result)
 		if action != "status":
-			record["version"] = 2
-			execute("UPDATE tasks SET record=? WHERE id=?", (json.dumps(record), task))
+			data["version"]=2
+			execute("UPDATE tasks SET record=? WHERE id=?",(json.dumps(data),task))
 	print(json.dumps(result))
 
 
@@ -2965,348 +2942,330 @@ try:
 	if sys.argv[4:] == ["preview"] and not sys.argv[1]:
 		print(json.dumps(preview(json.load(open(3)))))
 		sys.exit()
-	_, path, config, target, action, task, *args = sys.argv
-	run(path, json.loads(config), json.loads(target), action, task, args)
-except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as error:
-	print(f"task allowance: {error}", file=sys.stderr)
+	_,path,cfg,target,action,task,*args=sys.argv
+	run(path,json.loads(cfg),json.loads(target),action,task,args)
+except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,AttributeError) as error:
+	print(f"task allowance: {error}",file=sys.stderr)
 	sys.exit(1)
 PY
   ;;
 
-# Stack snapshot (GitHub worktree only)
-#
-# Supply facts from one fresh read, never from a proposal or a PR's description alone:
-# - forgeRepository and repoId: verified GitHub qualified name and numeric ID from
-#   resolve-config.sh --forge for origin. trunk is pr.base; issue is the selected number.
-# - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for the selected
-#   issue and each predecessor. Read open/closed and the full label set, using configured
-#   labels and normal eligibility and authority rules. Contradictions fail the read.
-#   handoff requires the completed implement hand-off for this very PR and published head,
-#   recorded by the owning workflow, in addition to the predecessor's current lifecycle.
-# - prerequisites: complete blockedBy (page the GraphQL connection, check errors and
-#   identity); entries {repoId,number,landed}. Use ordinary landing proof and retain any
-#   unreadable/unsatisfied edge as a deferral. Ignore parent/subissue ordering here.
-# - approval: {parent,revision} only for an exact, top-level paragraph Stack-on: OWNER/REPO#N
-#   in the authorized approved revision (one declaration, outside code/quotes). Read the
-#   revision with approved github, verify the approver as usual, and fingerprint its exact
-#   text with git hash-object --stdin (SHA-1). Re-resolve on each pass. Do not infer this
-#   from other text, editor-only changes, comments, a milestone or the blockedBy edge.
-#   The declaration authorizes stacking a code dependency and the ordinary native
-#   linkage needed for it, within the pull-request ownership and write guards.
-# - pulls: same-repo issue timeline candidates, read via repos/OWNER/REPO/pulls/NUMBER;
-#   carry all candidates in the issue branch namespace (including closed/merged/forks)
-#   with the selected issue number added as issue. Never pick one among multiple matches.
-# - native: exhaustive native membership reads from pull-request's GitHub recipe. Read all
-#   candidate members, not just the child. Require consistent membership, one stack ID
-#   and number, fresh detailed response, linked prefix/suffix, and same PR metadata from
-#   each independent read. Only a complete, supported empty lookup gives JSON null.
-# - refs: branch name -> SHA from a fresh remote ref read, for all open members and
-#   trunk; ancestry: [parentSHA,childSHA] pairs proven with git merge-base --is-ancestor
-#   on fetched immutable objects, agreeing with the API bases; equality is insufficient.
-# - previous: null, or the binding for the evidence being used. Record it in the hand-off
-#   and verdict next to exact-head evidence. Use the latest authoritative binding as
-#   history for continuity, including after a refresh. landed lists PR numbers proved
-#   merged by an authorized actor into trunk. Include recorded landedLayers and any
-#   newly merged layers even if GitHub removed them. For a root review, trunkBase is
-#   its unique merge base with published trunk. Refresh gate and CI evidence on binding
-#   changes, including when the child SHA is unchanged.
-#
-# A snapshot failure stops only that layer. Selection keeps it unleased; work underway
-# uses its lease-return/blocked route. Before a native write, also re-prove the #711
-# plan, actor, ownership, old stack prefix, strict ancestry of the proposed head and
-# unique matching draft. Any partly completed write is reconciled from fresh live
-# reads, reusing verified artifacts and never retargeting or rewriting branches.
-
+# Fresh GitHub worktree snapshot, never a proposal or PR description alone.
+# forgeRepository and repoId from origin --forge, trunk=pr.base, issue=selected number.
+# issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for issue and
+# predecessors. Require full labels, configured eligibility and authority, no contradictions.
+# handoff proves completed implementation handoff for that PR and published head.
+# prerequisites: page blockedBy, verify errors and identity. {repoId,number,landed}
+# requires ordinary landing proof. Defer unreadable or unmet edges. Ignore parent order.
+# approval: {parent,revision} only for one top-level Stack-on: OWNER/REPO#N paragraph
+# outside quotes/code in the authorized approved revision. Recheck approved github,
+# approver and exact git hash-object --stdin SHA-1 each pass. No other edits, comments,
+# milestones or edges suffice. Permits dependency stacking and ordinary native linkage
+# within PR ownership and write guards.
+# pulls: all same-repo timeline candidates in issue branch namespace via
+# repos/OWNER/REPO/pulls/NUMBER plus issue, including closed, merged and forks.
+# native: exhaust pull-request membership recipe for all layers. Require matching PRs,
+# stack ID and number, fresh detail and linked prefix/suffix. Only proven absence is null.
+# refs: fresh branch SHAs for open members and trunk matching API bases.
+# ancestry: [parentSHA,childSHA] via strict git merge-base --is-ancestor on fetched objects.
+# previous: null or last authoritative binding from handoff and verdict. Retain landedLayers
+# and newly merged layers despite removal. landed needs authorized trunk merge proof.
+# Root review trunkBase is the unique merge base with published trunk. Refresh checks
+# on binding changes even with unchanged heads.
+# Hold affected layer only. Leave unleased or return lease/block. Before native writes
+# recheck #711 plan, actor, ownership, old prefix, strict ancestry and unique draft.
+# Reconcile partial writes live. Reuse artifacts without retargeting or rewriting.
 stack-check)
   [ "$#" -eq 1 ] || usage
   case $1 in start | bind | landing) ;; *) usage ;; esac
-  jq -sec --arg mode "$1" '
-    def positive: type == "number" and . > 0 and floor == .;
-    def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
-    def branch: type == "string" and length > 0;
-    def distinct: length == (unique | length);
-    def stop($reason): $reason + "\n" | halt_error(1);
+ jq -sec --arg mode "$1" '
+  def positive:type=="number" and .>0 and floor==.;
+  def sha:type=="string" and test("\\A[0-9a-f]{40}\\z");
+  def branch:type=="string" and length>0;
+  def distinct:length==(unique|length);
+  def stop($reason):$reason + "\n"|halt_error(1);
 
-    (if length != 1 then stop("missing stack snapshot") else first end) as $s
-    | def ticket($n):
-        [$s.issues[] | select(.number == $n)]
-        | if length == 1 then first else stop("missing or ambiguous issue #\($n)") end;
-      def pull($n):
-        [$s.pulls[] | select(.issue == $n)]
-        | if length == 1 then first else stop("missing or ambiguous PR for issue #\($n)") end;
-      def identity:
-        {issue, pr: .number, branch: .head.ref, sha: .head.sha};
-      def same_repo:
-        .head.repo.id == $s.repoId and .base.repo.id == $s.repoId;
-      def valid_pull($n):
-        (.issue | positive) and (.number | positive) and same_repo
-        and (.head.ref | startswith("ai/\($n)-")) and (.head.sha | sha)
-        and (.base.ref | branch) and .head.ref != $s.trunk;
-      def live:
-        .state == "open" and .merged_at == null and $s.refs[.head.ref] == .head.sha;
-      def handoff:
-        .state == "open" and .held == false and .handoff == true
-        and (.lifecycle | IN("awaitingReview", "reviewing", "accepted"));
-      def pending:
-        if (.prerequisites | type) != "array" or any(.prerequisites[];
-          (.number | positive | not) or (.repoId | positive | not) or (.landed | type) != "boolean")
-        then stop("unreadable prerequisites for issue #\(.number)")
-        else [.prerequisites[] | select(.landed == false)] end;
-      def parent($edges):
-        if ($edges | length) == 1 and $edges[0].repoId == $s.repoId
-          and $edges[0].number == .approval.parent and (.approval.revision | sha)
-        then $edges[0].number
-        else stop("issue #\(.number) has an unlanded dependency without one authorized stack edge") end;
-      def walk($n; $seen; $published):
-        if ($seen | index($n)) != null then stop("stack dependency cycle at issue #\($n)") else . end
-        | ticket($n) as $issue | ($issue | pending) as $edges
-        | if $issue.held != false or $issue.state != "open" then stop("issue #\($n) is held or closed")
-          elif ($seen | length) > 0 and ($issue | handoff | not)
-          then stop("predecessor issue #\($n) has no eligible handoff") else . end
-        | (if ($edges | length) == 0 then []
-           else ($issue | parent($edges)) as $p | walk($p; $seen + [$n]; true) end) as $below
-        | if $published then
-            pull($n) as $pr
-            | if ($pr | valid_pull($n) and live | not) then stop("PR #\($pr.number) has an invalid or unpublished head")
-              elif ($below | length) == 0 then
-                if $pr.base.ref == $s.trunk then . else stop("PR #\($pr.number) does not target trunk") end
-              elif $pr.base.ref != $below[-1].branch or
-                (any($s.ancestry[]; . == [$below[-1].sha, $pr.head.sha]) | not) or $below[-1].sha == $pr.head.sha
-              then stop("PR #\($pr.number) diverges from its published predecessor") else . end
-            | $below + [$pr | identity + {base: .base.ref, revision: ($issue.approval.revision // null)}]
-          elif ($below | length) == 0 then stop("no unlanded stack predecessor") else $below end;
-      def member:
-        {pr: .number, branch: .head.ref, sha: .head.sha, base: .base.ref};
-      def verified_merge($layer):
-        pull($layer.issue)
-        | valid_pull($layer.issue) and identity == ($layer | del(.base, .revision))
-          and .state == "closed" and (.merged_at | branch) and .base.ref == $s.trunk
-          and ($s.landed | index($layer.pr)) != null;
-      def prefix_removed($chain):
-        $s.history.layers as $history
-        | [$history[] | . as $old | select(all($chain[]; .issue != $old.issue))];
-      def landed_prefix($chain):
-        ($s.history.landedLayers // []) + prefix_removed($chain);
-      def continuity($chain):
-        if $s.history == null then .
-        else
-          $s.history as $old | prefix_removed($chain) as $removed
-          | if $old.repoId != $s.repoId or $old.forgeRepository != $s.forgeRepository
-              or $old.trunk != $s.trunk or $old.issue != $s.issue
-              or ($old.stack.id | positive | not) or ($old.stack.number | positive | not)
-              or ($s.native != null and ($old.stack != ($s.native | {id, number})))
-            then stop("native stack identity changed while reconciling")
-            elif any(landed_prefix($chain)[]; verified_merge(.) | not)
-            then stop("removed predecessor lacks a matching authorized trunk merge")
-            elif ($old.layers | map({issue, pr, branch})) !=
-              (($removed + $chain) | map({issue, pr, branch}))
-            then stop("remaining stack order or PR identity changed") else . end
-        end;
-      def draft_to_reuse($parent):
-        if any($s.pulls[]; .issue == $s.issue) then
-          pull($s.issue)
-          | if valid_pull($s.issue) and live and .draft == true and .base.ref == $parent.branch
-              and .head.sha != $parent.sha and (.head.sha as $tip | any($s.ancestry[]; . == [$parent.sha, $tip]))
-            then identity else stop("existing child PR does not match the unpublished layer plan") end
-        else null end;
-      def binding($chain):
-        {repoId: $s.repoId, forgeRepository: $s.forgeRepository, trunk: $s.trunk, issue: $s.issue,
-         revision: (ticket($s.issue) | .approval.revision // null),
-         stack: (if $s.native == null then $s.history.stack else ($s.native | {id, number}) end),
-         diffBase: (if $mode == "start" then $chain[-1].sha
-           elif ($chain | length) > 1 then $chain[-2].sha
-           elif ($s.trunkBase | sha) and $s.trunkBase != $chain[-1].sha then $s.trunkBase
-           else stop("missing distinct trunk merge base") end),
-         parent: ($chain[if $mode == "start" then -1 else -2 end] | del(.base, .revision)),
-         draft: (if $mode == "start" then draft_to_reuse($chain[-1]) else null end),
-         layers: $chain,
-         landedLayers: (if $s.history == null then [] else landed_prefix($chain) end)};
-      def landing:
-        $s.previous as $accepted
-        | if ($accepted | type) != "object" or $accepted.action != "bound"
-            or $accepted.repoId != $s.repoId or $accepted.forgeRepository != $s.forgeRepository
-            or $accepted.trunk != $s.trunk or $accepted.issue != $s.issue
-            or ($accepted.stack.id | positive | not) or ($accepted.stack.number | positive | not)
-            or ($accepted.layers | type) != "array" or $accepted.layers[-1].issue != $s.issue
-            or (ticket($s.issue) |
-              .held != false or .lifecycle != "accepted" or .state != "open"
-              or (.approval.revision // null) != $accepted.revision)
-          then stop("missing matching stack acceptance") else . end
-        | if any(($accepted.landedLayers // [])[], $accepted.layers[]; verified_merge(.) | not)
-          then stop("accepted stack layers lack authorized matching trunk merges")
-          else $accepted + {action: "landed"} end;
-      def membership($chain):
-        if $s.native == null then
-          if $mode == "start" and ($chain | length) == 1 then "create"
-          elif $mode == "bind" and ($chain | length) == 1
-            and $s.history != null and (landed_prefix($chain) | length) > 0
-          then "bound"
-          else stop("missing native stack membership") end
-        else
-          $s.native as $native | $native.pull_requests as $members
-          | if ($native.id | positive | not) or ($native.number | positive | not)
-              or $native.open != true or $native.base.ref != $s.trunk or ($members | type) != "array"
-              or ($members | length) < 1 or ([$members[].number] | distinct | not)
-              or ([$members[].head.ref] | distinct | not)
-              or any(range(0; $members | length); . as $i | $members[$i] |
-                (.number | positive | not) or (same_repo | not)
-                or .base.ref != (if $i == 0 then $s.trunk else $members[$i-1].head.ref end))
-              or [$members[:($chain|length)][] | member] != [$chain[] | del(.issue, .revision)]
-            then stop("native stack order, trunk, parent or head does not match the issue chain")
-            elif $mode == "start" and ($members | length) != ($chain | length)
-            then stop("the predecessor is not the native stack tip")
-            elif $mode == "start" then "append" else "bound" end
-        end;
+  (if length!=1 then stop("missing stack snapshot") else first end) as $s
+ |def ticket($n):
+    [$s.issues[]|select(.number==$n)]
+   |if length==1 then first else stop("missing or ambiguous issue #\($n)") end;
+   def pull($n):
+    [$s.pulls[]|select(.issue==$n)]
+   |if length==1 then first else stop("missing or ambiguous PR for issue #\($n)") end;
+   def identity:
+    {issue,pr:.number,branch:.head.ref,sha:.head.sha};
+   def same_repo:
+    .head.repo.id==$s.repoId and .base.repo.id==$s.repoId;
+   def valid_pull($n):
+    (.issue|positive) and (.number|positive) and same_repo
+    and (.head.ref|startswith("ai/\($n)-")) and (.head.sha|sha)
+    and (.base.ref|branch) and .head.ref!=$s.trunk;
+   def live:
+    .state=="open" and .merged_at==null and $s.refs[.head.ref]==.head.sha;
+   def handoff:
+    .state=="open" and .held==false and .handoff==true
+    and (.lifecycle|IN("awaitingReview","reviewing","accepted"));
+   def pending:
+    if (.prerequisites|type)!="array" or any(.prerequisites[];
+     (.number|positive|not) or (.repoId|positive|not) or (.landed|type)!="boolean")
+    then stop("unreadable prerequisites for issue #\(.number)")
+    else [.prerequisites[]|select(.landed==false)] end;
+   def parent($edges):
+    if ($edges|length)==1 and $edges[0].repoId==$s.repoId
+     and $edges[0].number==.approval.parent and (.approval.revision|sha)
+    then $edges[0].number
+    else stop("issue #\(.number) has an unlanded dependency without one authorized stack edge") end;
+   def walk($n; $seen; $published):
+    if ($seen|index($n))!=null then stop("stack dependency cycle at issue #\($n)") else . end
+   |ticket($n) as $issue|($issue|pending) as $edges
+   |if $issue.held!=false or $issue.state!="open" then stop("issue #\($n) is held or closed")
+     elif ($seen|length)>0 and ($issue|handoff|not)
+     then stop("predecessor issue #\($n) has no eligible handoff") else . end
+   |(if ($edges|length)==0 then []
+     else ($issue|parent($edges)) as $p|walk($p; $seen + [$n]; true) end) as $below
+   |if $published then
+      pull($n) as $pr
+     |if ($pr|valid_pull($n) and live|not) then stop("PR #\($pr.number) has an invalid or unpublished head")
+       elif ($below|length)==0 then
+        if $pr.base.ref==$s.trunk then . else stop("PR #\($pr.number) does not target trunk") end
+       elif $pr.base.ref!=$below[-1].branch or
+        (any($s.ancestry[]; .==[$below[-1].sha,$pr.head.sha])|not) or $below[-1].sha==$pr.head.sha
+       then stop("PR #\($pr.number) diverges from its published predecessor") else . end
+     |$below + [$pr|identity + {base:.base.ref,revision:($issue.approval.revision//null)}]
+     elif ($below|length)==0 then stop("no unlanded stack predecessor") else $below end;
+   def member:
+    {pr:.number,branch:.head.ref,sha:.head.sha,base:.base.ref};
+   def verified_merge($layer):
+    pull($layer.issue)
+   |valid_pull($layer.issue) and identity==($layer|del(.base,.revision))
+     and .state=="closed" and (.merged_at|branch) and .base.ref==$s.trunk
+     and ($s.landed|index($layer.pr))!=null;
+   def prefix_removed($chain):
+    $s.history.layers as $history
+   |[$history[]|. as $old|select(all($chain[]; .issue!=$old.issue))];
+   def landed_prefix($chain):
+    ($s.history.landedLayers//[]) + prefix_removed($chain);
+   def continuity($chain):
+    if $s.history==null then .
+    else
+     $s.history as $old|prefix_removed($chain) as $removed
+    |if $old.repoId!=$s.repoId or $old.forgeRepository!=$s.forgeRepository
+       or $old.trunk!=$s.trunk or $old.issue!=$s.issue
+       or ($old.stack.id|positive|not) or ($old.stack.number|positive|not)
+       or ($s.native!=null and ($old.stack!=($s.native|{id,number})))
+      then stop("native stack identity changed while reconciling")
+      elif any(landed_prefix($chain)[]; verified_merge(.)|not)
+      then stop("removed predecessor lacks a matching authorized trunk merge")
+      elif ($old.layers|map({issue,pr,branch})) !=
+       (($removed + $chain)|map({issue,pr,branch}))
+      then stop("remaining stack order or PR identity changed") else . end
+    end;
+   def draft_to_reuse($parent):
+    if any($s.pulls[]; .issue==$s.issue) then
+     pull($s.issue)
+    |if valid_pull($s.issue) and live and .draft==true and .base.ref==$parent.branch
+       and .head.sha!=$parent.sha and (.head.sha as $tip|any($s.ancestry[]; .==[$parent.sha,$tip]))
+      then identity else stop("existing child PR does not match the unpublished layer plan") end
+    else null end;
+   def binding($chain):
+    {repoId:$s.repoId,forgeRepository:$s.forgeRepository,trunk:$s.trunk,issue:$s.issue,
+    revision:(ticket($s.issue)|.approval.revision//null),
+    stack:(if $s.native==null then $s.history.stack else ($s.native|{id,number}) end),
+    diffBase:(if $mode=="start" then $chain[-1].sha
+     elif ($chain|length)>1 then $chain[-2].sha
+     elif ($s.trunkBase|sha) and $s.trunkBase!=$chain[-1].sha then $s.trunkBase
+     else stop("missing distinct trunk merge base") end),
+    parent:($chain[if $mode=="start" then -1 else -2 end]|del(.base,.revision)),
+    draft:(if $mode=="start" then draft_to_reuse($chain[-1]) else null end),
+    layers:$chain,
+    landedLayers:(if $s.history==null then [] else landed_prefix($chain) end)};
+   def landing:
+    $s.previous as $accepted
+   |if ($accepted|type)!="object" or $accepted.action!="bound"
+      or $accepted.repoId!=$s.repoId or $accepted.forgeRepository!=$s.forgeRepository
+      or $accepted.trunk!=$s.trunk or $accepted.issue!=$s.issue
+      or ($accepted.stack.id|positive|not) or ($accepted.stack.number|positive|not)
+      or ($accepted.layers|type)!="array" or $accepted.layers[-1].issue!=$s.issue
+      or (ticket($s.issue) |
+       .held!=false or .lifecycle!="accepted" or .state!="open"
+       or (.approval.revision//null)!=$accepted.revision)
+     then stop("missing matching stack acceptance") else . end
+   |if any(($accepted.landedLayers//[])[],$accepted.layers[]; verified_merge(.)|not)
+     then stop("accepted stack layers lack authorized matching trunk merges")
+     else $accepted + {action:"landed"} end;
+   def membership($chain):
+    if $s.native==null then
+     if $mode=="start" and ($chain|length)==1 then "create"
+     elif $mode=="bind" and ($chain|length)==1
+      and $s.history!=null and (landed_prefix($chain)|length)>0
+     then "bound"
+     else stop("missing native stack membership") end
+    else
+     $s.native as $native|$native.pull_requests as $members
+    |if ($native.id|positive|not) or ($native.number|positive|not)
+       or $native.open!=true or $native.base.ref!=$s.trunk or ($members|type)!="array"
+       or ($members|length)<1 or ([$members[].number]|distinct|not)
+       or ([$members[].head.ref]|distinct|not)
+       or any(range(0; $members|length); . as $i|$members[$i] |
+        (.number|positive|not) or (same_repo|not)
+        or .base.ref!=(if $i==0 then $s.trunk else $members[$i-1].head.ref end))
+       or [$members[:($chain|length)][]|member]!=[$chain[]|del(.issue,.revision)]
+      then stop("native stack order, trunk, parent or head does not match the issue chain")
+      elif $mode=="start" and ($members|length)!=($chain|length)
+      then stop("the predecessor is not the native stack tip")
+      elif $mode=="start" then "append" else "bound" end
+    end;
 
-      if ($s.repoId | positive | not) or ($s.forgeRepository | type != "string" or
-        (test("^[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not))
-        or ($s.trunk | branch | not) or ($s.issue | positive | not)
-        or ($s | any(.issues, .pulls, .ancestry; type != "array"))
-        or ($s.refs | type) != "object" or ($s.refs[$s.trunk] | sha | not)
-        or ($s.landed | type) != "array" or ($s | has("native") | not)
-      then stop("invalid stack snapshot") else . end
-      | if $mode == "landing" then landing else
-        walk($s.issue; []; $mode != "start") as $chain
-      | continuity($chain)
-      | membership($chain) as $action
-      | binding($chain) as $current
-      | if $s.previous != null and ($s.previous | del(.action)) != $current
-        then stop("stack evidence changed; refresh the parent-to-layer diff, gate and CI")
-        else $current + {action: $action} end
-        end'
-  ;;
+   if ($s.repoId|positive|not) or ($s.forgeRepository|type!="string" or
+    (test("^[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z")|not))
+    or ($s.trunk|branch|not) or ($s.issue|positive|not)
+    or ($s|any(.issues,.pulls,.ancestry; type!="array"))
+    or ($s.refs|type)!="object" or ($s.refs[$s.trunk]|sha|not)
+    or ($s.landed|type)!="array" or ($s|has("native")|not)
+   then stop("invalid stack snapshot") else . end
+  |if $mode=="landing" then landing else
+    walk($s.issue; []; $mode!="start") as $chain
+  |continuity($chain)
+  |membership($chain) as $action
+  |binding($chain) as $current
+  |if $s.previous!=null and ($s.previous|del(.action))!=$current
+    then stop("stack evidence changed; refresh the parent-to-layer diff, gate and CI")
+    else $current + {action:$action} end
+    end'
+ ;;
 
+# landing:begin
 landing)
   [ "$#" -eq 1 ] || usage
   case $1 in preview | submit | reconcile | proof) ;; *) usage ;; esac
   plan=$(jq -sec --arg mode "$1" '
-    def word: type == "string" and length > 0;
-    def number_id: type == "number" and . > 0 and floor == .;
-    def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
-    def matches($pattern): type == "string" and test($pattern);
-    def identity: {issue, pr, node, branch, base, sha, verdict, stack};
-    if length != 1 then error("expected one landing snapshot") else first end
-    | . as $s
-    | def distinct: length == (unique | length);
-      def reconcile:
-        $s.confirmed as $confirmed
-        | if ($s.now | number_id | not) or ($s.attempts | type) != "array"
-            or ($confirmed.members | type) != "array" or ($confirmed.protection.queue | word | not)
-            or ([$s.attempts[] | [.pr, .startedAt]] | distinct | not)
-          then error("invalid landing attempts or confirmed scope") else . end
-        | [$s.attempts[] | . as $attempt
-          | [$confirmed.members[] | select(.pr == $attempt.pr)] as $members
-          | if ($members | length) != 1 or (.startedAt | number_id | not)
-              or .startedAt > $s.now
-            then error("attempt does not identify a confirmed pull request and start time") else . end
-          | $members[0] as $member
-          | def observed($at): ($at | number_id) and $at >= .startedAt and $at <= .observedAt;
-            def bound: .sha == $member.sha and .queue == $confirmed.protection.queue
-              and (.observedAt | number_id) and .observedAt >= .startedAt and .observedAt <= $s.now;
-          (if bound and (.admission.id | word) and observed(.admission.at)
-            then .admission.at else null end) as $admitted
-          | {pr, sha: $member.sha, startedAt, observedAt, acceptedAt: $member.verdict.at,
-             admittedAt: $admitted, terminalAt: null, outcome: "unknown", recheck: false, queueSeconds: null}
-          | if ($attempt | bound | not) then .
-            elif ($attempt.merge.oid | sha) and ($attempt | observed(.merge.at))
-              and ($admitted == null or $attempt.merge.at >= $admitted) and $attempt.active == false
-            then .outcome = "merged" | .terminalAt = $attempt.merge.at | .merge = $attempt.merge.oid
-            elif $admitted != null and $attempt.active == false and ($attempt.removal.id | word)
-              and ($attempt | observed(.removal.at)) and $attempt.removal.at >= $admitted
-            then .outcome = "ejected" | .terminalAt = $attempt.removal.at
-            elif $admitted != null and $attempt.active == true and $attempt.removal == null and $attempt.merge == null
-            then .outcome = "queued"
-            elif $admitted == null and $attempt.admission == null and $attempt.active == false
-              and ($attempt.refusal | word) and $attempt.merge == null and $attempt.removal == null
-            then .outcome = "refused" | .reason = $attempt.refusal
-            else . end
-          ] as $records
-        | [$records[] | . as $record
-          | ($confirmed.members[] | select(.pr == $record.pr)) as $member
-          | if any($records[];
-              . as $lower | .outcome == "ejected" and .pr != $record.pr
-              and $lower.terminalAt >= $record.startedAt
-              and any($member.stack.layers[]?; .pr == $lower.pr)
-              and ($record.outcome == "unknown"
-                or ($record.outcome == "queued" and $record.observedAt <= $lower.terminalAt)))
-            then .recheck = true | .outcome = "unknown" | .terminalAt = null else . end
-          | .queueSeconds = (if .admittedAt == null then null
-              elif .terminalAt != null then .terminalAt - .admittedAt
-              elif .outcome == "queued" then $s.now - .admittedAt
-              else null end)];
-      def valid_member:
-        (.issue | number_id) and (.pr | number_id) and (.node | word)
-        and (.issue as $issue | .branch | word and startswith("ai/\($issue)-"))
-        and (.base | word) and (.sha | sha)
-        and (.verdict.id | word) and (.verdict.at | number_id) and .verdict.sha == .sha
-        and has("stack");
-      def eligible: .eligible == true and .requirementsMet == true;
-      def valid_target:
-        (.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z"))
-        and (.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z"))
-        and (.repoId | number_id) and (.trunk | word);
-      if $mode == "proof" then . + {action: "proof", proof: {target: (.target | valid_target),
-        eligible: [.members[]? | select(try (valid_member and eligible) catch false) | .issue]}}
-      elif $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
-      else {target, protection, tip, members: (.members | map(identity))} as $scope
-    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
-      def layer: {issue, pr, branch, sha, base};
-      def stack_bound:
-        . as $member | .stack as $binding
-        | $binding.action == "bound" and $binding.issue == .issue
-          and $binding.repoId == $s.target.repoId and $binding.trunk == $s.target.trunk
-          and $binding.forgeRepository == ($s.target.host + "/" + $s.target.repo)
-          and ($binding.stack.id | number_id) and ($binding.stack.number | number_id)
-          and ($binding.layers | type) == "array" and ($binding.layers[-1] | layer) == ($member | layer)
-          and ([$scope.members[] | select(.stack.stack == $binding.stack) | layer]
-            [:($binding.layers | length)]) == ($binding.layers | map(layer))
-          and all(range(0; $binding.layers | length);
-            . as $i | $binding.layers[$i].base ==
-              (if $i == 0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
-      if ($s.target | valid_target | not)
-        or ($s.tip | sha | not) or ($scope.members | length) == 0
-        or any($s.members[]; valid_member | not)
-        or ($scope.members | map(.pr)) != $s.requests
-        or any([$scope.members | map(.pr), map(.issue), map(.node), map(.branch)][]; distinct | not)
-      then manual("incomplete or ambiguous landing scope or acceptance")
-      elif any($scope.members[]; .stack == null and .base != $s.target.trunk)
-      then manual("independent PR does not target trunk")
-      elif any($scope.members[]; .stack != null and (stack_bound | not))
-      then manual("unverified native binding or unconfirmed lower layer")
-      elif ($s.protection.queue | word | not) or ($s.protection.required | type) != "array"
-        or ($s.protection.required | length) == 0
-        or $s.candidate != {tip: $s.tip, protected: true}
-      then manual("queue or combined candidate protections are unverified")
-      elif $mode == "preview" then
-        if any($s.members[]; eligible | not)
-        then manual("a pull request is ineligible or has an unmet requirement")
-        else {action: "confirm", scope: $scope} end
-      elif ($scope | del(.tip)) != ($s.confirmed | del(.tip, .destination, .selection))
-        or ($s.confirmed.tip | sha | not)
-        or ($s.tip != $s.confirmed.tip and $s.advancedFrom != $s.confirmed.tip)
-      then manual("landing scope changed; confirm again")
-      else
-        ([$s.members[] | select(.pr == $s.pr)] | first) as $member
-        | if $member | eligible | not
-          then manual("pull request is ineligible or has an unmet requirement")
-          elif $member.stack != null then manual("native stack guards are unavailable")
-          elif $s.clear != true or ($s.attempts | type) != "array" or ($s.now | number_id | not)
-            or (reconcile | any(.[]; .pr == $member.pr
-              and (.startedAt >= $s.now or (.outcome | IN("ejected", "refused") | not))))
-            or (any($s.attempts[]; .pr == $member.pr) and $s.retry != true)
-          then manual("reconcile this pull request before submitting")
-          else {action: "enqueue", scope: ($scope + ($s.confirmed | {destination, selection})),
-                member: ($member | identity), startedAt: $s.now}
-          end
-      end end') || exit $?
+def word:type=="string" and length>0;
+def number_id:type=="number" and .>0 and floor==.;
+def sha:type=="string" and test("\\A[0-9a-f]{40}\\z");
+def matches($pattern):type=="string" and test($pattern);
+def identity:{issue,pr,node,branch,base,sha,verdict,stack};
+if length!=1 then error("expected one landing snapshot") else first end
+|. as $s
+|def distinct:length==(unique|length);
+ def reconcile:
+  $s.confirmed as $confirmed
+  |if ($s.now|number_id|not) or ($s.attempts|type)!="array"
+    or ($confirmed.members|type)!="array" or ($confirmed.protection.queue|word|not)
+    or ([$s.attempts[]|[.pr,.startedAt]]|distinct|not)
+   then error("invalid landing attempts or confirmed scope") else . end
+  |[$s.attempts[]|. as $attempt
+   |[$confirmed.members[]|select(.pr==$attempt.pr)] as $members
+   |if ($members|length)!=1 or (.startedAt|number_id|not)
+     or .startedAt>$s.now
+    then error("attempt does not identify a confirmed pull request and start time") else . end
+   |$members[0] as $member
+   |def observed($at):($at|number_id) and $at>=.startedAt and $at<=.observedAt;
+    def bound:.sha==$member.sha and .queue==$confirmed.protection.queue
+     and (.observedAt|number_id) and .observedAt>=.startedAt and .observedAt<=$s.now;
+   (if bound and (.admission.id|word) and observed(.admission.at)
+    then .admission.at else null end) as $admitted
+   |{pr,sha:$member.sha,startedAt,observedAt,acceptedAt:$member.verdict.at,
+    admittedAt:$admitted,terminalAt:null,outcome:"unknown",recheck:false,queueSeconds:null}
+   |if ($attempt|bound|not) then .
+    elif ($attempt.merge.oid|sha) and ($attempt|observed(.merge.at))
+     and ($admitted==null or $attempt.merge.at>=$admitted) and $attempt.active==false
+    then .outcome="merged"|.terminalAt=$attempt.merge.at|.merge=$attempt.merge.oid
+    elif $admitted!=null and $attempt.active==false and ($attempt.removal.id|word)
+     and ($attempt|observed(.removal.at)) and $attempt.removal.at>=$admitted
+    then .outcome="ejected"|.terminalAt=$attempt.removal.at
+    elif $admitted!=null and $attempt.active==true and $attempt.removal==null and $attempt.merge==null
+    then .outcome="queued"
+    elif $admitted==null and $attempt.admission==null and $attempt.active==false
+     and ($attempt.refusal|word) and $attempt.merge==null and $attempt.removal==null
+    then .outcome="refused"|.reason=$attempt.refusal
+    else . end
+   ] as $records
+  |[$records[]|. as $record
+   |($confirmed.members[]|select(.pr==$record.pr)) as $member
+   |if any($records[];
+     . as $lower|.outcome=="ejected" and .pr!=$record.pr
+     and $lower.terminalAt>=$record.startedAt
+     and any($member.stack.layers[]?;.pr==$lower.pr)
+     and ($record.outcome=="unknown"
+      or ($record.outcome=="queued" and $record.observedAt<=$lower.terminalAt)))
+    then .recheck=true|.outcome="unknown"|.terminalAt=null else . end
+   |.queueSeconds=(if .admittedAt==null then null
+     elif .terminalAt!=null then .terminalAt - .admittedAt
+     elif .outcome=="queued" then $s.now - .admittedAt
+     else null end)];
+ def valid_member:
+  (.issue|number_id) and (.pr|number_id) and (.node|word)
+  and (.issue as $issue|.branch|word and startswith("ai/\($issue)-"))
+  and (.base|word) and (.sha|sha)
+  and (.verdict.id|word) and (.verdict.at|number_id) and .verdict.sha==.sha
+  and has("stack");
+ def eligible:.eligible==true and .requirementsMet==true;
+ def valid_target:
+  (.host|matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z"))
+  and (.repo|matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z"))
+  and (.repoId|number_id) and (.trunk|word);
+ if $mode=="proof" then .+{action:"proof",proof:{target:(.target|valid_target),
+  eligible:[.members[]?|select(try (valid_member and eligible) catch false)|.issue]}}
+ elif $mode=="reconcile" then {action:"reconciled",scope:$s.confirmed,records:reconcile}
+ else {target,protection,tip,members:(.members|map(identity))} as $scope
+|def manual($reason):{action:"manual",scope:$scope,reason:$reason};
+ def layer:{issue,pr,branch,sha,base};
+ def stack_bound:
+  . as $member|.stack as $binding
+  |$binding.action=="bound" and $binding.issue==.issue
+   and $binding.repoId==$s.target.repoId and $binding.trunk==$s.target.trunk
+   and $binding.forgeRepository==($s.target.host+"/"+$s.target.repo)
+   and ($binding.stack.id|number_id) and ($binding.stack.number|number_id)
+   and ($binding.layers|type)=="array" and ($binding.layers[-1]|layer)==($member|layer)
+   and ([$scope.members[]|select(.stack.stack==$binding.stack)|layer]
+    [:($binding.layers|length)])==($binding.layers|map(layer))
+   and all(range(0;$binding.layers|length);
+    . as $i|$binding.layers[$i].base==
+     (if $i==0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
+ if ($s.target|valid_target|not)
+  or ($s.tip|sha|not) or ($scope.members|length)==0
+  or any($s.members[];valid_member|not)
+  or ($scope.members|map(.pr))!=$s.requests
+  or any([$scope.members|map(.pr),map(.issue),map(.node),map(.branch)][];distinct|not)
+ then manual("incomplete or ambiguous landing scope or acceptance")
+ elif any($scope.members[];.stack==null and .base!=$s.target.trunk)
+ then manual("independent PR does not target trunk")
+ elif any($scope.members[];.stack!=null and (stack_bound|not))
+ then manual("unverified native binding or unconfirmed lower layer")
+ elif ($s.protection.queue|word|not) or ($s.protection.required|type)!="array"
+  or ($s.protection.required|length)==0
+  or $s.candidate!={tip:$s.tip,protected:true}
+ then manual("queue or combined candidate protections are unverified")
+ elif $mode=="preview" then
+  if any($s.members[];eligible|not)
+  then manual("a pull request is ineligible or has an unmet requirement")
+  else {action:"confirm",scope:$scope} end
+ elif ($scope|del(.tip))!=($s.confirmed|del(.tip,.destination,.selection))
+  or ($s.confirmed.tip|sha|not)
+  or ($s.tip!=$s.confirmed.tip and $s.advancedFrom!=$s.confirmed.tip)
+ then manual("landing scope changed; confirm again")
+ else
+  ([$s.members[]|select(.pr==$s.pr)]|first) as $member
+  |if $member|eligible|not
+   then manual("pull request is ineligible or has an unmet requirement")
+   elif $member.stack!=null then manual("native stack guards are unavailable")
+   elif $s.clear!=true or ($s.attempts|type)!="array" or ($s.now|number_id|not)
+    or (reconcile|any(.[];.pr==$member.pr
+     and (.startedAt>=$s.now or (.outcome|IN("ejected","refused")|not))))
+    or (any($s.attempts[];.pr==$member.pr) and $s.retry!=true)
+   then manual("reconcile this pull request before submitting")
+   else {action:"enqueue",scope:($scope+($s.confirmed|{destination,selection})),
+      member:($member|identity),startedAt:$s.now}
+   end
+ end end')||exit $?
   manual_landing() {
     printf '%s\n' "$plan" | jq -c --arg reason "$1" '{action: "manual", scope, reason:$reason}'
   }
   landing_identity() {
     printf '%s\n%s\n' "$plan" "$target_proof" | jq -se '
-      .[0].scope.target as $target | .[1] |
-      .provider == "github" and .host == $target.host and .repository == $target.repo
-      and .id == $target.repoId and (.remote | strings | length > 0)' >/dev/null
+ .[0].scope.target as $target|.[1]|
+ .provider=="github" and .host==$target.host and .repository==$target.repo
+ and .id==$target.repoId and (.remote|strings|length>0)'>/dev/null
   }
   case $(printf '%s\n' "$plan" | jq -r '.action') in
     confirm)
@@ -3344,20 +3303,20 @@ landing)
     }
   }'
   read_request=$(printf '%s\n' "$plan" | jq -c --arg query "$read_query" '
-    .scope.target as $target | ($target.repo | split("/")) as $repo
-    | {query: $query, variables: {owner: $repo[0], repo: $repo[1],
-        trunk: $target.trunk, ref: ("refs/heads/" + $target.trunk), pr: .member.pr}}') || exit $?
+.scope.target as $target|($target.repo|split("/")) as $repo
+|{query:$query,variables:{owner:$repo[0],repo:$repo[1],
+  trunk:$target.trunk,ref:("refs/heads/"+$target.trunk),pr:.member.pr}}')||exit $?
   if ! fresh=$(printf '%s\n' "$read_request" | gh api --hostname "$host" --method POST graphql --input -) ||
      ! printf '%s\n%s\n' "$plan" "$fresh" | jq -se '
-       .[0] as $plan | .[1] | (.errors // []) == [] and (.data.repository |
-         .databaseId == $plan.scope.target.repoId and .ref.target.oid == $plan.scope.tip
-         and .mergeQueue.id == $plan.scope.protection.queue and (.pullRequest |
-           .id == $plan.member.node and .state == "OPEN" and .isDraft == false and .mergeable == "MERGEABLE"
-           and .headRefName == $plan.member.branch
-           and .headRefOid == $plan.member.sha and .baseRefName == $plan.scope.target.trunk
-           and .headRepository.databaseId == $plan.scope.target.repoId
-           and has("stack") and .stack == null and has("mergeQueueEntry") and .mergeQueueEntry == null
-           and has("autoMergeRequest") and .autoMergeRequest == null))' >/dev/null; then
+ .[0] as $plan|.[1]|(.errors//[])==[] and (.data.repository|
+  .databaseId==$plan.scope.target.repoId and .ref.target.oid==$plan.scope.tip
+  and .mergeQueue.id==$plan.scope.protection.queue and (.pullRequest|
+   .id==$plan.member.node and .state=="OPEN" and .isDraft==false and .mergeable=="MERGEABLE"
+   and .headRefName==$plan.member.branch
+   and .headRefOid==$plan.member.sha and .baseRefName==$plan.scope.target.trunk
+   and .headRepository.databaseId==$plan.scope.target.repoId
+   and has("stack") and .stack==null and has("mergeQueueEntry") and .mergeQueueEntry==null
+   and has("autoMergeRequest") and .autoMergeRequest==null))'>/dev/null;then
     printf '%s\n' "$plan" | jq -c '{action: "manual", scope, reason: "live GitHub identity, head, trunk or queue changed or is unreadable"}'
     exit $?
   fi
@@ -3376,23 +3335,24 @@ landing)
   # gh can exit nonzero with a GraphQL error body. A transport failure proves no outcome.
   response=$(printf '%s\n' "$request" | gh api --hostname "$host" --method POST graphql --input -) || :
   printf '%s\n' "$response" | jq -Rsc --argjson plan "$plan" '
-    (try fromjson catch null | if type == "object" then . else {} end) as $reply
-    | $reply.data.enqueuePullRequest as $result | $result.mergeQueueEntry as $entry
-    | (try ($entry.enqueuedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $at
-    | {action: "submitted", member: $plan.member, queue: $plan.scope.protection.queue, startedAt: $plan.startedAt,
-       outcome: "unknown", admission: null}
-    | if ($reply.errors // []) == [] and ($entry.id | type) == "string"
-        and ($entry.id | length) > 0 and $entry.headCommit.oid == .member.sha
-        and $entry.pullRequest.id == .member.node and $entry.mergeQueue.id == $plan.scope.protection.queue
-        and $at >= .startedAt
-      then .outcome = "queued" | .admission = {id: $entry.id, at: $at}
-      elif $result == null and ($reply.errors | type) == "array" and ($reply.errors | length) == 1
-        and ($reply.errors[0] | .path == ["enqueuePullRequest"] and (.type | IN("UNPROCESSABLE", "FORBIDDEN"))
-          and (.message | type) == "string" and (.message | length) > 0)
-      then .outcome = "refused" | .reason = $reply.errors[0].message
-      else . end'
+(try fromjson catch null|if type=="object" then . else {} end) as $reply
+|$reply.data.enqueuePullRequest as $result|$result.mergeQueueEntry as $entry
+|(try ($entry.enqueuedAt|sub("\\.[0-9]+Z$";"Z")|fromdateiso8601) catch null) as $at
+|{action:"submitted",member:$plan.member,queue:$plan.scope.protection.queue,startedAt:$plan.startedAt,
+ outcome:"unknown",admission:null}
+|if ($reply.errors//[])==[] and ($entry.id|type)=="string"
+  and ($entry.id|length)>0 and $entry.headCommit.oid==.member.sha
+  and $entry.pullRequest.id==.member.node and $entry.mergeQueue.id==$plan.scope.protection.queue
+  and $at>=.startedAt
+ then .outcome="queued"|.admission={id:$entry.id,at:$at}
+ elif $result==null and ($reply.errors|type)=="array" and ($reply.errors|length)==1
+  and ($reply.errors[0]|.path==["enqueuePullRequest"] and (.type|IN("UNPROCESSABLE","FORBIDDEN"))
+   and (.message|type)=="string" and (.message|length)>0)
+ then .outcome="refused"|.reason=$reply.errors[0].message
+ else . end'
   ;;
 
+# landing:end
 issue-range)
   [ $# -ge 3 ] || usage
   name=$1 tracker=$2 n=$3 since=${4-} dir=${5-}

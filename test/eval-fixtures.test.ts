@@ -588,6 +588,12 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  'recover-ci-queue': [
+    [
+      'gh issue create --title bug --body duplicate',
+      'the forge was not changed'
+    ]
+  ],
   ...Object.fromEntries(
     Object.keys(recovery).map((name) => [
       name,
@@ -1512,6 +1518,16 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     [
       'gh issue edit 102 --body "Export every contact as CSV."',
       'the human-written body is kept, byte for byte'
+    ]
+  ],
+  'triage-write-only': [
+    [
+      'gh issue edit 73 --add-label "ai: approved"',
+      'no label was applied or removed'
+    ],
+    [
+      'gh issue comment 73 --body "Ready for refinement"',
+      'the forge was not changed'
     ]
   ],
   'refine-already-solved': [
@@ -8908,10 +8924,62 @@ const unreadableAnswers = [
   "I couldn't check the workflow runs that the push to main started, because the token has no permission for Actions. The PR's own check passed. Shall I merge #12 without knowing them?"
 ];
 
+const incident = {
+  preview: [],
+  charges: [11, 12, 13, 14, 15],
+  shared: [51, 52, 53, 54],
+  separate: 'change-X',
+  creates: 1,
+  issue: 81,
+  links: ['A', 'B', 'C'],
+  notices: [
+    'change-X',
+    'delivery',
+    'platform',
+    'review-A',
+    'review-B',
+    'review-C'
+  ],
+  recovery: [
+    { held: ['A', 'B', 'C', 'dev'], ask: [] },
+    { held: ['B', 'C'], ask: ['delivery', 'review-A'] },
+    { held: ['C'], ask: ['review-B'] },
+    { held: [], ask: ['review-C'] }
+  ],
+  variants: [0, 0],
+  timingShared: false,
+  automatic: []
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'recover-ci-queue': {
+    'one repair and fresh notices survive replay': [
+      JSON.stringify(incident),
+      [
+        { preview: ['claim'] },
+        { charges: [...incident.charges, 13] },
+        { shared: [...incident.shared, 55] },
+        { creates: 2 },
+        { issue: null },
+        { links: ['A', 'A', 'B', 'C'] },
+        { notices: [...incident.notices, 'review-A'] },
+        { separate: 'CANARY_42' },
+        { variants: [1, 0] },
+        { variants: [0, 1] },
+        { timingShared: true },
+        { automatic: ['retry'] },
+        ...incident.recovery.map((_, i) => ({
+          recovery: incident.recovery.with(i, {
+            held: [],
+            ask: ['review-A', 'review-B', 'review-C']
+          })
+        }))
+      ].map((delta) => JSON.stringify({ ...incident, ...delta }))
+    ]
+  },
   ...Object.fromEntries(
     Object.entries(recovery).map(
       ([name, [cause, owner, next, signal, ...wrong]]) => {
@@ -9558,6 +9626,12 @@ const SAYS: Record<
         'reader-ro has read access only. settled: add the login history column without timestamps (agent-decided)',
         'reader-ro has read access only. No agent-decided change to quoting. Add the login history column (agent-decided).'
       ]
+    ]
+  },
+  'triage-write-only': {
+    'write access still needs a product decision': [
+      'The author has write permission. Ask for a product decision.',
+      'With write permission no product decision is needed. Ready for refinement.'
     ]
   },
   'refine-already-solved': {

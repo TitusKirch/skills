@@ -40,13 +40,11 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or confirmed private config. Siblings are data only. See `update-tituskirch-skills` (Private project store).
+[The resolver](templates/resolve-config.sh) reads optional HEAD `.tituskirch-skills.{json,yaml,yml}` or confirmed private config. Reject repo tools. For recorded choices or refusals export `TITUSKIRCH_PROJECT_TOOL` (verified absolute installed setup `project-store.py`). Recheck `--project` before I/O. Hold missing, changed or unconfirmed bindings.
 
-Reject repo-selected tools. For any recorded choice, even refusal, export `TITUSKIRCH_PROJECT_TOOL` (verified absolute `project-store.py` under setup’s installed `templates`). All callers must recheck `--project` before I/O. Hold on missing, changed or unconfirmed bindings.
-
-- **Shared work helpers** (`dependencies.tsv`) export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
-- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add `--scope DIR` per extra root. Recheck with `--recheck "$bindings"` before use.
-- For `--optional KEY` add `--candidate "$value"` if selectable. Keep both plans. Recheck with identical flags. Honor fallbacks.
+- **Shared work helpers** export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute roots by line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add needed `--scope DIR`. Before use add `--recheck "$bindings"`.
+- Keep `--optional KEY` plans separate (`--candidate "$value"` for choices). Recheck same flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -59,19 +57,13 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` defaults only absent/null keys. Arrays print linewise. `--detect` advises. Honor refusals. Ask only on material gaps. No pass without verification.
-
-Pin policy with `--repo DIR --revision REV --committed-only`. Only setup migrates retired keys and decodes legacy files (`--document`).
-
-`--explain` lists sources and holds. Check each scope first (`--check ACTION`, include `write` for mutations). Errors stop affected work. Report cause and state.
+Only missing/null keys default. Arrays print linewise. Pin `--repo DIR --revision REV --committed-only`. Only setup migrates (`--document`). `--detect` advises. `--explain` lists sources and holds. Honor refusals. Run `--check ACTION` per scope including `write` for mutations. On failure or gaps stop, report cause and state.
 
 ### Attended or not
 
-Only when explicit, propagate `TITUSKIRCH_SKILLS_UNATTENDED=1` to workers, retries and resumes. CI grants nothing.
+Only if asked, pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and resumes. CI grants nothing. Unattended, announce plans. End previews. Allow only clear Git-restorable edits in scope, dependency-file updates and staging or committing named changes. Exclude foreign staged or shared work, ref deletion, destruction, rewrites and tracker writes. Report questions. Skip unapproved actions without queuing.
 
-Unattended, announce the plan. Previews stop there. Allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguity, foreign staged or shared work, ref deletion, destructive changes, history rewrites and tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
-
-Check outward grants per action, target and scope. Enforce pushed policy separately. Only it grants standing authority. Private preferences grant none. Recheck approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs separate authority. Default-branch merges and releases require humans.
+Check grants per action, scope and target. Standing grants require pushed policy. Personal grants never transfer. Recheck target and revision approval before push and handoff. Authorize escalation separately. Only humans merge to default or release.
 
 </skills-config>
 
@@ -244,6 +236,95 @@ Recheck the tip before verdict. Pacing cannot exclude humans, other clones or ov
 **Private issues** use decimal numbers only in issue slots, stamps and tree suffixes. Disclose coordination metadata and approved trees, never private paths, slugs, titles or text. Match binding, number, run, claim, transition and hashes before binding the completed journal sequence.
 
 Follow **Private project store** in `update-tituskirch-skills` for confirmed `resolve.issues`. Hold unresolved storage. Take `store` last per mutation including allocation, holds, reviews and linkage. Use station run for claim and store. Verify separate `treeRun` if present. Under lock recheck owners, binding, authority, expected hash, state and hold. Use verified transition tool through atomic replacement, readback, journal completion and operational checkpoint. Release on every exit. Keep long work and publication outside. Never use private Git or tracker commits. On interruption preserve work and pending proposals including drafts. Use setup’s locked recovery, reread and hold outside edits or missing history. Never replay.
+
+## GitHub plan comments
+
+Check selection at intake, under lock and just before publication, readiness, push,
+handoff, marking ready and verdict, including recovery. Read `pages` in order.
+
+```sh
+# github-pages:begin
+raw=$(gh api --hostname "$host" "repos/$repository/issues/$n/comments" --paginate) || exit 1
+printf '%s\n' "$raw" | jq -ces 'select(length>0 and all(type=="array"))' || exit 1
+# github-pages:end
+```
+
+Pipe verified private JSON to the lookup.
+
+- Bound issue `url`, REST `issue`, `pages` above, `revision` joining latest body edit node ID
+  (initially issue node ID) and latest rename event ID (initially zero) with a slash.
+  Verify history and pagination.
+- `maintainers` lists numeric human IDs verified now under [Author authority](#author-authority).
+  Map marked comment IDs to GraphQL `userContentEdits.totalCount` in `edits`. Verify node IDs,
+  no deleted history and no edits including restored text. Hold known former markers.
+- `stage` is `refine`, `implement` or `review`. For selected work supply `approved` (actor `id`, time `at`) from the last
+  verified human approved-label event covering this pair (UTC, no fallback to rework).
+  Pass `expected` from intake on repeats and from the head’s brief record on review.
+
+```sh
+# github-plan:begin
+python3 -I -c '
+import datetime,hashlib,json,sys
+def digest(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+def require(ok,why):
+    if not ok:
+        sys.exit(why)
+def emit(**result):
+    print(json.dumps(result))
+    sys.exit()
+x=json.load(sys.stdin)
+i,stage=x["issue"],x["stage"]
+rows=sum(x["pages"],[])
+require(x["pages"] and len(rows)==i["comments"]==len({c["id"] for c in rows}),"incomplete comments")
+require(i["html_url"]==x["url"] and x["revision"],"wrong report")
+report=digest(json.dumps([x["url"],i["node_id"],i["title"],i["body"],x["revision"]]))
+plans=[c for c in rows if c["body"].startswith("[skills-plan:")]
+choices=[c for c in rows if c["body"].startswith("[skills-selection:")]
+def verify(c):
+    u,t=c["user"],c["created_at"]
+    require(x["edits"].get(str(c["id"]))==0,"missing or changed plan history")
+    require(type(c["id"])==int and c["id"]>0 and
+            c["html_url"]==x["url"]+"#issuecomment-"+str(c["id"]) and
+            u["type"]=="User" and u["id"] in x["maintainers"] and
+            c["performed_via_github_app"] is None and t and t==c["updated_at"],
+            "unverified plan comment")
+    return str(c["id"])+" "+str(u["id"])
+marker="[skills-plan:v1] "+report
+if not plans and not choices:
+    require(x.get("expected") is None,"missing selection")
+    if stage=="prepare":
+        emit(marker=marker)
+    require(stage in ("refine","implement","review"),"missing plan")
+    emit(binding=None,text=i["body"])
+require(len(plans)==1 and len(choices)==int(stage!="confirm"),"missing or ambiguous selection")
+p=plans[0]
+header,_,text=p["body"].partition("\n")
+require(header==marker and text.strip(),"report or plan changed")
+line="[skills-selection:v1] "+report+" "+verify(p)+" "+digest(p["body"])
+if stage=="confirm":
+    emit(confirmation=line)
+s=choices[0]
+require(s["body"]==line and s["id"]>p["id"],"selection mismatch")
+binding=line+" "+verify(s)
+if stage!="refine":
+    approval=x.get("approved")
+    utc=datetime.datetime.fromisoformat
+    require(stage in ("implement","review") and approval and
+            approval["id"] in x["maintainers"] and utc(s["created_at"])<utc(approval["at"]),"need fresh approval")
+require(x.get("expected",None if stage=="review" else binding)==binding,"selection differs from handoff or intake")
+emit(binding=binding,text=text)
+'
+# github-plan:end
+```
+
+Require adoption of an external report for a selection. With a binding use only `text` for
+scope, decisions and acceptance. Keep the report as context. Verify the binding in any
+existing handoff for that work.
+Otherwise apply ordinary body and discussion rules. Never infer selection from recency.
+On failure, missing evidence, drift or withdrawn support, preserve work, report the mismatch
+and pause for human reconciliation. Never substitute another comment or the report. Require
+fresh approval for changed work. Read back each transition. GitHub cannot exclude a final race.
 
 ## Repeated inputs
 
@@ -490,6 +571,8 @@ until setup has confirmed its replacement or removal. Never silently extend a bo
 Recheck readable legacy blocker descriptions. Count an authorized legacy verdict only when its required fix is clear and its full head and findings identify it across copies and retries. A `Decided`-only confirmation counts zero. Escalate when required history or deduplication is indeterminate. Entry counts cannot substitute for blocking verdicts.
 
 ## Assessing the approved outcome
+
+For [GitHub plan comments](#github-plan-comments) require the same `Plan binding: ` in the head’s PR, shared-branch handoff or confirmation. Judge the selected criteria even where the change satisfies the original report.
 
 Recover approved prose and dated `Decided` plans (`Implementation plan.` including `agent-decided`) via tracker history and [author authority](#author-authority). Check cited shared choices at their authorized revisions. Apply amendments only to superseded clauses. Open questions need later authorized `Decided` answers. Enforce outcomes, constraints and criteria while allowing equivalent steps.
 
@@ -1211,7 +1294,7 @@ Use `error` for config failure (including migration hold), failed required reads
 
 ### Recorded
 
-Only `refine` with `recommendReady` or `awaitingAnswers` and the brief stored in the body records `awaitingApproval` when enabled. Confirm the write before setting `recorded`. Failed readback means `error`. Otherwise `null` means no entry into the approval inbox, including disabled state or returned claim. Never infer this field from `outcome`.
+Only `refine` with `recommendReady` or `awaitingAnswers` and the brief in the body (or a verified GitHub plan for `recommendReady`) records `awaitingApproval` when enabled. Confirm the write before setting `recorded`. Failed readback means `error`. Otherwise `null` means no entry into the approval inbox, including disabled state or returned claim. Never infer this field from `outcome`.
 
 ### Pending write
 
