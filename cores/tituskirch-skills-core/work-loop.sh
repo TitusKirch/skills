@@ -2461,11 +2461,11 @@ def samples(run,row,active,others):
 
 def window(signal,now):
 	h=signal.get("overlap")
-	if not isinstance(h,dict) or h.get("pressure"):
+	if not isinstance(h,dict) or h.get("pressure") or signal.get("pressure"):
 		return 1
 	key=signal.get("verified")
 	n=h.get("slots")
-	if (not signal.get("pressure") and isinstance(key,list) and len(key)==4 and all(map(word,key))
+	if (isinstance(key,list) and len(key)==4 and all(map(word,key))
 		and key[-1]=="slots" and h.get("verified")==key and count(n) and fresh(h,now)
 		and h["observedAt"] <= signal["observedAt"] and not h.get("failed") and "retryAt" not in h):
 		return n+1
@@ -2480,6 +2480,7 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 		return "occupancy unconfirmed","reconcile starts and leases",wake
 	queue=run.get("queue") in QUEUES
 	pool=provider(row)
+	slots=group(row)
 	holds=run.get("throttles",{})
 	pauses=list(filter(None,(run.get("throttle"),holds.get(pool))))
 	if row.get("needs",{}).get("provider") == 0 and not queue:
@@ -2492,15 +2493,16 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 			return "provider throttled","explicit clearance",wake
 		if now < since:
 			return "provider throttled","retry time",min(wake,since)
-		if (any(p.get("probe") for p in pauses) or group(row) != 1 or "checks" in row or
+		if (any(p.get("probe") for p in pauses) or slots != 1 or "checks" in row or
 			any(run.get("throttle") or provider(r) in ("",pool)
 				for r in active if r.get("needs",{}).get("provider") != 0)):
 			return "provider recovery","successful probe from idle",wake
-	occupied=sum(group(r) for r in active if "checks" not in r)
+	workers=[r for r in active if "checks" not in r]
+	occupied=sum(map(group,workers))
 	if "checks" not in row and "slotLimit" in run:
 		limit=run["slotLimit"]
 		check(count(limit),"invalid slot limit")
-		if occupied + group(row) > limit:
+		if occupied + slots > limit:
 			if blocked is None:
 				return f"slot limit {occupied}/{limit}","free slot or new limit",wake
 			blocked.append("slots")
@@ -2510,35 +2512,41 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 	headroom={}
 	for key,label,signal,peers,free,start,end in samples(run,row,active,others):
 		need=row.get("needs",{}).get(key)
-		if amount(need) and need == 0 and not (queue and key == "provider"):
+		valid=amount(need)
+		required=queue and key=="provider"
+		if not required and valid and need==0:
 			continue
-		fallback=queue and key == "provider" and free == "unreported"
+		fallback=required and free=="unreported"
 		if signal.get("failed") or not (fresh(signal,now) and since <= start and (amount(free) or fallback)):
 			unknown.append(label)
 			continue
 		wake=min(wake,end)
+		complete=all(map(amount,peers))
 		if fallback:
-			limit=minimum(window(signal,now),cap)
 			if "retryAt" in signal or any(r.get("state") == "unresolved" for r in active):
 				return "provider or ownership uncertain","reconcile",wake
-			if occupied + group(row) > limit:
+			if cap is not None and occupied + slots > cap:
 				blocked.append("slots")
-				return f"provider fallback {occupied}/{limit}","worker settlement",wake
-			if not (amount(need) and need == 1 and all(map(amount,peers))):
+			limit=window(signal,now)
+			used=sum(group(r) for r in workers if not pool or provider(r) in ("",pool))
+			if used + slots > limit:
+				blocked.append(key)
+				return f"provider fallback {used}/{limit}","worker settlement",wake
+			if not (valid and need == 1 and complete):
 				unknown.append(label)
 			continue
-		known=sum(v for v in peers if amount(v))
-		if known >= free or amount(need) and known + need > free:
+		known=sum(filter(amount,peers))
+		if known >= free or valid and known + need > free:
 			blocked.append(label)
-			headroom[label]=balance(free,known) if all(map(amount,peers)) else None
+			headroom[label]=balance(free,known) if complete else None
 			retry=signal.get("retryAt")
 			if count(retry) and retry > now:
 				wake=min(wake,retry)
-		elif not amount(need) or not all(map(amount,peers)):
+		elif not valid or not complete:
 			unknown.append(label)
 	if blocked:
 		return "insufficient " + ", ".join(blocked),"capacity release, refresh or reset",wake,headroom
-	if unknown and (queue or active or others or group(row) > 1 or pauses or run.get("enrolled")):
+	if unknown and (queue or active or others or slots > 1 or pauses or run.get("enrolled")):
 		return ", ".join(unknown) + " capacity unknown","fresh evidence or idle",wake
 
 def preview(run):
@@ -2586,7 +2594,7 @@ def preview(run):
 		elif mutex:
 			reason,until="mutex with " + mutex,"that worker releases the mutex"
 		else:
-			wait=pressure(run,row,active,now)
+			wait=pressure(dict(run,queue=row.get("stage",run.get("queue"))),row,active,now)
 			if not wait:
 				if not start:
 					start,slots=ref,group(row)
@@ -2605,7 +2613,7 @@ def members(row):
 	return row.get("workers",row.get("checks",[]))
 
 def provider(row):
-	return row.get("pools",{}).get("provider","")
+	return row.get("pools",{}).get("provider") or ""
 
 def throttles(conn):
 	rows=conn.execute("SELECT pool,retry,manual,probe FROM throttle")

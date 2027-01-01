@@ -1210,21 +1210,95 @@ test('linked queues race for one unreported slot across tasks and resume without
   });
 });
 
-test('a configured lower cap also limits overlap between queues', async () => {
+test('a configured lower cap also limits overlap between independent pools', async () => {
   await inClone((dir) => {
     writeFileSync(join(dir, '.tituskirch-skills.json'), '{"work":{"cap":1}}');
     commitConfig(dir);
     readTask(dir, 'begin', 't');
-    assert.equal(
-      readTask(dir, ...queued('t', 'a', 'implement')).state,
-      'admitted'
-    );
-    const other = queued('t', 'b', 'review');
+    const start = (id: string, stage: string) => {
+      const { telemetry } = reservation([id]);
+      return queued('t', id, stage, id, {
+        pools: { provider: id },
+        telemetry: {
+          ...telemetry,
+          provider: { [id]: { ...telemetry.provider, available: 'unreported' } }
+        }
+      });
+    };
+    assert.equal(readTask(dir, ...start('a', 'implement')).state, 'admitted');
+    const other = start('b', 'review');
     assert.equal(readTask(dir, ...other).state, 'capacity');
     assert.equal(readTask(dir, 'continue', 't').used, 1);
     readTask(dir, 'finish', 't', 'a', 'complete', proof('a'));
     assert.equal(readTask(dir, ...other).state, 'admitted');
   });
+});
+
+function previewNext(dir: string, request: string[], attempt: object) {
+  const snapshot = JSON.parse(request[8]!);
+  return JSON.parse(
+    execFileSync('sh', [script, 'admit'], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({
+        ...snapshot,
+        cap: 3,
+        scope: null,
+        now: Math.floor(Date.now() / 1000),
+        candidates: [
+          { ref: request[4], needs: snapshot.needs, pools: snapshot.pools }
+        ],
+        attempts: [attempt]
+      })
+    })
+  );
+}
+
+test('a cold probe uses its own provider pool and still needs global headroom', async () => {
+  for (const [first, next, slotLimit, cpu, fits] of [
+    ['west', 'west', 4, 8, false],
+    [undefined, 'east', 4, 8, false],
+    ['west', undefined, 4, 8, false],
+    ['west', 'east', 1, 8, false],
+    ['west', 'east', 4, 1, false],
+    ['west', 'east', 4, 8, true]
+  ] as const) {
+    await inClone((dir) => {
+      readTask(dir, 'begin', 't');
+      const request = (id: string, pool?: string) => {
+        const { telemetry } = reservation([id], 8);
+        const reading = {
+          ...telemetry.provider,
+          available: 'unreported',
+          verified: pool && ['adapter', pool, 'scope', 'slots']
+        };
+        return queued('t', id, 'review', id, {
+          pools: { provider: pool },
+          slotLimit,
+          telemetry: {
+            ...telemetry,
+            cpu: { ...telemetry.cpu, available: cpu },
+            provider: pool ? { [pool]: reading } : reading
+          }
+        });
+      };
+      const a = readTask(dir, ...request('a', first));
+      assert.equal(a.state, 'admitted');
+      const b = request('b', next);
+      const preview = previewNext(dir, b, {
+        ...a.admission,
+        ref: 'a',
+        state: 'live'
+      });
+      const result = readTask(dir, ...b);
+      assert.deepEqual(
+        [preview.start, result.state, result.used],
+        fits ? ['local:b', 'admitted', 2] : [null, 'capacity', 1],
+        result.reason
+      );
+      if (!fits) assert.equal(preview.waiting[0].reason, result.reason);
+    });
+  }
 });
 
 test('preview and reservation honor the same pressure, authorization and explicit limits', async () => {
@@ -1263,21 +1337,7 @@ test('preview and reservation honor the same pressure, authorization and explici
       [{}, true]
     ] as const) {
       const request = queued('t', 'b', 'review', 'b', options);
-      const snapshot = JSON.parse(request[8]!);
-      const preview = JSON.parse(
-        execFileSync('sh', [script, 'admit'], {
-          cwd: dir,
-          encoding: 'utf8',
-          input: JSON.stringify({
-            ...snapshot,
-            cap: 3,
-            scope: null,
-            now: Math.floor(Date.now() / 1000),
-            candidates: [{ ref: 'local:b', needs: snapshot.needs }],
-            attempts: [attempt]
-          })
-        })
-      );
+      const preview = previewNext(dir, request, attempt);
       assert.equal(preview.start, fits ? 'local:b' : null);
       const result = readTask(dir, ...request);
       assert.equal(result.state, fits ? 'admitted' : 'capacity');

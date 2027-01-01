@@ -513,6 +513,79 @@ describe('concurrent queue dispatch', () => {
     };
   }
 
+  for (const warm of [true, false]) {
+    it(`matches mixed selection to atomic admission with ${warm ? 'fresh' : 'expired'} overlap`, () => {
+      const world = checkout();
+      world.task('begin', 't');
+      const now = Math.floor(Date.now() / 1000);
+      const signal = { available: 8, observedAt: now, expiresAt: now + 60 };
+      const verified = ['adapter', 'account', 'scope', 'slots'];
+      const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+      const snapshot = (expiresAt: number) => ({
+        now,
+        deadline: now + 60,
+        reconciled: true,
+        slotLimit: 4,
+        telemetry: {
+          cpu: signal,
+          memory: signal,
+          disk: signal,
+          provider: {
+            ...signal,
+            available: 'unreported',
+            verified,
+            overlap: { verified, slots: 1, observedAt: now - 1, expiresAt }
+          }
+        }
+      });
+      const reserve = (id: string, stage: Stage, expiresAt: number) =>
+        world.task(
+          'admit',
+          't',
+          id,
+          stage,
+          'local:' + id,
+          'rev',
+          stage,
+          '[]',
+          JSON.stringify({
+            ...snapshot(expiresAt),
+            needs,
+            workers: [id],
+            queue: stage
+          })
+        );
+      const first = reserve('first', 'implement', now);
+      assert.equal(first.state, 'admitted');
+      const expiresAt = warm ? now + 60 : now;
+      const result = world.run(recipe('coordinate-next'), {
+        admission: JSON.stringify({
+          ...snapshot(expiresAt),
+          scope: null,
+          cap: null,
+          attempts: [{ ...first.admission, ref: 'local:first', state: 'live' }],
+          candidates: [
+            { ref: 'local:brief', stage: 'refine', needs },
+            { ref: 'local:review', stage: 'review', needs }
+          ]
+        })
+      });
+      assert.equal(result.status, 0, result.err);
+      const preview = JSON.parse(result.out);
+      const brief = reserve('brief', 'refine', expiresAt);
+      const review = reserve('review', 'review', expiresAt);
+      assert.equal(brief.state, 'capacity');
+      assert.deepEqual(
+        [preview.start, review.state, review.used],
+        warm ? ['local:review', 'admitted', 2] : [null, 'capacity', 1]
+      );
+      assert.deepEqual(
+        preview.waiting.map(({ reason }: { reason: string }) => reason),
+        warm ? [brief.reason] : [review.reason, brief.reason]
+      );
+    });
+  }
+
   it('starts review from an early handoff and measures delivery against serial drains', (t) => {
     const world = checkout();
     const duration = { slow: 30, fast: 5, sibling: 7, brief: 8 };

@@ -228,8 +228,9 @@ it('keeps the exception narrower than outages, ownership and spending limits', (
   assert.equal(start({ slotLimit: 0, attempts: [] }), null);
 });
 
-it('counts occupied members across pools without truncating measured capacity', () => {
+it('counts pairs across pools for the global slot limit only', () => {
   const snapshot = adaptive([{ ref: 'next', pools: { provider: 'new' } }]);
+  snapshot.slotLimit = 2;
   const local = { ...signal, available: 8 };
   snapshot.queue = 'implement';
   snapshot.attempts = [
@@ -248,6 +249,8 @@ it('counts occupied members across pools without truncating measured capacity', 
     provider: { new: { ...signal, available: 'unreported' } }
   };
   assert.equal(admission(snapshot, implement).start, null);
+  snapshot.slotLimit = 3;
+  assert.equal(admission(snapshot, implement).start, 'next');
   snapshot.telemetry.provider = { new: signal };
   assert.equal(admission(snapshot, implement).start, 'next');
 });
