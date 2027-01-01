@@ -50,7 +50,7 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 2. Select — the dependency bot only
 
-Use `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. For live work use `task begin` once or `task continue` with the inherited ID. Announce both ceilings. Reconcile outstanding admissions, checks and submissions with live evidence. Before each eligible assessment, including report-only, use `task admit TASK ID mergeDeps ITEM HEAD_SHA DRAIN`. Start once on `admitted`. Keep the same task across workers, drains and retries.
+Use `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. For live work use `task begin` once or `task continue` with the inherited ID. Announce applicable ceilings. Spare capacity never expands the authorized set. Reconcile outstanding admissions, checks and submissions with live evidence. Before each eligible assessment, including report-only, use `task admit TASK ID mergeDeps ITEM HEAD_SHA DRAIN`. Start once on `admitted`. Keep the same task across workers, drains and retries.
 
 **Select strictly by author.** See [The queue’s author](REFERENCE.md#the-queues-author) for the GitHub constant and GitLab identity.
 
