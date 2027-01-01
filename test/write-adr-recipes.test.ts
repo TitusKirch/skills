@@ -1,9 +1,4 @@
 // The recipes `write-adr` prints for an id and for a record's shape, run as printed.
-//
-// The check before landing looked for a record's row as `(NNNN-` while this repo's index
-// links `(/adr/NNNN-` — it found nothing, in the one log it was written beside. The next
-// id was cut from history at a committed renumbering only, so a renumbering that was
-// written and not committed yet counted the ids it was about to retire.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -31,6 +26,8 @@ const recipe = (name: string) => {
   return reference.slice(from, to);
 };
 
+const allocation = `${recipe('adr-setup')}\n${recipe('adr-next-id')}`;
+
 const dirs: string[] = [];
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -54,12 +51,17 @@ function log() {
     git('add', '-A');
     git('commit', '-q', '-m', message);
   };
-  const next = () =>
-    spawnSync('sh', ['-c', recipe('adr-next-id')], {
+  const allocate = () =>
+    spawnSync('sh', ['-c', allocation], {
       cwd: dir,
       encoding: 'utf8'
-    }).stdout.trim();
-  return { dir, adr, git, record, commit, next };
+    });
+  const next = () => {
+    const out = allocate();
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim();
+  };
+  return { dir, adr, git, record, commit, next, allocate };
 }
 
 describe('the next id is one no record ever carried', () => {
@@ -72,37 +74,71 @@ describe('the next id is one no record ever carried', () => {
     assert.equal(w.next(), 'next=0004');
   });
 
-  it('counts from a committed renumbering on', () => {
+  it('keeps the old maximum before and after a legacy renumbering lands', () => {
     const w = log();
-    for (const id of ['0001', '0005', '0009']) w.record(id);
-    w.commit('docs: three records with gaps');
-    // The renumbering: the files take their rank, and the protocol says so.
-    rmSync(join(w.adr, '0005-decide-0005.md'));
+    w.record('0009');
+    w.commit('original');
     rmSync(join(w.adr, '0009-decide-0009.md'));
-    w.record('0002');
     w.record('0003');
-    writeFileSync(
-      join(w.adr, 'migration.tsv'),
-      'renumber\tabc\t0005\trenumber\t0002\nrenumber\tabc\t0009\trenumber\t0003\n'
-    );
-    w.commit('docs: renumber the log');
-    assert.equal(w.next(), 'next=0004');
+    const protocol = join(w.adr, 'migration.tsv');
+    writeFileSync(protocol, 'renumber\tabc\t0009\trenumber\t0003\t\n');
+    assert.equal(w.next(), 'next=0010');
+    w.commit('renumber');
+    assert.equal(w.next(), 'next=0010');
+    rmSync(protocol);
+    w.commit('remove protocol');
+    assert.equal(w.next(), 'next=0010');
   });
 
-  it('counts the tree while a renumbering is written and not committed', () => {
+  it('counts protocol-only assignments on both sides, even after deletion', () => {
     const w = log();
-    for (const id of ['0001', '0005', '0009']) w.record(id);
-    w.commit('docs: three records with gaps');
-    rmSync(join(w.adr, '0005-decide-0005.md'));
-    rmSync(join(w.adr, '0009-decide-0009.md'));
-    w.record('0002');
-    w.record('0003');
-    writeFileSync(
-      join(w.adr, 'migration.tsv'),
-      'renumber\tabc\t0005\trenumber\t0002\nrenumber\tabc\t0009\trenumber\t0003\n'
-    );
-    // Not committed: history still holds 0009, which this renumbering retires.
-    assert.match(w.next(), /^next=0004 \(a renumbering is pending/);
+    w.record('0001');
+    const protocol = join(w.adr, 'migration.tsv');
+    const rows = 'batch\tabc\t0009\tmove\t9999\tpage\n';
+    writeFileSync(protocol, rows);
+    w.commit('import history');
+    assert.equal(w.next(), 'next=0010');
+    writeFileSync(protocol, rows + 'renumber\tdef\t0004\trenumber\t0012\t\n');
+    assert.equal(w.next(), 'next=0013');
+    w.commit('legacy assignments');
+    rmSync(protocol);
+    w.commit('sign-off under old rules');
+    assert.equal(w.next(), 'next=0013');
+  });
+
+  it('combines drafts and other refs without counting other logs', () => {
+    const w = log();
+    w.record('0001');
+    mkdirSync(join(w.adr, 'archive'));
+    writeFileSync(join(w.adr, 'archive/9999-unrelated.md'), '');
+    w.commit('original');
+    w.git('switch', '-qc', 'parallel');
+    w.record('0017');
+    w.commit('another branch');
+    w.git('switch', '-q', 'main');
+    assert.equal(w.next(), 'next=0018');
+    w.record('0019');
+    assert.equal(w.next(), 'next=0020');
+  });
+
+  it('issues nothing when history cannot be read or a locale is parked', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    const locale = join(w.dir, 'docs/de/99.adr');
+    mkdirSync(locale, { recursive: true });
+    const parked = join(locale, '0002-de.md.renumber-tmp');
+    writeFileSync(parked, '');
+    const out = w.allocate();
+    assert.equal(out.stdout, '');
+    assert.notEqual(out.status, 0);
+    assert.ok(out.stderr.includes('0002-de.md.renumber-tmp'));
+    rmSync(parked);
+    const head = w.git('rev-parse', 'HEAD');
+    rmSync(join(w.dir, '.git/objects', head.slice(0, 2), head.slice(2)));
+    const broken = w.allocate();
+    assert.notEqual(broken.status, 0);
+    assert.equal(broken.stdout, '');
   });
 
   it('hands out none while the journal of an interrupted migration is there', () => {
@@ -113,10 +149,7 @@ describe('the next id is one no record ever carried', () => {
     w.commit('docs: retire the third');
     const journal = join(w.adr, 'migration.tsv.pending');
     writeFileSync(journal, 'in flight\n');
-    const out = spawnSync('sh', ['-c', recipe('adr-next-id')], {
-      cwd: w.dir,
-      encoding: 'utf8'
-    });
+    const out = w.allocate();
     assert.equal(out.stdout, '');
     assert.equal(out.status, 1);
     assert.match(out.stderr, /restore the tree with git/);
@@ -135,7 +168,7 @@ describe('the next id is one no record ever carried', () => {
     const clone = join(w.dir, 'clone');
     w.git('clone', '-q', '--depth=1', `file://${w.dir}`, clone);
     const ask = () =>
-      spawnSync('sh', ['-c', recipe('adr-next-id')], {
+      spawnSync('sh', ['-c', allocation], {
         cwd: clone,
         encoding: 'utf8'
       });
@@ -154,7 +187,7 @@ describe('the next id is one no record ever carried', () => {
       encoding: 'utf8'
     }).stdout.trim();
     if (shallow === 'true') return t.skip('this checkout is shallow');
-    const said = spawnSync('sh', ['-c', recipe('adr-next-id')], {
+    const said = spawnSync('sh', ['-c', allocation], {
       cwd: ROOT,
       encoding: 'utf8'
     }).stdout.trim();
@@ -169,7 +202,19 @@ describe('the next id is one no record ever carried', () => {
 });
 
 describe("the check before landing finds the record's one row", () => {
-  const check = `${recipe('adr-next-id')}\n${recipe('adr-landing-check')}`;
+  const check = (dir: string, reserved: string) =>
+    spawnSync(
+      'sh',
+      [
+        '-c',
+        `${recipe('adr-setup')}\nnext=$reserved\n${recipe('adr-landing-check')}`
+      ],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, reserved, integration: 'main' }
+      }
+    );
   const rows = (link: string) => {
     const w = log();
     w.record('0001');
@@ -177,15 +222,11 @@ describe("the check before landing finds the record's one row", () => {
     w.record('0002');
     writeFileSync(
       join(w.adr, 'index.md'),
-      `| [ADR-0001](${link.replace('NNNN', '0001')}) | One | accepted |\n| [ADR-0002](${link.replace('NNNN', '0002')}) | Two | accepted |\n`
+      `| [ADR-0001](${link.replaceAll('NNNN', '0001')}) | One | accepted |\n| [ADR-0002](${link.replaceAll('NNNN', '0002')}) | Two | accepted |\n`
     );
-    // The record to land is 0002: make it "the next one" by asking before it is counted.
-    const done = spawnSync(
-      'sh',
-      ['-c', check.replace('next=$(printf', 'next=0002 #$(printf')],
-      { cwd: w.dir, encoding: 'utf8' }
-    );
-    return done.stdout.trim().split('\n').slice(1);
+    const done = check(w.dir, '0002');
+    assert.equal(done.status, 0, done.stderr);
+    return done.stdout.trim().split('\n');
   };
 
   for (const link of [
@@ -200,6 +241,153 @@ describe("the check before landing finds the record's one row", () => {
       assert.match(row as string, /ADR-0002/);
       assert.deepEqual(rest, []);
     });
+
+  it('accepts a committed draft rename but rejects two live files with its id', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    w.git('switch', '-qc', 'draft');
+    const draft = (slug: string, title: string) => {
+      const file = `0002-${slug}.md`;
+      writeFileSync(join(w.adr, file), `# ADR-0002 — ${title}\n`);
+      writeFileSync(
+        join(w.adr, 'index.md'),
+        `| [ADR-0002](${file}) | ${title} |\n`
+      );
+      w.commit(title);
+    };
+    draft('keep-history', 'Keep history');
+    assert.equal(check(w.dir, '0002').status, 0);
+    rmSync(join(w.adr, '0002-keep-history.md'));
+    draft('preserve-history', 'Preserve history');
+    const renamed = check(w.dir, '0002');
+    assert.equal(renamed.status, 0, renamed.stderr);
+    assert.match(renamed.stdout, /^0002-preserve-history\.md$/m);
+
+    w.record('0002');
+    const duplicate = check(w.dir, '0002');
+    assert.equal(duplicate.status, 1);
+    assert.match(duplicate.stderr, /draft collision/);
+  });
+
+  it('checks the last reservation even when no further id is available', () => {
+    const w = log();
+    w.record('9998');
+    w.commit('original');
+    assert.equal(w.next(), 'next=9999');
+    w.record('9999');
+    writeFileSync(
+      join(w.adr, 'index.md'),
+      '| [ADR-9999](9999-decide-9999.md) |\n'
+    );
+    const exhausted = w.allocate();
+    assert.equal(exhausted.status, 1);
+    assert.equal(exhausted.stdout, '');
+    assert.match(exhausted.stderr, /no four-digit id left/);
+    const reserved = check(w.dir, '9999');
+    assert.equal(reserved.status, 0, reserved.stderr);
+  });
+
+  it('detects a collision on another branch and keeps the other draft reservation', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    assert.equal(w.next(), 'next=0002');
+    w.git('switch', '-qc', 'drafts');
+    w.record('0002');
+    w.record('0003');
+    const index = join(w.adr, 'index.md');
+    const row = (id: string) => `| [ADR-${id}](/adr/${id}-decide-${id}) |\n`;
+    writeFileSync(index, row('0002') + row('0003'));
+    w.commit('two drafts');
+    w.git('switch', '-q', 'main');
+    writeFileSync(join(w.adr, '0002-landed.md'), '# ADR-0002 — Landed\n');
+    w.commit('another change landed first');
+    w.git('switch', '-q', 'drafts');
+    assert.notEqual(check(w.dir, '0002').status, 0);
+    assert.equal(check(w.dir, '0003').status, 0);
+    assert.equal(w.next(), 'next=0004');
+    rmSync(join(w.adr, '0002-decide-0002.md'));
+    w.record('0004');
+    writeFileSync(index, row('0003') + row('0004'));
+    assert.equal(check(w.dir, '0004').status, 0);
+    writeFileSync(index, row('0004').replace('decide', 'wrong'));
+    assert.notEqual(check(w.dir, '0004').status, 0);
+    writeFileSync(index, row('0004').repeat(2));
+    assert.notEqual(check(w.dir, '0004').status, 0);
+  });
+
+  it('reserves an id retired by an issue-number batch even after protocol deletion', () => {
+    const w = log();
+    w.record('0001');
+    const protocol = join(w.adr, 'migration.tsv');
+    writeFileSync(
+      protocol,
+      '# example\tbase\tid\trenumber\t9999\t\n#1047\tabc\t0002\tdrop\t\t\n'
+    );
+    const pending = w.next();
+    w.commit('import #1047');
+    const landed = w.next();
+    rmSync(protocol);
+    w.commit('legacy sign-off');
+    const deleted = w.next();
+    w.record('0002');
+    writeFileSync(
+      join(w.adr, 'index.md'),
+      '| [ADR-0002](0002-decide-0002.md) |\n'
+    );
+    assert.deepEqual(
+      [pending, landed, deleted, check(w.dir, '0002').status],
+      ['next=0003', 'next=0003', 'next=0003', 1]
+    );
+  });
+
+  it('rejects only reservations assigned in the integration log’s deleted protocol', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    assert.equal(w.next(), 'next=0002');
+    w.git('switch', '-qc', 'drafts');
+    const ids = ['0002', '0003', '0004', '0005'];
+    for (const id of ids) w.record(id);
+    writeFileSync(
+      join(w.adr, 'index.md'),
+      ids.map((id) => `| [ADR-${id}](${id}-decide-${id}.md) |\n`).join('')
+    );
+    w.commit('reserve drafts');
+    w.git('switch', '-q', 'main');
+    const protocol = join(w.adr, 'migration.tsv');
+    writeFileSync(
+      protocol,
+      'batch\tabc\t0002\tdrop\t\t\nrenumber\tdef\t0005\trenumber\t0004\t\n'
+    );
+    w.commit('import legacy history');
+    rmSync(protocol);
+    w.commit('legacy sign-off');
+    w.git('switch', '-q', 'drafts');
+    assert.deepEqual(
+      ids.map((id) => check(w.dir, id).status),
+      [1, 0, 1, 1]
+    );
+  });
+
+  it('checks the ADR link itself against this log, even with other links in the row', () => {
+    const w = log();
+    w.record('0001');
+    w.commit('original');
+    w.record('0002');
+    const file = '0002-decide-0002.md';
+    const landing = (target: string, extra = '') => {
+      writeFileSync(
+        join(w.adr, 'index.md'),
+        `| [ADR-0002](${target}) | ${extra} |\n`
+      );
+      return check(w.dir, '0002').status;
+    };
+    assert.equal(landing(`../other-log/${file}`), 1);
+    assert.equal(landing(`/other/${file}`, `[also](${file})`), 1);
+    assert.equal(landing(`../99.adr/${file}`, '[notes](../notes.md)'), 0);
+  });
 
   it('pairs each index ID with its own record exactly once, in order', () => {
     const dir = join(ROOT, 'docs/99.adr');

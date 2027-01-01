@@ -48,8 +48,8 @@
       "markdown": 4958
     },
     "repo/maintain-repo": {
-      "skillMd": 15154,
-      "markdown": 48249
+      "skillMd": 11402,
+      "markdown": 47511
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2714,
@@ -153,7 +153,7 @@
     },
     "work/implement-issue": {
       "skillMd": 18061,
-      "markdown": 177903
+      "markdown": 178922
     },
     "work/implement-issue-queue": {
       "skillMd": 15733,
@@ -228,8 +228,8 @@
       "markdown": 8629
     },
     "docs/prune-adrs": {
-      "skillMd": 9768,
-      "markdown": 48850
+      "skillMd": 9408,
+      "markdown": 47591
     },
     "docs/prune-instructions": {
       "skillMd": 3590,
@@ -240,8 +240,8 @@
       "markdown": 18790
     },
     "docs/write-adr": {
-      "skillMd": 8020,
-      "markdown": 37323
+      "skillMd": 8110,
+      "markdown": 38178
     },
     "docs/write-agent-instructions": {
       "skillMd": 16401,
