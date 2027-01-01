@@ -212,17 +212,7 @@ For `/issue setup`, use `update-tituskirch-skills` REFERENCE, **Private project 
 
 ## Sharpening the request (grilling)
 
-Drafting from **thin or ambiguous** input means guessing a scope the confirmation gate can reject but never supply. The optional `grilling` integration resolves the open decisions in order, a recommended answer each, **before** the draft hardens. Its answers **feed the draft**; the one plan preview and its confirmation are unchanged.
-
-**Auto-engaged, proportional.** The skill decides for itself, per request, rather than waiting for a flag:
-
-- **Thin / ambiguous → engage.** Signals: the scope is a guess; a decision the body would have to state is unresolved; a default-structure section (`## Wanted`, `## Open questions`) would be filled by inference rather than by what the human said; a one-line request whose subject clearly has several open choices; a [relation left open](#relations), which engages it on an otherwise complete request. Offer the pass, run it on assent, then draft from the sharpened input.
-- **Clear / complete → skip.** A request that already carries its scope and decisions drafts exactly as before — no interrogation. Grilling is the exception for under-specified input, not a gate every issue passes through.
-
-**Overrides.**
-
-- **`--grill` / "grill me first" forces it** even on a request that looks complete.
-- **Always skippable.** The human may decline the offered pass or cut it short and let the skill draft from what it has. Grilling never blocks a draft.
+Offer `grilling` before drafting if scope, decisions, body sections or [relations](#relations) would require a guess. On assent, resolve one choice at a time with a recommended answer. Skip clear requests unless the operator asks (`--grill` or "grill me first"). They may decline or stop at any point. Draft from the evidence and flag remaining gaps. Clarifying content alone never authorizes filing.
 
 Use invocation attendance from [the resolver](#reading-the-config). Root `grilling` defaults to true.
 
@@ -272,7 +262,7 @@ relations
   preferred creation order: P, A, C, B
 ```
 
-After confirmation, read both ends and the live relation. Count an identical edge as applied. Preserve conflicting relations and re-preview any replacement. After an interrupted link, read it back before retrying. Keep created issues and continue independent writes.
+Before each authorized link, read both ends and the live relation. Count an identical edge as applied. Preserve conflicting relations and re-preview any replacement. After an interrupted link, read it back before retrying. Keep created issues and continue independent writes.
 
 When creation includes decided relations, defer requested [hand-off labels](#labels-that-start-something). Show the delay in the preview. Create without the hand-off label and add it only after confirming all decided edges for that issue.
 
@@ -280,9 +270,9 @@ Report each relation with its tracker IDs as applied, not applied (with the miss
 
 ## Reconciling partial writes
 
-Before confirmation, search the target tracker for duplicate outcomes. Show matching records and their proposed reuse in the full preview. Plan-only stops there with zero writes. Confirm any changed scope, reuse or relation through the same preview before applying it.
+Before preview, search the target tracker for duplicate outcomes. Show matches and proposed reuse. Plan-only stops there with zero writes. If a new match could change the plan, ask whether to reuse it or create separately before doing either. Distinguish a possible duplicate from a verified result of this request.
 
-Apply the confirmed plan against live state. Read back creates and map each draft to one verified record before linking. Preserve successes. After an unclear create, check the returned ID first. For GitHub follow [The forge and its host](#the-forge-and-its-host) and require matching author, title and exact body. Else reconcile title and outcome. Timeouts, ambiguity or incomplete reads leave drafts unverified. Create only when absence is confirmed and the write is still authorized.
+Apply only authorized effects still missing from live state. Read back creates and map each draft to one verified record before linking. Preserve successes. Never replay a batch or roll back. After an unclear create, check the returned ID first. For GitHub follow [The forge and its host](#the-forge-and-its-host) and require matching author, title and exact body. Else reconcile title and outcome. On ambiguity or incomplete evidence report uncertainty and hold dependent writes. Create only when absence is confirmed and the write is still authorized. Recheck the revision before retrying.
 
 For bulk, report the draft-to-record map alongside the relation results.
 
@@ -351,8 +341,9 @@ For bulk, list each drafted issue under one plan, its relations as [Relations](#
 
 ## Worked examples
 
-- **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create --repo "$qualified" …`; report the URL.
-- **Single child (GitHub)** — Ask which uploads epic. On answer #61, preview parent #61 and defer `ai: approved`. If the link fails and read-back confirms it is missing, report "#62 created. Parent #61 not applied. Held ai: approved because the parent link failed."
-- **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Resolve team `ENG` and choose a repo template or default for each of the four drafts. Resolve template values against the team's catalog and show the choices in one preview. After confirmation, create or reconcile the parent and children, then read all four IDs back. Read and reconcile each child's `parentId` using the [Linear recipe](trackers/linear.md). Report the IDs and link outcomes.
-- **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --repo "$qualified" --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
-- **Sharpen a thin request (grilling)** — "open an issue to add caching." Scope and decisions wide open, so a [`grilling`](#sharpening-the-request-grilling) pass asks what to cache, invalidation and where it lives, one recommended answer each; the answers feed the draft, then the usual preview and confirm.
+- **Create (GitHub)** — "Open an issue here for the expired-session bug." With one verified origin, preview the draft with `bug` and `area:auth`, run `gh issue create --repo "$qualified" …`, verify the saved fields and report the URL.
+- **Update** — "Rename #42 here to ‘Fix CSV export’." Preview the title change, recheck #42, change only its title and read it back. A proposed follow-up ticket needs its own request.
+- **Single child (GitHub)** — Ask which uploads epic. On answer #61, preview parent #61 and separately confirm the requested `ai: approved` trigger. If the link fails and read-back confirms absence, report "#62 created. Parent #61 missing. Withheld ai: approved until linked."
+- **Bulk (Linear)** — "Create an ENG epic and these three children." Preview all four drafts and links together. Create or reconcile each record, verify all IDs, then apply and verify each `parentId` per the [Linear recipe](trackers/linear.md). Report the mapping and link outcomes.
+- **Search** — "Is there a ticket about flaky CI?" Report matches from `gh issue list --repo "$qualified" --search "flaky CI"` or Linear `list_issues`. Offer creation if none fit.
+- **Sharpen** — For "open an issue to add caching", offer to clarify what to cache, where and when to invalidate. Preview the resulting draft and proceed within the request.
