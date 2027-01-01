@@ -3070,9 +3070,15 @@ describe('only the approved label moves the approved text forward', () => {
       /\[(restore|restoring) (?:approval|`approved`)\]\(REFERENCE\.md#setting-approved-back\)/i,
       '<restore>'
     );
-    assert.match(
-      reclaim,
-      /(?:^|[.!?]\s+)(?:check\s+before\s+<restore>|before\s+<restore>,?\s+check\b)/i
+    const checks = reclaim.split(/[.!?]\s+/).flatMap((sentence) => {
+      const timing = /^before\s+<restore>,?\s+|\s+before\s+<restore>$/i;
+      return timing.test(sentence) ? [sentence.replace(timing, '')] : [];
+    });
+    assert.ok(
+      checks.some((action) =>
+        /^(?:re)?check(?:\s+(?:the\s+)?approved\s+revision)?$/i.test(action)
+      ),
+      reclaim
     );
     const stop = text('SKILL.md')
       .split(/^\*\*On a stop after claiming\*\*/m)[1]
@@ -3091,14 +3097,18 @@ describe('only the approved label moves the approved text forward', () => {
         ?.split(/^- /m)[0];
       const triggers = revision?.split('`rerun`')[1]?.split(/[.:\n]/)[0] ?? '';
       assert.doesNotMatch(triggers, /\b(?:never|not|except)\b/i, tracker);
-      assert.match(
-        triggers,
-        /\bexplicit\s+re-?run\b.*\bblocked\s+issues?\b/i,
+      // A timing qualifier on a blocked re-run leaves ordinary reclaim uncovered.
+      const clauses = triggers.trim().split(/\s+and\s+/i);
+      assert.ok(
+        clauses.some((clause) =>
+          /^on\s+.*\bexplicit\s+re-?run\b.*\bblocked\s+issues?$/i.test(clause)
+        ),
         tracker
       );
-      assert.match(
-        triggers,
-        /\bbefore\s+`approved`\s+is\s+(?:set back|restored)\b/i,
+      assert.ok(
+        clauses.some((clause) =>
+          /^before\s+`approved`\s+is\s+(?:set back|restored)$/i.test(clause)
+        ),
         tracker
       );
     }
