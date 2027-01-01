@@ -1,0 +1,8 @@
+skill	deliver-issue
+core	resolve-config	4	shared	tituskirch-skills-core
+core	worklock	4	shared	tituskirch-skills-core
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/landing.sh
+file	templates/resolve-config.sh
+file	templates/worklock.sh

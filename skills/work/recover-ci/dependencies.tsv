@@ -1,0 +1,8 @@
+skill	recover-ci
+core	resolve-config	4	shared	tituskirch-skills-core
+core	verify-run	1	shared	tituskirch-skills-core
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
+file	templates/verify-run.sh
+optional	issue	issue	sibling
