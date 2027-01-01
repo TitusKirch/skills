@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Admit one exploration per build and scope and record its result. JSON on stdin."""
+"""Exploration receipts by build and scope. JSON on stdin."""
 import fcntl
 import hashlib
 import json
@@ -94,6 +94,7 @@ def admit(store, d, plan):
     limits = {k: min(n, d["limits"][k]) for k, n in CAPS.items()}
     need(all(limits.values()), "no allowance left")
     key = hashlib.sha256(json.dumps([build, scope], sort_keys=True).encode()).hexdigest()
+    need(plan or d.get("key") == key, "missing or stale key, plan again")
     path = store / (key + ".json")
     receipt = json.loads(path.read_text()) if path.exists() else dict(key=key, build=build, scope=scope, attempts=[])
     tries = receipt["attempts"]
@@ -101,7 +102,7 @@ def admit(store, d, plan):
         last = tries[-1]
         if last["state"] == "complete":
             return dict(receipt, outcome="done")
-        # The request names the attempt it reconciled, so one retry never covers the next failure.
+        # A retry covers only the reconciled attempt.
         settled = d.get("retry") == {"attempt": len(tries), "cleanup": "clean"}
         if not settled or last["state"] == "running" and last["owner"] == d.get("owner"):
             return dict(receipt, outcome="held")
@@ -110,14 +111,16 @@ def admit(store, d, plan):
         return dict(receipt, outcome="ready", limits=limits, known=[r["scope"] for r in others if r["build"] == build])
     tries.append(dict(owner=d["owner"], path=d["build"], limits=limits, state="running"))
     save(path, receipt)
-    return dict(receipt, outcome="start", limits=limits)
+    return dict(receipt, outcome="start", attempt=len(tries), limits=limits)
 
 
 def finish(store, d):
     need(word(d["key"]) and d["key"].isalnum(), "malformed key")
     path = store / (d["key"] + ".json")
     receipt = json.loads(path.read_text())
-    last, r = receipt["attempts"][-1], d["result"]
+    tries = receipt["attempts"]
+    need(type(d.get("attempt")) is int and d["attempt"] == len(tries), "wrong attempt")
+    last, r = tries[-1], d["result"]
     need(last["state"] == "running", "no open attempt")
     need(set(r) == {"stop", "cleanup", "leftovers", "used", "findings", "untested"}, "incomplete result")
     need(r["stop"] in STOPS and r["cleanup"] in ("clean", "failed") and counts(r["used"]), "malformed result")
@@ -144,9 +147,8 @@ def finish(store, d):
 def main(mode):
     need(mode in ("plan", "admit", "finish"), "use plan, admit or finish")
     d = json.load(sys.stdin)
-    git = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                         capture_output=True, text=True, check=True)
-    store = Path(git.stdout.rstrip("\n")) / "tituskirch-skills/work/explore"
+    git = subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True)
+    store = Path(git.rstrip("\n")) / "tituskirch-skills/work/explore"
     if mode == "plan":
         return admit(store, d, True)
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
