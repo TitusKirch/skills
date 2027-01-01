@@ -376,7 +376,7 @@ On explicit resume reconcile reservations, receipts, history, trial trees, forge
 
 ### Before a worker starts
 
-Before locks, claims, charges, starts, retries and resumes follow **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue` COORDINATION. Recheck task, restrictions and sign-in. Explain client, model and effort. Ask as directed. Hold on failure or missing guidance. Give the remedy. Never substitute.
+Before locks, claims, charges, starts, retries and resumes follow **Launching a worker** and **Rolling admission** in **Optional** `implement-issue`'s COORDINATION. Recheck task, restrictions and sign-in. Explain client, model and effort. Ask as directed. Hold on failure or missing guidance. Give the remedy. Never substitute.
 
 Preview `maintenance` with launch proof and empty `path`. Flag the pending check. Repeat with the [pass tree](#the-maintenance-worktree) or isolated trial as `path` before reservation. Dispatch there with `writes: true`. Skip held steps.
 
@@ -393,7 +393,7 @@ See `sh "$skill/templates/work-loop.sh" task help`. Run `task begin "$task"` onc
 
 ### Starting and reading a worker
 
-Follow **Start, accept, wait, read** in COORDINATION. Use one drain run, fresh attempt IDs and step as `phase`. Recheck HEAD and attendance before writes. Send each worker
+Follow **Start, accept, wait, read** in `implement-issue`'s COORDINATION. Use one drain run, fresh attempt IDs and step as `phase`. Recheck HEAD and attendance before writes. Send each worker
 
 - Skill, request, limits including [schedule](#unattended), safe reusable results and pass base (sole bot target).
 - Worktree, pinned HEAD, allowed effects, prerequisites, task ID and attendance. The pass commits and logs.
