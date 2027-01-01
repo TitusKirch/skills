@@ -76,6 +76,7 @@ candidate	sync-template
 candidate	tldr
 candidate	triage-inbox
 candidate	triage-issue
+candidate	triage-issue-queue
 candidate	triage-security
 candidate	unslop
 candidate	update-deps

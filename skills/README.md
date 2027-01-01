@@ -125,6 +125,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `trust`, `triageInbox.*`, `work.*`
+- [`triage-issue-queue`](work/triage-issue-queue/SKILL.md#config) — `work.triage.enabled`, `work.labels`, `work.cap`, `taskAllowance`
 - [`triage-issue`](work/triage-issue/REFERENCE.md#config) — `language`, `issue.*`, `work.*`, `trust.refine`, `trustedBots`
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `trustedBots` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language` (owns no section of its own)
@@ -229,6 +230,7 @@ A reference that is only a **mention** — naming another skill as whose job som
 | **Repository supervisor** — `supervise-workspace` → `supervise-repo`            | **required** | Each selected checkout needs its own supervisor.                                           |
 | **Other siblings** — `atomic-commit`, `pull-request`, `write-docs`, …           | **optional** | Each caller can start without the sibling and has a fallback.                              |
 | **A queue's worker** — each queue calls its corresponding unit                  | **required** | A drain needs its worker to do the work. Check before config or locks.                     |
+| **Triage intake** — `triage-issue-queue` → `implement-issue`                    | **required** | Binds worker coordination and work accounting before intake.                               |
 | **CI recovery** — `recover-ci-queue` → `implement-issue`, `review-issue`        | **required** | Binds worker coordination and current PR evidence without running either issue loop.       |
 | **Lifecycle source** — `review-issue`, `review-issue-queue` → `implement-issue` | **required** | Both reviews use its lifecycle, reconcile, feedback and artifact-binding contracts.        |
 | **ADR source** — `prune-adrs` → `write-adr`                                     | **required** | Pruning and imports use its decision and format rules.                                     |
