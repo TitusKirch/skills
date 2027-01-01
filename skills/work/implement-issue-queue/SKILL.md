@@ -82,7 +82,7 @@ Before reserving effort for split work follow **Integrating contributions** ther
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
-Start one fresh `implement-issue` worker per admitted issue. Re-fetch on every refill. Overlap only in isolated worktrees, including with shared read-only setup. Recheck mutexes under both strategies. Keep shared-branch push and review gates. After confirmed return apply **Cleaning up worktrees** to trees added by this drain.
+Launch each admitted `implement-issue` in a fresh T3 worktree per **Isolation by operation**. Refetch and recheck mutexes on refill. Preserve shared-branch push and review gates. Apply **Cleaning up worktrees** after confirmed return.
 
 At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort** and, in implement's COORDINATION, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 

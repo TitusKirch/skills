@@ -86,7 +86,7 @@ describe('checks before a worker starts', () => {
     assert.deepEqual(rest, {
       role: 'implementation',
       mode: 'async',
-      isolation: 'shared',
+      isolation: 'worktree',
       target: {
         providerInstanceId: 'codex',
         model: 'gpt-6.3-astra',
@@ -116,6 +116,59 @@ describe('checks before a worker starts', () => {
       assert.ok(!/You own this item/.test(member.arguments.task));
       assert.ok(member.arguments.task.includes('Worker run id: attempt-a'));
     }
+  });
+
+  it('holds a writer before dispatch without support, project or parent commit proof', () => {
+    using h = harness();
+    for (const worktree of [
+      undefined,
+      ...[{ supported: false }, { projectId: 'other' }, { base: head }].map(
+        (change) => ({ ...h.selection().worktree, ...change })
+      )
+    ])
+      for (const args of [['preflight'], ['preflight', '--dry-run']])
+        h.held(h.call('main', args, h.selection({ worktree })), /worktree/);
+    assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+  });
+
+  it('binds only the prepared checkout of the receipted child and rechecks on entry', () => {
+    using h = harness();
+    const a = h.preflight();
+    const b = h.preflight({
+      issue: 'github:org/project#826',
+      attempt: 'second'
+    });
+    const first = h.t3.start(a, 'main');
+    const second = h.t3.start(b, 'main');
+    const receipt = () => h.call('main', ['receipt', a.assignment], first);
+    h.held(h.call('main', ['receipt', a.assignment], second));
+    const child = first.childThreadId;
+    const original = h.t3.get(child);
+    for (const change of [
+      { worktreePath: h.clone },
+      { projectId: 'wrong' },
+      { worktreePath: undefined }
+    ]) {
+      h.t3.change(child, change);
+      h.held(receipt());
+      h.t3.change(child, original);
+    }
+    const dir = original.worktreePath!;
+    h.git(dir, 'commit', '-q', '--allow-empty', '-m', 'wrong base');
+    h.held(receipt(), /base/);
+    h.git(dir, 'reset', '--soft', 'HEAD~');
+    h.ok(receipt());
+    h.t3.change(second.childThreadId, {
+      worktreePath: dir,
+      branch: original.branch
+    });
+    h.held(h.call('main', ['receipt', b.assignment], second), /owns/);
+    h.held(
+      h.call(child, ['accept', a.assignment, '0'], undefined, {}, h.clone)
+    );
+    h.ok(h.accept(a.assignment, child));
+    h.t3.change(child, { worktreePath: h.clone });
+    h.held(h.call(child, ['enter', a.assignment]), /worktree/);
   });
 
   it('applies restrictions by provider across instances and holds on a model name T3 does not use', () => {
@@ -158,6 +211,8 @@ describe('checks before a worker starts', () => {
     mkdirSync(target);
     h.seed(target);
     const visit = {
+      use: 'refine',
+      skill: 'refine-issue',
       checkout: target,
       setup: {
         run: authorization.run,

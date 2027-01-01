@@ -49,7 +49,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 11402,
-      "markdown": 47511
+      "markdown": 45962
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2714,
@@ -153,11 +153,11 @@
     },
     "work/implement-issue": {
       "skillMd": 18229,
-      "markdown": 179330
+      "markdown": 172652
     },
     "work/implement-issue-queue": {
-      "skillMd": 15683,
-      "markdown": 16134
+      "skillMd": 15590,
+      "markdown": 16041
     },
     "work/issue": {
       "skillMd": 7656,
@@ -184,8 +184,8 @@
       "markdown": 48519
     },
     "work/review-issue": {
-      "skillMd": 16788,
-      "markdown": 107592
+      "skillMd": 16724,
+      "markdown": 107528
     },
     "work/review-issue-queue": {
       "skillMd": 14054,

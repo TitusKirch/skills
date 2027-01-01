@@ -2906,12 +2906,16 @@ describe('only the approved label moves the approved text forward', () => {
           user: user(who),
           label: { name }
         })),
-        'notes-1': edits.slice(0, -1).map((e) => ({
-          system: true,
-          body: 'changed the description',
-          created_at: e.editedAt,
-          author: user(e.editor?.login ?? '')
-        }))
+        // The shared history is newest first. GitLab notes omit filing and use sort=asc.
+        'notes-1': edits
+          .slice(0, -1)
+          .reverse()
+          .map((e) => ({
+            system: true,
+            body: 'changed the description',
+            created_at: e.editedAt,
+            author: user(e.editor?.login ?? '')
+          }))
       },
       labels,
       how
@@ -3051,28 +3055,88 @@ describe('only the approved label moves the approved text forward', () => {
     assert.deepEqual(gitlab('rerun', events, [filed]).later, []);
   });
 
-  it('every place that sets approved back asks first, with the call the recipes print', () => {
-    const text = (path: string) =>
-      readFileSync(join(ROOT, 'skills/work', path), 'utf8');
-    const unit = text('implement-issue/REFERENCE.md');
-    assert.match(unit, /^### Setting `approved` back$/m);
-    assert.match(
-      text('implement-issue/COORDINATION.md'),
-      /A reclaim to `approved` takes \[the check\]\(REFERENCE\.md#setting-approved-back\) first/
+  it('reclaim keeps an outsider edit between approval and claim visible after a maintainer edit', () => {
+    const events: Event[] = [approved, [12, 'runner', READY, false]];
+    const fixed = edit(at(13), 'maintainer', 'the bug\n\nand also this.');
+    const edits = [fixed, extended, filed];
+    const verdict = github('rerun', events, edits);
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((change: Record<string, unknown>) => change.editor),
+      ['outsider', 'maintainer']
     );
-    assert.match(
-      text('implement-issue/SKILL.md'),
-      /\*\*Setting `approved` back takes \[a check\]\(REFERENCE\.md#setting-approved-back\) first\*\*/
+    const read = gitlab('rerun', events, edits);
+    assert.equal(read.at, at(9));
+    assert.deepEqual(read.later, ['outsider', 'maintainer']);
+  });
+
+  it('implementation reclaim and lease return link to the approval check before restoration', () => {
+    const text = (path: string) => readFileSync(join(IMPLEMENT, path), 'utf8');
+    assert.match(text('REFERENCE.md'), /^### Setting `approved` back$/m);
+    // A link in the later gateUnavailable instructions cannot guard reclaim.
+    const reconcile = text('COORDINATION.md')
+      .split(/^## Reconcile$/m)[1]
+      ?.split(/^## /m)[0];
+    const implement = reconcile
+      ?.split(/^\*\*Implement\*\*/m)[1]
+      ?.split(/^\*\*Review\*\*/m)[0];
+    // Bind the timing to the action named by the link, in either clause order.
+    const reclaim = (implement ?? '').replace(
+      /\[(restore|restoring) (?:approval|`approved`)\]\(REFERENCE\.md#setting-approved-back\)/i,
+      '<restore>'
     );
-    assert.match(
-      text('implement-issue-queue/SKILL.md'),
-      /\*\*`approved` takes a check first\*\*/
+    const negated = /\b(?:never|not|except|without|no)\b|n['’]t\b/i;
+    const checks = reclaim.split(/[.!?]\s+/).flatMap((sentence) => {
+      const timing = /^before\s+<restore>,?\s+|\s+before\s+<restore>$/i;
+      return timing.test(sentence) ? [sentence.replace(timing, '')] : [];
+    });
+    assert.ok(
+      checks.some(
+        (action) =>
+          /^(?:re)?check(?:$|\s+.*\bapproved\b)/i.test(action) &&
+          !negated.test(action)
+      ),
+      reclaim
     );
-    for (const tracker of ['github', 'gitlab'])
-      assert.match(
-        text(`implement-issue/trackers/${tracker}.md`),
-        /`rerun` on an explicit re-run of a blocked issue and before `approved` is set back/
+    // Check the obligation in the same instruction as the label and timing.
+    const checkFirst = (section: string, check: RegExp) => {
+      const rule = section.split(/[.!?]\s+/).find((line) => check.test(line));
+      assert.ok(rule, section);
+      assert.doesNotMatch(rule, negated);
+    };
+    const stop = text('SKILL.md')
+      .split(/^\*\*On a stop after claiming\*\*/m)[1]
+      ?.split(/\n\n/)[0];
+    checkFirst(
+      stop ?? '',
+      /`approved`[^.\n]*\[[^\]\n]*\bcheck\b[^\]\n]*\]\(REFERENCE\.md#setting-approved-back\)\s+first\b/i
+    );
+    const queue = text('../implement-issue-queue/SKILL.md')
+      .split(/^### 2\. Reconcile\b/m)[1]
+      ?.split(/^### /m)[0];
+    checkFirst(queue ?? '', /`approved`[^.\n]*\bcheck\b[^.\n]*\bfirst\b/i);
+    for (const tracker of ['github', 'gitlab']) {
+      const revision = text(`trackers/${tracker}.md`)
+        .split(/^- \*\*Approved revision\*\*/m)[1]
+        ?.split(/^- /m)[0];
+      const triggers = revision?.split('`rerun`')[1]?.split(/[.:\n]/)[0] ?? '';
+      assert.doesNotMatch(triggers, negated, tracker);
+      // A timing qualifier on a blocked re-run leaves ordinary reclaim uncovered.
+      const clauses = triggers.trim().split(/\s+and\s+/i);
+      assert.ok(
+        clauses.some((clause) =>
+          /^on\s+.*\bexplicit\s+re-?run\b.*\bblocked\s+issues?$/i.test(clause)
+        ),
+        tracker
       );
+      assert.ok(
+        clauses.some((clause) =>
+          /^before\s+`approved`\s+is\s+(?:set back|restored)$/i.test(clause)
+        ),
+        tracker
+      );
+    }
   });
 });
 
