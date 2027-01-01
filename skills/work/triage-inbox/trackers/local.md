@@ -28,11 +28,8 @@ Use `write_entry`. It preserves all original bytes before the trailing entry and
 
 ```sh
 # local-entry:begin
-# Needs posting approval, revision and ledger recipes from REFERENCE.md. Paths are relative to the main
-# working tree's root, which is the directory these run in.
-
-# entry_region <file>: prints "<first> <last>", the lines of the file's trailing entry, or
-# nothing when it has none. Exit 3: marker lines in any other arrangement — write nothing.
+# Use posting approval, revision and ledger recipes at the main tree root.
+# Print trailing line range or nothing. Ambiguous markers exit 3.
 entry_region() {
   awk '
     /triage-inbox:(assessment|end)/ { marks++ }
@@ -51,13 +48,10 @@ entry_region() {
     }' "$1"
 }
 
-# entry_hash <file> <first> <last>: the hash an entry is recorded under in the ledger.
 entry_hash() { sed -n "$2,$3p" "$1" | hash256 | cut -c1-12; }
 
-# own_region <file> [<ref>]: prints "<first> <last>" of the trailing entry this clone wrote, or
-# nothing when the file has no marker at all. Exit 3: markers in any other arrangement, or a
-# trailing entry the ledger does not record as written to <ref> (default: <file>) — as far as
-# anyone can show, the author's text. <ref> lets a copy of the file be judged as the file.
+# Require ledger ownership under the original path ($2 for copies).
+# Return no range for no markers and exit 3 on uncertainty.
 own_region() {
   or_r=$(entry_region "$1") || return 3
   [ -n "$or_r" ] || return 0
@@ -70,8 +64,7 @@ own_region() {
   printf '%s\n' "$or_r"
 }
 
-# entry_body <file> [<ref>]: the file without the entry this clone wrote — what the revision is
-# computed over. With no such entry, the whole file.
+# Omit only the verified entry.
 entry_body() {
   if eb_r=$(own_region "$1" "$2") && [ -n "$eb_r" ]; then
     head -n "$((${eb_r%% *} - 1))" "$1"
@@ -112,9 +105,7 @@ write_entry() (
   ledger_add local "$1" "$(entry_hash "$we_file" $we_r)" written
 )
 
-# entry_committed <file>: 0 the text assessed is, byte for byte, the text committed at HEAD ·
-# 1 it is not — an edit, staged or not, or a file never committed. The entry this clone wrote
-# is left out of both, and so are the empty lines at the very end.
+# Compare against HEAD without owned entries and trailing empty lines.
 entry_committed() {
   ec_tmp=$(mktemp) || return 1
   ec_a=$(mktemp) || { rm -f "$ec_tmp"; return 1; }
@@ -127,10 +118,7 @@ entry_committed() {
   return "$ec_s"
 }
 
-# local_anchor <file>: the commit that last changed the file's text, the entry this clone wrote
-# left out — the edit an adoption is bound to. `unknown` wherever the text assessed is not the
-# text committed at HEAD — an edit, staged or not, or a file never committed: Git keeps no
-# record of an uncommitted edit, so nothing tells an edit undone from no edit at all.
+# Last text edit, unknown for uncommitted changes.
 local_anchor() {
   entry_committed "$1" || { printf 'unknown\n'; return 0; }
   la_at= la_hash=
@@ -150,4 +138,4 @@ local_anchor() {
 # local-entry:end
 ```
 
-**It is a working-tree edit, and this skill does not commit it.** The report names each path and says the entry is uncommitted; the repo commits it with whatever else it is committing. Write only while the main tree is on `pr.base` — an entry written while it sits on another branch lands in that branch's copy.
+Write only on the main tree’s `pr.base`. Report each path as uncommitted. Never commit.

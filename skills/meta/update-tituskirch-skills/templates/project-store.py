@@ -488,6 +488,8 @@ class Project:
             folder = Path(cfg["path"]).parent if cfg else self.root
             result.update(main=str(self.main or self.common),
                           records=str(folder / ".tituskirch-skills.records.json"))
+        else:
+            result["revision"] = self.head
         return result
 
     def resolver(self, *args):
@@ -1442,8 +1444,7 @@ class Project:
         active = old.get(domain)
         committed = self.committed()
         if returning and not tracker and active:
-            # The separately approved commit can introduce the very alternative
-            # that ordinarily holds resolution. Verify that exact copy below.
+            # A return can add a competing config. Verify the approved copy below.
             self.data = {**old, "committed": seal(committed)}
         self.resolve({"inspect": True})
         self.data = old or None
@@ -1517,11 +1518,12 @@ class Project:
                       checkpoint=store["checkpoint"] if tracker and store else None,
                       hashes={k: digest(v) for k, v in payload.items()})
         if hasattr(self, "first_transfer"):
-            # Retain the verified origin. The fresh preview still pins current HEAD.
+            # Keep origin distinct from the new HEAD.
             origin["revision"] = self.first_transfer["origin"]["revision"]
         plan = dict(domain=domain, source=str(source), target=str(target), origin=origin,
                     clone=self.identity, prior=seal(old), folder=stamp(folder), inode=stamp(source))
-        need(getattr(self, "first_transfer", plan) == plan, "resume the original transfer")
+        need(getattr(self, "first_transfer", plan) == plan,
+             f"{domain} transfer changed, keep both copies and preview the original inputs again")
         receipt = self.root / ("transfer-" + seal(plan) + ".json")
         intent = decode(read(receipt, True)) if present(receipt) else None
         need(intent or not hasattr(self, "first_transfer"), "lost transfer receipt")
@@ -1606,7 +1608,7 @@ class Project:
         need(self.drained(old) == {k: v for k, v in info["pending"].items()
                  if k == "refs" or any(d in Path(k).parents for d in (self.common, self.root))})
         self.persist()
-        return result
+        return self.resolve({}) if result["mode"] == "ordinary" else result
 
     def run(self, cmd, req):
         here = Path(__file__).parent

@@ -771,6 +771,7 @@ function contracts(p: Paths, read = readText, legacy = false): Contract[] {
     },
     ...(
       [
+        ['delivery', join(p.root, 'scripts', 'delivery-block.md')],
         ['journey', p.journeyBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
@@ -781,10 +782,12 @@ function contracts(p: Paths, read = readText, legacy = false): Contract[] {
         ['docs-url', p.docsUrlBlock]
       ] as const
     )
-      .filter(
-        ([label]) =>
-          !legacy ||
-          !['journey', 'outcome', 'records', 'docs-url'].includes(label)
+      .filter(([label, file]) =>
+        label === 'delivery'
+          ? existsSync(file) ||
+            existsSync(join(p.skills, 'work', 'deliver-issue'))
+          : !legacy ||
+            !['journey', 'outcome', 'records', 'docs-url'].includes(label)
       )
       .map(([label, file]) => ({
         label,
@@ -851,6 +854,7 @@ function syncContracts(
     },
     { mention: WORKLOCK_PATH, name: 'worklock.sh', source: p.worklock },
     { mention: VERIFY_RUN_PATH, name: 'verify-run.sh', source: p.verifyRun },
+    { mention: 'templates/landing.sh', name: 'landing.sh', source: p.workLoop },
     { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
     { mention: BRAND_PATH, name: 'brand.py', source: p.brand },
     {
@@ -930,11 +934,21 @@ function syncContracts(
         continue;
       }
       const helper = shared.find((helper) => `${helper}.sh` === script.name);
-      const body = helper
-        ? documents.read(entry)
-        : documents.read(script.source);
+      let body = helper ? documents.read(entry) : documents.read(script.source);
       if (body === undefined)
         throw new Error(`${script.source}: missing template source`);
+      if (script.name === 'landing.sh') {
+        // This consumer only runs landing. Keep the same argument parser,
+        // resolver and guarded command without bundling unrelated queue verbs.
+        const parts = [
+          ...body.matchAll(/^# landing:begin\n([\s\S]*?)^# landing:end$/gm)
+        ];
+        if (parts.length !== 4) throw new Error('incomplete landing helper');
+        body =
+          '#!/bin/sh\n' +
+          parts.map((part) => part[1]).join('') +
+          '*) usage ;;\nesac\n';
+      }
       if (documents.read(target) !== body) {
         stale.push(`skills/${skill.path}/templates/${script.name}`);
         writes.push(() => {
