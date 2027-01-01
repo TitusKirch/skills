@@ -216,7 +216,7 @@ Reuse the issue catalog for about three days or until `--refresh`. Require the c
 1. **outside the lifecycle** — exclude the resolved canonical labels in `$lifecycle`. Disabled keys contribute nothing. Neither `needs triage` nor `ai: hold` excludes an issue from advisory triage. Local uses frontmatter state.
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-Preview only reads limits and eligibility. For a live batch use `task begin "$task"` once. On resume use `task continue "$task"` and reconcile outstanding work. Assign one stable `drain` ID to this walk and keep it across interruptions. Pass it directly to each admission with a unique assessment ID, qualified item and revision. The smallest remaining allowance wins across ten per drain, `triageInbox.cap` per task and `taskAllowance`.
+Preview only reads limits and eligibility. For a live batch use `task begin "$task"` once. On resume use `task continue "$task"` and reconcile outstanding work. Assign one stable `drain` ID to this walk and keep it across interruptions. Pass it directly to each admission with a unique assessment ID, qualified item and revision. Use the smallest remaining request, `triageInbox.cap` or `taskAllowance`. Pass `null` for no ceiling. Reuse IDs after restart. Rescan only authorized arrivals.
 
 ```sh
 # triage admission
@@ -244,7 +244,7 @@ walk_inbox() {
   w_state="$w_file.cursor"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
   w_readonly=${3-}
-  [ "$2" -ne 0 ] || w_readonly=preview
+  case $2 in null) ;; ""|*[!0-9]*) return 1 ;; *) [ "$2" -ne 0 ] || w_readonly=preview ;; esac
   w_cur=$w_start w_taken=0 w_wrapped=false w_seen=' '
   while :; do
     # A page is read and checked before anything on it is taken or the cursor moves past it:
@@ -268,10 +268,10 @@ walk_inbox() {
       w_got=0
       take "$w_issue" < /dev/null || w_got=$?
       case $w_got in 0) ;; 1) continue ;; *) return 1 ;; esac
-      [ "$2" -ne 0 ] || return 4
+      [ "$2" = null ] || [ "$2" -ne 0 ] || return 4
       printf '%s\n' "$w_issue"
       w_taken=$((w_taken + 1))
-      if [ "$w_taken" -ge "$2" ]; then
+      if [ "$2" != null ] && [ "$w_taken" -ge "$2" ]; then
         if [ "$w_readonly" != preview ]; then
           mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state" || return 1
         fi

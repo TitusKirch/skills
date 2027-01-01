@@ -35,6 +35,46 @@ import {
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
+
+it('continues productive evidence, cross and independent draft checks but stops cycles and missing confirmation', () => {
+  const decide = (phase: string, rounds: string[][], confirmed = true) => {
+    const result = spawnSync(
+      'jq',
+      ['-er', '-f', join(skill, 'templates/progress.jq')],
+      { input: JSON.stringify({ phase, rounds, confirmed }), encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const narrowing = [
+    ['scope', 'role', 'format', 'owner', 'policy'],
+    ['scope', 'role', 'format', 'owner'],
+    ['role', 'format', 'owner'],
+    ['format', 'owner'],
+    ['owner']
+  ];
+  assert.equal(decide('evidence', narrowing), 'continue');
+  assert.equal(decide('cross', narrowing.slice(0, 4)), 'continue');
+  assert.equal(
+    decide('cross', [['role', 'scope'], ['role'], ['scope', 'role']]),
+    'stop'
+  );
+  assert.equal(decide('evidence', [['scope'], ['scope']]), 'stop');
+  const fixes = [
+    ['missing', 'wrong', 'extra'],
+    ['missing', 'wrong'],
+    ['wrong']
+  ];
+  assert.equal(decide('check', fixes), 'continue');
+  assert.equal(decide('check', [...fixes, ['extra']]), 'stop');
+  assert.equal(decide('check', [...fixes, []], false), 'stop');
+  assert.equal(decide('check', [...fixes, []]), 'done');
+  assert.equal(decide('check', [['']]), 'stop');
+  assert.equal(decide('cross', [['scope'], ['other']]), 'stop');
+  assert.equal(decide('check', [['scope'], ['scope'], []]), 'stop');
+  assert.equal(decide('unknown', [[]]), 'stop');
+});
+
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });

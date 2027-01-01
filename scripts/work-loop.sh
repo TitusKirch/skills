@@ -2290,13 +2290,8 @@ HELP
 		umask 077
 	fi
 	python3 - "${common-}" "${resolved-}" "${target-}" "$@" 3<&0 <<'PY'
-import fcntl, hashlib, os, stat, tempfile
-import json
+import fcntl, hashlib, json, os, re, sqlite3, stat, sys, tempfile, time
 from pathlib import Path
-import re
-import sqlite3
-import sys
-import time
 
 STAGES={
 	"implement": "work","review": "work","refine": "work",
@@ -2328,8 +2323,7 @@ def report(data):
 	for stage,key in STAGES.items():
 		limit=None if stage == "mergeDeps" else limits[key]
 		n=sum(r["stage"] == stage for r in rows)
-		stages[stage]=dict(limit=limit,used=n,remaining=balance(limit,n),
-							 drainLimit=None if stage == "mergeDeps" else minimum(10,limit))
+		stages[stage]=dict(limit=limit,used=n,remaining=balance(limit,n))
 	merges=data["merges"].values()
 	uncertain=[r for r in merges if r["state"] == "reserved"]
 	queued=[r for r in merges if r["state"] == "queued"]
@@ -2465,6 +2459,18 @@ def samples(run,row,active,others):
 							if not scope or r["pools"].get(key) in (None,match))
 			yield key,label,signal,peers,signal.get("available"),signal.get("observedAt"),signal.get("expiresAt")
 
+def window(signal,now):
+	h=signal.get("overlap")
+	if not isinstance(h,dict) or h.get("pressure"):
+		return 1
+	key=signal.get("verified")
+	n=h.get("slots")
+	if (not signal.get("pressure") and isinstance(key,list) and len(key)==4 and all(map(word,key))
+		and key[-1]=="slots" and h.get("verified")==key and count(n) and fresh(h,now)
+		and h["observedAt"] <= signal["observedAt"] and not h.get("failed") and "retryAt" not in h):
+		return n+1
+	return 1
+
 def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 	wake=run["deadline"]
 	check(count(wake) and count(now),"invalid deadline")
@@ -2507,12 +2513,12 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 		if amount(need) and need == 0 and not (queue and key == "provider"):
 			continue
 		fallback=queue and key == "provider" and free == "unreported"
-		if signal.get("failed") or not (count(start) and count(end) and since <= start <= now < end and (amount(free) or fallback)):
+		if signal.get("failed") or not (fresh(signal,now) and since <= start and (amount(free) or fallback)):
 			unknown.append(label)
 			continue
 		wake=min(wake,end)
 		if fallback:
-			limit=minimum(2,cap)
+			limit=minimum(window(signal,now),cap)
 			if "retryAt" in signal or any(r.get("state") == "unresolved" for r in active):
 				return "provider or ownership uncertain","reconcile",wake
 			if occupied + group(row) > limit:
@@ -2532,14 +2538,14 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 			unknown.append(label)
 	if blocked:
 		return "insufficient " + ", ".join(blocked),"capacity release, refresh or reset",wake,headroom
-	if unknown and (active or others or group(row) > 1 or pauses or run.get("enrolled")):
+	if unknown and (queue or active or others or group(row) > 1 or pauses or run.get("enrolled")):
 		return ", ".join(unknown) + " capacity unknown","fresh evidence or idle",wake
 
 def preview(run):
 	candidates,attempts,scope=run["candidates"],run["attempts"],run["scope"]
 	now=run["now"]
 	active=[r for r in attempts if r["state"] in ("starting","live","unresolved")]
-	check(count(run["cap"]) and count(now) and count(run["deadline"])
+	check((run["cap"] is None or count(run["cap"])) and count(now) and count(run["deadline"])
 			and not {"mode","concurrency"} & run.keys()
 			and isinstance(candidates,list) and isinstance(attempts,list),"invalid snapshot")
 	if scope is not None:
@@ -2575,7 +2581,7 @@ def preview(run):
 			reason,until="already attempted in this drain","a new authorized drain"
 		elif stop:
 			reason,until=stop,"reconciliation and a new drain"
-		elif reserved >= run["cap"]:
+		elif run["cap"] is not None and reserved >= run["cap"]:
 			reason,until="launch cap","a new drain"
 		elif mutex:
 			reason,until="mutex with " + mutex,"that worker releases the mutex"
@@ -2622,7 +2628,7 @@ def turns(conn,req):
 		rows=drain_rows(data,stage,drain)
 		bound=drain in data.get("drains",{}).get(stage,{})
 		return (0 not in (budget["remaining"],scope["remaining"]) and not stopping_attempt(rows)
-				and (all(r["item"] != row["item"] for r in rows) if bound else len(rows) < scope["drainLimit"]))
+				and not any(r["item"] == row["item"] and (bound or r["revision"] == row["revision"]) for r in rows))
 	return [j for j in pending if j["key"] not in req.get("withdrawn",[]) and eligible(j)],served
 
 def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
@@ -2656,7 +2662,6 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 		blocked=[]
 		if not pressure(view,other,active,now,job["cap"],others,blocked):
 			fitting.append(job)
-			# Rank already protects fitting jobs that spent their bypass.
 			if job.get("passed"):
 				continue
 		elif not blocked or pressure(view,other,[],now,job["cap"]):
@@ -2664,7 +2669,6 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 		rivals.append((job,view))
 
 	def conflicts(candidate,job,view):
-		# A free slot can disappear while disk is still short.
 		r=candidate["row"]
 		keys=[]
 		pressure(view,job["row"],active + [r],now,job["cap"],others,keys)
@@ -2856,16 +2860,13 @@ def admit(conn,task,data,args,disabled,others,policy):
 	if scope["remaining"] == 0:
 		return dict(state="exhausted",limit=key + ".cap")
 	rows=drain_rows(data,stage,drain)
-	limit=scope["drainLimit"]
-	if binding is None and limit and len(rows) >= limit:
-		return dict(state="drainLimit",limit=limit)
-	if binding and any(r["item"] == item for r in rows):
+	stop=work and stopping_attempt(rows)
+	if stop:
+		return dict(state="stopped",admission=stop)
+	if any(r["item"] == item and (binding or r["revision"] == revision) for r in rows):
 		return dict(state="attempted")
 	row.update(revision=revision,drain=drain)
 	if work:
-		stop=stopping_attempt(rows)
-		if stop:
-			return dict(state="stopped",admission=stop)
 		row["mutex"]=words(json.loads(args[5]))
 		return reserve(conn,task,data,row,req,others,policy)
 	data["admissions"][ident]=row
@@ -3026,7 +3027,7 @@ def grant(conn,policy,task,row,req,cap):
 				 and (not h["ended"] or not slots and h["windows"][alias] > now)}
 		used=sum(active.values())
 		if available == "unreported" and slots and req.get("queue") in QUEUES and need == 1:
-			left=minimum(2,ceiling,cap,req.get("slotLimit")) - used
+			left=minimum(window(limit,now),ceiling,cap,req.get("slotLimit")) - used
 		elif count(available):
 			included=words(limit.get("includes",[]))
 			if not set(included) <= holds.keys():
@@ -3071,7 +3072,6 @@ def run(directory,cfg,target,action,task,args):
 		check(re.fullmatch(r"[0-9]+",args[0]),"invalid request limit")
 		request=int(args[0])
 	disabled=cfg.pop("disabled")
-	cfg["mergeDeps"]=cfg["mergeDeps"] or 5
 	folder=Path(directory) / "tituskirch-skills" / "work"
 	if action == "begin":
 		folder.mkdir(parents=True,exist_ok=True)
@@ -3099,8 +3099,7 @@ def run(directory,cfg,target,action,task,args):
 		def enrolled():
 			return execute("SELECT 1 FROM sqlite_master WHERE name='enrollment'").fetchone()
 		if writing and action != "begin" and (path is not None or enrolled()):
-			# Commit minima before owner access. Release SQLite before the host
-			# lock and reload under the joint transaction.
+			# Persist minima before contacting the owner.
 			execute("BEGIN IMMEDIATE")
 			save(load())
 			conn.commit()
@@ -3182,7 +3181,7 @@ def run(directory,cfg,target,action,task,args):
 		elif action == "reserve-merge":
 			if "mergeDeps" in target["disabled"]:
 				raise ValueError("merge submissions are disabled on the governing target")
-			data["limits"]["mergeDeps"]=minimum(data["limits"]["mergeDeps"],target["mergeDeps"] or 5)
+			data["limits"]["mergeDeps"]=minimum(data["limits"]["mergeDeps"],target["mergeDeps"])
 			result=reserve_merge(data,report(data),args,disabled)
 		elif action == "resolve-merge":
 			resolve_merge(data,args)
@@ -3963,16 +3962,14 @@ ci)
 	shift 2
 	expected=$(printf '%s\n' "$@")
 	config --check review
-	timeout=600
-	# Only the wait deadline uses the latest flip, commit or check time.
 	pushed=
 	sha= evidence= failures=null details='{}'
 	answer() {
 		since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
 		jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" \
 			--arg sha "$sha" --arg evidence "$evidence" --argjson failures "$failures" \
-			--argjson details "$details" --argjson timeout "$timeout" '
-			{ci: $ci, left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end),
+			--argjson details "$details" '
+			{ci: $ci, left: null, anchor: (if $since != "" then $since | fromdateiso8601 else null end),
 			 ready: $ready, head: (if $sha == "" then null else $sha end)}
 			+ (if $evidence == "" then {} else {evidence: $evidence} end)
 			+ (if $failures == null then {} else {failures: $failures} end) + $details'

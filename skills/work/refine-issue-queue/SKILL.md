@@ -175,7 +175,7 @@ Continue after an issue-local `error` such as a confirmed overwritten edit only 
 
 #### Rolling admission
 
-Use this queue's [`templates/work-loop.sh`](templates/work-loop.sh) with the drain ID `$run`. Ordinary drains default to ten starts. Bind ordered finite scopes with `task drain "$task" refine "$run" "$scope_json"`. Resume with the same IDs and no scope. Restore ledger attempts and stops, reconcile locks and claims and keep prior occupancy and mutexes. Stop dispatch on missing proof or lost authority.
+Use this queue's [`templates/work-loop.sh`](templates/work-loop.sh) with the drain ID `$run`. Bind ordered finite scopes with `task drain "$task" refine "$run" "$scope_json"`. Resume with the same IDs and no scope. Restore ledger attempts and stops, reconcile locks and claims and keep prior occupancy and mutexes. Stop dispatch on missing proof or lost authority.
 
 On start and wake recheck scope, intake, holds, dependencies, leases, decisions and mutexes. Admit and settle per **Adaptive refinement admission**, including all proofs. Only a confirmed bounded issue-local error can use `error issue-local`. Report failures. No-start or unavailable gates stop dispatch. Settle peers before reporting.
 
@@ -241,7 +241,7 @@ name the scope in one line. Show each actionable item, grouping others by count,
 - **Withheld means untouched** — no lock, label, comment or assignee, only a line in the report with its reason.
 - **Own locks, no tree.** Workers and drains use their own locks. An orphan is reported, never reclaimed.
 - Report grant sources and pending reasons without private values. Give shared ineffective append findings once, with tracker and replacement authority.
-- **The cap is mandatory** — applied after ordering.
+- Apply explicit ceilings after ordering. Refill on settlement. Rescan arrivals only within authorized intake.
 - Inherit `refine-issue`'s attribution-free, secret-free, read-only-towards-the-code rules.
 
 ## Reference

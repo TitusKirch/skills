@@ -30,6 +30,8 @@ type Signal = {
   expiresAt: number;
   retryAt?: number;
   weeklyRemainingPercent?: number;
+  verified?: string[];
+  overlap?: object;
 };
 
 type Attempt = {
@@ -47,7 +49,7 @@ type Snapshot = {
   slotLimit?: number;
   throttle?: { retryAt: number; manual: boolean; probe?: string | null };
   throttles?: Record<string, { retryAt: number; manual: boolean }>;
-  cap: number;
+  cap: number | null;
   deadline?: number;
   wakeAt?: number;
   scope: string[] | null;
@@ -120,6 +122,8 @@ const refine = 'refine-issue-queue';
 
 const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
 const signal = { available: 2, observedAt: 0, expiresAt: 20 };
+const verified = ['adapter', 'account', 'scope', 'slots'];
+const overlap = { verified, slots: 1, observedAt: 0, expiresAt: 20 };
 
 function adaptive(candidates: Candidate[]): Snapshot {
   return {
@@ -137,12 +141,19 @@ function adaptive(candidates: Candidate[]): Snapshot {
 it('refills a shared slot after settlement when healthy usage omits a start count', () => {
   const snapshot = adaptive([{ ref: 'a' }, { ref: 'b' }]);
   snapshot.queue = 'implement';
+  snapshot.cap = null;
   const local = { ...signal, available: 8 };
   snapshot.telemetry = {
     cpu: local,
     memory: local,
     disk: local,
-    provider: { ...signal, available: 'unreported', weeklyRemainingPercent: 83 }
+    provider: {
+      ...signal,
+      available: 'unreported',
+      verified,
+      overlap,
+      weeklyRemainingPercent: 83
+    }
   };
   assert.equal(admission(snapshot, implement).start, 'a');
   snapshot.attempts.push({ ref: 'a', state: 'starting' });
@@ -175,6 +186,8 @@ it('keeps the exception narrower than outages, ownership and spending limits', (
   const unreported = {
     ...signal,
     available: 'unreported' as const,
+    verified,
+    overlap,
     weeklyRemainingPercent: 1
   };
   snapshot.telemetry!.provider = unreported;

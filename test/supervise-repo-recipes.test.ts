@@ -1286,7 +1286,7 @@ describe('a loop another session holds is waited for, never taken over', () => {
     const c = checkout();
     c.lock('acquire', 'review', 'other');
     c.stub('sleep', `sh '${LOCK}' release review other >/dev/null`);
-    assert.equal(wait(c).status, 0);
+    assert.equal(wait(c, { deadline: '' }).status, 0);
   });
 
   it('comes back still held once its time is up', () => {
@@ -1372,6 +1372,18 @@ describe('repository visits', () => {
     return { ...c, commitConfig: commit, probe };
   }
 
+  it('preflights confirmed uncapped visits while applying repository ceilings', () => {
+    const c = world();
+    const read = {
+      deadline: null,
+      sources: { ...sources, implement: 1 },
+      limits: { starts: null, seconds: null },
+      used: { ...used, starts: 11, seconds: 14401 }
+    };
+    assert.equal(c.probe(read).outcome, 'start');
+    c.commitConfig({ taskAllowance: 3, work: { tracker: 'github' } });
+    assert.equal(c.probe(read).outcome, 'limit');
+  });
   it('shares one supervisor lock across direct, replayed and workspace attempts', () => {
     const c = world();
     const read = {

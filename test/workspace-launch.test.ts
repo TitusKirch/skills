@@ -52,6 +52,11 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
           : null;
       using w = world();
       if (paid) {
+        Object.assign(w.preview, { until: null });
+        Object.assign(w.pre[0]!, {
+          limits: { starts: null, seconds: null },
+          deadline: null
+        });
         const bill = (change: object) =>
           Object.assign(w.client, { billing: 'api' }, change);
         for (const wrong of [

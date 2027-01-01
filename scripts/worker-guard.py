@@ -292,7 +292,8 @@ def confirmed(p):
     except FileNotFoundError:
         return False
     e = r["intent"]
-    return r["v"] == 3 and not r.get("ended") and e is not None and time.time() < min(r["until"], e["deadline"]) and (
+    return r["v"] == 3 and not r.get("ended") and e is not None and all(
+        t is None or type(t) is int and time.time() < t for t in (r["until"], e["deadline"])) and (
         [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
         [p["attempt"], p["use"], p["checkout"], os.getenv("T3CODE_THREAD_ID")])
 

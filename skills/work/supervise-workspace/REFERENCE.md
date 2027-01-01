@@ -27,9 +27,9 @@ Show exclusions and failed checks. Choose one main clone per repo under this roo
 
 For each checkout and client follow the supervisor's **Reading the config**, **Private coordination** and **Workspace visits**. Use fresh authorized reads (bound `gh` host and account on GitHub). No fetch, project commands, model, claim or tracker write. Count eligible work, handoffs and upkeep. Show denied reads. Check recipe, client, capability, model, effort, sign-in and restrictions. Record restrictions via each confirmed clone's guard before dispatch. Only the operator can lift them.
 
-Give `workspace preview` the `source`, `t3` with this thread's `environment` and `project` IDs, editable epoch `until` (suggest 72 hours) and ordered `choices` (each candidate `path` once with `selection` include, skip or decline). Show and bind these details for included clones.
+Give `workspace preview` the `source`, `t3` with this thread's `environment` and `project` IDs, confirmed epoch `until` and ordered `choices` (each candidate `path` once with `selection` include, skip or decline). Show and bind these details for included clones.
 
-- Full `pre` reply. Suggest `limits` of 10 starts across stations and 14,400 seconds per repo. Show tighter limits, approvals, disabled sources, locks and local changes.
+- Full `pre` reply. Bind `limits.starts` and `limits.seconds`. Supply explicit `null` for each absent ceiling including `until` and `deadline`. Hold unreadable grants. Preserve prior values. Show tighter limits, approvals, disabled sources, locks and local changes.
 - Allowed `actions` from `review,implement,refine,reconcile,upkeep,probe,publish,tracker-write,close-accepted,upkeep-push,merge-dev`. Bind narrower scope as private `constraints` references. Check applicable pushed policy. `upkeep` covers routine work, and major updates only if the confirmation names them.
 - Empty `merges` unless explicitly granted `merge-dev`. Then list issue ID strings in order. Bind `delivery` with `provider` github, verified `target`, `default`, non-default `branch` dev and `pre.destination`. Require independent acceptance, fresh checks and **Protected delivery**. Never skip or add items.
 - `clients` with `provider,model,effort,billing` and, for paid or unknown routes, the operator's approval as `paid`, both as in **Launching a worker**. With known paid credits `billing` stays `subscription` and the approval's is `overage`. Disclose unseen paid credits once. Park a paid route without approval.
@@ -67,7 +67,7 @@ printf '%s\n' "$selection" "$ticket" | jq -se --arg me "$T3CODE_THREAD_ID" \
   length==2 and (.[1] as $t | .[0] | .provider=({codex:"codex",claudeAgent:"claude"}[.driver])
     | .checkout==$t.path and $me==$t.launcher
     and .task==$t.workspace and .run==$t.task and .issue==$t.task and .attempt==$t.supervisor
-    and .callers==[$a,$b,$c] and .use==$t.kind and .authorization.until==$t.deadline
+    and .callers==[$a,$b,$c] and .use==$t.kind and ($t|has("deadline")) and .authorization.until==$t.deadline
     and .authorization.issues==[$t.task] and .authorization.uses==[$t.kind]
     and ((.nested==true)==($t.kind=="supervisor"))
     and ({provider,model,effort,billing})==($t.client | {provider,model,effort,billing})
@@ -75,7 +75,7 @@ printf '%s\n' "$selection" "$ticket" | jq -se --arg me "$T3CODE_THREAD_ID" \
     and (.paid as $p | $p==null or any($t.clients[]; .paid==$p))
     and ($t.actions | index($t.turn)!=null)
     and ((($t.constraints // []) | index("describe-only"))==null or .readOnly==true)
-    and ($t.turn=="upkeep" or $t.used.starts<$t.limits.starts)
+    and ($t.turn=="upkeep" or (($t.limits|has("starts")) and ($t.limits.starts==null or $t.used.starts<$t.limits.starts)))
     and (if $t.kind=="supervisor" then $t.turn!="probe" and $t.turn!="describe"
          else .readOnly==true and ([$t.kind,$t.turn]==["probe","probe"] or
               ([$t.kind,$t.turn]==["rehearsal","describe"] and $t.actions==["describe"])) end))' >/dev/null || exit 1

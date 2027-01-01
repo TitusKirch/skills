@@ -30,7 +30,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 - Recheck [history and effort bounds](#round-limits) on each attempt.
 - `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks), default `[]`. `work.review.hints` routes [hints](#where-hints-go), with no tracker writes by default.
-- Bound the review CI wait to 600 seconds from the latest ready, head or push evidence. `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
+- Observe CI through completion within explicit deadlines. `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) stays off on `local`. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
 - Wait on events within the remaining deadline. See **Queue state** in `implement-issue`'s COORDINATION.
 - Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
@@ -995,11 +995,11 @@ Read trusted workflow rules and job requirements for the PR's base, paths and tr
 - Bind standalone checks even with no expected workflow. Attribute current failures, including optional jobs, with job, run, attempt, SHA and link while siblings run. Use `queued` before jobs start, `running` in execution, `missing` for absent required evidence from a complete read, `incomplete` for required skips or cancellations, and `unreadable` for failed reads. `green` requires a successful terminal run and all required jobs successful.
 - Diagnose queue or execution overruns against distinct comparable attempts of the same workflow and trigger. Identical replies prove no stall.
 
-Reduce a validated snapshot with `jq -f "$skill/templates/ci-state.jq"`. Give one row per expected workflow or standalone check, including absent evidence. Set `binding` to repo, PR, base ref and SHA, and head SHA. Rows carry `file`, `state`, `run` (number), `attempt`, and `marks` (stable job starts and job or step completions). Pass the last result as `previous`. Use epoch seconds for `anchor`, `now` and any earlier `deadline`, and seconds for `timeout`.
+Reduce a validated snapshot with `jq -f "$skill/templates/ci-state.jq"`. Give one row per expected workflow or standalone check, including absent evidence. Set `binding` to repo, PR, base ref and SHA, and head SHA. Rows carry `file`, `state`, `run` (number), `attempt`, and `marks` (stable job starts and job or step completions). Pass the last result as `previous`. Use epoch seconds for `anchor`, `now` and any earlier `deadline`, and seconds for an explicit `timeout`. Omit unset bounds. Without either, `left` and `deadline` are null.
 
 It returns `ci`, `left` in seconds, the `deadline` and `workflows` with their `progress` (`advancing`, `queued` or `unchanged`). `next: "revalidate"` means the binding or anchor changed.
 
-Wait for pending or missing within `left` unless a trigger gap is proven. Heartbeat and keep independent eligible reviews moving. After waits, recheck binding, brief and proof before verdict or hint writes. Mark a timeout only when pending or missing CI alone barred acceptance at the deadline. Late green follows [reconciliation](#a-late-ci-result). Substitution requires [exact-head proof](#substituting-ci-for-the-full-local-gate) on the same attempt.
+Prefer completion events. On observation timeout retain the task, charge, binding and rows as pending with a next inspection. Resume within `left` unless a trigger gap is proven. Heartbeat and keep independent eligible reviews moving. After waits, recheck binding, brief and proof before verdict or hint writes. Mark a timeout only when pending or missing CI alone barred acceptance at the deadline. Late green follows [reconciliation](#a-late-ci-result). Substitution requires [exact-head proof](#substituting-ci-for-the-full-local-gate) on the same attempt.
 
 ### GitLab evidence
 
@@ -1007,7 +1007,7 @@ Wait for pending or missing within `left` unless a trigger gap is proven. Heartb
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
 ```
 
-Pass `pipeline` when the trusted CI file creates an MR pipeline or cannot be read. Require source `merge_request_event` and the reviewed SHA. If rules depend on draft state, escalate on `created` before `ready`. Poll pending or missing within `left` and any earlier operator deadline. Escalate if `left` is null or evidence unreadable. Attribute red. With no expected or reported CI, require the full local gate.
+Pass `pipeline` when the trusted CI file creates an MR pipeline or cannot be read. Require source `merge_request_event` and the reviewed SHA. If rules depend on draft state, escalate on `created` before `ready`. Keep the original `anchor` and explicit deadline across wakes. `left` is null. Watch pending or missing on events or bounded polls. Escalate unreadable evidence. Recheck MR, pipeline and head on resume. Attribute red. With no expected or reported CI, require the full local gate.
 
 CI is inert under `branch:<name>` and on `local` without a forge. On Linear use the [bound attachment](trackers/linear.md#binding-an-attached-github-pr).
 

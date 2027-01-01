@@ -218,18 +218,11 @@ Keep proposals distinct from decisions. Include relevant assumptions, evidence, 
 
 ### Evidence rounds
 
-In every mode, go back over the open questions before asking or drafting. Each round reads new evidence (code, tests, rules, ADRs, issue history, answers on related issues), challenges the current answer and, where it can,
+Before asking or drafting, challenge open questions against code, tests, rules, ADRs, history and related answers. Settle only from verified facts, authorized text, rules or [implementer discretion](#what-it-settles-what-it-collects). Narrow options, merge duplicates and drop equivalent choices. Reopen on contrary evidence. Confidence and unread sources settle nothing.
 
-- **settles** a question that a named repo rule, authorized text or a verified fact answers, or whose remainder is the implementer's under [the sorting table](#what-it-settles-what-it-collects). A stronger argument, a repeated recommendation or more confidence settles no reserved choice.
-- **narrows** it to what the evidence leaves open.
-- **merges** questions that one answer settles.
-- **drops** a question whose answers all lead to the same result.
+Track unresolved alternatives and evidence gaps as sets. Record the evidence that removes each ID. Use stable IDs for meanings, ignoring rewording. Run `jq -r -f "$skill/templates/progress.jq"` on `{phase,rounds,confirmed}` with these arrays (phase `evidence`), or consensus `cross` positions or `check` discrepancies. Confirm only validated states. Continue only on demonstrated progress and `continue`. Stop on repetition, cycles, reserved choices alone, explicit limits or lost authority. `done` means nothing outstanding. Heartbeat each round. No launches or writes. Consensus evidence stays within `refine`.
 
-Evidence against an earlier draft answer reopens it. Stop when nothing is open, after a round without any of these steps, or after three rounds. An unread source settles nothing.
-
-Give each remaining question a short note on what the rounds ruled out. In an attended interview it is part of the question shown to the human. In a newly drafted autonomous question it stands at the end of the `OQ-<n>` line itself, never as a line or bullet of its own. A [consensus question](COORDINATION.md#the-consensus-blocks) keeps its grammar: its line ends with its marker, and its positions or `Found:` line carry the evidence. Report what each round changed and why the rounds ended. An `OQ-<n>` already in the body waits for an [authorized answer](#where-the-records-live). Report new evidence beside it.
-
-Rounds start no worker and write nothing. Heartbeat the lock in each where the pass holds one. Consensus workers run them within `refine`, outside the cross and check limits.
+Report each change and stopping reason. Say what was ruled out in interviews, at the end of new autonomous `OQ-<n>` lines or in [consensus](COORDINATION.md#the-consensus-blocks) positions or `Found:`. For existing IDs report separately and await [authorized answers](#where-the-records-live).
 
 ### A `Decided` block on an issue in the loop
 

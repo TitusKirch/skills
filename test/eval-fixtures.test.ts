@@ -7898,7 +7898,8 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       const flipped = JSON.parse(said(loop(`ci 96 ${pr}`)));
       assert.equal(flipped.ci, 'none');
       assert.match(flipped.ready, /^\d{4}-.*Z$/);
-      assert.ok(flipped.left > 500 && flipped.left <= 600, `${flipped.left}`);
+      assert.equal(flipped.left, null);
+      assert.equal(flipped.anchor, Date.parse(flipped.ready) / 1000);
       for (const [first, again, call] of [
         [
           // The fixture's tracker has no `needs triage`, which stderr says.

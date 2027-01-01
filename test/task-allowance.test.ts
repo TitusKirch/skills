@@ -329,7 +329,7 @@ const afterNineCompletions = preparedClone((dir) => {
   }
 });
 
-test('only an explicitly bounded work drain can pass the ten-start default', async () => {
+test('both continuous and finite work can pass ten starts', async () => {
   await afterNineCompletions((dir) => {
     const items = backlog.slice(0, 11);
     readTask(dir, 'begin', 'ordinary');
@@ -344,16 +344,15 @@ test('only an explicitly bounded work drain can pass the ten-start default', asy
         'rev',
         'd'
       ).state;
-      assert.equal(state, i < 10 ? 'admitted' : 'drainLimit');
-      if (i < 10)
-        readTask(
-          dir,
-          'finish',
-          'ordinary',
-          `ordinary${i}`,
-          'complete',
-          proof(`ordinary${i}`)
-        );
+      assert.equal(state, 'admitted');
+      readTask(
+        dir,
+        'finish',
+        'ordinary',
+        `ordinary${i}`,
+        'complete',
+        proof(`ordinary${i}`)
+      );
     }
 
     for (let n = 10; n <= backlog.length; n++) {
@@ -561,7 +560,7 @@ function commitConfig(dir: string) {
   return git('rev-parse', 'HEAD');
 }
 
-test('the printed triage admission keeps one ordinary ten-item drain across a resume', async () => {
+test('the printed triage admission keeps one uncapped drain across a resume', async () => {
   const skill = join(ROOT, 'skills/work/triage-inbox');
   const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8')
     .split('# triage admission\n')[1]!
@@ -595,8 +594,21 @@ test('the printed triage admission keeps one ordinary ten-item drain across a re
       readTask(dir, 'finish', 't', 'a' + n);
     }
     assert.equal(admit(4), 'finished');
-    assert.equal(admit(11), 'drainLimit');
-    assert.equal(readTask(dir, 'continue', 't').used, 10);
+    assert.equal(
+      readTask(
+        dir,
+        'admit',
+        't',
+        'replacement',
+        'triageInbox',
+        'local:4',
+        'r',
+        'batch-one'
+      ).state,
+      'attempted'
+    );
+    assert.equal(admit(11), 'admitted');
+    assert.equal(readTask(dir, 'continue', 't').used, 11);
   });
 });
 
@@ -604,7 +616,7 @@ for (const [section, stage] of [
   ['work', 'implement'],
   ['triageInbox', 'triageInbox']
 ] as const) {
-  test(`${section}.cap cannot widen a drain and still binds across drains`, async () => {
+  test(`${section}.cap binds across drains`, async () => {
     await inClone((dir) => {
       writeFileSync(
         join(dir, '.tituskirch-skills.json'),
@@ -619,9 +631,9 @@ for (const [section, stage] of [
         readTask(dir, 'admit', 't', `p${n}`, stage, `local:${n}`, 'rev', drain);
       for (let n = 1; n <= 10; n++)
         assert.equal(admit(n, 'd1').state, 'admitted');
-      assert.equal(admit(11, 'd1').state, 'drainLimit');
+      assert.equal(admit(11, 'd1').state, 'admitted');
       readTask(dir, 'continue', 't');
-      for (let n = 11; n <= 18; n++)
+      for (let n = 12; n <= 18; n++)
         assert.equal(admit(n, 'd2').state, 'admitted');
       assert.equal(admit(19, 'd3').limit, `${section}.cap`);
     });
@@ -662,10 +674,49 @@ test('private overrides cannot re-enable a disabled stage or change committed ce
   });
 });
 
-test('a governing default of five remains binding across resumed dependency submissions', async () => {
+test('six authorized dependency submissions survive uncertain replies and queue settlement', async () => {
+  await inClone((dir) => {
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      '{"mergeDeps":{"merge":"patch"}}'
+    );
+    const base = commitConfig(dir);
+    assert.equal(readTask(dir, 'begin', 't').merges.limit, null);
+    for (const id of ['1', '2', '3', '4', '5', '6']) {
+      readTask(
+        dir,
+        'admit',
+        't',
+        id,
+        'mergeDeps',
+        'github:org/repo#' + id,
+        'head',
+        'd'
+      );
+      const reserve = (suffix: string) =>
+        readTask(dir, 'reserve-merge', 't', id, id + suffix, base);
+      assert.equal(reserve('1').state, 'reserved');
+      assert.equal(reserve('2').state, 'pending');
+      readTask(dir, 'resolve-merge', 't', id + '1', 'queued');
+      assert.equal(reserve('2').state, 'queued');
+      readTask(dir, 'resolve-merge', 't', id + '1', 'merged');
+    }
+    assert.notEqual(task(dir, 'reserve-merge', 't', '7', 'm7', base).status, 0);
+    const resumed = readTask(dir, 'continue', 't');
+    assert.deepEqual(
+      [resumed.merges.used, resumed.merges.remaining, resumed.merges.queued],
+      [6, null, []]
+    );
+  });
+});
+
+test('an explicit five remains binding across resumed dependency submissions', async () => {
   await inClone((dir) => {
     const path = join(dir, '.tituskirch-skills.json');
-    writeFileSync(path, JSON.stringify({ mergeDeps: { merge: 'patch' } }));
+    writeFileSync(
+      path,
+      JSON.stringify({ mergeDeps: { cap: 5, merge: 'patch' } })
+    );
     const governing = commitConfig(dir);
     writeFileSync(
       path,
@@ -863,6 +914,51 @@ test('scoped exhaustion preserves other stages and report-only assessments count
   });
 });
 
+const verified = ['adapter', 'account', 'scope', 'slots'];
+function healthy(sample: { observedAt: number; expiresAt: number }, slots = 1) {
+  return {
+    ...sample,
+    available: 'unreported',
+    verified,
+    overlap: {
+      verified,
+      slots,
+      observedAt: sample.observedAt,
+      expiresAt: sample.expiresAt
+    }
+  };
+}
+
+test('recent verified overlap permits growth across tasks but expiry, pressure and account drift need idle', async () => {
+  await inClone((dir) => {
+    for (const name of ['old', 'new']) readTask(dir, 'begin', name);
+    const start = (id: string, changes: object = {}, name = 'new') => {
+      const { telemetry } = reservation([id]);
+      const provider = { ...healthy(telemetry.provider, 2), ...changes };
+      return readTask(
+        dir,
+        ...queued(name, id, 'implement', id, {
+          telemetry: { ...telemetry, provider }
+        })
+      );
+    };
+    assert.equal(start('first', { overlap: null }, 'old').state, 'admitted');
+    for (const change of [
+      { overlap: null },
+      { overlap: 'unreadable' },
+      { pressure: true },
+      { verified: ['adapter', 'other', 'scope', 'slots'] },
+      { overlap: { verified, slots: 3, observedAt: 1, expiresAt: 2 } }
+    ]) {
+      assert.equal(start('second', change).state, 'capacity');
+    }
+    assert.equal(start('second').state, 'admitted');
+    assert.equal(start('third').state, 'admitted');
+    assert.equal(start('fourth').state, 'capacity');
+    assert.equal(readTask(dir, 'continue', 'new').used, 2);
+  });
+});
+
 function queued(
   taskName: string,
   id: string,
@@ -885,7 +981,7 @@ function queued(
       queue: stage,
       telemetry: {
         ...request.telemetry,
-        provider: { ...request.telemetry.provider, available: 'unreported' }
+        provider: healthy(request.telemetry.provider)
       },
       ...options
     })
@@ -1136,7 +1232,7 @@ test('preview and reservation honor the same pressure, authorization and explici
     readTask(dir, 'begin', 't');
     const active = readTask(dir, ...queued('t', 'a', 'implement')).admission;
     const { telemetry, needs } = reservation(['b']);
-    const provider = { ...telemetry.provider, available: 'unreported' };
+    const provider = healthy(telemetry.provider);
     const memory = { ...telemetry.memory, available: 1 };
     const attempt = {
       ...active,
@@ -1480,7 +1576,7 @@ test('uncertain and queued submissions reserve a merge slot without blocking ass
   });
 });
 
-test('a default drain ceiling can renew without renewing the task', async () => {
+test('a refinement drain keeps charging the same task past ten', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 't');
     for (let n = 1; n <= 10; n++) {
@@ -1497,8 +1593,8 @@ test('a default drain ceiling can renew without renewing the task', async () => 
       assert.equal(result.state, 'admitted');
     }
     const next = ['t', 'p11', 'refine', 'local:11', 'rev'];
-    assert.equal(readTask(dir, 'admit', ...next, 'd1').state, 'drainLimit');
-    const continued = readTask(dir, 'admit', ...next, 'd2');
+    const continued = readTask(dir, 'admit', ...next, 'd1');
+    assert.equal(continued.state, 'admitted');
     assert.equal(continued.used, 11);
     assert.equal(continued.remaining, null);
     assert.notEqual(task(dir, 'begin', 't').status, 0);
@@ -3121,6 +3217,9 @@ test('pool owner holds stale, conflicting and failed reads apart from zero and b
     assert.equal((await east.call(...capped)).remainingCapacity, 0);
     const queued = (id: string) =>
       east.request(id, { blue: 1 }, [id], { queue: 'implement' });
+    assert.equal((await east.call(...queued('two'))).remainingCapacity, 0);
+    policy.limits.blue = { ...base, ...healthy(sample) };
+    publish();
     assert.equal((await east.call(...queued('two'))).state, 'admitted');
     assert.equal((await east.call(...queued('three'))).remainingCapacity, 0);
     policy.instances.east = { ...instance, epoch: 'two' };
