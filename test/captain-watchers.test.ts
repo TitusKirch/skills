@@ -161,7 +161,7 @@ test('shared branch handoffs bind the issue head and survive restart in both dir
       ['implement', 'review', 'awaitingReview'],
       ['review', 'implement', 'changesRequested'],
       ['review', 'deliver', 'accepted']
-    ]) {
+    ] as const) {
       const event = notice(from, to, outcome, { target: branch, head });
       assert.equal(
         route(send, event, { ...event, head: 'b'.repeat(40) }),
