@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
+  linkSync,
+  renameSync,
+  symlinkSync,
   mkdirSync,
   mkdtempDisposableSync,
   mkdtempSync,
@@ -30,15 +34,19 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
 // Each continuation gets its own Git directory and task database.
 function preparedClone(prepare?: (dir: string) => void) {
   let template: string | undefined;
+  const state = mkdtempSync(join(scratch, 'state-'));
   return async (body: (dir: string) => void | Promise<void>) => {
     if (!template) {
       const dir = mkdtempSync(join(scratch, 'template-'));
       execFileSync('git', ['init', '-q', dir]);
+      process.env.XDG_STATE_HOME = state;
       prepare?.(dir);
       template = dir;
     }
     using clone = mkdtempDisposableSync(join(scratch, 'clone-'));
     cpSync(template, clone.path, { recursive: true });
+    process.env.XDG_STATE_HOME = mkdtempSync(join(scratch, 'state-'));
+    cpSync(state, process.env.XDG_STATE_HOME, { recursive: true });
     await body(clone.path);
   };
 }
@@ -455,15 +463,17 @@ test('a request limit of ten binds even with a larger authorized backlog', async
   });
 });
 
-const afterRefinementStart = preparedClone((dir) => {
-  readTask(dir, 'begin', 't');
-  readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]');
-  assert.equal(
-    readTask(dir, 'admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]')
-      .state,
-    'admitted'
-  );
-});
+const afterRefinementStart = (body: (dir: string) => void) =>
+  inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]');
+    assert.equal(
+      readTask(dir, 'admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]')
+        .state,
+      'admitted'
+    );
+    body(dir);
+  });
 
 test('a confirmed issue-local refinement error permits refill after same-ID resume', async () => {
   await afterRefinementStart((dir) => {
@@ -792,54 +802,6 @@ test('a tighter committed allowance survives later relaxation and restart', asyn
   });
 });
 
-test('a provider wait preserves tighter committed limits across restart without charging either probe', async () => {
-  const { west, db, policy, instance, sample, publish } = providerFixture();
-  const configure = (n: number) => {
-    writeFileSync(
-      join(west.cwd, '.tituskirch-skills.json'),
-      JSON.stringify({ taskAllowance: n, work: { cap: n } })
-    );
-    commitConfig(west.cwd);
-  };
-  try {
-    configure(8);
-    await west.call('begin', 't');
-    await west.call('throttle', 't', '100');
-    await west.call('throttle', 't', 'pool', 'blue', '100');
-    configure(1);
-    instance.pools.push('red');
-    const slots = { ...sample, dimension: 'slots', ceiling: 1 };
-    policy.limits.red = { ...slots, available: 0 };
-    const amounts = { blue: 1, red: 1 };
-    const req = west.request('probe', amounts, ['probe'], {
-      queue: 'implement'
-    });
-    const wait = await west.call(...req);
-    assert.deepEqual([wait.pool, wait.remainingCapacity], ['red', 0]);
-    configure(8);
-    const resumed = await west.call('continue', 't');
-    assert.deepEqual(
-      [resumed.used, resumed.outstanding, resumed.throttle.probe],
-      [0, [], null]
-    );
-    assert.deepEqual(
-      [resumed.limits.taskAllowance, resumed.limits.work],
-      [1, 1]
-    );
-    policy.limits.red = slots;
-    publish();
-    assert.equal((await west.call(...req)).state, 'admitted');
-    await west.call('finish', 't', 'probe', 'complete', proof('probe'));
-    const next = await west.call(...west.request('next', amounts));
-    assert.deepEqual(
-      [next.state, next.limit, next.used],
-      ['exhausted', 'taskAllowance', 1]
-    );
-  } finally {
-    db.close();
-  }
-});
-
 test('scoped exhaustion preserves other stages and report-only assessments count', async () => {
   await inClone((dir) => {
     writeFileSync(
@@ -928,6 +890,28 @@ function queued(
       ...options
     })
   ];
+}
+
+for (const resource of ['cpu', 'memory'] as const) {
+  test(`dispatch charges neither named nor unnamed workers on a host out of ${resource}`, async () => {
+    await inClone((dir) => {
+      readTask(dir, 'begin', 't');
+      const { telemetry } = reservation(['worker']);
+      const box = telemetry[resource];
+      const host = { ...box, available: 0 };
+      for (const [id, pools] of [
+        ['named', { [resource]: 'box' }],
+        ['unnamed', {}]
+      ] as const) {
+        const args = queued('t', id, 'implement', id, {
+          pools,
+          telemetry: { ...telemetry, [resource]: { host, box } }
+        });
+        const result = readTask(dir, ...args);
+        assert.deepEqual([result.state, result.used], ['capacity', 0], id);
+      }
+    });
+  });
 }
 
 test('linked queues race for one unreported slot across tasks and resume without double charging', async () => {
@@ -1700,7 +1684,952 @@ test('a retired launcher holds direct and auxiliary workers but allows an indepe
   });
 });
 
-// Two coordinators can see the same last slot without sharing a Git directory.
+function twoClones(seed: string) {
+  writeFileSync(join(seed, '.tituskirch-skills.json'), '{}');
+  commitConfig(seed);
+  const clone = (name: string) => {
+    const dir = mkdtempSync(join(scratch, name));
+    execFileSync('git', ['clone', '-q', '--no-local', seed, dir]);
+    return dir;
+  };
+  return [clone('first-'), clone('second-')] as const;
+}
+
+for (const resource of ['memory', 'cpu', 'disk'] as const) {
+  test(`separate clones cannot spend the same ${resource}, even with identical attempt IDs`, async () => {
+    await inClone(async (dir) => {
+      const clones = twoClones(dir);
+      for (const cwd of clones) readTask(cwd, 'begin', 't', '1');
+      const req = reservation(['pair-a', 'pair-b']);
+      req.telemetry[resource] = { ...req.telemetry[resource], available: 2 };
+      const args = [
+        'admit',
+        't',
+        'same',
+        'refine',
+        'local:1',
+        'rev',
+        'd',
+        '[]',
+        JSON.stringify(req)
+      ];
+      const states = await Promise.all(
+        clones.map(async (cwd) => {
+          const result = await promisify(execFile)(
+            'sh',
+            [script, 'task', ...args],
+            { cwd }
+          );
+          return JSON.parse(result.stdout).state;
+        })
+      );
+      assert.deepEqual(states.toSorted(), ['admitted', 'capacity']);
+      const winner = clones[states.indexOf('admitted')]!;
+      const loser = clones[states.indexOf('capacity')]!;
+      assert.equal(readTask(loser, 'continue', 't').used, 0);
+      assert.equal(readTask(winner, ...args).state, 'outstanding');
+      assert.equal(readTask(loser, ...args).state, 'capacity');
+      const finish = [
+        'finish',
+        't',
+        'same',
+        'complete',
+        JSON.stringify(req.workers.map((id) => JSON.parse(proof(id))[0]))
+      ];
+      readTask(winner, ...finish);
+      assert.equal(readTask(loser, ...args).state, 'admitted');
+      readTask(winner, ...finish);
+      assert.equal(readTask(loser, 'continue', 't').outstanding.length, 1);
+    });
+  });
+}
+
+test('standalone workers and managed checks share only local capacity across repositories', async () => {
+  await inClone(async (dir) => {
+    const other = mkdtempSync(join(scratch, 'private-project-'));
+    execFileSync('git', ['init', '-q', other]);
+    const queue = join(scratch, 'solo');
+    copyStandalone('work/implement-issue-queue', queue);
+    const managed = join(ROOT, 'skills/work/supervise-repo');
+    const run = promisify(execFile);
+    for (const cwd of [dir, other]) readTask(cwd, 'begin', 't', '1');
+    const req = reservation(['same-member']);
+    const signal = { ...req.telemetry.disk, available: 1 };
+    const shared = {
+      ...req,
+      telemetry: {
+        ...req.telemetry,
+        disk: { cache: signal, other: signal },
+        provider: signal
+      },
+      pools: { disk: 'cache' }
+    };
+    const check = (disk: string) => [
+      'reserve',
+      't',
+      'gate',
+      JSON.stringify({
+        ...shared,
+        workers: undefined,
+        checks: req.workers,
+        item: 'secret-check',
+        pools: { disk }
+      })
+    ];
+    const start = queued('t', 'worker', 'implement', 'private-ticket', shared);
+    const race = await Promise.all(
+      [
+        [queue, dir, ...start],
+        [managed, other, ...check('cache')]
+      ].map(async ([helper, cwd, ...args]) => {
+        const { stdout } = await run(
+          'sh',
+          [join(helper!, 'templates/work-loop.sh'), 'task', ...args],
+          {
+            cwd,
+            env:
+              helper === managed
+                ? { ...process.env, ...checkoutRuntime(managed) }
+                : process.env
+          }
+        );
+        return JSON.parse(stdout);
+      })
+    );
+    const won = race[0].state === 'admitted';
+    assert.equal(race[1].state, won ? 'capacity' : 'reserved');
+    const loser = race[won ? 1 : 0];
+    assert.equal(loser.state, 'capacity');
+    assert.equal(loser.used, 0);
+    assert.deepEqual(loser.outstanding, []);
+    assert.match(loser.reason, /disk/);
+    assert.deepEqual(loser.headroom, { disk: 0 });
+    assert.doesNotMatch(
+      JSON.stringify(loser),
+      /private-project|private-ticket|secret-check|same-member|cache/
+    );
+    if (won) assert.equal(readTask(other, ...check('other')).state, 'reserved');
+    else
+      assert.equal(
+        readTask(
+          dir,
+          ...queued('t', 'worker', 'implement', 'private-ticket', {
+            ...shared,
+            pools: { disk: 'other' }
+          })
+        ).state,
+        'admitted'
+      );
+    const file = join(
+      process.env.XDG_STATE_HOME!,
+      'tituskirch-capacity',
+      'holds'
+    );
+    assert.doesNotMatch(
+      readFileSync(file, 'utf8'),
+      /private-project|private-ticket|secret-check|same-member|cache/
+    );
+    for (const cwd of [dir, other]) {
+      assert.equal(
+        execFileSync(
+          'sh',
+          [
+            join(ROOT, 'scripts/worklock.sh'),
+            'acquire',
+            'implement:1',
+            'runner'
+          ],
+          { cwd, encoding: 'utf8' }
+        ).trim(),
+        'acquired'
+      );
+    }
+  });
+});
+
+test('a lost grant reply retains survivor demand and rejects conflicting reuse', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const args = queued('t', 'id', 'review');
+    assert.equal(task(dir, ...args).status, 0);
+    assert.equal(readTask(dir, ...args).state, 'outstanding');
+    for (const change of [
+      { workers: ['other'] },
+      { needs: {} },
+      { pools: { disk: 'other' } }
+    ]) {
+      assert.notEqual(
+        task(dir, ...queued('t', 'id', 'review', 'id', change)).status,
+        0
+      );
+    }
+    assert.equal(readTask(dir, 'continue', 't').used, 1);
+  });
+});
+
+test('interrupted writes retain capacity until reconciliation, even after a remount', async () => {
+  await inClone((dir) => {
+    const other = mkdtempSync(join(scratch, 'peer-'));
+    execFileSync('git', ['init', '-q', other]);
+    for (const cwd of [dir, other]) {
+      readTask(cwd, 'begin', 't');
+      readTask(cwd, 'continue', 't');
+    }
+    const req = reservation(['id'], 1);
+    const args = [
+      'admit',
+      't',
+      'id',
+      'implement',
+      'local:x',
+      'rev',
+      'drain',
+      '[]',
+      JSON.stringify(req)
+    ];
+    const settle = ['finish', 't', 'id', 'complete', proof('id')];
+    // Exit at the filesystem boundary, leaving SQLite to recover its own journal.
+    const bin = mkdtempSync(join(scratch, 'exit-'));
+    const python = execFileSync(
+      'python3',
+      ['-c', 'import sys;print(sys.executable)'],
+      { encoding: 'utf8' }
+    ).trim();
+    writeFileSync(
+      join(bin, 'python3'),
+      `#!${python}
+import os,sys
+replace=os.replace
+def interrupt(*args):
+    if os.getenv("AFTER")=="yes": replace(*args)
+    os._exit(79)
+if os.getenv("AFTER"): os.replace=interrupt
+if os.getenv("REMOUNT"):
+    original=os.stat
+    def remounted(path,*args,**kwargs):
+        st=original(path,*args,**kwargs)
+        if str(path).endswith("/tituskirch-skills/work"):
+            return os.stat_result((*st[:2],st.st_dev+1,*st[3:]))
+        return st
+    os.stat=remounted
+if sys.argv[1]=="-":
+    sys.argv=sys.argv[1:]
+    exec(sys.stdin.read())
+else:
+    os.execv(sys.executable,[sys.executable,*sys.argv[1:]])
+`,
+      { mode: 0o700 }
+    );
+    let remount = false;
+    const replay = (args: string[], after?: string) =>
+      spawnSync('sh', [script, 'task', ...args], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          PATH: bin + ':' + process.env.PATH,
+          AFTER: after,
+          REMOUNT: remount ? '1' : ''
+        },
+        encoding: 'utf8'
+      });
+    const crash = (args: string[], after: string) => {
+      const result = replay(args, after);
+      assert.equal(result.status, 79, result.stderr);
+      assert.equal(result.stdout, '');
+    };
+    crash(args, 'yes');
+    assert.equal(readTask(other, ...args).state, 'capacity');
+    assert.equal(readTask(dir, 'continue', 't').used, 0);
+    assert.equal(readTask(dir, ...args).state, 'admitted');
+    assert.equal(readTask(other, ...args).state, 'capacity');
+    remount = true;
+    const resumed = replay(['continue', 't']);
+    assert.equal(resumed.status, 0, resumed.stderr);
+    assert.deepEqual(JSON.parse(resumed.stdout).outstanding[0].workers, ['id']);
+    crash(settle, 'no');
+    assert.equal(readTask(other, ...args).state, 'capacity');
+    const done = readTask(dir, 'continue', 't');
+    assert.deepEqual(done.outstanding, []);
+    assert.equal(done.used, 1);
+    assert.equal(readTask(other, ...args).state, 'admitted');
+    readTask(dir, ...settle);
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('t', 'new', 'review', 'next', reservation(['new'], 1))
+      ).state,
+      'capacity'
+    );
+  });
+});
+
+test('damaged, incompatible or linked state cannot start an independent pool', async () => {
+  await inClone((dir) => {
+    const peer = mkdtempSync(join(scratch, 'peer-'));
+    execFileSync('git', ['init', '-q', peer]);
+    for (const cwd of [dir, peer]) readTask(cwd, 'begin', 't');
+    const args = queued(
+      't',
+      'worker',
+      'review',
+      'private-item',
+      reservation(['worker'], 1)
+    );
+    assert.equal(readTask(dir, ...args).state, 'admitted');
+    const root = join(process.env.XDG_STATE_HOME!, 'tituskirch-capacity');
+    const file = join(root, 'holds');
+    const saved = file + '-backup';
+    const refuse = () => {
+      const result = task(peer, ...args);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /capacity unknown/);
+      assert.doesNotMatch(result.stderr, /private-item|state-|holds|peer-/);
+    };
+    chmodSync(root, 0o755);
+    refuse();
+    chmodSync(root, 0o700);
+    renameSync(file, saved);
+    refuse();
+    for (const damage of [
+      'private-item',
+      JSON.stringify([[2, 'private-item', {}], 'new'])
+    ]) {
+      writeFileSync(file, damage, { mode: 0o600 });
+      refuse();
+      rmSync(file);
+    }
+    symlinkSync(saved, file);
+    refuse();
+    rmSync(file);
+    linkSync(saved, file);
+    refuse();
+    rmSync(file);
+    renameSync(saved, file);
+    assert.equal(readTask(peer, 'continue', 't').used, 0);
+    assert.equal(readTask(peer, ...args).state, 'capacity');
+    readTask(dir, 'finish', 't', 'worker', 'accepted', proof('worker'));
+    assert.equal(readTask(peer, ...args).state, 'admitted');
+  });
+});
+
+test('a live ledger cannot switch to a fresh state root during rollback', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const start = queued('t', 'first', 'implement');
+    assert.equal(readTask(dir, ...start).state, 'admitted');
+    const original = process.env.XDG_STATE_HOME!;
+    try {
+      process.env.XDG_STATE_HOME = mkdtempSync(join(scratch, 'rollback-'));
+      const next = task(dir, ...queued('t', 'second', 'implement'));
+      assert.notEqual(next.status, 0);
+      assert.match(next.stderr, /capacity unknown/);
+    } finally {
+      process.env.XDG_STATE_HOME = original;
+    }
+    assert.equal(readTask(dir, 'continue', 't').used, 1);
+    assert.equal(readTask(dir, ...start).state, 'outstanding');
+    readTask(dir, 'finish', 't', 'first', 'complete', proof('first'));
+    assert.equal(readTask(dir, ...start).state, 'finished');
+  });
+});
+
+test('only the refused pool needs an idle probe while memory stays shared', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const start = (pool: string, id: string, memory = 2) => {
+      const { telemetry } = reservation([id], 8);
+      const name = pool === 'a' ? 'managed' : 'standalone';
+      return readTask(
+        dir,
+        ...queued(name, id, 'review', id, {
+          pools: { provider: pool },
+          telemetry: {
+            ...telemetry,
+            memory: { ...telemetry.memory, available: memory },
+            provider: { [pool]: telemetry.provider }
+          }
+        })
+      );
+    };
+    readTask(dir, 'throttle', 'managed', '--pool', 'a');
+    assert.equal(start('a', 'probe').state, 'capacity');
+    assert.equal(start('b', 'peer').state, 'admitted');
+    readTask(dir, 'throttle', 'managed', '--pool', 'a', 'clear');
+    assert.equal(start('a', 'probe', 1).reason, 'insufficient memory');
+    assert.equal(start('a', 'probe').state, 'admitted');
+    assert.equal(start('b', 'extra').reason, 'insufficient memory');
+    assert.equal(start('a', 'other').state, 'capacity');
+    readTask(dir, 'throttle', 'managed', '--pool', 'a', '1');
+    const late = readTask(
+      dir,
+      'finish',
+      'managed',
+      'probe',
+      'complete',
+      proof('probe')
+    );
+    assert.equal(late.throttles.a.probe, null);
+    assert.equal(start('a', 'retry').state, 'admitted');
+    const failed = readTask(
+      dir,
+      'finish',
+      'managed',
+      'retry',
+      'error',
+      proof('retry')
+    );
+    assert.equal(failed.throttles.a.manual, true);
+    assert.equal(start('b', 'extra').used, 2);
+  });
+});
+
+test('one competing start protects a waiting review across wakes without parking unrelated checks', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const review = ['managed', 'heavy', 'rev'];
+    const start = (id: string, extra = {}) => {
+      const heavy = id === 'heavy';
+      const { telemetry, needs } = reservation([id]);
+      return readTask(
+        dir,
+        ...queued(
+          heavy ? 'managed' : 'standalone',
+          id,
+          heavy ? 'review' : 'implement',
+          id,
+          {
+            ready: [review, ['standalone', 'next', 'rev']],
+            needs: { ...needs, memory: heavy ? 2 : 1 },
+            telemetry: {
+              ...telemetry,
+              memory: { ...telemetry.memory, available: 2 }
+            },
+            ...extra
+          }
+        )
+      );
+    };
+    const finish = (id: string) =>
+      readTask(dir, 'finish', 'standalone', id, 'complete', proof(id));
+    assert.equal(start('running').state, 'admitted');
+    assert.equal(start('heavy').state, 'capacity');
+    assert.equal(start('small').state, 'admitted');
+    finish('running');
+    assert.equal(finish('running').used, 2);
+    assert.equal(readTask(dir, 'continue', 'managed').used, 0);
+    assert.equal(start('heavy').state, 'capacity');
+    const blocked = start('next');
+    assert.equal(blocked.state, 'capacity');
+    assert.equal(blocked.used, 2);
+    assert.match(blocked.reason, /heavy/);
+    const check = {
+      ...reservation(['lint']),
+      item: 'lint',
+      workers: undefined,
+      checks: ['lint'],
+      ready: [review, ['standalone', 'next', 'rev']],
+      needs: { cpu: 1, memory: 0, disk: 1, provider: 0 }
+    };
+    check.telemetry.memory = { ...check.telemetry.memory, available: 2 };
+    assert.equal(
+      readTask(dir, 'reserve', 'managed', 'lint', JSON.stringify(check)).state,
+      'reserved'
+    );
+    finish('small');
+    assert.equal(start('next').state, 'capacity');
+    assert.equal(start('heavy').state, 'admitted');
+    assert.equal(start('heavy').state, 'outstanding');
+  });
+});
+
+test('checks compete for memory even when a review also lacks a worker slot', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry, needs } = reservation(['live']);
+    telemetry.memory = { ...telemetry.memory, available: 2 };
+    const ready = [['managed', 'review', 'rev']];
+    const start = () =>
+      readTask(
+        dir,
+        ...queued('managed', 'review', 'review', 'review', {
+          telemetry,
+          ready,
+          slotLimit: 1,
+          needs: { ...needs, memory: 2 }
+        })
+      );
+    const check = (id: string, memory: number) =>
+      readTask(
+        dir,
+        'reserve',
+        'standalone',
+        id,
+        JSON.stringify({
+          ...reservation([id]),
+          workers: undefined,
+          checks: [id],
+          item: id,
+          revision: 'rev',
+          telemetry,
+          ready,
+          needs: { ...needs, memory, provider: 0 }
+        })
+      );
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('standalone', 'live', 'implement', 'a', { telemetry })
+      ).state,
+      'admitted'
+    );
+    assert.equal(start().state, 'capacity');
+    assert.equal(check('lint', 1).state, 'reserved');
+    readTask(dir, 'finish', 'standalone', 'lint', 'complete', proof('lint'));
+    const build = check('build', 1);
+    assert.equal(build.state, 'capacity');
+    assert.match(build.reason, /review/);
+    ready.push(['standalone', 'build', 'rev']);
+    assert.equal(check('format', 0).state, 'reserved');
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+    assert.equal(start().state, 'admitted');
+  });
+});
+
+function diskQueue(dir: string, disk: number, ready: string[][]) {
+  for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+  const { telemetry, needs, deadline } = reservation(['live']);
+  telemetry.disk = { ...telemetry.disk, available: disk };
+  const snapshot = { telemetry, ready, reconciled: true };
+  return {
+    start(id: string, units: number, stage = 'implement') {
+      const owner = stage === 'review' ? 'managed' : 'standalone';
+      return readTask(
+        dir,
+        ...queued(owner, id, stage, id, {
+          ...snapshot,
+          slotLimit: 1,
+          needs: { ...needs, disk: units }
+        })
+      );
+    },
+    check(id: string) {
+      return readTask(
+        dir,
+        'reserve',
+        'standalone',
+        id,
+        JSON.stringify({
+          ...snapshot,
+          deadline,
+          checks: [id],
+          item: id,
+          revision: 'rev',
+          needs: { ...needs, provider: 0 }
+        })
+      );
+    },
+    finish: (id: string) =>
+      readTask(dir, 'finish', 'standalone', id, 'complete', proof(id)),
+    status: () =>
+      readTask(dir, 'status', 'managed', JSON.stringify(snapshot)).waiting
+  };
+}
+
+for (const disk of [2, 3]) {
+  test(`a stage turn that displaces a fitting review protects its disk (${disk} available)`, async () => {
+    await inClone((dir) => {
+      const { start, check, finish, status } = diskQueue(dir, disk, [
+        ['managed', 'review', 'rev'],
+        ['standalone', 'build', 'rev']
+      ]);
+      assert.equal(start('first', 0, 'review').state, 'admitted');
+      assert.equal(start('review', 2, 'review').state, 'capacity');
+      readTask(dir, 'finish', 'managed', 'first', 'complete', proof('first'));
+      assert.equal(status()[0].reason, null);
+      assert.equal(start('implementation', 0).state, 'admitted');
+      assert.equal(status()[0].reason, 'slot limit 1/1');
+      const build = check('build');
+      assert.equal(build.state, disk === 2 ? 'capacity' : 'reserved');
+      if (disk === 2) assert.match(build.reason, /review/);
+      finish('implementation');
+      assert.equal(start('review', 2, 'review').state, 'admitted');
+    });
+  });
+}
+
+test('a review keeps its released slot while a check still holds disk', async () => {
+  await inClone((dir) => {
+    const { start, check, finish, status } = diskQueue(dir, 2, [
+      ['managed', 'review', 'rev'],
+      ['standalone', 'next', 'rev']
+    ]);
+    assert.equal(start('live', 1).state, 'admitted');
+    assert.equal(start('review', 2, 'review').state, 'capacity');
+    assert.equal(check('check').state, 'reserved');
+    finish('live');
+    assert.equal(start('review', 2, 'review').reason, 'insufficient disk');
+    assert.equal(start('next', 0).state, 'capacity');
+    const ledger = join(
+      dir,
+      '.git/tituskirch-skills/work/task-allowance.sqlite3'
+    );
+    const before = readFileSync(ledger);
+    const waiting = status();
+    assert.equal(waiting[0].reason, 'insufficient disk');
+    assert.match(waiting[1].reason, /review/);
+    assert.deepEqual(readFileSync(ledger), before);
+    assert.equal(start('next', 0).reason, waiting[1].reason);
+    finish('check');
+    assert.equal(start('review', 2, 'review').state, 'admitted');
+  });
+});
+
+test('only disk beyond the surplus spends a bypass while the slot is occupied', async () => {
+  await inClone((dir) => {
+    const { start, check, finish } = diskQueue(dir, 3, [
+      ['managed', 'review', 'rev'],
+      ['standalone', 'next', 'rev']
+    ]);
+    assert.equal(start('live', 0).state, 'admitted');
+    assert.equal(start('review', 2, 'review').state, 'capacity');
+    assert.equal(check('surplus').state, 'reserved');
+    assert.equal(check('bypass').state, 'reserved');
+    finish('bypass');
+    assert.match(check('next').reason, /review/);
+    assert.match(check('next').reason, /review/);
+    finish('surplus');
+    assert.equal(check('next').state, 'reserved');
+    finish('live');
+    assert.equal(start('review', 2, 'review').state, 'admitted');
+  });
+});
+
+test('an older protected job keeps its turn ahead of a younger protected review', async () => {
+  await inClone((dir) => {
+    const { start, check, finish } = diskQueue(dir, 3, [
+      ['standalone', 'older', 'rev'],
+      ['managed', 'younger', 'rev']
+    ]);
+    assert.equal(start('live', 2).state, 'admitted');
+    assert.equal(start('older', 3).state, 'capacity');
+    assert.equal(start('younger', 2, 'review').state, 'capacity');
+    assert.equal(check('check').state, 'reserved');
+    finish('live');
+    assert.match(start('younger', 2, 'review').reason, /older/);
+    finish('check');
+    assert.match(start('younger', 2, 'review').reason, /older/);
+    assert.equal(start('older', 3).state, 'admitted');
+    finish('older');
+    assert.equal(start('younger', 2, 'review').state, 'admitted');
+  });
+});
+
+test('a fitting queue gets its turn before another review, but loses it on a hold', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const ready = [
+      ['t', 'first', 'rev'],
+      ['t', 'older', 'rev'],
+      ['t', 'again', 'rev']
+    ];
+    const start = (id: string, stage = 'review', extra = {}) =>
+      readTask(
+        dir,
+        ...queued('t', id, stage, id, { ready, slotLimit: 1, ...extra })
+      );
+    const finish = (id: string) =>
+      readTask(dir, 'finish', 't', id, 'complete', proof(id));
+    assert.equal(start('running', 'refine').state, 'admitted');
+    assert.equal(start('older', 'implement').state, 'capacity');
+    assert.equal(start('first').state, 'capacity');
+    finish('running');
+    assert.equal(start('older', 'implement').state, 'capacity');
+    assert.equal(start('first').state, 'admitted');
+    finish('first');
+    assert.equal(start('again').state, 'capacity');
+    assert.equal(start('older', 'implement').state, 'admitted');
+    finish('older');
+    assert.equal(
+      start('again', 'review', { wait: { reason: 'hold', until: 'removed' } })
+        .state,
+      'capacity'
+    );
+    assert.equal(start('other', 'implement', { ready: [] }).state, 'admitted');
+  });
+});
+
+test('status explains shared headroom and the next turn without changing the ledger', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry } = reservation(['check'], 2);
+    const ready = [['managed', 'review', 'rev']];
+    const start = () =>
+      readTask(
+        dir,
+        ...queued('managed', 'review', 'review', 'r', {
+          ready,
+          telemetry,
+          needs: { cpu: 1, memory: 2, disk: 1, provider: 1 }
+        })
+      );
+    readTask(
+      dir,
+      ...queued('standalone', 'live', 'implement', 'a', { ready, telemetry })
+    );
+    assert.equal(start().reason, 'insufficient memory');
+    const ledger = join(
+      dir,
+      '.git/tituskirch-skills/work/task-allowance.sqlite3'
+    );
+    const before = readFileSync(ledger);
+    const status = (samples: object) =>
+      readTask(
+        dir,
+        'status',
+        'managed',
+        JSON.stringify({ telemetry: samples, ready, reconciled: true })
+      );
+    const current = status(telemetry);
+    assert.deepEqual(current.resources.memory, {
+      available: 2,
+      reserved: 1,
+      headroom: 1
+    });
+    assert.equal(current.waiting[0].reason, 'insufficient memory');
+    assert.ok(current.waiting[0].until);
+    assert.deepEqual(current.waiting[0].key, ready[0]);
+    assert.equal(status({}).resources.memory.headroom, null);
+    assert.deepEqual(readFileSync(ledger), before);
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+    assert.equal(status(telemetry).waiting[0].reason, null);
+    assert.equal(start().state, 'admitted');
+    assert.deepEqual(status(telemetry).waiting, []);
+  });
+});
+
+test('status and admission skip a withdrawn review without status changing the queue', async () => {
+  await inClone((dir) => {
+    for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
+    const { telemetry } = reservation(['live']);
+    const review = ['managed', 'review', 'rev'];
+    const next = ['standalone', 'next', 'rev'];
+    const snapshot = {
+      telemetry,
+      reconciled: true,
+      slotLimit: 1,
+      ready: [review, next]
+    };
+    const start = (options = snapshot) =>
+      readTask(dir, ...queued('standalone', 'next', 'implement', 'b', options));
+    readTask(dir, ...queued('standalone', 'live', 'implement', 'a', snapshot));
+    assert.equal(
+      readTask(dir, ...queued('managed', 'review', 'review', 'r', snapshot))
+        .state,
+      'capacity'
+    );
+    assert.equal(start().state, 'capacity');
+    readTask(dir, 'finish', 'standalone', 'live', 'complete', proof('live'));
+
+    const status = (options: object) =>
+      readTask(dir, 'status', 'managed', JSON.stringify(options)).waiting;
+    const before = status(snapshot);
+    assert.equal(before.length, 2);
+    const changed = { ...snapshot, ready: [next], withdrawn: [review] };
+    const waiting = status(changed);
+    assert.deepEqual(
+      waiting.map((job: { key: string[] }) => job.key),
+      [next]
+    );
+    assert.equal(waiting[0].reason, null);
+    assert.deepEqual(status(snapshot), before);
+    assert.equal(start(changed).state, 'admitted');
+  });
+});
+
+test('a stale dispatch cannot erase a wait or reserve for an exhausted task', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 'review', '1');
+    readTask(dir, 'begin', 'other');
+    const ready = [['review', 'heavy', 'rev']];
+    const start = (id: string, extra = {}) => {
+      const review = id === 'heavy' || id === 'alternate';
+      const { telemetry, needs } = reservation([id]);
+      return readTask(
+        dir,
+        ...queued(
+          review ? 'review' : 'other',
+          id,
+          review ? 'review' : 'implement',
+          id,
+          {
+            ready,
+            needs: { ...needs, memory: id === 'heavy' ? 2 : 1 },
+            telemetry: {
+              ...telemetry,
+              memory: { ...telemetry.memory, available: 2 }
+            },
+            ...extra
+          }
+        )
+      );
+    };
+    assert.equal(start('running').state, 'admitted');
+    assert.equal(start('heavy').state, 'capacity');
+    assert.equal(start('peer', { ready: [] }).state, 'capacity');
+    assert.equal(start('alternate').state, 'admitted');
+    readTask(
+      dir,
+      'finish',
+      'review',
+      'alternate',
+      'complete',
+      proof('alternate')
+    );
+    assert.equal(start('heavy').state, 'exhausted');
+    assert.equal(start('peer').state, 'admitted');
+  });
+});
+
+test('an unscoped refusal still needs an idle probe after upgrading the ledger', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    execFileSync(
+      'python3',
+      [
+        '-c',
+        `import sqlite3
+with sqlite3.connect(".git/tituskirch-skills/work/task-allowance.sqlite3") as db:
+    db.execute("DROP TABLE throttle")
+    db.execute("CREATE TABLE throttle(retry INTEGER, manual INTEGER, probe TEXT)")
+    db.execute("INSERT INTO throttle VALUES (1,1,NULL)")`
+      ],
+      { cwd: dir }
+    );
+    readTask(dir, 'throttle', 't', '--pool', 'a', '1');
+    const start = (pool: string) => {
+      const { telemetry } = reservation([pool]);
+      return readTask(
+        dir,
+        ...queued('t', pool, 'review', pool, {
+          pools: { provider: pool },
+          telemetry: { ...telemetry, provider: { [pool]: telemetry.provider } }
+        })
+      );
+    };
+    const local = reservation(['local']);
+    local.needs.provider = 0;
+    assert.equal(
+      readTask(
+        dir,
+        ...queued('t', 'local', 'review', 'offline', {
+          ...local,
+          queue: undefined
+        })
+      ).state,
+      'admitted'
+    );
+    const done = readTask(
+      dir,
+      'finish',
+      't',
+      'local',
+      'complete',
+      proof('local')
+    );
+    assert.equal(done.throttle?.manual, true);
+    assert.equal(start('b').state, 'capacity');
+    readTask(dir, 'throttle', 't', 'clear');
+    assert.equal(start('a').state, 'admitted');
+    assert.equal(start('b').state, 'capacity');
+    const result = readTask(dir, 'finish', 't', 'a', 'accepted', proof('a'));
+    assert.equal(result.throttle, null);
+    assert.deepEqual(result.throttles, {});
+  });
+});
+
+test('provider recovery across clones waits for shared memory without sharing the probe', async () => {
+  await inClone((seed) => {
+    const [owner, peer] = twoClones(seed);
+    for (const dir of [owner, peer]) readTask(dir, 'begin', 't');
+    readTask(owner, 'throttle', 't', '--pool', 'a', '1');
+    const { telemetry } = reservation(['probe']);
+    const snapshot = {
+      pools: { provider: 'a' },
+      telemetry: {
+        ...telemetry,
+        memory: { ...telemetry.memory, available: 1 },
+        provider: { a: telemetry.provider }
+      },
+      ready: [['t', 'probe', 'rev']],
+      reconciled: true
+    };
+    const start = (dir: string, id: string) =>
+      readTask(dir, ...queued('t', id, 'review', id, snapshot));
+    assert.equal(start(peer, 'live').state, 'admitted');
+    const wait = start(owner, 'probe');
+    assert.equal(wait.reason, 'insufficient memory');
+    assert.equal(wait.used, 0);
+    const status = () =>
+      readTask(owner, 'status', 't', JSON.stringify(snapshot));
+    const current = status();
+    assert.equal(current.resources.memory.headroom, 0);
+    assert.equal(current.resources.provider.reserved, 0);
+    assert.equal(current.waiting[0].reason, wait.reason);
+    assert.equal(current.throttles.a.probe, null);
+    readTask(peer, 'finish', 't', 'live', 'complete', proof('live'));
+    assert.equal(status().waiting[0].reason, null);
+    assert.equal(start(owner, 'probe').throttles.a.probe, 'probe');
+    assert.equal(start(owner, 'probe').state, 'outstanding');
+    assert.deepEqual(
+      readTask(owner, 'finish', 't', 'probe', 'accepted', proof('probe'))
+        .throttles,
+      {}
+    );
+  });
+});
+
+test('a provider wait preserves tighter committed limits across restart without charging either probe', async () => {
+  const { west, db, policy, instance, sample, publish, configure } =
+    providerFixture();
+  try {
+    configure(8);
+    await west.call('begin', 't');
+    await west.call('throttle', 't', '100');
+    await west.call('throttle', 't', 'pool', 'blue', '100');
+    configure(1);
+    instance.pools.push('red');
+    const slots = { ...sample, dimension: 'slots', ceiling: 1 };
+    policy.limits.red = { ...slots, available: 0 };
+    const amounts = { blue: 1, red: 1 };
+    const req = west.request('probe', amounts, ['probe'], {
+      queue: 'implement'
+    });
+    const wait = await west.call(...req);
+    assert.deepEqual([wait.pool, wait.remainingCapacity], ['red', 0]);
+    configure(8);
+    const resumed = await west.call('continue', 't');
+    assert.deepEqual(
+      [resumed.used, resumed.outstanding, resumed.throttle.probe],
+      [0, [], null]
+    );
+    assert.deepEqual(
+      [resumed.limits.taskAllowance, resumed.limits.work],
+      [1, 1]
+    );
+    policy.limits.red = slots;
+    publish();
+    assert.equal((await west.call(...req)).state, 'admitted');
+    await west.call('finish', 't', 'probe', 'complete', proof('probe'));
+    const next = await west.call(...west.request('next', amounts));
+    assert.deepEqual(
+      [next.state, next.limit, next.used],
+      ['exhausted', 'taskAllowance', 1]
+    );
+  } finally {
+    db.close();
+  }
+});
+
 // The designated owner runs both task transactions on its own local disks.
 function providerFixture() {
   const root = mkdtempSync(join(scratch, 'owner-'));
@@ -1742,6 +2671,7 @@ function providerFixture() {
     const env = {
       ...process.env,
       ...(skill === shared ? checkoutRuntime(shared) : {}),
+      XDG_STATE_HOME: join(root, name + '-state'),
       PYTHONPATH: root,
       PYTHONDONTWRITEBYTECODE: '1',
       TITUSKIRCH_PROVIDER_OWNER: path,
@@ -1799,7 +2729,44 @@ function providerFixture() {
   }
   const west = host('west', local);
   const east = host('east', shared);
-  return { west, east, db, policy, publish, clock, instance, sample, path };
+  const configure = (n: number) => {
+    writeFileSync(
+      join(west.cwd, '.tituskirch-skills.json'),
+      JSON.stringify({ taskAllowance: n, work: { cap: n } })
+    );
+    commitConfig(west.cwd);
+  };
+  const interrupt = (after?: boolean) => {
+    clock(100);
+    if (after !== undefined)
+      writeFileSync(
+        join(root, 'sitecustomize.py'),
+        `
+import os
+replace = os.replace
+def interrupt(src, dst):
+    if str(dst).endswith("/tituskirch-capacity/holds"):
+        if ${after ? 'True' : 'False'}: replace(src, dst)
+        os._exit(79)
+    replace(src, dst)
+os.replace = interrupt
+`,
+        { flag: 'a' }
+      );
+  };
+  return {
+    west,
+    east,
+    db,
+    policy,
+    publish,
+    clock,
+    instance,
+    sample,
+    path,
+    configure,
+    interrupt
+  };
 }
 
 test('one provider slot across independent standalone and shared task stores', async () => {
@@ -2181,8 +3148,9 @@ test('pool owner rejects a conflicting quota and rolls back a lost local commit'
     await assert.rejects(west.call(...req), /reconcile binding/);
     delete policy.limits.duplicate;
     publish();
+    await west.call('throttle', 't', 'pool', 'blue', '100');
     db.exec(
-      "CREATE TRIGGER disconnect AFTER INSERT ON holds BEGIN SELECT RAISE(ABORT,'CANARY'); END"
+      "CREATE TRIGGER disconnect AFTER INSERT ON holds BEGIN SELECT RAISE(FAIL,'CANARY'); END"
     );
     await assert.rejects(west.call(...req), /reconcile binding/);
     db.exec('DROP TRIGGER disconnect');
@@ -2194,6 +3162,195 @@ test('pool owner rejects a conflicting quota and rolls back a lost local commit'
     policy.limits.blue = { ...policy.limits.blue, conflict: true };
     publish();
     assert.equal((await west.call(...req)).reason, 'unknown');
+  } finally {
+    db.close();
+  }
+});
+
+for (const failure of [
+  'expiry',
+  'binding',
+  'reconcile owner',
+  'restore owner',
+  'reconcile receipt'
+]) {
+  test(`provider refusal at ${failure} preserves tighter limits across restart`, async () => {
+    const { west, db, policy, instance, publish, path, clock, configure } =
+      providerFixture();
+    try {
+      configure(8);
+      await west.call('begin', 't');
+      await west.call('throttle', 't', '100');
+      await west.call('throttle', 't', 'pool', 'blue', '100');
+      const req = west.request('probe');
+      const finish = ['finish', 't', 'probe', 'complete', proof('probe')];
+      const receipt = failure === 'reconcile receipt';
+      if (receipt) {
+        assert.equal((await west.call(...req)).state, 'admitted');
+        db.exec(
+          "CREATE TRIGGER disconnect AFTER UPDATE ON holds BEGIN SELECT RAISE(FAIL,'CANARY'); END"
+        );
+      }
+      configure(1);
+      if (failure === 'expiry')
+        Object.assign(policy.permits.probe!, { expiresAt: 105 });
+      if (failure === 'binding') instance.epoch = 'two';
+      if (failure === 'reconcile owner')
+        west.env.TITUSKIRCH_PROVIDER_OWNER = path + '-CANARY';
+      if (failure === 'restore owner')
+        Reflect.deleteProperty(west.env, 'TITUSKIRCH_PROVIDER_OWNER');
+      publish();
+      clock(106);
+      const ownerState = () => [
+        db.prepare('SELECT * FROM holds').all(),
+        db.prepare('SELECT * FROM pauses').all()
+      ];
+      const prior = ownerState();
+      await assert.rejects(
+        west.call(...(receipt ? finish : req)),
+        failure === 'binding' || failure === 'expiry'
+          ? /reconcile binding/
+          : new RegExp(failure)
+      );
+      assert.deepEqual(ownerState(), prior);
+      configure(8);
+      west.env.TITUSKIRCH_PROVIDER_OWNER = path;
+      const resumed = await west.call('continue', 't');
+      assert.deepEqual(
+        [resumed.limits.taskAllowance, resumed.limits.work],
+        [1, 1]
+      );
+      assert.deepEqual(
+        [resumed.used, resumed.outstanding.length, resumed.throttle.probe],
+        receipt ? [1, 1, 'probe'] : [0, 0, null]
+      );
+      if (receipt) db.exec('DROP TRIGGER disconnect');
+      else {
+        instance.epoch = 'one';
+        assert.equal(
+          (await west.call(...west.request('probe'))).state,
+          'admitted'
+        );
+      }
+      await west.call(...finish);
+      assert.equal(
+        (await west.call(...west.request('next'))).state,
+        'exhausted'
+      );
+    } finally {
+      db.close();
+    }
+  });
+}
+
+test('the last host slot and provider spend are reserved together across clones', async () => {
+  const { west, east, db, policy, instance, sample, publish, clock } =
+    providerFixture();
+  try {
+    east.env.XDG_STATE_HOME = west.env.XDG_STATE_HOME;
+    instance.pools.push('gold');
+    policy.limits.gold = {
+      ...sample,
+      dimension: 'spend',
+      ceiling: 1,
+      resetAt: 120
+    };
+    publish();
+    const demand = {
+      needs: { cpu: 1, memory: 10, disk: 1, provider: 1 },
+      ready: []
+    };
+    const hosts = [west, east];
+    await Promise.all(hosts.map((host) => host.call('begin', 't')));
+    const requests = hosts.map((host, i) =>
+      host.request('job' + i, { blue: 1, gold: 1 }, ['job' + i], demand)
+    );
+    const results = await Promise.all(
+      hosts.map((host, i) => host.call(...requests[i]!))
+    );
+    assert.deepEqual(results.map((r) => r.state).sort(), [
+      'admitted',
+      'capacity'
+    ]);
+    const win = results.findIndex((r) => r.state === 'admitted');
+    const lose = 1 - win;
+    const winner = hosts[win]!,
+      loser = hosts[lose]!;
+    assert.equal(results[lose].reason, 'insufficient memory');
+    assert.equal((await loser.call('continue', 't')).used, 0);
+    const id = 'job' + win;
+    const finish = ['finish', 't', id, 'complete', proof(id)];
+    await winner.call(...finish);
+    const stale = await loser.call(
+      'status',
+      't',
+      JSON.stringify({ reconciled: true, ready: [] })
+    );
+    assert.match(stale.waiting[0].reason, /capacity unknown/);
+    const denied = await loser.call(...requests[lose]!);
+    assert.deepEqual([denied.pool, denied.remainingCapacity], ['gold', 0]);
+    const status = await loser.call('status', 't', requests[lose]!.at(-1)!);
+    assert.deepEqual(
+      status.waiting.map((job: { key: string[] }) => job.key),
+      [['t', 'job' + lose, 'rev']]
+    );
+    await winner.call(...finish);
+    clock(120);
+    policy.limits.gold = {
+      ...policy.limits.gold,
+      observedAt: 120,
+      resetAt: 180
+    };
+    publish();
+    assert.equal((await loser.call(...requests[lose]!)).state, 'admitted');
+    assert.equal((await loser.call(...requests[lose]!)).state, 'outstanding');
+  } finally {
+    db.close();
+  }
+});
+
+test('interrupted host publication and release recover with the original provider receipt', async () => {
+  const { west, east, db, interrupt } = providerFixture();
+  try {
+    east.env.XDG_STATE_HOME = west.env.XDG_STATE_HOME;
+    for (const host of [west, east]) {
+      await host.call('begin', 't');
+      await host.call('continue', 't');
+    }
+    const start = west.request('first');
+    const waiting = east.request('peer', { blue: 1 }, ['peer'], {
+      needs: { cpu: 1, memory: 10, disk: 1, provider: 1 }
+    });
+    const finish = ['finish', 't', 'first', 'complete', proof('first')];
+    const crash = async (args: string[], after: boolean, host = west) => {
+      interrupt(after);
+      await assert.rejects(host.call(...args), { code: 79 });
+      interrupt();
+    };
+    for (const after of [false, true]) {
+      await crash(start, after);
+      if (after)
+        assert.equal(
+          (await east.call(...waiting)).reason,
+          'insufficient memory'
+        );
+      assert.equal((await west.call('continue', 't')).used, 0);
+    }
+    assert.equal((await west.call(...start)).state, 'admitted');
+    assert.equal((await west.call(...start)).state, 'outstanding');
+    assert.equal(
+      (await east.call(...east.request('small'))).remainingCapacity,
+      0
+    );
+    await crash(finish, false);
+    assert.equal((await east.call(...waiting)).reason, 'insufficient memory');
+    const resumed = await west.call('continue', 't');
+    assert.deepEqual([resumed.used, resumed.outstanding], [1, []]);
+    await west.call(...finish);
+    assert.equal((await east.call(...waiting)).state, 'admitted');
+    await crash(['finish', 't', 'peer', 'complete', proof('peer')], true, east);
+    assert.equal((await west.call(...west.request('next'))).state, 'admitted');
+    assert.deepEqual((await east.call('continue', 't')).outstanding, []);
   } finally {
     db.close();
   }
