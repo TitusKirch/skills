@@ -190,6 +190,10 @@ def common_dir(cwd):
     return git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
+class ExitConflict(SystemExit):
+    pass
+
+
 def thread(key, settled=False, recovery=False):
     require(token(key), "no T3 Code thread. Start the task in T3 Code")
     try:
@@ -199,9 +203,9 @@ def thread(key, settled=False, recovery=False):
     require(t["threadId"] == key and token(t["runtimeMode"]))
     if settled or (recovery and t["activeRunId"] is None):
         ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
-        require(t["activeRunId"] is None and t["status"] in ends and not t.get("pendingRequestCount")
-                and t.get("pendingBackgroundTasks", []) == [],
-                "the previous child is no longer idle")
+        if (t["activeRunId"] is not None or t["status"] not in ends or t.get("pendingRequestCount")
+                or t.get("pendingBackgroundTasks", []) != []):
+            raise ExitConflict("Hold: the previous child is no longer idle.")
     else:
         require(token(t["activeRunId"]), "T3 Code shows no active run for this thread")
     return t
@@ -592,7 +596,12 @@ def update(key, change):
     folder = vault()
     fcntl.flock(folder, fcntl.LOCK_EX)
     a = recall(folder, key)
-    change(a, folder)
+    try:
+        change(a, folder)
+    except ExitConflict as error:
+        if a["settled"]:
+            conflict(a, folder, str(error))
+        raise
     save(folder, a, key + ".json")
 
 
@@ -610,7 +619,8 @@ def exited(a):
     r = a["receipt"]
     t = thread(r["thread"], True, True)
     check_context(a, t)
-    require(a["accepted"] or t["latestRunId"] == r["run"], "exit run differs")
+    if not a["accepted"] and t["latestRunId"] != r["run"]:
+        raise ExitConflict("Hold: exit run differs.")
     if not a["accepted"] and a["trees"] is not None:
         prepared(a, t, a["cwd"])
     return [t["latestRunId"], t["status"]]
