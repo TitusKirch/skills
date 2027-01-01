@@ -2893,12 +2893,16 @@ describe('only the approved label moves the approved text forward', () => {
           user: user(who),
           label: { name }
         })),
-        'notes-1': edits.slice(0, -1).map((e) => ({
-          system: true,
-          body: 'changed the description',
-          created_at: e.editedAt,
-          author: user(e.editor?.login ?? '')
-        }))
+        // The shared history is newest first. GitLab notes omit filing and use sort=asc.
+        'notes-1': edits
+          .slice(0, -1)
+          .reverse()
+          .map((e) => ({
+            system: true,
+            body: 'changed the description',
+            created_at: e.editedAt,
+            author: user(e.editor?.login ?? '')
+          }))
       },
       labels,
       how
@@ -3051,8 +3055,7 @@ describe('only the approved label moves the approved text forward', () => {
     );
     const read = gitlab('rerun', events, edits);
     assert.equal(read.at, at(9));
-    // GitLab returns description notes newest first.
-    assert.deepEqual(read.later, ['maintainer', 'outsider']);
+    assert.deepEqual(read.later, ['outsider', 'maintainer']);
   });
 
   it('implementation reclaim and lease return link to the approval check before restoration', () => {
@@ -3070,33 +3073,42 @@ describe('only the approved label moves the approved text forward', () => {
       /\[(restore|restoring) (?:approval|`approved`)\]\(REFERENCE\.md#setting-approved-back\)/i,
       '<restore>'
     );
+    const negated = /\b(?:never|not|except|without|no)\b|n['’]t\b/i;
     const checks = reclaim.split(/[.!?]\s+/).flatMap((sentence) => {
       const timing = /^before\s+<restore>,?\s+|\s+before\s+<restore>$/i;
       return timing.test(sentence) ? [sentence.replace(timing, '')] : [];
     });
     assert.ok(
-      checks.some((action) =>
-        /^(?:re)?check(?:\s+(?:the\s+)?approved\s+revision)?$/i.test(action)
+      checks.some(
+        (action) =>
+          /^(?:re)?check(?:$|\s+.*\bapproved\b)/i.test(action) &&
+          !negated.test(action)
       ),
       reclaim
     );
+    // Check the obligation in the same instruction as the label and timing.
+    const checkFirst = (section: string, check: RegExp) => {
+      const rule = section.split(/[.!?]\s+/).find((line) => check.test(line));
+      assert.ok(rule, section);
+      assert.doesNotMatch(rule, negated);
+    };
     const stop = text('SKILL.md')
       .split(/^\*\*On a stop after claiming\*\*/m)[1]
       ?.split(/\n\n/)[0];
-    assert.match(
+    checkFirst(
       stop ?? '',
       /`approved`[^.\n]*\[[^\]\n]*\bcheck\b[^\]\n]*\]\(REFERENCE\.md#setting-approved-back\)\s+first\b/i
     );
     const queue = text('../implement-issue-queue/SKILL.md')
       .split(/^### 2\. Reconcile\b/m)[1]
       ?.split(/^### /m)[0];
-    assert.match(queue ?? '', /`approved`[^.\n]*\bcheck\b[^.\n]*\bfirst\b/i);
+    checkFirst(queue ?? '', /`approved`[^.\n]*\bcheck\b[^.\n]*\bfirst\b/i);
     for (const tracker of ['github', 'gitlab']) {
       const revision = text(`trackers/${tracker}.md`)
         .split(/^- \*\*Approved revision\*\*/m)[1]
         ?.split(/^- /m)[0];
       const triggers = revision?.split('`rerun`')[1]?.split(/[.:\n]/)[0] ?? '';
-      assert.doesNotMatch(triggers, /\b(?:never|not|except)\b/i, tracker);
+      assert.doesNotMatch(triggers, negated, tracker);
       // A timing qualifier on a blocked re-run leaves ordinary reclaim uncovered.
       const clauses = triggers.trim().split(/\s+and\s+/i);
       assert.ok(
