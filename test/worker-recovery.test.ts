@@ -16,10 +16,20 @@ it('settles a late receipt after watcher loss without reopening entry', () => {
   h.t3.change(child, { activeRunId: null, status: 'cancelled' });
   h.ok(recover());
   const exit = h.t3.get(child);
-  h.t3.change(child, { worktreePath: undefined });
-  h.held(recover(), /worktree/);
-  h.t3.change(child, exit);
-  h.ok(recover());
+  h.t3.root('other');
+  h.held(recover({}, 'other'));
+  h.held(recover({}, 'main', { PATH: '/usr/bin:/bin' }), /cannot show/);
+  for (const change of [
+    { worktreePath: undefined },
+    { projectId: undefined },
+    { parentThreadId: null },
+    { latestRunId: null }
+  ]) {
+    h.t3.change(child, change);
+    h.held(recover());
+    h.t3.change(child, exit);
+    h.ok(recover());
+  }
   h.held(h.accept(id, child));
   h.held(h.call(child, ['enter', id]));
   assert.equal(h.ok(h.call('main', ['status'])).assignments.length, 1);

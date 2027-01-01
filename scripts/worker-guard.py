@@ -147,7 +147,6 @@ def project_env(values):
     require(type(values) is dict and set(values) == set(PROJECT))
     state, binding, tool = (values[k] for k in PROJECT)
     require(re.fullmatch("[0-9a-f]{32}", binding) and tool.endswith("/templates/project-store.py"))
-    # Both ends verify the installed helper and resolve the binding independently.
     owners = (0, os.geteuid())
     for path in (state, tool):
         require(os.path.isabs(path) and path.isprintable() and os.path.realpath(path) == path)
@@ -194,25 +193,35 @@ class ExitConflict(SystemExit):
     pass
 
 
-def thread(key, settled=False, recovery=False):
+def read_thread(key):
     require(token(key), "no T3 Code thread. Start the task in T3 Code")
     try:
         t = json.loads(output("t3", "thread", "show", key, "--json", "--messages", "1"))["thread"]
     except (OSError, ValueError, LookupError, subprocess.SubprocessError):
         sys.exit("Hold: T3 Code cannot show this thread.")
-    require(t["threadId"] == key and token(t["runtimeMode"]))
+    require(t["threadId"] == key)
+    return t
+
+
+def idle(t, recovery):
+    ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
+    tasks = t.get("pendingBackgroundTasks", [])
+    require(token(t["status"]) and isinstance(tasks, list))
+    if t["activeRunId"] is not None or t["status"] not in ends or t.get("pendingRequestCount") or tasks:
+        raise ExitConflict("Hold: the previous child is no longer idle.")
+
+
+def thread(key, settled=False, recovery=False):
+    t = read_thread(key)
+    require(token(t["runtimeMode"]))
     if settled or (recovery and t["activeRunId"] is None):
-        ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
-        if (t["activeRunId"] is not None or t["status"] not in ends or t.get("pendingRequestCount")
-                or t.get("pendingBackgroundTasks", []) != []):
-            raise ExitConflict("Hold: the previous child is no longer idle.")
+        idle(t, recovery)
     else:
         require(token(t["activeRunId"]), "T3 Code shows no active run for this thread")
     return t
 
 
 def project_check(cwd, project, mode):
-    """Resolve the private binding through this installation and compare it."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("TITUSKIRCH_PROJECT_")}
     if project:
         env.update(project_env(project))
@@ -271,7 +280,7 @@ def settled_place(a):
 
 
 def billed(p, provider, own):
-    """The route this start takes. An approval may also only be carried for nested workers."""
+    """Approval can be for nested workers only."""
     s, paid, route = p["signIn"], p["paid"], p["billing"]
     require(set(s) == {"login", "account", "overrides", "overage"} and token(s["login"]) and token(s["account"]) and
             isinstance(s["overrides"], list) and s["overage"] in ("on", "unseen"))
@@ -295,7 +304,6 @@ def billed(p, provider, own):
 
 
 def confirmed(p):
-    """Whether a confirmed workspace run names this very start right now."""
     if not re.fullmatch("[0-9a-f]{24}", p["task"]):
         return False
     try:
@@ -310,7 +318,6 @@ def confirmed(p):
 
 
 def set_up(p, common, me, own):
-    """The operator's own act that opened this clone to the run."""
     setup = p.get("setup")
     if setup is not None and setup == dict(run=p["task"], clone=common, message=setup["message"]) and token(
             setup["message"]):
@@ -327,7 +334,6 @@ def set_up(p, common, me, own):
 
 
 def preflight(common):
-    # Private proof from coordinator.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
     callers = p["callers"]
     require(type(callers) is list and callers)
@@ -466,7 +472,7 @@ def assign(plan, dry):
                 "another assignment owns the worktree")
     key, before = secrets.token_hex(12), None
     if not plan["follows"]:
-        # The attempt names the lock owner, so two workers with one attempt would share the lock.
+        # Attempts name lock owners.
         require(not any(all(a[k] == plan[k] for k in ("common", "issue", "attempt")) for a in records(folder)),
                 "this attempt was already started. A retry needs a fresh attempt ID")
     else:
@@ -527,7 +533,6 @@ def assign(plan, dry):
 
 def live(key):
     a = recall(vault(), key)
-    settled_place(a)
     require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
     require(a["accepted"] and a["receipt"]["thread"] == os.getenv("T3CODE_THREAD_ID"),
             "this thread did not accept the assignment")
@@ -536,18 +541,33 @@ def live(key):
     return a
 
 
+def check_owner(a, t):
+    # Missing fields must not mask a contradiction.
+    owner = {"projectId": a["projectId"], "parentThreadId": a["parent"], "relationshipToParent": "subagent"}
+    missing = False
+    for key, expected in owner.items():
+        if not token(t.get(key)):
+            missing = True
+        elif t[key] != expected:
+            raise ExitConflict("Hold: T3 Code shows another parent or project.")
+    require(not missing, "cannot exclude another parent or project")
+
+
 def check_context(a, t):
-    require(t["projectId"] == a["projectId"] and t["parentThreadId"] == a["parent"] and
-            t["relationshipToParent"] == "subagent", "T3 Code shows another parent or project")
-    if a["writer"] and a["use"] == "maintenance":
-        require(a["cwd"] in worktrees(a["cwd"]) and git(a["cwd"], "rev-parse", "HEAD") == a["head"],
-                "maintenance worktree changed")
-    elif a["writer"]:
-        cwd = t.get("worktreePath")
-        require(isinstance(cwd, str) and os.path.isabs(cwd), "missing T3 worktree")
-        if cwd != a["cwd"]:
-            raise ExitConflict("Hold: T3 worktree changed.")
+    cwd = a["cwd"]
+    isolated = a["writer"] and a["use"] != "maintenance"
+    path = t.get("worktreePath")
+    known = isinstance(path, str) and os.path.isabs(path)
+    if isolated and known and path != cwd:
+        raise ExitConflict("Hold: T3 worktree changed.")
+    check_owner(a, t)
+    settled_place(a)
+    if isolated:
+        require(known, "missing T3 worktree")
         require(cwd in worktrees(cwd), "T3 worktree changed")
+    elif a["writer"]:
+        require(cwd in worktrees(cwd) and git(cwd, "rev-parse", "HEAD") == a["head"],
+                "maintenance worktree changed")
 
 
 def verify_child(a, settled=False):
@@ -563,7 +583,6 @@ def verify_child(a, settled=False):
             t["model"] == chosen["model"] == a["model"] and
             options.get(DRIVERS[a["driver"]][1]) == a["effort"] and t["runtimeMode"] == a["mode"],
             "provider, model, effort or permission mode differs")
-    settled_place(a)
     require(settled or a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
     project_check(a["cwd"], a["project"], a["projectMode"])
 
@@ -618,10 +637,11 @@ def prepared(a, t, cwd):
 
 
 def exited(a):
-    settled_place(a)
     r = a["receipt"]
-    t = thread(r["thread"], True, True)
+    t = read_thread(r["thread"])
     check_context(a, t)
+    idle(t, recovery=True)
+    require(token(t["runtimeMode"]) and token(t["latestRunId"]))
     if not a["accepted"] and t["latestRunId"] != r["run"]:
         raise ExitConflict("Hold: exit run differs.")
     if not a["accepted"] and a["trees"] is not None:
@@ -665,13 +685,13 @@ def receipt(a, folder):
     require(not a["gaveUp"] or all(got[k] == v for k, v in a["gaveUp"].items()))
     if a["writer"] and not a["follows"]:
         require(got["thread"].endswith("w-" + a["id"]), "the T3 child belongs to another request")
-    # Older late receipts retained the original checkout. Rebind only from that snapshot.
+    # Rebind old late receipts only from the original checkout.
     if a["trees"] is not None and (not a["receipt"] or a["cwd"] in a["trees"]):
         settled_place(a)
         t = thread(got["thread"], recovery=late)
         cwd = t.get("worktreePath")
-        require(t["projectId"] == a["projectId"] and t["parentThreadId"] == a["parent"] and
-                t["relationshipToParent"] == "subagent" and (t["activeRunId"] or t["latestRunId"]) == got["run"] and
+        check_owner(a, t)
+        require((t["activeRunId"] or t["latestRunId"]) == got["run"] and
                 cwd and cwd not in a["trees"] and
                 os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"]) and
                 common_dir(cwd) == a["common"], "verify the prepared T3 worktree")
