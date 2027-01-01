@@ -12,7 +12,7 @@ describe('the receipt and acceptance', () => {
     using h = harness();
     const w = h.begin();
     const accepted = h.ok(h.accept(w.id, w.child));
-    assert.equal(accepted.cwd, h.clone);
+    assert.equal(accepted.cwd, h.t3.get(w.child).worktreePath);
     assert.equal(accepted.attempt, 'attempt-a');
     h.held(h.accept(w.id, w.child), /already accepted/);
     const shell = spawnSync(
@@ -27,7 +27,7 @@ describe('the receipt and acceptance', () => {
         env: { ...h.env, guard: h.guard, id: w.id, T3CODE_THREAD_ID: w.child }
       }
     );
-    assert.equal(shell.stdout, `${h.clone}\n1 ${w.id}\n`, shell.stderr);
+    assert.equal(shell.stdout, `${accepted.cwd}\n1 ${w.id}\n`, shell.stderr);
     h.held(h.call('main', ['enter', w.id]), /did not accept/);
   });
 
@@ -95,7 +95,7 @@ describe('the receipt and acceptance', () => {
     const reply = h.t3.start(c, 'main');
     h.ok(h.call('main', ['receipt', c.assignment], reply));
     h.held(h.accept(c.assignment, reply.childThreadId), /effort/);
-    h.git(h.clone, 'commit', '-q', '--allow-empty', '-m', 'moved');
+    h.git(real.worktreePath!, 'commit', '-q', '--allow-empty', '-m', 'moved');
     h.held(h.accept(a.id, a.child), /checkout changed/);
     assert.equal(h.record(a.id).accepted, null);
   });
@@ -122,6 +122,8 @@ describe('the receipt and acceptance', () => {
       open.map((a: { id: string }) => a.id),
       [lost.assignment]
     );
+    h.held(h.call('main', ['settle', lost.assignment]));
+    h.t3.change(reply.childThreadId, { activeRunId: null });
     h.ok(h.call('main', ['settle', lost.assignment]));
     assert.equal(h.ok(retry()).tool, 'delegate_task');
   });
@@ -150,6 +152,8 @@ describe('the receipt and acceptance', () => {
       // The worker itself reported that it does nothing, so it stays out as well.
       h.held(h.accept(plan.assignment, reply.childThreadId));
       h.held(h.call(reply.childThreadId, ['enter', plan.assignment]));
+      h.held(h.call('main', ['settle', plan.assignment]));
+      h.t3.change(reply.childThreadId, { activeRunId: null });
       h.ok(h.call('main', ['settle', plan.assignment]));
       h.ok(h.call('main', ['preflight', '--dry-run'], retry));
       h.ok(h.call('main', ['preflight'], retry));
@@ -181,7 +185,7 @@ describe('the receipt and acceptance', () => {
       'python3',
       ['-I', h.guard, 'accept', plan.assignment, '20'],
       {
-        cwd: h.launch,
+        cwd: h.t3.get(reply.childThreadId).worktreePath,
         env: { ...h.env, T3CODE_THREAD_ID: reply.childThreadId }
       }
     );
@@ -210,7 +214,7 @@ describe('the receipt and acceptance', () => {
       const race = (thread: string, verb: string) =>
         once(
           spawn('python3', ['-I', h.guard, verb, w.id], {
-            cwd: h.launch,
+            cwd: h.t3.get(w.child).worktreePath,
             env: { ...h.env, T3CODE_THREAD_ID: thread }
           }),
           'close'

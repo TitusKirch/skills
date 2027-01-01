@@ -455,6 +455,8 @@ test('nothing starts without scope or room, and a lost worker keeps its place', 
   assert.deepEqual(occupied(), ['age', 'identity']);
   assert.equal(reserve('lock', 2), 'capacity');
   // The answered worker leaves. The silent one keeps its place until its exit is proven.
+  h.held(h.call('main', ['settle', first.plan.assignment]), /idle/);
+  h.t3.change(first.reply.childThreadId, { activeRunId: null });
   h.ok(h.call('main', ['settle', first.plan.assignment]));
   ledger(
     'finish',
