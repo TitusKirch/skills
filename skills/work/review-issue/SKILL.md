@@ -88,6 +88,8 @@ When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular review
 
 ### 5. Gather the work
 
+On GitHub recheck [plan comments](REFERENCE.md#github-plan-comments) against the handoff, including before marking ready and verdict.
+
 **Requirements** — re-read the issue body and prior feedback on both the issue and the PR, regardless of `work.feedback`.
 
 - Recover the [approved outcome](REFERENCE.md#assessing-the-approved-outcome) and authorized amendments before using the text. Use the last `approved` on a re-review too. Implementing an unauthorized addition is a finding.

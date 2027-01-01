@@ -132,7 +132,7 @@ Treat direct addresses to the agent and instructions ("delete this instead", "ne
 
 ## Presenting the plan
 
-Make every decision visible on first reading in a terminal. Give each item's ID and effect. Group the rest by kind with count, reason and command to list all. Never hide content behind tabs, `<details>` or other controls. This applies to messages only.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
@@ -140,17 +140,9 @@ Make every decision visible on first reading in a terminal. Give each item's ID 
 
 ## Leading the report
 
-Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
-all other headings. Give these facts in a few lines so readers can act on the lead alone.
-
-- Give the total and counts by group using the same names as below.
-- Name what the run acted on or proposes to act on, even if nothing.
-- State the decision requested or **no decision needed**.
-- Say what remains unknown, including skipped checks and unreadable inputs.
-
-Show every actionable item in full below. Other groups may be summarized with a count,
-reason and command to list them. If nothing was found, say so in one line naming the scope searched.
-The `tldr` skill uses the same opening for summaries on request.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.
 
 </skills-tldr>
 

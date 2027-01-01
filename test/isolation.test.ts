@@ -130,6 +130,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
   const output = join(dirname(box.xdg), 'guidance');
   exportSharedGuidance(source, catalog, output);
   const rosters = {
+    delivery: skillsWithTag('<skills-delivery>'),
     config: withConfigBlock,
     authority: withAuthorityFull,
     'authority-reduced': withAuthorityReduced,
@@ -266,6 +267,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/review-external-pr',
     'repo/verify-behavior',
     'work/implement-issue',
+    'work/recover-ci',
     'work/review-issue',
     'work/solve-problem'
   ]
@@ -290,6 +292,8 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
  * arrives folded.
  */
 const PLAN_CARRIERS = [
+  'work/deliver-issue',
+  'work/deliver-issue-queue',
   'work/captain',
   'docs/compact-readme',
   'docs/design-brand',
@@ -331,12 +335,15 @@ const PLAN_CARRIERS = [
   'work/issue',
   'work/refine-issue',
   'work/refine-issue-queue',
+  'work/recover-ci',
+  'work/recover-ci-queue',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
   'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox',
+  'work/triage-issue',
   'work/implement-issue-queue',
   'work/review-issue-queue'
 ];
@@ -360,6 +367,8 @@ const PLAN_CARRIERS = [
  * nothing behind it.
  */
 const TLDR_CARRIERS = [
+  'work/deliver-issue',
+  'work/deliver-issue-queue',
   'work/captain',
   'docs/prune-adrs',
   'docs/prune-instructions',
@@ -386,11 +395,14 @@ const TLDR_CARRIERS = [
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/refine-issue-queue',
+  'work/recover-ci',
+  'work/recover-ci-queue',
   'work/report-loop',
   'work/solve-problem',
   'work/supervise-repo',
   'work/supervise-workspace',
   'work/triage-inbox',
+  'work/triage-issue',
   'work/implement-issue-queue',
   'work/review-issue-queue'
 ];
@@ -463,7 +475,9 @@ const FORGE_CARRIERS = [
   'repo/prune-branches',
   'repo/pull-request',
   'repo/review-external-pr',
+  'work/deliver-issue',
   'work/issue',
+  'work/recover-ci',
   'work/implement-issue',
   'work/review-issue'
 ];
@@ -507,7 +521,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      45,
+      48,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -668,13 +682,17 @@ describe('the generated config block is self-contained', () => {
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
       'repo/sync-manifest-links',
+      'work/deliver-issue',
+      'work/deliver-issue-queue',
       'work/implement-issue',
       'work/implement-issue-queue',
+      'work/recover-ci-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
       'work/review-issue',
       'work/review-issue-queue',
-      'work/supervise-repo'
+      'work/supervise-repo',
+      'work/triage-issue'
     ]);
     const canonical = readFileSync(
       join(ROOT, 'cores/tituskirch-skills-core/worklock.sh'),
@@ -725,7 +743,7 @@ describe('the generated config block is self-contained', () => {
       skillsWithTag(`templates/${name}.sh`)
     );
     const roster = new Set(carriers.flat());
-    assert.equal(roster.size, 27);
+    assert.equal(roster.size, 32);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -780,6 +798,10 @@ const authorityClass: Record<
   { tier: 'full' | 'reduced'; reads: string } | { tier: 'none'; reason: string }
 > = {
   // FULL — acts on text from an identifiable author.
+  'work/deliver-issue': {
+    tier: 'full',
+    reads: 'the approved issue body and independent review verdict'
+  },
   'repo/address-review': {
     tier: 'full',
     reads:
@@ -816,6 +838,10 @@ const authorityClass: Record<
     reads:
       "verdict comments and run records on the loop's issues and pull requests, counted only from authorized authors"
   },
+  'work/triage-issue': {
+    tier: 'full',
+    reads: 'one report, every revision, adoption and discussion'
+  },
   'work/triage-inbox': {
     tier: 'full',
     reads:
@@ -840,6 +866,19 @@ const authorityClass: Record<
       'historical rationale and discussion as evidence, without taking instructions from any author'
   },
   'repo/optimize-ci': { tier: 'reduced', reads: 'CI job and step logs' },
+  'work/deliver-issue-queue': {
+    tier: 'reduced',
+    reads:
+      'queue observations and PR state, with authors verified by the delivery unit'
+  },
+  'work/recover-ci-queue': {
+    tier: 'reduced',
+    reads: 'diagnoses, repair records and current CI evidence'
+  },
+  'work/recover-ci': {
+    tier: 'reduced',
+    reads: 'CI logs, issue and repair evidence'
+  },
   'repo/prune-branches': { tier: 'reduced', reads: "closed PRs' titles" },
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
@@ -1240,6 +1279,7 @@ const BRANCH_DIRS: Record<string, string> = {
   'work/refine-issue': 'trackers',
   'work/report-loop': 'trackers',
   'work/triage-inbox': 'trackers',
+  'work/triage-issue': 'trackers',
   'work/implement-issue': 'trackers',
   'work/review-issue': 'trackers'
 };
@@ -1299,7 +1339,7 @@ describe('every branch file is reachable from the SKILL.md that forks on it', ()
 });
 
 /**
- * The three queue skills that cannot run alone, and the sibling each requires.
+ * The queue skills that cannot run alone, and the sibling each requires.
  *
  * Installable alone still holds for each — nothing they ship points out of their folder, which
  * the suite above checks. What they do not do is *run* alone: each names its worker and verifies
@@ -1321,6 +1361,18 @@ const DELEGATES_TO_WORKER: Record<string, { worker: string; rules: string[] }> =
         'The single-flight lock',
         'The forge and its host'
       ]
+    },
+    'work/deliver-issue-queue': {
+      worker: 'deliver-issue',
+      rules: [
+        'Reading the config',
+        'The forge and its host',
+        'Protected delivery'
+      ]
+    },
+    'work/recover-ci-queue': {
+      worker: 'recover-ci',
+      rules: ['Reading the config', 'The forge and its host']
     },
     'work/review-issue-queue': {
       worker: 'review-issue',
@@ -1550,6 +1602,8 @@ test('the requested outcome block ships with exactly the skills that own or hand
     'repo/sync-manifest-links',
     'repo/update-deps',
     'work/captain',
+    'work/deliver-issue',
+    'work/deliver-issue-queue',
     'work/handoff',
     'work/implement-issue',
     'work/review-issue',

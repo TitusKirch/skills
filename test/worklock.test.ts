@@ -175,7 +175,7 @@ describe('one run holds a lock, and only that run gives it back', () => {
     });
   });
 
-  for (const name of ['review:7', 'supervisor']) {
+  for (const name of ['review:7', 'supervisor', 'recover-ci']) {
     it(`of eight starts contesting ${name}, exactly one wins`, async () => {
       const dir = makeRepo();
       try {
@@ -190,7 +190,7 @@ describe('one run holds a lock, and only that run gives it back', () => {
                     SCRIPT,
                     'acquire',
                     name,
-                    name === 'supervisor' ? `run-${n % 2}` : `run-${n}`
+                    name !== 'review:7' ? `run-${n % 2}` : `run-${n}`
                   ],
                   {
                     cwd: dir,
@@ -477,6 +477,17 @@ describe('a lock is named, and the name decides where it lives', () => {
       }
       assert.ok(!existsSync(lockDir(dir, 'implement')));
       assert.ok(!existsSync(lockDir(dir, 'review')));
+    });
+  });
+
+  it('only the triage owner can release a live assessment', () => {
+    repo((dir) => {
+      const name = 'triage:42';
+      assert.equal(lock(dir, ['acquire', name, 'run-a']).status, 0);
+      assert.equal(lock(dir, ['acquire', name, 'run-b']).status, 10);
+      assert.equal(lock(dir, ['release', name, 'run-b']).status, 12);
+      assert.equal(lock(dir, ['heartbeat', name, 'run-a']).status, 0);
+      assert.equal(lock(dir, ['release', name, 'run-a']).status, 0);
     });
   });
 

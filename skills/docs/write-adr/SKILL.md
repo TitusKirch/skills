@@ -12,10 +12,6 @@ allowed-tools:
   - Bash(jq:*)
   - Bash(grep:*)
   - Bash(git rev-parse:*)
-  - Bash(git log:*)
-  - Bash(ls:*)
-  - Bash(tail:*)
-  - Bash(expr:*)
 ---
 
 # write-adr
@@ -54,9 +50,10 @@ The TitusKirch **decision log** — `docs/99.adr/`, one architecture decision pe
 1. **Resolve the config** (`docs.*`) and read `docs/99.adr/index.md` fresh.
 2. **Apply the threshold.** If the material belongs on a page, hand it to **Optional** `write-docs` or name the page and section. End the ADR workflow there.
 3. **Find the record it touches** — `grep` the log. Overturning a landed record is a **supersede**; refining an unlanded draft is an edit to it, never a second record.
-4. **Draft** from [`templates/adr.md`](templates/adr.md): next id by the [allocation rule](REFERENCE.md#allocating-an-id) — never just the live log's highest plus one — imperative title, required H2s, the [content test](REFERENCE.md#what-the-body-may-hold), the word count.
+4. **Draft** from [`templates/adr.md`](templates/adr.md): next id by the [allocation rule](REFERENCE.md#allocating-an-id) — above every assignment in the working tree, all refs and migration history — imperative title, required H2s, the [content test](REFERENCE.md#what-the-body-may-hold), the word count.
 5. **Plan** — the record, its count, the `index.md` row, and on a supersede the old record's `status`, `date` and pointer — on a partial one, the pointer alone. **Confirm → apply**, in one change.
-6. **Locales** — the record lives in the default-locale tree; `write-docs`' locale sweep renders translations. Name that in the report.
+6. **Before landing** recheck the reserved id, file and index row against the refreshed base. Reassign only a colliding draft.
+7. **Locales** — the record lives in the default-locale tree; `write-docs`' locale sweep renders translations. Name that in the report.
 
 **Index job** — on "check the log": fix missing or stale `index.md` rows and broken links, propose a missing `title`/`description`, and report everything else ([index rules](REFERENCE.md#index-rules)).
 
@@ -64,7 +61,7 @@ The TitusKirch **decision log** — `docs/99.adr/`, one architecture decision pe
 
 ## Presenting the plan
 
-Make every decision visible on first reading in a terminal. Give each item's ID and effect. Group the rest by kind with count, reason and command to list all. Never hide content behind tabs, `<details>` or other controls. This applies to messages only.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 

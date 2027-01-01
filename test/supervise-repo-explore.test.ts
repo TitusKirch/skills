@@ -87,22 +87,30 @@ function clone(t: TestContext) {
     limits,
     ...more
   });
-  const end = (key: string, owner: string, result = {}) =>
-    ok('finish', { key, owner, result: { ...clean, ...result } });
-  return { root, cwd, build, store, lock, receipts, call, ok, ask, end };
+  const admit = (owner: string, more = {}) => {
+    const input = ask(owner, more);
+    return ok('admit', { ...input, key: ok('plan', input).key });
+  };
+  const end = (
+    { key, attempt }: { key: string; attempt: number },
+    owner: string,
+    result = {}
+  ) => ok('finish', { key, attempt, owner, result: { ...clean, ...result } });
+  return { root, cwd, build, store, lock, receipts, call, ok, ask, admit, end };
 }
 
 describe('one exploration per build and scope', () => {
   it('previews without a record and starts only for the lock owner', async (t) => {
     const w = clone(t);
-    assert.equal(w.ok('plan', w.ask('one')).outcome, 'ready');
+    const plan = w.ok('plan', w.ask('one'));
+    assert.equal(plan.outcome, 'ready');
     assert.ok(!existsSync(w.store));
     assert.equal(w.lock('acquire', 'one').status, 0);
     assert.notEqual(w.lock('acquire', 'two').status, 0);
     const starts = await Promise.all(
-      ['one', 'two', 'one', 'two'].map((owner) => {
-        const input = join(w.root, `${owner}.json`);
-        writeFileSync(input, JSON.stringify(w.ask(owner)));
+      ['one', 'two', 'one', 'two'].map((owner, index) => {
+        const input = join(w.root, `${index}.json`);
+        writeFileSync(input, JSON.stringify(w.ask(owner, { key: plan.key })));
         return finish(
           'sh',
           [
@@ -123,30 +131,43 @@ describe('one exploration per build and scope', () => {
     assert.equal(w.receipts().length, 1);
   });
 
+  it('requires a new plan when the build changes before admission', (t) => {
+    const w = clone(t);
+    w.lock('acquire', 'one');
+    const request = w.ask('one');
+    const { key } = w.ok('plan', request);
+    writeFileSync(join(w.build, 'mode'), 'fixed\n');
+    const stale = w.call('admit', { ...request, key });
+    assert.equal(stale.status, 1, stale.stdout);
+    assert.match(stale.stderr, /plan/i);
+    assert.equal(w.call('admit', request).status, 1);
+    assert.deepEqual(w.receipts(), []);
+    const fresh = w.ok('plan', request);
+    assert.notEqual(fresh.key, key);
+    assert.equal(
+      w.ok('admit', { ...request, key: fresh.key }).outcome,
+      'start'
+    );
+  });
+
   it('reuses a completed run after a restart and starts for a new build or scope', (t) => {
     const w = clone(t);
     w.lock('acquire', 'one');
-    const { key, limits: granted } = w.ok('admit', w.ask('one'));
-    assert.deepEqual(granted, limits);
-    assert.equal(w.end(key, 'one').outcome, 'complete');
+    const start = w.admit('one');
+    assert.deepEqual(start.limits, limits);
+    assert.equal(w.end(start, 'one').outcome, 'complete');
     w.lock('release', 'one');
     w.lock('acquire', 'two');
-    const repeat = w.ok(
-      'admit',
-      w.ask('two', {
-        limits: { actions: 900, seconds: 900 },
-        scope: { ...scope, actions: scope.actions.toReversed() }
-      })
-    );
+    const repeat = w.admit('two', {
+      limits: { actions: 900, seconds: 900 },
+      scope: { ...scope, actions: scope.actions.toReversed() }
+    });
     assert.equal(repeat.outcome, 'done');
     assert.deepEqual(repeat.attempts[0].result.untested, clean.untested);
-    const probe = w.ok(
-      'admit',
-      w.ask('two', {
-        limits: { actions: 900, seconds: 900 },
-        scope: { ...scope, probe: 'explore-behavior@2' }
-      })
-    );
+    const probe = w.admit('two', {
+      limits: { actions: 900, seconds: 900 },
+      scope: { ...scope, probe: 'explore-behavior@2' }
+    });
     assert.equal(probe.outcome, 'start');
     const reworded = { ...scope, property: 'No second record after a retry' };
     const { known } = w.ok('plan', w.ask('two', { scope: reworded }));
@@ -154,7 +175,7 @@ describe('one exploration per build and scope', () => {
     assert.ok(known.some((s: typeof scope) => s.property === scope.property));
     assert.deepEqual(probe.limits, { actions: 50, seconds: 300 });
     writeFileSync(join(w.build, 'mode'), 'fixed\n');
-    assert.equal(w.ok('admit', w.ask('two')).outcome, 'start');
+    assert.equal(w.admit('two').outcome, 'start');
     assert.equal(w.receipts().length, 3);
   });
 
@@ -162,17 +183,18 @@ describe('one exploration per build and scope', () => {
     const w = clone(t);
     w.lock('acquire', 'one');
     writeFileSync(join(w.build, '.git'), 'gitdir: /srv/one\n');
-    const { key } = w.ok('admit', w.ask('one'));
-    w.end(key, 'one');
+    const start = w.admit('one');
+    w.end(start, 'one');
     const other = join(w.root, 'other');
     cpSync(w.build, other, { recursive: true });
     writeFileSync(join(other, '.git'), 'gitdir: /srv/other\n');
-    assert.equal(w.ok('admit', w.ask('one', { build: other })).outcome, 'done');
+    assert.equal(w.admit('one', { build: other }).outcome, 'done');
   });
 
   it('withholds a run it cannot pin or afford, and records nothing', (t) => {
     const w = clone(t);
     w.lock('acquire', 'one');
+    const { key } = w.ok('plan', w.ask('one'));
     for (const more of [
       { limits: { actions: 0, seconds: 60 } },
       { limits: { actions: 5 } },
@@ -182,7 +204,7 @@ describe('one exploration per build and scope', () => {
       { scope: { ...scope, probe: '' } },
       { scope: { ...scope, publish: 'yes' } }
     ]) {
-      const run = w.call('admit', w.ask('one', more));
+      const run = w.call('admit', w.ask('one', { key, ...more }));
       assert.equal(run.status, 1, JSON.stringify(more));
       assert.match(run.stderr, /^explore: .+\n$/);
     }
@@ -205,25 +227,54 @@ describe('an unfinished exploration never reads as a success', () => {
     it(`keeps ${name} incomplete until that attempt is reconciled`, (t) => {
       const w = clone(t);
       w.lock('acquire', 'one');
-      const { key } = w.ok('admit', w.ask('one'));
-      const ended = w.end(key, 'one', result);
+      const start = w.admit('one');
+      const ended = w.end(start, 'one', result);
       assert.equal(ended.outcome, 'incomplete');
       assert.deepEqual(ended.attempts[0].gaps, [gap]);
-      assert.equal(w.ok('admit', w.ask('one')).outcome, 'held');
-      const retry = { attempt: 1, cleanup: 'clean' };
-      assert.equal(w.ok('admit', w.ask('one', { retry })).outcome, 'start');
-      w.end(key, 'one', result);
-      const again = w.ok('admit', w.ask('one', { retry }));
+      const request = w.ask('one', { key: start.key });
+      assert.equal(w.ok('admit', request).outcome, 'held');
+      const retry = { ...request, retry: { attempt: 1, cleanup: 'clean' } };
+      const next = w.ok('admit', retry);
+      assert.equal(next.outcome, 'start');
+      w.end(next, 'one', result);
+      const again = w.ok('admit', retry);
       assert.equal(again.outcome, 'held');
       assert.equal(again.attempts.length, 2);
     });
 
+  it('ignores a late timeout from the same supervisor during a retry', (t) => {
+    const w = clone(t);
+    w.lock('acquire', 'one');
+    const start = w.admit('one');
+    const timeout = {
+      key: start.key,
+      owner: 'one',
+      attempt: start.attempt,
+      result: { ...clean, stop: 'timeout' }
+    };
+    for (const attempt of [undefined, true]) {
+      assert.equal(w.call('finish', { ...timeout, attempt }).status, 1);
+    }
+    const first = w.ok('finish', timeout);
+    assert.equal(first.outcome, 'incomplete');
+    const retry = w.admit('one', { retry: { attempt: 1, cleanup: 'clean' } });
+    assert.equal(retry.outcome, 'start');
+    assert.equal(w.call('finish', timeout).status, 1);
+    const open = w.ok('plan', w.ask('one'));
+    assert.equal(open.outcome, 'held');
+    assert.deepEqual(open.attempts, retry.attempts);
+    const finished = w.end(retry, 'one');
+    assert.equal(finished.outcome, 'complete');
+    assert.deepEqual(finished.attempts[0], first.attempts[0]);
+    assert.deepEqual(finished.attempts[1].result, clean);
+  });
+
   it('rejects a build that changed during the run', (t) => {
     const w = clone(t);
     w.lock('acquire', 'one');
-    const { key } = w.ok('admit', w.ask('one'));
+    const start = w.admit('one');
     symlinkSync(Buffer.from([0x2f, 0xff]), join(w.build, 'odd'));
-    const ended = w.end(key, 'one');
+    const ended = w.end(start, 'one');
     assert.equal(ended.outcome, 'incomplete');
     assert.deepEqual(ended.attempts[0].gaps, ['build changed']);
     assert.deepEqual(ended.attempts[0].result, clean);
@@ -232,22 +283,28 @@ describe('an unfinished exploration never reads as a success', () => {
   it('holds a run its supervisor never finished, also after a torn write', (t) => {
     const w = clone(t);
     w.lock('acquire', 'one');
-    const { key } = w.ok('admit', w.ask('one'));
+    const start = w.admit('one');
+    const { key, attempt } = start;
     writeFileSync(join(w.store, `${key}.tmp`), '{"attempts":[{"state":"comp');
     w.lock('release', 'one');
     w.lock('acquire', 'two');
-    assert.equal(w.ok('admit', w.ask('two')).outcome, 'held');
-    const late = w.call('finish', { key, owner: 'one', result: clean });
+    assert.equal(w.admit('two').outcome, 'held');
+    const late = w.call('finish', {
+      key,
+      attempt,
+      owner: 'one',
+      result: clean
+    });
     assert.equal(late.status, 1);
-    const saved = w.end(key, 'two');
+    const saved = w.end(start, 'two');
     assert.equal(saved.outcome, 'incomplete');
     assert.deepEqual(saved.attempts[0].gaps, ['supervisor changed']);
     const retry = { attempt: 1, cleanup: 'clean' };
-    const next = w.ok('admit', w.ask('two', { retry }));
+    const next = w.admit('two', { retry });
     assert.equal(next.outcome, 'start');
     assert.deepEqual(next.attempts[0].result, clean);
     writeFileSync(join(w.store, `${key}.json`), '{"attempts":');
-    assert.equal(w.call('admit', w.ask('two', { retry })).status, 1);
+    assert.equal(w.call('admit', w.ask('two', { key, retry })).status, 1);
   });
 
   it('keeps a replayed finding and leaves the build and the repository alone', (t) => {
@@ -255,7 +312,7 @@ describe('an unfinished exploration never reads as a success', () => {
     const sentinel = join(w.root, 'concurrent');
     writeFileSync(sentinel, 'other run\n');
     w.lock('acquire', 'one');
-    const { key } = w.ok('admit', w.ask('one'));
+    const start = w.admit('one');
     const copy = join(w.root, 'copy');
     const replay = ['cancel', 'retry'];
     const observed = [1, 2].map(() => {
@@ -278,7 +335,7 @@ describe('an unfinished exploration never reads as a success', () => {
       actual: 'two records',
       replay
     };
-    const ended = w.end(key, 'one', { findings: [finding] });
+    const ended = w.end(start, 'one', { findings: [finding] });
     assert.equal(ended.outcome, 'complete');
     assert.deepEqual(ended.attempts[0].result.findings, [finding]);
     assert.equal(readFileSync(sentinel, 'utf8'), 'other run\n');

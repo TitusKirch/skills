@@ -60,7 +60,9 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 ### 3. Read the issue, and read its label
 
-Read live body and comments. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
+Read live body and comments. On GitHub check [plan comments](REFERENCE.md#github-plan-comments) before any body path, including saved proposals. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
+
+**Explicit evidence-only intake.** For a separately requested `refineEvidence` brief, hold on a selected GitHub plan, drift, missing proof, private storage or mixed scope. Verify the authorized human’s exact brief and grant under current trust policy, including any required manual adoption. Match issue, triage revision, discussion and tested head live. Independently confirm expected and actual results by reproduction or code and tests. Use only these findings in steps 4–7. Return a separate plan and stop. Leave the source unadopted. Never claim, update, save a proposal against or approve it.
 
 **Before any claim**, set `saved` only for explicit publication or recovery of a saved proposal, including direct requests without questions. For saved requests check plans and effort, lock as below and require an open issue with no open child. Run this filter with the configured `refining` label (null if off) and the [publication recipe](REFERENCE.md#publishing-a-saved-proposal) inputs. Follow the returned phase, report, unlock and stop even on failure. Never rebuild or fall through to steps 4–8.
 
@@ -135,6 +137,8 @@ Only what both explicitly state they agree on is written as settled, as **agent-
 
 Build the [implementation plan](REFERENCE.md#implementation-plan) from the current repo and settled choices. Use the existing [dated blocks](REFERENCE.md#writing-the-answers-into-the-body) and preserve author text, answered IDs and later amendments.
 
+For an adopted external GitHub report with explicit comment opt-in use [comment publication](trackers/github.md#plan-publication) instead of all body writes, including saved proposals. Skip the body publication procedure.
+
 Under queue proposal scope, save the assembled brief through the pending-write path and continue at step 8.
 
 - **One approval covers the write.** Attended, the answers give it if [the round said so](REFERENCE.md#attended-rounds). Otherwise preview the whole edited body and write only after confirmation. Respect [autonomous grants](#autonomous-mode) and the [consensus](COORDINATION.md#writing-the-consensus) exception.
@@ -143,7 +147,7 @@ Under queue proposal scope, save the assembled brief through the pending-write p
 
 ### 8. Report readiness — the human applies the label
 
-- **Ready for the label** (autonomous **ready for approval**) requires a complete plan and closed decisions in the body. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
+- **Ready for the label** (autonomous **ready for approval**) requires a complete plan and closed decisions in the body or verified GitHub selection. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
 - **Still open** (autonomous **awaiting answers**) covers deferred or collected decisions, material uncertainty and an unavailable engine. Name the blocking question and its effect. `decide` can present it as a select dialog.
 - **Awaiting the write** means the complete proposal still needs an authorized write. Report it and any pending write.
 - **Not worth working** names what already covers the issue and recommends closure.
@@ -152,7 +156,7 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 
 **Record the state** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). Use the private recipe where applicable. Under queue proposal scope keep the opening state. Otherwise on ordinary trackers apply the following.
 
-- **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
+- **Ready or still open with every proposed block in the body, or ready with the complete verified selection** → `awaitingApproval` in place of the claim, where that state is on. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 
@@ -164,7 +168,7 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 
 ## Presenting the plan
 
-Make every decision visible on first reading in a terminal. Give each item's ID and effect. Group the rest by kind with count, reason and command to list all. Never hide content behind tabs, `<details>` or other controls. This applies to messages only.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
