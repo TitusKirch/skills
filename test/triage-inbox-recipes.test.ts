@@ -919,7 +919,7 @@ describe('the inbox walk resumes where the last run stopped', () => {
 take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }`;
   const walker = () => {
     const r = repo();
-    const walk = (cap: number) => {
+    const walk = (cap: number | null) => {
       const out = r.run(
         [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk'), PAGES],
         'walk_inbox github "$1"',
@@ -937,6 +937,11 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     return { ...r, walk };
   };
 
+  it('walks every remaining page after resuming without an explicit ceiling', () => {
+    const w = walker();
+    w.walk(1);
+    assert.deepEqual(w.walk(null), { status: 0, taken: [5, 4, 3, 2, 1] });
+  });
   it('takes up to the cap and says the walk stopped there', () => {
     const w = walker();
     assert.deepEqual(w.walk(3), { status: 4, taken: [6, 5, 4] });

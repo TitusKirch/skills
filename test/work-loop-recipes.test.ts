@@ -821,6 +821,7 @@ describe('review-issue reads CI against what was expected, never the first green
   ): {
     ci: string;
     left: number | null;
+    anchor: number | null;
     ready: string;
     head: string | null;
     failures?: { workflow: string; name: string; link: string }[];
@@ -1144,26 +1145,30 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(conflicting.evidence, 'head-changed-to: def');
   });
 
-  it('the deadline counts from the later of the un-draft and the head’s commit', () => {
+  it('reports the later ready or commit anchor without expiring pending CI', () => {
     const ago = (seconds: number) =>
       new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
-    const left = (flip: string, head: string | null, config = {}) =>
-      poll([], ['CI'], { flip, head, config }).left;
+    const anchor = (flip: string, head: string | null, config = {}) =>
+      poll([], ['CI'], { flip, head, config }).anchor;
     const near = (got: number | null, want: number) =>
-      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
-    near(left(ago(100), ago(500)), 500);
-    near(left(ago(90000), ago(200)), 400); // a re-work round flips nothing
-    near(left('', ago(200)), 400); // never was a draft
-    near(left(ago(100), null), 500);
-    near(left(ago(599), null), 1);
-    assert.equal(left(ago(90000), ago(90000)), 0);
-    assert.equal(left('', null), null); // no base is no deadline, and no zero
+      assert.ok(
+        got !== null && Math.abs(Date.now() / 1000 - got - want) < 60,
+        `${got} ≉ ${want}`
+      );
+    near(anchor(ago(100), ago(500)), 100);
+    near(anchor(ago(90000), ago(200)), 200); // a re-work round flips nothing
+    near(anchor('', ago(200)), 200); // never was a draft
+    near(anchor(ago(100), null), 100);
+    near(anchor(ago(599), null), 599);
+    near(anchor(ago(90000), ago(90000)), 90000);
+    assert.equal(poll([], ['CI'], { flip: ago(90000) }).left, null);
+    assert.equal(anchor('', null), null); // missing anchor
   });
 
   it('a commit pushed long after it was made has its time from the newest run on', () => {
     const ago = (seconds: number) =>
       new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
-    const left = (flip: string, head: string | null, created: string[]) => {
+    const anchor = (flip: string, head: string | null, created: string[]) => {
       const row = (at: string) => ({
         workflow: 'CI',
         event: 'pull_request',
@@ -1194,49 +1199,55 @@ describe('review-issue reads CI against what was expected, never the first green
       assert.equal(done.status, 0, done.stderr);
       const answer = JSON.parse(done.stdout);
       assert.equal(answer.ci, 'pending');
-      return answer.left as number | null;
+      return answer.anchor as number | null;
     };
     const near = (got: number | null, want: number) =>
-      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
-    near(left(ago(90000), ago(1800), [ago(15)]), 585);
-    near(left(ago(90000), ago(1800), [ago(15), ago(300)]), 585);
-    near(left('', ago(1800), [ago(15)]), 585); // never was a draft
-    near(left(ago(90000), ago(200), [ago(400)]), 400); // an earlier run moves nothing
+      assert.ok(
+        got !== null && Math.abs(Date.now() / 1000 - got - want) < 60,
+        `${got} ≉ ${want}`
+      );
+    near(anchor(ago(90000), ago(1800), [ago(15)]), 15);
+    near(anchor(ago(90000), ago(1800), [ago(15), ago(300)]), 15);
+    near(anchor('', ago(1800), [ago(15)]), 15); // never was a draft
+    near(anchor(ago(90000), ago(200), [ago(400)]), 200); // an earlier run moves nothing
     // Committed before the un-draft, pushed after it.
-    near(left(ago(3600), ago(5400), [ago(90)]), 510);
+    near(anchor(ago(3600), ago(5400), [ago(90)]), 90);
     // A first round counts from the un-draft: the draft's runs are older.
-    near(left(ago(400), ago(1800), [ago(1700)]), 200);
+    near(anchor(ago(400), ago(1800), [ago(1700)]), 400);
   });
 
   it('a check without an Actions run has its time from the start the forge reports', () => {
     const ago = (seconds: number) =>
       new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
-    const left = (starts: string[], head = ago(7200)) => {
+    const anchor = (starts: string[], head = ago(7200)) => {
       const rows = starts.map((at) => app('pending', at));
       const answer = poll(rows, [], { flip: ago(172800), head });
       assert.equal(answer.ci, 'pending');
-      return answer.left;
+      return answer.anchor;
     };
     const near = (got: number | null, want: number) =>
-      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
-    near(left([ago(60)]), 540);
-    near(left([ago(60), ago(300)]), 540);
-    near(left([ago(60)], ago(20)), 580); // an earlier start moves nothing
+      assert.ok(
+        got !== null && Math.abs(Date.now() / 1000 - got - want) < 60,
+        `${got} ≉ ${want}`
+      );
+    near(anchor([ago(60)]), 60);
+    near(anchor([ago(60), ago(300)]), 60);
+    near(anchor([ago(60)], ago(20)), 20); // an earlier start moves nothing
     // gh prints Go's zero time for a check that has not started.
     const zero = '0001-01-01T00:00:00Z';
-    near(left([zero, ago(60), '']), 540);
+    near(anchor([zero, ago(60), '']), 60);
     for (const none of ['', zero]) {
-      near(left([none], ago(200)), 400);
+      near(anchor([none], ago(200)), 200);
       const alone = poll([app('pending', none)], [], { flip: '', head: null });
-      assert.deepEqual([alone.ci, alone.left], ['pending', null]);
+      assert.deepEqual([alone.ci, alone.anchor], ['pending', null]);
     }
     // A job of an Actions run still counts by its run, however late it started.
     const late = row('CI', 'pending', ago(10), 'pull_request', BEFORE);
-    const { left: rest } = poll([late], [], {
+    const { anchor: rest } = poll([late], [], {
       flip: ago(400),
       runs: 'in_progress'
     });
-    near(rest, 200);
+    near(rest, 400);
   });
 });
 
@@ -1502,6 +1513,7 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     return JSON.parse(done.stdout) as {
       ci: string;
       left: number | null;
+      anchor: number | null;
       ready: string;
       created: string;
     };
@@ -1585,27 +1597,28 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
       assert.equal(ci, 'unreadable');
   });
 
-  it('the deadline counts from the later of the un-draft and the head’s commit', () => {
-    const left = (notes: unknown[], commit: unknown) =>
-      poll(on('running'), { notes: [notes], commit }).left;
+  it('reports the later ready or commit anchor without expiring pending CI', () => {
+    const anchor = (notes: unknown[], commit: unknown) =>
+      poll(on('running'), { notes: [notes], commit }).anchor;
     const near = (value: number | null, want: number) =>
       assert.ok(
-        value !== null && Math.abs(value - want) <= 15,
+        value !== null && Math.abs(Date.now() / 1000 - value - want) <= 15,
         `${value}, not ${want}`
       );
     const commit = { committed_date: stamp(400, 2) };
-    near(left([], commit), 200);
-    near(left([note(stamp(100), flipNote)], commit), 500);
-    near(left([note(stamp(100), `<p>${flipNote}</p>`)], commit), 500);
-    near(left([note(stamp(500, -5), flipNote)], commit), 200);
-    near(left([note(stamp(100), flipNote, false)], commit), 200); // a person's comment
-    assert.equal(left([note(stamp(900), flipNote)], null), 0);
+    near(anchor([], commit), 400);
+    near(anchor([note(stamp(100), flipNote)], commit), 100);
+    near(anchor([note(stamp(100), `<p>${flipNote}</p>`)], commit), 100);
+    near(anchor([note(stamp(500, -5), flipNote)], commit), 400);
+    near(anchor([note(stamp(100), flipNote, false)], commit), 400); // a person's comment
+    near(anchor([note(stamp(900), flipNote)], null), 900);
+    assert.equal(poll(on('running')).left, null);
     const other = poll(on('running', 'bbb'), { notes: [[]], commit: null });
-    assert.equal(other.left, null);
+    assert.equal(other.anchor, null);
   });
 
   it('a commit pushed long after it was made has its time from its pipeline on', () => {
-    const left = (sha: string, flip: number) =>
+    const anchor = (sha: string, flip: number) =>
       poll(
         on(
           'running',
@@ -1618,10 +1631,10 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
           notes: [[note(stamp(flip), flipNote)]],
           commit: { committed_date: stamp(1800) }
         }
-      ).left ?? assert.fail('no deadline');
-    assert.ok(Math.abs(left('aaa', 90000) - 585) <= 15);
-    assert.equal(left('bbb', 90000), 0); // an earlier head's
-    assert.ok(Math.abs(left('aaa', 5) - 595) <= 15); // a first round
+      ).anchor ?? assert.fail('no anchor');
+    assert.ok(Math.abs(Date.now() / 1000 - anchor('aaa', 90000) - 15) <= 15);
+    assert.ok(Math.abs(Date.now() / 1000 - anchor('bbb', 90000) - 1800) <= 15); // an earlier head's
+    assert.ok(Math.abs(Date.now() / 1000 - anchor('aaa', 5) - 5) <= 15); // a first round
   });
 });
 

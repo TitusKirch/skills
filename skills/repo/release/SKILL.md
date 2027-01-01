@@ -97,7 +97,7 @@ Lead with the released version(s) and shipping state. Include tags, release URLs
 
 ### 7. Report instead of hanging
 
-Timeout leaves work pending. Report last evidence, gaps, original end, next authorized inspection and [resume steps](REFERENCE.md#observe-a-wait). Never infer failure, cancel, retry or merge on timeout. Explain missing PRs via the [release window](REFERENCE.md#gh-recipes). Reserve [failure follow-up](REFERENCE.md#failure-follow-up) for proven failures or explicit CI requests.
+Timeout leaves work pending. Keep the task, component, target and assessed SHA across waits. Report last evidence, gaps, original end, next authorized inspection and [resume steps](REFERENCE.md#observe-a-wait). Never infer failure, cancel, retry or merge on timeout. Explain missing PRs via the [release window](REFERENCE.md#gh-recipes). Reserve [failure follow-up](REFERENCE.md#failure-follow-up) for proven failures or explicit CI requests.
 
 <skills-plan>
 
