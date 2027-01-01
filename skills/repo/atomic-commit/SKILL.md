@@ -61,9 +61,9 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 1. Detect conventions
 
-Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active checkout. Apply enforceable rules and any applicable template first, compatible project guidance and configured exceptions next, then reliable history and names from the changed area. Default to Conventional Commits. Decide scope presence separately from legal names. Reuse an established legal alias or infer a bounded skill, package, app or feature directory, including a new one.
+Apply current rules and templates, then compatible guidance and exceptions, then reliable history and changed areas ([recipes](REFERENCE.md#detecting-conventions)). Default to Conventional Commits. Decide scope presence before choosing a legal alias or bounded area.
 
-Check the shared [convention cache](REFERENCE.md#convention-cache) before reusing observations. On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
+Use the shared [convention cache](REFERENCE.md#convention-cache) for counts only. Honor explicit refresh. Label reused evidence.
 
 Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Use `commit.language` over root `language` (default English). Only `match` follows existing subjects.
 
