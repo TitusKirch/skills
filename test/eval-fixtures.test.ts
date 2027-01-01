@@ -7848,12 +7848,18 @@ describe('the stand-ins log what a call did, not what it was called', () => {
               .map((event: { created_at: string }) => event.created_at)
               .sort()
               .at(-1) ?? '';
+          const { anchor, ...state } = JSON.parse(read.stdout);
+          assert.ok(
+            Number.isInteger(anchor) &&
+              anchor >= (initialReady ? Date.parse(initialReady) / 1000 : 0),
+            `${fixture} #${n}: invalid CI anchor ${anchor}`
+          );
           assert.deepEqual(
-            JSON.parse(read.stdout),
+            state,
             {
               ci: initialCI,
               head: pr.headRefOid,
-              left: 0,
+              left: null,
               ready: initialReady,
               ...(moved
                 ? {
