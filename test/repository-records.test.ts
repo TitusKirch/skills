@@ -385,6 +385,66 @@ test('an interrupted YAML move can resume only when both copies agree', () => {
   assert.equal(readFileSync(config, 'utf8'), preferences);
 });
 
+test('restoring the current offer for an older client preserves the other owner', () => {
+  const cwd = mkdtempSync(join(scratch, 'restore-'));
+  git(cwd, 'init', '-q');
+  const config = join(cwd, '.tituskirch-skills.yaml');
+  const history = join(cwd, records);
+  const preferences = 'work: false # preserved\n';
+  const other = {
+    syncTemplate: { tag: 'v1.0.0' },
+    declinedProductSkills: ['duxt']
+  };
+  const entry = { ...other, featuresOffered: '1.1.0' };
+  writeFileSync(config, preferences);
+  writeFileSync(history, JSON.stringify(entry));
+  const offer = () => {
+    const result = read(cwd, owners[0], 'featuresOffered');
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const current = offer();
+  assert.deepEqual(current, { source: 'records', value: '1.1.0' });
+  const restored = preferences + 'featuresOffered: ' + current.value + '\n';
+  // The owner confirms each inverse diff separately. A conflicting save
+  // after the first write invalidates the second.
+  const replace = (file: string, before: string, after: string) => {
+    const candidate = file + '.candidate';
+    writeFileSync(candidate, after);
+    const result = runRecipe(
+      cwd,
+      owners[0],
+      'lock',
+      `
+apply() {
+  printf '%s' "$2" | cmp - "$1" && mv "$3" "$1"
+}
+with_records_lock apply "$@"
+`,
+      file,
+      before,
+      candidate
+    );
+    assert.equal(result.status, 0, result.stderr);
+  };
+  replace(config, preferences, restored);
+  assert.deepEqual(offer(), { source: 'both', value: current.value });
+  const edit = restored.replace('1.1.0', '1.2.0');
+  writeFileSync(config, edit);
+  assert.notEqual(read(cwd, owners[0], 'featuresOffered').status, 0);
+  assert.equal(readFileSync(config, 'utf8'), edit);
+  assert.equal(readFileSync(history, 'utf8'), JSON.stringify(entry));
+
+  // Reconcile to the newer decision before confirming removal.
+  const reconciled = JSON.stringify({ ...other, featuresOffered: '1.2.0' });
+  replace(history, JSON.stringify(entry), reconciled);
+  assert.deepEqual(offer(), { source: 'both', value: '1.2.0' });
+  replace(history, reconciled, JSON.stringify(other));
+  assert.deepEqual(offer(), { source: 'legacy', value: '1.2.0' });
+  assert.equal(readFileSync(config, 'utf8'), edit);
+  assert.deepEqual(JSON.parse(readFileSync(history, 'utf8')), other);
+});
+
 test('only one writer can replace the records file at a time', () => {
   const cwd = mkdtempSync(join(scratch, 'lock-'));
   git(cwd, 'init', '-q');
