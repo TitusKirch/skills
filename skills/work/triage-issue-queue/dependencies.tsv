@@ -1,0 +1,5 @@
+skill	triage-issue-queue
+file	templates/check-dependencies.sh
+file	templates/intake.py
+required	implement-issue
+required	triage-issue

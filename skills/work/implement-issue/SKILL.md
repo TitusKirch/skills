@@ -78,7 +78,7 @@ On GitHub apply [plan comments](REFERENCE.md#github-plan-comments) throughout, i
 
 Prove any GitHub [stack predecessor](REFERENCE.md#native-stack-layers) before leasing, even on an explicit run.
 
-**Read the whole label set.** `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` beside `approved` or `changes-requested` is a contradiction. **Skip the issue: no lease, no label, no assignee, no comment**, never `blocked`, and name both labels in the report ([contradictory labels](REFERENCE.md#contradictory-labels)). Check it even after a drain's partition.
+**Read the whole label set.** With `work.triage.enabled` skip every triage marker, including the claim, both waiting states and `needsRefinement`, even without an approval gate. Recheck under lock. `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` beside `approved` or `changes-requested` is a contradiction. **Skip the issue: no lease, no label, no assignee, no comment**, never `blocked`, and name both labels in the report ([contradictory labels](REFERENCE.md#contradictory-labels)). Check it even after a drain's partition.
 
 ### 4. Claim the issue (lease) — before any work
 

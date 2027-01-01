@@ -582,7 +582,8 @@ const READ_ONLY = [
   'work/supervise-workspace',
   'work/tldr',
   'work/triage-inbox',
-  'work/triage-issue'
+  'work/triage-issue',
+  'work/triage-issue-queue'
 ];
 
 /** Split a command prefix into tokens: `git ls-files` → `['git', 'ls-files']`. */

@@ -1,5 +1,5 @@
 {
-  "version": "0.45.0",
+  "version": "0.51.0",
   "features": [
     {
       "id": "maintenance-schedule",
@@ -56,6 +56,13 @@
       "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
       "recommend": "no",
       "since": "0.31.0"
+    },
+    {
+      "id": "triage-queue",
+      "key": "work.triage.enabled",
+      "summary": "Route new and waiting reports through triage and require verified routes for automatic refinement. Check tracker mappings first. Write permissions stay separate.",
+      "recommend": "no",
+      "since": "0.51.0"
     }
   ]
 }

@@ -26,5 +26,6 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 - **[tldr](./tldr/SKILL.md)** — Summarises the last answer, the task just finished, or the whole session into a fixed section order.
 - **[triage-inbox](./triage-inbox/SKILL.md)** — Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.
 - **[triage-issue](./triage-issue/SKILL.md)** — Assess one issue and distinguish a confirmed defect, a product decision and a proposal ready for refinement.
+- **[triage-issue-queue](./triage-issue-queue/SKILL.md)** — Route new reports and revisit waiting issues when evidence changes, with optional handoff to refinement.
 
 Back to [all skills](../README.md).
