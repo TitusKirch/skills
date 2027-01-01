@@ -1874,6 +1874,21 @@ test('unknown maintenance names hold only maintenance', () => {
   assert.equal(resolve(box, {}, box.resolver, ['--check', 'labels']).status, 0);
 });
 
+test('invalid routing switches cannot silently fall back to direct intake', () => {
+  for (const triage of [true, { enabled: 'false' }, { enable: true }]) {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ work: { triage } })
+    );
+    snapshot(box);
+    assert.equal(
+      resolve(box, {}, box.resolver, ['--check', 'work']).status,
+      14
+    );
+  }
+});
+
 test('unsupported integration choices hold affected work without changing explicit boolean decisions', () => {
   const box = open(null);
   writeFileSync(

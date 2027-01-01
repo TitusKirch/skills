@@ -16,6 +16,7 @@ Use the [bundled resolver](../REFERENCE.md) with provider `gitlab`. Keep its `ho
   | :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
   | claim                              | `--label "<refining>"`; on a second pass also `--unlabel "<awaitingApproval>"`                                                                      |
   | record                             | `--label "<awaitingApproval>" --unlabel "<refining>"`                                                                                               |
+  | verified routed record             | add `awaitingApproval` with `--unlabel "<refining>,<needsRefinement>"`. Omit disabled claim.                                                        |
   | record of an **attended** pass     | the same with `--unlabel "<refining>,<needsTriage>"`, the marker only where it is on and the issue carries it; with `refining` off the marker alone |
   | way back, the inverse of the claim | `--unlabel "<refining>"`; `--label "<awaitingApproval>"` only where the claim replaced it                                                           |
 

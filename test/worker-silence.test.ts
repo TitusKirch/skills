@@ -32,6 +32,7 @@ describe('when a worker counts as silent', () => {
       [{}, {}, { status: 'running' }, 'working', 'working'],
       [waiting, {}, { status: 'running' }, 'working', 'silent'],
       [waiting, {}, {}, 'working', 'silent'],
+      [waiting, {}, s.sparse, 'working', 'silent'],
       [null, {}, {}, 'unread', 'unread'],
       [null, command, {}, 'working', 'silent'],
       [null, {}, command, 'working', 'silent'],

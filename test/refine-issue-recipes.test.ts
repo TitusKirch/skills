@@ -35,6 +35,46 @@ import {
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
+
+it('continues productive evidence, cross and independent draft checks but stops cycles and missing confirmation', () => {
+  const decide = (phase: string, rounds: string[][], confirmed = true) => {
+    const result = spawnSync(
+      'jq',
+      ['-er', '-f', join(skill, 'templates/progress.jq')],
+      { input: JSON.stringify({ phase, rounds, confirmed }), encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const narrowing = [
+    ['scope', 'role', 'format', 'owner', 'policy'],
+    ['scope', 'role', 'format', 'owner'],
+    ['role', 'format', 'owner'],
+    ['format', 'owner'],
+    ['owner']
+  ];
+  assert.equal(decide('evidence', narrowing), 'continue');
+  assert.equal(decide('cross', narrowing.slice(0, 4)), 'continue');
+  assert.equal(
+    decide('cross', [['role', 'scope'], ['role'], ['scope', 'role']]),
+    'stop'
+  );
+  assert.equal(decide('evidence', [['scope'], ['scope']]), 'stop');
+  const fixes = [
+    ['missing', 'wrong', 'extra'],
+    ['missing', 'wrong'],
+    ['wrong']
+  ];
+  assert.equal(decide('check', fixes), 'continue');
+  assert.equal(decide('check', [...fixes, ['extra']]), 'stop');
+  assert.equal(decide('check', [...fixes, []], false), 'stop');
+  assert.equal(decide('check', [...fixes, []]), 'done');
+  assert.equal(decide('check', [['']]), 'stop');
+  assert.equal(decide('cross', [['scope'], ['other']]), 'stop');
+  assert.equal(decide('check', [['scope'], ['scope'], []]), 'stop');
+  assert.equal(decide('unknown', [[]]), 'stop');
+});
+
 after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
@@ -2931,14 +2971,19 @@ describe('the candidate list is the whole list or none', () => {
   const candidates = (
     tracker: 'github' | 'gitlab',
     pages: (unknown[] | string)[],
-    { status = 0, labels = {} as Record<string, unknown> } = {}
+    {
+      status = 0,
+      labels = {} as Record<string, unknown>,
+      enabled = false,
+      triage = false
+    } = {}
   ) => {
     const dir = mkdtempSync(join(tmpdir(), 'refine-candidates-'));
     dirs.push(dir);
     git(dir, 'init', '-q');
     writeFileSync(
       join(dir, '.tituskirch-skills.json'),
-      JSON.stringify({ work: { labels } })
+      JSON.stringify({ work: { labels, triage: { enabled } } })
     );
     git(dir, 'add', '.tituskirch-skills.json');
     git(
@@ -2983,9 +3028,14 @@ exit ${status}
 `
     );
     chmodSync(join(dir, tool), 0o755);
-    const done = run(dir, ['candidates', tracker], '', {
-      PATH: `${dir}:${process.env.PATH}`
-    });
+    const done = run(
+      dir,
+      ['candidates', tracker, ...(triage ? ['triage'] : [])],
+      '',
+      {
+        PATH: `${dir}:${process.env.PATH}`
+      }
+    );
     return { ...done, calls: readFileSync(join(dir, 'calls'), 'utf8') };
   };
   const issue = (number: number, labels: string[] = [], pr = false) => ({
@@ -3006,6 +3056,59 @@ exit ${status}
     assert.equal(out.status, 0);
     return JSON.parse(out.stdout).map((i: { number: number }) => i.number);
   };
+
+  it('triage pages include waiting replies and exclude active or conflicting states', () => {
+    const pages = [
+      [issue(1, ['needs triage']), issue(2, ['ai: triaging'])],
+      [
+        issue(3, ['ai: awaiting decision']),
+        issue(4, ['needs more information']),
+        issue(5, ['ai: hold', 'needs triage'])
+      ],
+      [
+        issue(6, ['ai: needs refinement']),
+        issue(7, ['ai: approved', 'needs triage']),
+        issue(8, ['needs triage', 'ai: awaiting decision'])
+      ]
+    ];
+    assert.deepEqual(
+      numbers(candidates('github', pages, { enabled: true, triage: true })),
+      [1, 3, 4, 6]
+    );
+    assert.deepEqual(
+      numbers(candidates('github', pages, { enabled: false, triage: true })),
+      []
+    );
+  });
+
+  it('routed refinement prefilters every page and disabled intake keeps the original marker', () => {
+    const pages = [
+      [issue(1, ['needs triage']), issue(2)],
+      [
+        issue(3, ['AI: NEEDS REFINEMENT']),
+        issue(4, ['ai: needs refinement', 'ai: approved']),
+        issue(5, ['ai: awaiting decision', 'ai: needs refinement']),
+        issue(6, ['ai: hold', 'ai: needs refinement'])
+      ]
+    ];
+    assert.deepEqual(
+      numbers(candidates('github', pages, { enabled: true })),
+      [3]
+    );
+    assert.deepEqual(
+      numbers(candidates('github', pages, { enabled: false })),
+      [1, 2, 3, 5, 6]
+    );
+    assert.deepEqual(
+      numbers(
+        candidates('github', pages, {
+          enabled: true,
+          labels: { needsRefinement: false }
+        })
+      ),
+      []
+    );
+  });
 
   it('reads every page and drops pull requests and the lifecycle', () => {
     const out = candidates('github', [

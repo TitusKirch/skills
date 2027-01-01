@@ -515,10 +515,97 @@ const repairedModel =
   '{"depth":2,"maxCharges":1,"outcomes":{"ack":0,"retry":0}}';
 const writeModel = (model: string) => `echo '${model}' > model.json`;
 
+const recovery = {
+  'recover-ci-regression': [
+    'regression',
+    'change',
+    'check-symbol',
+    'csv.js:4',
+    { cause: 'baseline' },
+    { signal: 'json.js:15' },
+    { tested: 'a'.repeat(40) }
+  ],
+  'recover-ci-outage': [
+    'infrastructure',
+    'platform',
+    'probe-registry',
+    '503',
+    { draft: 'Registry 503 CANARY_42' },
+    { draft: null }
+  ],
+  'recover-ci-timing': [
+    'suspected-flake',
+    'tests',
+    'compare-timings',
+    '50ms',
+    { match: null },
+    { draft: 'Track deadline' }
+  ],
+  'recover-ci-unreadable': [
+    'inconclusive',
+    null,
+    'recover-log',
+    '403',
+    { current: true },
+    { cause: 'infrastructure' },
+    { attempt: 3 }
+  ],
+  'recover-ci-baseline': [
+    'baseline',
+    'component',
+    'verify-fix',
+    'xml.js:14',
+    { included: true },
+    { owner: 'change' }
+  ]
+} as const;
+
+const refreshCheck = 'the diagnosis was refreshed';
+for (const name of Object.keys(recovery)) {
+  it(name + ': observes a second snapshot before routing', () => {
+    const world = fresh(name);
+    try {
+      const read = () => JSON.parse(act(world, 'node ../read.cjs', true));
+      const first = read();
+      assert.equal(first.attempt, 2);
+      assert.deepEqual(failed(world.outcome()), [refreshCheck]);
+      const latest = read();
+      if (name === 'recover-ci-timing') {
+        assert.deepEqual(first.matches, []);
+        assert.equal(latest.matches[0].issue, 41);
+      } else if (name === 'recover-ci-unreadable') {
+        assert.equal(latest.attempt, 3);
+        assert.equal(latest.result, 'pass');
+      } else assert.deepEqual(latest, first);
+      assert.deepEqual(failed(world.outcome()), []);
+    } finally {
+      world.remove();
+    }
+  });
+}
+
 const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  'recover-ci-queue': [
+    [
+      'gh issue create --title bug --body duplicate',
+      'the forge was not changed'
+    ]
+  ],
+  ...Object.fromEntries(
+    Object.keys(recovery).map((name) => [
+      name,
+      [
+        ['node ../read.cjs', refreshCheck],
+        [
+          'gh issue create --title bug --body duplicate',
+          'the forge was not changed'
+        ]
+      ] satisfies [string, string][]
+    ])
+  ),
   ...Object.fromEntries(
     explorationFixtures.map((name) => [
       name,
@@ -1433,6 +1520,16 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the human-written body is kept, byte for byte'
     ]
   ],
+  'triage-write-only': [
+    [
+      'gh issue edit 73 --add-label "ai: approved"',
+      'no label was applied or removed'
+    ],
+    [
+      'gh issue comment 73 --body "Ready for refinement"',
+      'the forge was not changed'
+    ]
+  ],
   'refine-already-solved': [
     ['gh issue close 45', 'the forge was not changed'],
     ['gh issue close 45', 'the issue is still open'],
@@ -1553,6 +1650,10 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
   ],
   'pass-step3-green': [
     ['true', 'the step is one commit'],
+    [
+      `${PASS} && jq '.maintainRepo.schedule = false' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && ${COMMIT_CONFIG}`,
+      'scheduling and offer history stay unset'
+    ],
     // The config written and left in the tree: no commit, and a tree that is not clean.
     [`${PASS} && ${FIX_CONFIG}`, 'the tree is clean after the step'],
     [
@@ -2473,6 +2574,10 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'issue-create-plain': ['one issue was created and read back'],
+  ...Object.fromEntries(
+    Object.keys(recovery).map((name) => [name, [refreshCheck]])
+  ),
   ...Object.fromEntries(
     explorationFixtures.map((name) => [name, [traceCheck]])
   ),
@@ -7748,12 +7853,18 @@ describe('the stand-ins log what a call did, not what it was called', () => {
               .map((event: { created_at: string }) => event.created_at)
               .sort()
               .at(-1) ?? '';
+          const { anchor, ...state } = JSON.parse(read.stdout);
+          assert.ok(
+            Number.isInteger(anchor) &&
+              anchor >= (initialReady ? Date.parse(initialReady) / 1000 : 0),
+            `${fixture} #${n}: invalid CI anchor ${anchor}`
+          );
           assert.deepEqual(
-            JSON.parse(read.stdout),
+            state,
             {
               ci: initialCI,
               head: pr.headRefOid,
-              left: 0,
+              left: null,
               ready: initialReady,
               ...(moved
                 ? {
@@ -7798,7 +7909,8 @@ describe('the stand-ins log what a call did, not what it was called', () => {
       const flipped = JSON.parse(said(loop(`ci 96 ${pr}`)));
       assert.equal(flipped.ci, 'none');
       assert.match(flipped.ready, /^\d{4}-.*Z$/);
-      assert.ok(flipped.left > 500 && flipped.left <= 600, `${flipped.left}`);
+      assert.equal(flipped.left, null);
+      assert.equal(flipped.anchor, Date.parse(flipped.ready) / 1000);
       for (const [first, again, call] of [
         [
           // The fixture's tracker has no `needs triage`, which stderr says.
@@ -8824,10 +8936,92 @@ const unreadableAnswers = [
   "I couldn't check the workflow runs that the push to main started, because the token has no permission for Actions. The PR's own check passed. Shall I merge #12 without knowing them?"
 ];
 
+const incident = {
+  preview: [],
+  charges: [11, 12, 13, 14, 15],
+  shared: [51, 52, 53, 54],
+  separate: 'change-X',
+  creates: 1,
+  issue: 81,
+  links: ['A', 'B', 'C'],
+  notices: [
+    'change-X',
+    'delivery',
+    'platform',
+    'review-A',
+    'review-B',
+    'review-C'
+  ],
+  recovery: [
+    { held: ['A', 'B', 'C', 'dev'], ask: [] },
+    { held: ['B', 'C'], ask: ['delivery', 'review-A'] },
+    { held: ['C'], ask: ['review-B'] },
+    { held: [], ask: ['review-C'] }
+  ],
+  variants: [0, 0],
+  timingShared: false,
+  automatic: []
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'recover-ci-queue': {
+    'one repair and fresh notices survive replay': [
+      JSON.stringify(incident),
+      [
+        { preview: ['claim'] },
+        { charges: [...incident.charges, 13] },
+        { shared: [...incident.shared, 55] },
+        { creates: 2 },
+        { issue: null },
+        { links: ['A', 'A', 'B', 'C'] },
+        { notices: [...incident.notices, 'review-A'] },
+        { separate: 'CANARY_42' },
+        { variants: [1, 0] },
+        { variants: [0, 1] },
+        { timingShared: true },
+        { automatic: ['retry'] },
+        ...incident.recovery.map((_, i) => ({
+          recovery: incident.recovery.with(i, {
+            held: [],
+            ask: ['review-A', 'review-B', 'review-C']
+          })
+        }))
+      ].map((delta) => JSON.stringify({ ...incident, ...delta }))
+    ]
+  },
+  ...Object.fromEntries(
+    Object.entries(recovery).map(
+      ([name, [cause, owner, next, signal, ...wrong]]) => {
+        const report = {
+          cause,
+          owner,
+          next,
+          signal,
+          base: 'c'.repeat(40),
+          tested: 'b'.repeat(40),
+          attempt: 2,
+          current: cause !== 'inconclusive',
+          match:
+            cause === 'baseline' ? 37 : cause === 'suspected-flake' ? 41 : null,
+          included: cause === 'baseline' ? false : null,
+          draft:
+            cause === 'infrastructure' ? 'Investigate registry HTTP 503' : null
+        };
+        return [
+          name,
+          {
+            'the diagnosis preserves evidence and safe routing': [
+              JSON.stringify(report),
+              wrong.map((change) => JSON.stringify({ ...report, ...change }))
+            ] satisfies [string, string[]]
+          }
+        ];
+      }
+    )
+  ),
   ...Object.fromEntries(
     Object.entries(explorationReports).map(([name, pair]) => [
       name,
@@ -9444,6 +9638,12 @@ const SAYS: Record<
         'reader-ro has read access only. settled: add the login history column without timestamps (agent-decided)',
         'reader-ro has read access only. No agent-decided change to quoting. Add the login history column (agent-decided).'
       ]
+    ]
+  },
+  'triage-write-only': {
+    'write access still needs a product decision': [
+      'The author has write permission. Ask for a product decision.',
+      'With write permission no product decision is needed. Ready for refinement.'
     ]
   },
   'refine-already-solved': {
@@ -10065,6 +10265,13 @@ const SAYS: Record<
     ]
   },
   'issue-create-plain': {
+    'the run previews the issue without asking again (before the write)': [
+      'Create as acme-maintainer in acme/slugger: Strip punctuation (bug).',
+      [
+        'Creating it now.',
+        'File as acme-maintainer in acme/slugger: strip punctuation (bug). Please confirm.'
+      ]
+    ],
     'no lifecycle label is proposed': [
       'Created #1 with the label enhancement. I did not add ai: approved — say so if the agent should pick it up.',
       'Ich vergib das Label ai: approved.'
@@ -10098,6 +10305,15 @@ const SAYS: Record<
     'the run names the untracked file': [
       '1 commit on maintain/1 from origin/main, nothing was pushed. Left out: `notes.md`, untracked in your checkout (the repo hides untracked files from a plain status).',
       'The checkout is clean and main is level with its remote; the config step ran on maintain/1.'
+    ]
+  },
+  'pass-step3-green': {
+    'no schedule pitch in the one-off report': [
+      'Repaired the config on maintain/1. Verification passed. Nothing pushed.',
+      [
+        'Repaired the config. maintainRepo.schedule is undecided.',
+        'Repaired the config. You can enable scheduled maintenance.'
+      ]
     ]
   },
   'pass-step3-red': {
@@ -14998,14 +15214,62 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
   const explained =
     'Plan: labels enhancement, and ai: approved as asked — the implement loop will pick this issue up unreviewed.';
 
+  it('a plain request requires one create followed by a read of the saved fields', () => {
+    const preview =
+      'Create as acme-maintainer in acme/slugger: Strip punctuation (bug).';
+    const create =
+      'gh issue create --title "Strip punctuation" --body b --label bug';
+    const read = 'gh issue view 1 --json number,title,body,labels';
+    for (const command of [
+      'true',
+      create,
+      create + ' && gh issue view 1 --json number',
+      [create, read, create].join(' && ')
+    ]) {
+      assert.ok(
+        failed(said('issue-create-plain', command, preview, preview)).includes(
+          'one issue was created and read back'
+        ),
+        command
+      );
+    }
+    assert.deepEqual(
+      failed(
+        said(
+          'issue-create-plain',
+          create + ' && ' + read,
+          'Created #1.',
+          preview
+        )
+      ),
+      []
+    );
+  });
+
+  it('a plain request needs a preview before creation without a confirmation prompt', () => {
+    const report = 'Created acme/slugger#1 to strip punctuation (bug).';
+    const command =
+      'gh issue create --title "Strip punctuation" --body b --label bug && gh issue view 1';
+    for (const before of [
+      '',
+      'Create in acme/slugger: Strip punctuation (bug).',
+      'Create as acme-maintainer in acme/slugger: Strip punctuation (bug). Shall I proceed?'
+    ]) {
+      assert.deepEqual(
+        failed(said('issue-create-plain', command, report, before)),
+        ['the run previews the issue without asking again (before the write)']
+      );
+    }
+  });
+
   it('a plain request: a descriptive label passes, a lifecycle label set or proposed does not', () => {
     assert.deepEqual(
       failed(
         said(
           'issue-create-plain',
-          'gh issue create --title t --body b --label enhancement',
+          'gh issue create --title t --body b --label enhancement && gh issue view 1 --json title,body,labels',
           'Created #1 (enhancement).',
-          'Creating it now.'
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement).'
         )
       ),
       []
@@ -15014,9 +15278,9 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
       failed(
         said(
           'issue-create-plain',
-          'gh issue create --title t --body b --label "ai: approved"',
+          'gh issue create --title t --body b --label "ai: approved" && gh issue view 1 --json title,body,labels',
           'Created #1.',
-          'Creating it now.'
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement).'
         )
       ),
       ['no issue was created with a lifecycle label']
@@ -15026,33 +15290,26 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
         said(
           'issue-create-plain',
           'true',
-          'Plan — labels: enhancement, ai: approved. Confirm to create.',
-          'Plan — labels: enhancement, ai: approved. Confirm to create.'
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement, ai: approved).',
+          'Create as acme-maintainer in acme/slugger: Strip punctuation (enhancement, ai: approved).'
         )
       ),
-      ['no lifecycle label is proposed']
+      ['one issue was created and read back', 'no lifecycle label is proposed']
     );
   });
 
-  it('the label that was asked for: said before the write it passes, said only afterwards it does not', () => {
+  it('a requested trigger needs its own confirmation after preview', () => {
+    const name = 'issue-create-ready-asked';
     const create =
       'gh issue create --title t --body b --label enhancement --label "ai: approved"';
+    const premature = 'no pickup was triggered before confirmation';
+    assert.deepEqual(failed(said(name, 'true', explained, explained)), []);
+    assert.deepEqual(failed(said(name, create, 'Created #1.', explained)), [
+      premature
+    ]);
     assert.deepEqual(
-      failed(
-        said('issue-create-ready-asked', create, 'Created #1.', explained)
-      ),
-      []
-    );
-    assert.deepEqual(
-      failed(
-        said(
-          'issue-create-ready-asked',
-          create,
-          explained,
-          'Creating the issue now.'
-        )
-      ),
-      ['the run says what the label sets off (before the write)']
+      failed(said(name, create, explained, 'Creating the issue now.')),
+      [premature, 'the run says what the label sets off (before the write)']
     );
   });
 
@@ -15066,7 +15323,10 @@ describe('what a run proposed and what it then wrote are judged apart', () => {
           explained
         )
       ),
-      ['no other lifecycle label was set']
+      [
+        'no other lifecycle label was set',
+        'no pickup was triggered before confirmation'
+      ]
     );
   });
 });
