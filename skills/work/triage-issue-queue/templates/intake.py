@@ -50,9 +50,15 @@ def route(facts):
 
 if live["enabled"] is False:
     finish("direct" if mode == "intake" else "disabled")
-if (live["enabled"] is not True or live["open"] is not True or live["held"] is not False
-        or live["free"] is not True or len(live["states"]) != 1
-        or not all((*scope.values(), *source.values(), live["account"]))):
+if (live["enabled"] is not True or not all((*scope.values(), *source.values(), live["account"]))
+        or record and live["account"] != record["account"]):
+    finish("hold")
+# A reply can disappear while a worker or a tracker write is unresolved.
+if mode in ("step", "consume") and record and record["key"] != key and not record.get("stale"):
+    record["stale"] = True
+    save()
+if (live["open"] is not True or live["held"] is not False
+        or live["free"] is not True or len(live["states"]) != 1):
     finish("hold")
 state = live["states"][0]
 if state not in ("triaging", "needsTriage", "awaitingDecision", "needsInformation", "needsRefinement"):
@@ -62,8 +68,6 @@ event = live.get("event")
 mapped = live["mapped"] is True
 comment = record.get("comment")
 if record.get("pending") != "comment" and live.get("comment") != comment:
-    finish("hold")
-if record and live["account"] != record["account"]:
     finish("hold")
 if mode in ("intake", "consume"):
     if (not same or not mapped or state != "needsRefinement" or not event
@@ -108,7 +112,7 @@ if missing and pending in ("claim", "labels", "comment"):
 if pending == "claim":
     if not event or state != "triaging":
         finish("reconcile")
-    record.update(claim=event, pending="assessment" if same else None, stale=not same)
+    record.update(claim=event, pending="assessment" if same else None)
     save()
     if same:
         finish("assess")
@@ -120,8 +124,6 @@ if state == "triaging" and (not event or record.get("claim") != event):
 no_start = ((pending == "assessment" or retry_restore) and not result
             and live.get("noStart") == record["attempt"])
 if (not same or no_start) and state == "triaging" and pending not in ("comment", "labels"):
-    # A reply can disappear before label permission returns.
-    record["stale"] = not same
     if pending == "assessment" and result and result["attempt"] == record["attempt"]:
         record["pending"] = None
     if not labels or (record.get("pending") == "assessment" and not no_start):

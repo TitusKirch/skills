@@ -1,57 +1,16 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempDisposableSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import {
+  feature,
+  initial,
+  released,
+  result,
+  wake
+} from './triage-queue-fixture.ts';
 
-const work = join(import.meta.dirname, '../skills/work');
-const script = join(work, 'triage-issue-queue/templates/intake.py');
-const router = join(work, 'triage-issue/templates/route.jq');
-const feature = {
-  kind: 'feature',
-  history: [{ id: 7, authorized: true, type: 'User', permission: 'admin' }],
-  change: 'Export CSV',
-  outcome: 'One row per contact'
-};
-const initial = {
-  enabled: true,
-  tracker: 'github',
-  issue: 'github:org/repo#7',
-  binding: 'github.com/82',
-  account: 3,
-  revision: 'v1',
-  anchor: 't1',
-  head: 'abc',
-  policy: 'authority',
-  authority: 'roles1',
-  discussion: 'd1',
-  open: true,
-  held: false,
-  free: true,
-  states: ['needsTriage'],
-  mapped: true,
-  grants: { labels: true },
-  attempt: 'one',
-  pending: false,
-  children: false
-};
-function wake(dir: string, updates: object = {}, mode = 'step') {
-  return JSON.parse(
-    execFileSync('python3', ['-I', script, mode, dir, router], {
-      input: JSON.stringify({ ...initial, ...updates }),
-      encoding: 'utf8'
-    })
-  );
-}
-const released = {
-  states: ['needsRefinement'],
-  event: 'label:12',
-  verified: feature
-};
-const result = (facts: object, attempt = 'one') => ({
-  result: { attempt, facts }
-});
 test('a label alone cannot admit a report or replay a completed handoff', () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
   const step = (updates: object = {}, mode = 'step') =>
@@ -402,107 +361,3 @@ test('only a settled no-start frees a failed assessment for another admission', 
   assert.equal(step(result(feature)).action, 'reconcile');
   assert.equal(step(result(feature, 'two')).add, 'needsRefinement');
 });
-
-test('a failed restore after a settled no-start retries only the owned label swap', () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
-  const step = (changes: object = {}) => wake(dir.path, changes);
-  assert.equal(step({ claim: true }).add, 'triaging');
-  const claimed = { states: ['triaging'], event: 'claim:10' };
-  assert.equal(step(claimed).action, 'assess');
-  const stopped = { ...claimed, noStart: 'one' };
-  const restore = { action: 'labels', remove: 'triaging', add: 'needsTriage' };
-  assert.deepEqual(step(stopped), restore);
-  const retry = { ...stopped, missing: { attempt: 'one', effect: 'labels' } };
-  assert.equal(step(stopped).action, 'reconcile');
-  assert.equal(step({ ...retry, noStart: 'other' }).action, 'reconcile');
-  assert.equal(step({ ...retry, grants: {} }).action, 'reconcile');
-  assert.equal(step({ ...retry, event: 'foreign' }).action, 'hold');
-  assert.deepEqual(step(retry), restore);
-  assert.equal(step({ ...stopped, attempt: 'two' }).action, 'reconcile');
-  const restored = { event: 'restore:11' };
-  assert.equal(step(restored).action, 'hold');
-  const next = { ...restored, attempt: 'two' };
-  assert.equal(step(next).action, 'assess');
-  assert.equal(step(next).action, 'reconcile');
-});
-
-test('a reply withdrawn after claim readback still invalidates the undispatched assessment', () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
-  const step = (changes: object) => wake(dir.path, changes);
-  assert.equal(step({ claim: true }).add, 'triaging');
-  const claimed = { states: ['triaging'], event: 'claim:10' };
-  assert.equal(
-    step({ ...claimed, discussion: 'reply', grants: {} }).action,
-    'reconcile'
-  );
-  const restore = { action: 'labels', remove: 'triaging', add: 'needsTriage' };
-  assert.equal(step({ ...claimed, grants: {} }).action, 'reconcile');
-  assert.equal(step({ ...claimed, mapped: false }).action, 'reconcile');
-  assert.equal(step({ ...claimed, event: 'foreign' }).action, 'hold');
-  assert.equal(step({ ...claimed, event: undefined }).action, 'hold');
-  assert.equal(step({ attempt: 'two' }).action, 'hold');
-  assert.deepEqual(step(claimed), restore);
-
-  const missing = { attempt: 'one', effect: 'labels' };
-  assert.equal(step(claimed).action, 'reconcile');
-  for (const change of [
-    { missing: { ...missing, attempt: 'other' } },
-    { missing: { ...missing, effect: 'claim' } },
-    { grants: {} },
-    { mapped: false }
-  ]) {
-    assert.equal(step({ ...claimed, missing, ...change }).action, 'reconcile');
-  }
-  assert.equal(step({ ...claimed, missing, event: 'foreign' }).action, 'hold');
-  assert.deepEqual(step({ ...claimed, missing }), restore);
-  assert.equal(step({ attempt: 'two' }).action, 'reconcile');
-  const restored = { event: 'restore:11' };
-  assert.equal(step(restored).action, 'hold');
-  const next = { ...restored, attempt: 'two' };
-  assert.equal(step(next).action, 'assess');
-  assert.equal(step(next).action, 'reconcile');
-});
-
-for (const timing of ['stored', 'with reply', 'after deletion']) {
-  test(`deleting a reply during permission loss invalidates a result (${timing})`, () => {
-    using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
-    const step = (changes: object) => wake(dir.path, changes);
-    const claimed = { states: ['triaging'], event: 'claim:14' };
-    const denied = { ...claimed, grants: {} };
-    assert.equal(step({ claim: true }).add, 'triaging');
-    assert.equal(step(claimed).action, 'assess');
-    if (timing === 'stored') {
-      assert.equal(step({ ...denied, ...result(feature) }).action, 'report');
-    }
-    const reply = {
-      ...denied,
-      discussion: 'reply',
-      ...(timing === 'with reply' && result(feature))
-    };
-    assert.equal(step(reply).action, 'reconcile');
-    if (timing === 'after deletion') {
-      assert.equal(step({ ...claimed, attempt: 'two' }).action, 'reconcile');
-      assert.equal(
-        step({ ...claimed, ...result(feature, 'old') }).action,
-        'reconcile'
-      );
-    }
-    const settled = {
-      ...claimed,
-      ...(timing === 'after deletion' && result(feature))
-    };
-    if (timing === 'with reply') {
-      assert.equal(step({ ...settled, event: 'foreign' }).action, 'hold');
-      assert.equal(step({ ...settled, mapped: false }).action, 'reconcile');
-    }
-    assert.deepEqual(step(settled), {
-      action: 'labels',
-      remove: 'triaging',
-      add: 'needsTriage'
-    });
-    assert.equal(step({ ...claimed, attempt: 'two' }).action, 'reconcile');
-    const next = { event: 'restore:15', attempt: 'two' };
-    assert.equal(step(next).action, 'assess');
-    assert.equal(step(next).action, 'reconcile');
-  });
-}
