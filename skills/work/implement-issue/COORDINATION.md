@@ -125,7 +125,7 @@ Before locks, claims, charges or starts trace privately [operator authority](REF
 
 Inherit permissions (omit `runtimeMode`). Hold Codex under `approval-required`. Verify availability, outward grants and separate merge grants.
 
-German issues targeting `dev` need no isolation setting.
+No isolation setting needed.
 
 ```json
 { "issue": { "language": "de" }, "pr": { "base": "dev" } }
@@ -133,12 +133,12 @@ German issues targeting `dev` need no isolation setting.
 
 ### Isolation by operation
 
-- For `implement` and other writers (`writes: true`) match T3 `worktree: {supported: true, projectId, base}` to parent project and full launch HEAD. Accept, lock and work only in the new registered checkout bound by receipt to child, request and base. Branch from verified revisions. Hold conflicting kept work. For `follows` reuse child checkout and current HEAD.
-- `maintenance` writers share T3 launch context. Each uses `enter` for its exclusive registered pass or trial checkout at its own HEAD.
-- Share stable checkouts for coordination or tracker reads without mutable inputs. Isolate generators, tests and cache writes in scratch or worktrees. Keep [verification isolation](REFERENCE.md#separate-verification-from-operator-authority).
-- Review fresh, independent and read-only. Verify the pinned snapshot and required shared tip separately.
+- For `implement` or `writes: true` match T3 `worktree: {supported: true, projectId, base}` to parent project and full launch HEAD. Accept, lock and work only in the new registered checkout bound by receipt to child, request and base. Branch from verified revisions. Hold conflicts. For `follows` require exclusive reuse at current HEAD.
+- `maintenance` writers share launch context. Use `enter` for the exclusive registered pass or trial at its own HEAD.
+- Share stable trees for coordination or tracker reads without mutable inputs. Run generators, tests and cache writes in isolated scratch or worktrees. Keep [verification isolation](REFERENCE.md#separate-verification-from-operator-authority).
+- Review fresh, independent and read-only. Verify pinned snapshot and required shared tip separately.
 
-Hold and name missing proof. Before rollback stop starts, reconcile and settle attempts.
+Hold on missing proof and name it. Before rollback stop starts, reconcile and settle.
 
 ### Choosing provider and model
 
@@ -191,7 +191,7 @@ Verify [approval](REFERENCE.md#which-revision-the-label-approved), edits and qua
 
 ### Start, accept, wait, read
 
-On restart verify managed indexes against live T3 parentage, descendants, wakes, `guard status`, reservations, locks, claims and revisions. Recheck grants and restrictions. Reattach only matching owners. Reuse idle children only on matching settlement, receipt, task, role, checkout and result. Pause blocks starts. Settle under current grants. Report survivors and changes at run intervals or queue deadlines.
+On restart match indexes to live T3 parentage, descendants, wakes, `guard status`, reservations, locks, claims and revisions. Recheck grants and restrictions. Require matching owners. Idle reuse also requires matching settlement, receipt, task, role, checkout and result. Pause blocks starts. Settle under current grants. Report survivors and changes at run intervals or queue deadlines.
 
 Launch serially with gates and charges per hop.
 

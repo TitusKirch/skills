@@ -435,12 +435,14 @@ def state():
     return base
 
 
-def vault():
+def vault(lock=None):
     path = os.path.join(state(), STORE)
     os.makedirs(path, 0o700, exist_ok=True)
     folder = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     s = os.fstat(folder)
     require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
+    if lock:
+        fcntl.flock(folder, lock)
     return folder
 
 
@@ -457,21 +459,25 @@ def records(folder):
 
 
 def outstanding(common):
-    found = records(vault())
     return [{k: a.get(k) for k in ("id", "task", "parent", "watcher", "projectId", "cwd", "head", "reviewed", "issue",
                                    "use", "run", "attempt", "created", "receipt", "accepted", "revoked", "gaveUp", "conflict")}
-            for a in found if a["common"] == common and not a["settled"]]
+            for a in records(vault()) if a["common"] == common and not a["settled"]]
+
+
+def exclusive(a, folder):
+    if a["writer"]:
+        require(not any(b["cwd"] == a["cwd"] and b["id"] != a.get("id") and not b["settled"]
+                        and (b["trees"] is None or b["receipt"]) for b in records(folder)),
+                "another assignment owns the worktree")
 
 
 def assign(plan, dry):
-    folder = vault()
-    fcntl.flock(folder, fcntl.LOCK_EX)
+    folder = vault(fcntl.LOCK_EX)
     active = outstanding(plan["common"])
     require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
                     for a in active), "an earlier launch for this item is unresolved")
-    if plan["writer"] and plan["use"] == "maintenance":
-        require(not any(a["cwd"] == plan["cwd"] for a in active),
-                "another assignment owns the worktree")
+    if plan["trees"] is None:
+        exclusive(plan, folder)
     key, before = secrets.token_hex(12), None
     if not plan["follows"]:
         # Attempts name lock owners.
@@ -533,13 +539,25 @@ def assign(plan, dry):
             "options": {DRIVERS[a["driver"]][1]: a["effort"]}}}}
 
 
-def live(key):
-    a = recall(vault(), key)
+def usable(folder, key):
+    a = recall(folder, key)
     require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
+    return a
+
+
+def access(a, folder):
+    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+    exclusive(a, folder)
+
+
+def live(key):
+    folder = vault(fcntl.LOCK_SH)
+    a = usable(folder, key)
     require(a["accepted"] and a["receipt"]["thread"] == os.getenv("T3CODE_THREAD_ID"),
             "this thread did not accept the assignment")
-    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+    access(a, folder)
     check_context(a, thread(a["receipt"]["thread"]))
+    os.close(folder)
     return a
 
 
@@ -594,9 +612,7 @@ def accept(key, wait=240):
     if checked and not a["revoked"] and not a["gaveUp"]:
         verify_child(a)
     fcntl.flock(folder, fcntl.LOCK_EX)
-    a = recall(folder, key)
-    # The lock decides a race with revocation.
-    require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
+    a = usable(folder, key)
     require(not a["accepted"], "this assignment was already accepted")
     require(not a["gaveUp"], "this worker gave up before. Only a fresh start can continue")
     if not checked or checked != a["receipt"]:
@@ -604,7 +620,7 @@ def accept(key, wait=240):
         a["gaveUp"] = {"thread": t["threadId"], "run": t["activeRunId"]}
         save(folder, a, key + ".json")
         sys.exit("Hold: no launch receipt arrived.")
-    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+    access(a, folder)
     a["accepted"] = int(time.time())
     save(folder, a, key + ".json")
     return {"accepted": key} if a["private"] else {
@@ -612,8 +628,7 @@ def accept(key, wait=240):
 
 
 def update(key, change):
-    folder = vault()
-    fcntl.flock(folder, fcntl.LOCK_EX)
+    folder = vault(fcntl.LOCK_EX)
     a = recall(folder, key)
     try:
         change(a, folder)
@@ -696,10 +711,11 @@ def receipt(a, folder):
                 cwd and cwd not in a["trees"] and
                 os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"]) and
                 common_dir(cwd) == a["common"], "verify the prepared T3 worktree")
-        require(not any(b["cwd"] == cwd and not b["settled"] for b in records(folder)),
-                "another assignment owns the worktree")
-        prepared(a, t, cwd)
         a.update(cwd=cwd, place=place(cwd, a["common"]))
+        exclusive(a, folder)
+        prepared(a, t, cwd)
+    elif not a["receipt"] and not late:
+        exclusive(a, folder)
     a["receipt"] = got
 
 
