@@ -1,26 +1,17 @@
 #!/bin/sh
 # skill-capability: verify-run 1
-# verify-run.sh [options] -- command [args...]
-# Offline bubblewrap with an empty environment and no caller home, credentials,
-# sockets or checkout Git directory. Only the disposable tmpfs is writable.
-#
-# --commit REV (default HEAD) or --tree (tracked changes and nonignored untracked
-# files, including nested repositories). No Git metadata unless --ref REF carries
-# the requested local histories into a standalone repository at the source HEAD.
-# Repeat --ref and these read-only inputs as needed:
-#   --tool DIR adds DIR/bin (else DIR) to PATH. --expect TOOL=VERSION checks
-#   the --version prefix at a digit boundary before starting the command.
-#   --input DIR mounts at its own path. --deps PATH mounts checkout dependencies
-#   at the same relative path. --lock FILE requires identical lockfile bytes.
-#   The caller verifies the installation matches that lockfile.
-#
-# Limits: --timeout and --cpu in seconds, --memory (address space) and --filesize
-# in MB, --procs counts processes and threads. See defaults below.
-# --record FILE redirects the final JSON line (snapshot, refs, tools, limits,
-# command, status and verdict). --log FILE captures both streams in a new private
-# file subject to --filesize. Check stderr for completeness and diagnostics.
-# Exit before cleanup determines the verdict: 0 green, 1 red, 2 usage,
-# 3 unavailable (isolation, inputs, tools or limits prevented a valid check).
+# Offline bubblewrap. Empty environment, no host home, credentials, sockets
+# or original Git dir. Only scratch tmpfs writable.
+# --commit REV (default HEAD) or --tree (includes nonignored and nested files).
+# No Git metadata unless --ref REF copies local history at source HEAD.
+# Repeat --ref and read-only mounts as needed. --tool DIR adds DIR/bin or DIR
+# to PATH. --expect TOOL=VERSION checks the prefix at a digit boundary.
+# --input DIR keeps its path. --deps PATH needs matching --lock FILE bytes
+# and caller verification of the install.
+# Wall and CPU seconds, address space and file MB, process/thread count.
+# --record FILE saves final JSON. --log FILE captures both streams up to
+# --filesize. Check stderr for completeness. Exit before cleanup determines
+# verdict (0 green, 1 red, 2 usage, 3 unavailable).
 set -u
 
 say() { printf 'verify-run: %s\n' "$*" >&2; }
@@ -72,7 +63,6 @@ done
 [ $# -gt 0 ] || usage 'no command after --'
 [ -z "$deps" ] || [ -n "$lock" ] || usage '--deps needs --lock: dependencies count only for the lockfile they were installed from'
 
-# Evidence and diagnostics
 
 json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t' '  '; }
 command_line=$*
@@ -134,7 +124,7 @@ diagnostics() {
         check = substr($0, 3)
         next
       }
-      # Node repeats failures in its final summary with names, locations and assertion details.
+      # Node repeats assertion details in the summary.
       if (/^✖ failing tests:$/) { test_summary = 1; next }
       if (test_summary && /^test at /) {
         finish_test()
@@ -203,7 +193,6 @@ finish() { # finish <exit status of this script> <verdict> <reason> <exit status
 }
 unavailable() { say "unavailable — $1"; finish 3 unavailable "$1" null; }
 
-# Isolation prerequisites
 
 for need in git tar sha256sum; do
   command -v "$need" > /dev/null 2>&1 || unavailable "$need is not installed"
@@ -215,7 +204,7 @@ bwrap --unshare-all --ro-bind / / true < /dev/null > /dev/null 2>&1 ||
   unavailable 'no OS-enforced runner: bubblewrap cannot create a namespace here'
 boundary="$(bwrap --version 2> /dev/null): no network, system and source read-only, scratch on a tmpfs, empty environment"
 
-# Prevent lazy fetches with caller credentials in partial clones.
+# Block authenticated lazy fetches.
 export GIT_ALLOW_PROTOCOL=none
 
 top=$(git rev-parse --show-toplevel 2> /dev/null) || unavailable 'not inside a Git repository'
@@ -225,12 +214,11 @@ if [ -n "$log_to" ] && [ -n "$record_to" ]; then
     usage '--record and --log need distinct files'
 fi
 
-# Snapshot
 
 hold=$(mktemp -d "${TMPDIR:-/tmp}/verify-run.XXXXXX") || unavailable 'no temporary directory'
 mkdir "$hold/src"
 
-# Local filters can execute on checkout. Disable every driver, hooks and external config.
+# Checkout filters can execute code.
 drivers=$(git config --get-regexp '^filter\..*\.(smudge|process|clean)$' 2> /dev/null | sed 's/^filter\.\(.*\)\.[a-z]* .*/\1/' | sort -u)
 git_quiet() {
   (
@@ -244,7 +232,7 @@ git_quiet() {
   )
 }
 
-# Carry real refs only, never patterns or revision expressions.
+# Exclude patterns and expressions.
 full_ref() {
   for name in "$1" "refs/$1" "refs/tags/$1" "refs/heads/$1" "refs/remotes/$1" "refs/remotes/$1/HEAD"; do
     case "$name" in refs/*) ;; *) continue ;; esac
@@ -258,7 +246,7 @@ resolve_refs() {
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
     full=$(full_ref "$ref") || unavailable "no such ref: $ref"
-    # An annotated tag is carried as the object it is; the record names the commit behind it.
+    # Preserve tag objects, record commits.
     object=$(git rev-parse --verify -q "$full" 2> /dev/null) || unavailable "no such ref: $ref"
     at=$(git rev-parse --verify -q "$object^{commit}" 2> /dev/null) || unavailable "the ref $ref does not name a commit"
     printf '%s %s\n' "$object" "$full" >> "$hold/refs"
@@ -268,7 +256,7 @@ $refs
 REFS
 }
 
-# Walk each ref past shallow boundaries to name incomplete histories for fetch.
+# Diagnose shallow boundaries per ref.
 lacking() { # lacking < lines of "<object> <name>"
   names=$(while read -r at name; do
     GIT_SHALLOW_FILE='' git_quiet rev-list --objects "$at" > /dev/null 2>&1 || printf '%s, ' "$name"
@@ -281,15 +269,14 @@ no_source() {
   unavailable "$1$(lacking < "$hold/refs")"
 }
 
-# Name the nested repository explicitly to prevent fallback to its parent. Disable fsmonitor.
+# Explicit nested repo prevents parent fallback.
 nested_files() ( # nested_files <directory>
   # shellcheck disable=SC2046
   unset $(git rev-parse --local-env-vars)
   cd "./$1" && LC_ALL=C git -c core.fsmonitor= --git-dir=.git --work-tree=. ls-files -z --cached --others --exclude-standard
 )
 
-# Of the names that gave, the files that are there. A name below a link was replaced by the link, and
-# one in a directory that cannot be entered only looks deleted.
+# Account for replaced links and inaccessible directories.
 cat > "$hold/select.sh" << 'SELECT'
 hold=$1 repo=$2 checked= linked=
 shift 2
@@ -322,7 +309,7 @@ for file do
   fi
 done
 SELECT
-# GNU tar reads a backslash in a name as an escape unless told not to; another one has no such option.
+# GNU tar interprets backslash escapes by default.
 cat > "$hold/copy.sh" << 'COPY'
 hold=$1
 shift
@@ -341,7 +328,7 @@ if [ "$source_kind" = commit ]; then
   identity=$(printf '"kind":"commit","commit":"%s"' "$sha")
   tip=$sha
 else
-  # Unquoted as far as Git can: by default it also quotes every name that is not ASCII.
+  # Git also quotes non-ASCII names.
   git -c core.quotePath=false ls-files --cached --others --exclude-standard > "$hold/files" 2> "$hold/err" || unavailable 'cannot list the working tree'
   if grep -q "$(printf '[\t"\\\\]')" "$hold/files"; then
     unavailable 'a file name holds a tab, a quote or a backslash: the working tree cannot be snapshotted by name'
@@ -353,7 +340,7 @@ else
   : > "$hold/repos"
   while IFS= read -r file; do
     if [ -e "$file" ] || [ -L "$file" ]; then
-      # A directory in the place of a tracked file: what it holds is listed by itself.
+      # Replacement directory contents are listed separately.
       [ ! -d "$file" ] || [ -L "$file" ] || [ -e "$file/.git" ] || [ -L "$file/.git" ] ||
         git --literal-pathspecs ls-files --stage -- "$file" | grep -q '^160000 ' || continue
       printf '%s\n' "$file" >> "$hold/present"
@@ -370,16 +357,16 @@ else
     [ -x "$dir" ] || unavailable "cannot copy the working tree: no access to $dir"
   done < "$hold/files"
   if [ -s "$hold/plain" ]; then
-    # Both ends count: an archive that lacks a file it could not read still unpacks cleanly.
+    # Partial archives can unpack cleanly.
     { tar -cf - -T "$hold/plain" 2> "$hold/err" || : > "$hold/partial"; } |
       tar -xf - -C "$hold/src" 2>> "$hold/err" && [ ! -e "$hold/partial" ] ||
       unavailable "cannot copy the working tree: $(head -n 1 "$hold/err")"
   fi
-  # Append nested repositories to this same queue.
+  # Queue nested repositories.
   while IFS= read -r repo; do
     nested_files "$repo" > "$hold/listed" 2> "$hold/err" ||
       unavailable "cannot list the files of the nested repository $repo: $(head -n 1 "$hold/err")"
-    # Git only warns about a directory it cannot open.
+    # Git merely warns on unreadable directories.
     ! grep 'could not open directory' "$hold/err" > "$hold/unread" ||
       unavailable "cannot list the files of the nested repository $repo: $(head -n 1 "$hold/unread")"
     mkdir -p "$hold/src/$repo" 2> "$hold/err" &&
@@ -387,7 +374,7 @@ else
       xargs -0 sh "$hold/copy.sh" "$hold" < "$hold/selected" 2> "$hold/err" ||
       unavailable "cannot copy the nested repository $repo: $(head -n 1 "$hold/err")"
   done < "$hold/repos"
-  # Bind bytes, link targets and executable bits. Directories mark nested repositories.
+  # Directories identify nested repositories.
   : > "$hold/entries"
   while IFS= read -r file; do
     if [ -L "$hold/src/$file" ]; then
@@ -405,7 +392,7 @@ else
   tip=$head
 fi
 
-# History. Clear inherited Git variables so hooks cannot redirect snapshot operations.
+# Ignore inherited Git redirects.
 git_carried() {
   (
     # shellcheck disable=SC2046
@@ -421,7 +408,7 @@ if [ -n "$refs" ]; then
   no_history() { unavailable "cannot carry the Git history: $1$(sed -n '1s/^/: /p' "$hold/err")"; }
   incomplete() { no_history "$1$({ printf '%s the source commit\n' "$tip"; cat "$hold/refs"; } | lacking)"; }
   : > "$hold/err"
-  # Remove submodule backlinks without following links out of the snapshot.
+  # Drop submodule backlinks without following links.
   find -P "$hold/src" -mindepth 2 -name .git -prune -exec rm -rf {} + 2> "$hold/err" || no_history 'a nested repository could not be left out'
   git_carried init -q --template= --object-format="$(git rev-parse --show-object-format)" 2> "$hold/err" || no_history 'no repository could be made'
   { printf '%s\n' "$tip"; cut -d' ' -f1 "$hold/refs"; } |
@@ -435,7 +422,7 @@ if [ -n "$refs" ]; then
   if [ "$source_kind" = commit ]; then
     git_carried read-tree HEAD 2> "$hold/err"
   else
-    # Keep gitlinks for submodules and individual files for other nested repositories.
+    # Preserve gitlinks, expand other nested repos.
     : > "$hold/nested"
     while IFS= read -r file; do
       if [ ! -d "$file" ] || [ -L "$file" ]; then
@@ -450,7 +437,6 @@ if [ -n "$refs" ]; then
   fi || no_history 'the index could not be written'
 fi
 
-# Read-only dependencies
 
 binds=
 old_ifs=$IFS
@@ -473,14 +459,13 @@ for input in $inputs; do
 done
 IFS=$old_ifs
 
-# Close both evidence descriptors before exec so the command cannot report readiness or tools.
+# Hide readiness and tool descriptors from the command.
 cat > "$hold/inside.sh" << 'INSIDE'
 set -u
 mkdir -p /work/src /work/home /work/tmp
 cp -a /source/. /work/src/ 2> /work/tmp/copy.err || { head -n 1 /work/tmp/copy.err >&2; exit 96; }
 cd /work/src || exit 96
-# The copy has other timestamps than the index recorded: without this, every file of a carried
-# repository reads as modified to a check that compares them (`git diff-files`).
+# Refresh copied timestamps for git diff-files.
 [ ! -d .git ] || git update-index -q --refresh > /dev/null 2>&1 3>&- 4>&-
 while IFS= read -r pair; do
   tool=${pair%%=*}
@@ -490,7 +475,7 @@ while IFS= read -r pair; do
   case "$got" in "$want"*) ;; *) exit 97 ;; esac
   case "$want" in *[0-9]) case "$got" in "$want"[0-9]*) exit 97 ;; esac ;; esac
 done < /expects
-# Looked up as exec does it: `command -v` would also answer for a builtin.
+# Exclude builtins.
 startable() (
   case "$1" in */*) [ -f "$1" ] && [ -x "$1" ]; exit ;; esac
   set -f
@@ -502,10 +487,8 @@ startable "$1" || exit 98
 echo ready >&4
 exec "$@" 3>&- 4>&-
 INSIDE
-# One expectation per line: a version can hold a space (`rustc 1.100.1`).
 printf '%s' "$expects" > "$hold/expects"
 
-# Namespace
 
 {
   printf '%s\n' --unshare-all --die-with-parent --new-session --proc /proc --dev /dev --tmpfs /tmp --tmpfs /work
@@ -529,7 +512,6 @@ printf '%s' "$expects" > "$hold/expects"
     --setenv HOME /work/home --setenv TMPDIR /work/tmp --setenv LANG C.UTF-8 --setenv CI true
 } > "$hold/args"
 
-# Split only on newlines and disable globbing.
 old_ifs=$IFS
 IFS=$nl
 set -f
@@ -566,13 +548,12 @@ else
   IFS= read -r status < "$hold/status" || unavailable 'could not collect the command exit status'
 fi
 
-# Verdict
 
 if [ -s "$hold/toolchain" ]; then
   toolchain=$(awk -F '\t' '{ gsub(/["\\]/, "", $3); printf "%s{\"tool\":\"%s\",\"expected\":\"%s\",\"resolved\":\"%s\"}", (NR > 1 ? "," : ""), $1, $2, $3 }' "$hold/toolchain")
 fi
 
-# Only a run that never got to the command ends with a status of the runner's own.
+# Runner status applies only before command start.
 [ -s "$hold/ready" ] || case "$status" in
   98) unavailable "the runner cannot start the command: $program is missing there or not executable" ;;
   97)

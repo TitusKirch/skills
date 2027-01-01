@@ -1,5 +1,7 @@
 # Tracker — GitHub (`gh`)
 
+Apply [GitHub plan comments](../REFERENCE.md#github-plan-comments) before using body rules. A verified selection supplies the brief.
+
 Follow [the GitHub rule](../SKILL.md#1-load-config--resolve-tracker) before intake, including in workers. Use only `gh`.
 
 - **Available** — `gh repo view "$qualified" --json nameWithOwner`.
@@ -12,6 +14,7 @@ Follow [the GitHub rule](../SKILL.md#1-load-config--resolve-tracker) before inta
   | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | claim                              | `--add-label "<refining>"`; on a second pass also `--remove-label "<awaitingApproval>"`                                                                  |
   | record                             | `--add-label "<awaitingApproval>" --remove-label "<refining>"`                                                                                           |
+  | verified routed record             | add `awaitingApproval` with `--remove-label "<refining>,<needsRefinement>"`. Omit disabled claim.                                                        |
   | record of an **attended** pass     | the same with `--remove-label "<refining>,<needsTriage>"`, the marker only where it is on and the issue carries it; with `refining` off the marker alone |
   | way back, the inverse of the claim | `--remove-label "<refining>"`; `--add-label "<awaitingApproval>"` only where the claim replaced it                                                       |
 
@@ -31,3 +34,27 @@ now=$(mktemp) && json=$(gh issue view --repo "$qualified" "$n" --json body) &&
 cmp -s "$read" "$now" || { echo "the body moved, nothing written" >&2; exit 1; } # rebuild the preview
 gh issue edit --repo "$qualified" "$n" --body-file "$new"
 ```
+
+## Plan publication
+
+For an external report require explicit maintainer adoption of the exact displayed title,
+body and revision and a choice to use comments. Preserve the report byte for byte. Never
+migrate discussion or publish a saved body edit here. Body grants authorize neither post.
+Keep proposal-only and unattended restrictions. Without authorized publication retain
+the draft privately and withhold readiness.
+
+1. With decisions settled, run the lookup at `prepare`. Preview its `marker`, LF and the complete
+   plan as one comment. Obtain separate permission for this post at this issue and revision.
+2. Under lock repeat the checks and compare the marker. Post exact JSON `{body}` via
+   `gh api --hostname "$host" "repos/$repository/issues/$n/comments" --input -`.
+   Run `confirm` on readback. Show the plan, ID, revision and returned `confirmation`.
+3. Require the maintainer to select those exact bytes. They post `confirmation` alone
+   as a second comment or explicitly authorize that post as their verified account.
+   Repeat `confirm` and compare before posting. For either post read by returned ID first,
+   otherwise exhaust pages. Match destination, author ID and exact bytes. Reuse one
+   verified match. Retry only proven absence with renewed checks and authority.
+4. For this first `refine` readback replace the empty intake expectation with the
+   authorized confirmation line, its comment ID and author ID joined by spaces. Require
+   the intended plan and both verified IDs. On later passes reuse the verified pair
+   without reposting. Only then record readiness and show both links and revisions for
+   separate human approval. A partial selection needs human confirmation before resuming.

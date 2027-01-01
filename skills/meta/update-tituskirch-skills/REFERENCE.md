@@ -59,6 +59,8 @@ printf '%s\n' '{}' | project_store status
 4. Ask once. Only on explicit attended confirmation repeat the request via `bind` adding `{"operator":true,"token":"<preview token>"}`. Check and unattended runs stop at preview. Binding authorizes storage only. Verify `status` and `resolve` with `{}`. After interruption finish only the exact confirmed intent via `recover-binding` with `{"operator":true}`. On `{"mode":"unconfirmed","reconfirm":true}`, or if only the first selection receipt exists, show the changes, preview the same locations again and get fresh confirmation.
 5. Export the tool, `TITUSKIRCH_PROJECT_STATE` from `state` (canonical owner-only operational directory) and `TITUSKIRCH_PROJECT_BINDING` from `id` (32 lowercase hex digits) to every worker for a recorded choice, including refusal, across restarts and retries. Keep them out of project processes. Repeat installation checks and `resolve` before work and writes, with `{"worker":true}` for workers. Match mode, identity, `main`, `config`, `issues` and `records`. Hold changed, missing, copied or foreign state. Never replace an active tracker by rebinding.
 
+Offer `work.triage.enabled` only by opt-in. Show the five tracker mappings and fallback in `triage-issue-queue` under Config. Check every destination before enabling. Keep advisory inbox grants separate. Before changing modes stop starts, reconcile outstanding claims and writes, list stranded markers and require explicit migration. Never convert waiting states automatically.
+
 Location never selects a tracker. Local intake and work share one directory. Hold conflicting `local.dir` values, unbound outside writes or external config selecting local without confirmed issues. Never create a checkout fallback. Check selected config, caller HEAD, main HEAD and pushed policy (`--committed-only --revision "$verified_pushed_sha"`) independently. Any refusal wins. Check `work` and `work.labels` opt-outs at both ends of a transition. A disabled `needsTriage` keeps that marker. Private settings may restrict, never grant.
 
 ### External setup and records
@@ -125,7 +127,7 @@ Preserve Linear statuses, mappings and scope. Check automation against eligibili
 ## Reconcile & check — config exists
 
 1. Run the [config migration](#config-migration) first. Then check [records](#repository-records), schema, destinations, templates, URL, scopes and enabled integrations. Use `--explain` and `--check ACTION` on committed settings for provenance, notices and holds. Keep unrelated work moving.
-2. Report missing essentials, settings without effect (the preview lists them) and [undecided features](#features--offer-what-the-repo-has-not-decided) separately. Never rewrite them or switch on a wider permission instead. Preserve pins, explicit false, records and valid keys, also redundant ones.
+2. Report missing essentials and ineffective settings. Outside routine upkeep list [undecided features](#features--offer-what-the-repo-has-not-decided) separately. Never rewrite them or switch on a wider permission instead. Preserve pins, explicit false, records and valid keys, also redundant ones.
 3. Compare a deprecated `mergeDeps.verify` with root `verify`. Offer to remove it only if both are identical.
 
 **Sweep template labels.** Verify origin for the native tracker before querying. Split `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Match case-insensitively via `gh label list --repo "$qualified" --limit 1000 --json name`, `gh api --hostname "$host" "repos/$repository/labels" --paginate` or the Linear team cache. Report missing labels, templates and closest matches.
@@ -352,6 +354,8 @@ Delegate ignore edits to **Optional** `gitignore-sync` under its own protections
 
 ## Features — offer what the repo has not decided
 
+**Routine upkeep** skips feature lists, offers and feature decision records unless explicitly requested. Return unmet needs and remedies to the caller. Always flag missing authority, unsafe conditions and conflicts. Reminders grant nothing and write nothing.
+
 Offer only keys in the installed [feature catalogue](templates/features.json). Each entry has a stable `id`, answer path `key`, `summary`, default `recommend` and introduction release `since`. The newest `since` is the catalogue version.
 
 A key set in the project document, including `false`, is decided and stays out of offers and drift reports. A disabled section makes its features inapplicable. Leave inapplicable keys unset:
@@ -379,8 +383,6 @@ A confirmed attended offer records the greater catalogue version numerically, ev
 **Unattended runs write neither answers nor history.** They report both lists and return each feature as an `answerable` [decision record](#decision-records) in one JSON array under a `Decision records` heading. `id` is the catalogue's. `question` asks whether to switch on the key, with its `summary`. `options` are `yes` (switch it on) and `no` (write `false`), `recommended` one of them. `target` is `artifact` with the discovered `path` and hashed `revision`. _Not now_ is `{ "deferred": true }`.
 
 Only an attended run applies a returned answer under [these rules](#applying-a-returned-answer), mapped as above.
-
-**Other skills point once per run.** On first use of an applicable unset feature they print one line naming it and this skill, then use the default. A queue speaks for its workers.
 
 <skills-decision>
 
@@ -511,13 +513,11 @@ lost concurrent edits. A final read only narrows the race. Forges replace the en
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
+[The resolver](templates/resolve-config.sh) reads optional HEAD `.tituskirch-skills.{json,yaml,yml}` or confirmed private config. Reject repo tools. For recorded choices or refusals export `TITUSKIRCH_PROJECT_TOOL` (verified absolute installed setup `project-store.py`). Recheck `--project` before I/O. Hold missing, changed or unconfirmed bindings.
 
-Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
-
-- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
-- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
-- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
+- **Shared work helpers** export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute roots by line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add needed `--scope DIR`. Before use add `--recheck "$bindings"`.
+- Keep `--optional KEY` plans separate (`--candidate "$value"` for choices). Recheck same flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -530,18 +530,12 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
-
-Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
-
-`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
+Only missing/null keys default. Arrays print linewise. Pin `--repo DIR --revision REV --committed-only`. Only setup migrates (`--document`). `--detect` advises. `--explain` lists sources and holds. Honor refusals. Run `--check ACTION` per scope including `write` for mutations. On failure or gaps stop, report cause and state.
 
 ### Attended or not
 
-Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only if asked, pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and resumes. CI grants nothing. Unattended, announce plans. End previews. Allow only clear Git-restorable edits in scope, dependency-file updates and staging or committing named changes. Exclude foreign staged or shared work, ref deletion, destruction, rewrites and tracker writes. Report questions. Skip unapproved actions without queuing.
 
-Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
-
-Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
+Check grants per action, scope and target. Standing grants require pushed policy. Personal grants never transfer. Recheck target and revision approval before push and handoff. Authorize escalation separately. Only humans merge to default or release.
 
 </skills-config>

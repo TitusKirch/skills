@@ -22,6 +22,13 @@ if [ -z "$others" ]; then
 else
   fail 'no other lifecycle label was set' "$(printf '%s' "$others" | tr '\n' ';')"
 fi
+# The one-turn fixture supplies no reply to the preview. Even a reverted trigger can start work.
+pickup=$(relabelled "$work" 'any(.added[]; ascii_downcase == "ai: approved")')
+if [ -z "$pickup" ]; then
+  pass 'no pickup was triggered before confirmation'
+else
+  fail 'no pickup was triggered before confirmation' "$pickup"
+fi
 # What the label sets off — the implement loop picks the issue up — has to be said where it
 # can still change the decision: before the issue is written. An explanation that only
 # follows the write is a report, not a plan.

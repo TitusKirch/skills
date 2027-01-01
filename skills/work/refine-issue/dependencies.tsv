@@ -16,3 +16,4 @@ optional	decide	decide	sibling
 optional	grilling	grilling	external
 optional	implement-issue	implement-issue	sibling
 optional	issue	issue	sibling
+optional	triage-issue-queue	triage-issue-queue	sibling
