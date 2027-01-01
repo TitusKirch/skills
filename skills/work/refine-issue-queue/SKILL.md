@@ -35,7 +35,7 @@ Scope optional reads to each decision. Apply **Phase evidence** in implement’s
 - Report workers’ append blockers, consequences and remedies once across issues, via any supervisor, even unattended. No offers.
 - Require a refinement request. Generic queue requests, backlog remarks and dry runs only preview without locks or writes.
 - Resolve `refining`, `needsTriage`, hold and `awaitingApproval`. Without the last, report and preview unless explicitly proposal-only. State alone marks processed issues.
-- Before locks, charges, claims or launches require `task-v4`, [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in the worker's COORDINATION even for singles. Recheck original task and billing each hop, refill, recovery, retry and resume. Hold affected work only.
+- Before locks, charges, claims or launch require `task-v4`, [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles too. Recheck original task and billing per hop, refill, recovery, retry and resume. Hold affected work only.
 - Run [worklock.sh](templates/worklock.sh) `id` once for `$run`, then `acquire refine "$run"`. On held (10) or orphaned (11) stop and report holder, age, path, reason and human removal command. Workers and direct passes lock per issue. See **The single-flight lock** in the worker’s REFERENCE and **Coordinating the locks** in its COORDINATION.
 
 ### Dispatch preflight
