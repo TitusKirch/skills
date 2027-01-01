@@ -342,9 +342,7 @@ serial('apply', () => {
     assert.ok(check.stdout.includes(menu + ':1:'));
   });
 
-  // Renumber builds its own map. All three actions can strand a site link even
-  // if the move-specific checks pass, and the original id can then be reused.
-  for (const action of ['drop', 'merge', 'renumber'])
+  for (const action of ['drop', 'merge'])
     test('a logical ADR route blocks ' + action + ' before writes', () => {
       const page = 'docs/1.guides/test.md';
       const dir = repo({
@@ -356,10 +354,7 @@ serial('apply', () => {
       const map = action === 'merge' ? '0004\tmerge\t0001\n' : '0004\tdrop\n';
       for (const mode of ['--diff', '--apply']) {
         const flags = ['--route=/sdk/v2/adr/', mode];
-        const out =
-          action === 'renumber'
-            ? renumber(dir, {}, ...flags)
-            : run(dir, map, ...flags);
+        const out = run(dir, map, ...flags);
         assert.equal(out.status, 1, out.stdout + out.stderr);
         assert.ok(out.stdout.includes(page + ':1:'));
         assert.ok(out.stdout.includes(page + ':2:'));
@@ -930,84 +925,80 @@ describe('a split checked for rewording', () => {
   });
 });
 
-serial('renumbering', () => {
-  const files: Record<string, string> = {
-    'docs/99.adr/0001-a.md': '# ADR-0001 — A\n\nSee ADR-0004.\n',
-    'docs/99.adr/0003-c.md':
-      '# ADR-0003 — C\n\n## Why\n\nAfter [ADR-0001](0001-a.md).\n',
-    'docs/99.adr/0004-d.md':
-      '# ADR-0004 — D\n\nBuilds on [ADR-0003](0003-c.md#why).\n',
-    'docs/de-DE/99.adr/0004-d.md': '# ADR-0004 — D\n',
-    'docs/99.adr/index.md':
-      '| [ADR-0001](0001-a.md) |\n| [ADR-0003](0003-c.md) |\n| [ADR-0004](0004-d.md) |\n',
-    'src/x.ts': '// ADR-0003 then ADR-0004, see /adr/0004-d\n',
-    'CHANGELOG.md': 'ADR-0004.\n'
-  };
+test('a survivor with a conflicting heading or no default record stops the batch', () => {
+  for (const [file, body] of [
+    ['docs/99.adr/0001-keep-a.md', '# ADR-0002 — A\n'],
+    ['docs/de-DE/99.adr/0003-feature-c.md', '# ADR-0001 — C\n'],
+    ['docs/de-DE/99.adr/0008-orphan.md', '# ADR-0008 — Orphan\n']
+  ] as const) {
+    const dir = repo({ ...FILES, [file]: body });
+    for (const mode of ['--check', '--apply']) {
+      const out = run(dir, '0002\tmerge\t0001\n', mode);
+      assert.notEqual(out.status, 0);
+      assert.ok(
+        (out.stdout + out.stderr).includes(file),
+        out.stdout + out.stderr
+      );
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+  }
+});
 
-  test('a dry run names every rename and touches nothing', () => {
-    const dir = repo(files);
-    const out = spawnSync('sh', [SCRIPT, '--renumber'], {
-      cwd: dir,
+test('closing a migration preserves external citations across locales and a fresh clone', () => {
+  const routes = ['/adr/0003-feature-c', '/de-DE/adr/0003-feature-c'];
+  const citation = repo({ 'release.txt': routes.join('\n') });
+  const previous = 'legacy\tabc\t0009\tdrop\t\t'; // No final newline.
+  const dir = repo({
+    ...FILES,
+    'routes.md': routes.join('\n'),
+    'docs/99.adr/migration.tsv': previous
+  });
+  const map = '0002\tmerge\t0001\n0004\tmove\t/concepts/d\tthe d concept\n';
+  const base = git(dir, 'rev-parse', '--short=12', 'HEAD').stdout.trim();
+  const applied = run(dir, map, '--batch=retire', '--apply');
+  assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+  commit(dir, 'retire middle and highest');
+  const clone = join(dir, '..', dir.split('/').pop() + '-clone');
+  dirs.push(clone);
+  assert.equal(git(dir, 'clone', '-q', dir, clone).status, 0);
+  const protocol = read(clone, 'docs/99.adr/migration.tsv');
+  assert.deepEqual(protocol.split('\n'), [
+    previous,
+    `retire\t${base}\t0002\tmerge\t0001\t`,
+    `retire\t${base}\t0004\tmove\t/concepts/d\tthe d concept`,
+    ''
+  ]);
+  assert.equal(read(clone, 'routes.md'), read(citation, 'release.txt'));
+  for (const route of read(citation, 'release.txt').split('\n')) {
+    const file = 'docs' + route.replace('/adr/', '/99.adr/') + '.md';
+    assert.equal(read(clone, file), FILES[file]);
+  }
+  assert.match(
+    read(clone, 'docs/99.adr/index.md'),
+    /\[ADR-0003\]\(0003-feature-c\.md\)/
+  );
+  for (const flags of [
+    ['--renumber'],
+    ['--renumber', '--apply'],
+    ['--apply', '--renumber']
+  ]) {
+    const legacy = spawnSync('sh', [SCRIPT, ...flags], {
+      cwd: clone,
       encoding: 'utf8'
     });
-    assert.equal(out.status, 0, out.stdout + out.stderr);
-    assert.match(
-      out.stdout,
-      /would rename: docs\/99\.adr\/0004-d\.md -> docs\/99\.adr\/0003-d\.md/
-    );
-    for (const [path, body] of Object.entries(files))
-      assert.equal(read(dir, path), body);
-  });
-
-  const dir = repo(files);
-  const out = spawnSync('sh', [SCRIPT, '--renumber', '--apply'], {
-    cwd: dir,
-    encoding: 'utf8'
-  });
-
-  test('finishes clean', () =>
-    assert.equal(out.status, 0, out.stdout + out.stderr));
-
-  test('every reference moves once, never along a chain', () => {
+    assert.equal(legacy.status, 2, legacy.stdout + legacy.stderr);
+    assert.match(legacy.stderr, /--check/);
+  }
+  for (const mode of ['--check', '--apply', '--check']) {
+    const result = run(clone, map, '--batch=retire', mode);
     assert.equal(
-      read(dir, 'src/x.ts'),
-      '// ADR-0002 then ADR-0003, see /adr/0003-d\n'
+      result.status,
+      mode === '--apply' ? 1 : 0,
+      result.stdout + result.stderr
     );
-    assert.equal(
-      read(dir, 'docs/99.adr/0003-d.md'),
-      '# ADR-0003 — D\n\nBuilds on [ADR-0002](0002-c.md#why).\n'
-    );
-    assert.equal(
-      read(dir, 'docs/99.adr/0001-a.md'),
-      '# ADR-0001 — A\n\nSee ADR-0003.\n'
-    );
-  });
-
-  test('files are renamed in every locale tree, and the index follows', () => {
-    assert.ok(existsSync(join(dir, 'docs/99.adr/0002-c.md')));
-    assert.ok(existsSync(join(dir, 'docs/de-DE/99.adr/0003-d.md')));
-    assert.ok(!existsSync(join(dir, 'docs/99.adr/0004-d.md')));
-    assert.match(
-      read(dir, 'docs/99.adr/index.md'),
-      /\[ADR-0003\]\(0003-d\.md\)/
-    );
-  });
-
-  test('history stays, and the protocol maps the old ids', () => {
-    assert.equal(read(dir, 'CHANGELOG.md'), 'ADR-0004.\n');
-    const protocol = read(dir, 'docs/99.adr/migration.tsv');
-    assert.match(protocol, /^renumber\t\w+\t0003\trenumber\t0002\t$/m);
-    assert.match(protocol, /^renumber\t\w+\t0004\trenumber\t0003\t$/m);
-  });
-
-  test('a second renumbering has nothing to do', () => {
-    const again = spawnSync('sh', [SCRIPT, '--renumber'], {
-      cwd: dir,
-      encoding: 'utf8'
-    });
-    assert.equal(again.status, 0);
-    assert.match(again.stdout, /nothing to renumber/);
-  });
+    assert.equal(git(clone, 'status', '--porcelain').stdout, '');
+    assert.equal(read(clone, 'docs/99.adr/migration.tsv'), protocol);
+  }
 });
 
 // ---------------------------------------------------------------------------------------
@@ -1167,6 +1158,63 @@ describe('a batch that removes nothing is still a batch', () => {
     assert.ok(!existsSync(join(dir, PROTOCOL)));
   });
 
+  for (const source of ['explicit', 'filename']) {
+    const apply = (dir: string, name: string, map = '0001\tkeep\n') => {
+      if (source === 'explicit')
+        return run(dir, map, `--batch=${name}`, '--apply');
+      const path = join(dir, '.git', `${name}.tsv`);
+      writeFileSync(path, map);
+      return spawnSync('sh', [SCRIPT, '--apply', path], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+    };
+
+    test(`${source} batch named for an issue number prevents replay after commit`, () => {
+      const dir = repo({
+        ...FILES,
+        [PROTOCOL]: '#1047\tbase\t0001\tkeep\t\t\n'
+      });
+      const base = git(dir, 'rev-parse', '--short=12', 'HEAD').stdout.trim();
+      const first = apply(dir, '#1047');
+      assert.equal(first.status, 0, first.stderr);
+      commit(dir, 'record #1047');
+      const saved = read(dir, PROTOCOL);
+      assert.ok(saved.endsWith(`#1047\t${base}\t0001\tkeep\t\t\n`));
+      const again = apply(dir, '#1047');
+      assert.equal(again.status, 1, again.stdout + again.stderr);
+      assert.match(again.stdout, /already holds every row/);
+      assert.equal(read(dir, PROTOCOL), saved);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    });
+
+    test(`${source} batch names preserve literal backslashes`, () => {
+      const dir = repo();
+      const name = 'release\\notes';
+      const first = apply(dir, name);
+      assert.equal(first.status, 0, first.stderr);
+      const saved = read(dir, PROTOCOL);
+      assert.ok(saved.includes(`\n${name}\t`), saved);
+      const annotated = saved + '# example\tbase\tid\trenumber\t0004\t\n';
+      writeFileSync(join(dir, PROTOCOL), annotated);
+      assert.equal(apply(dir, name).status, 1);
+      assert.equal(read(dir, PROTOCOL), annotated);
+    });
+
+    test(`${source} batch names must fit one field before any removal`, () => {
+      const dir = repo();
+      for (const name of ['', 'a\tb', 'a\nb', 'a\rb']) {
+        const out = apply(dir, name, '0002\tmerge\t0001\n');
+        assert.equal(
+          out.status,
+          2,
+          JSON.stringify(name) + out.stdout + out.stderr
+        );
+        assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+      }
+    });
+  }
+
   test('a row from before a renumbering is another record', () => {
     const dir = repo();
     const row = (id: string, action: string, target: string) =>
@@ -1269,17 +1317,12 @@ describe('a run that is cut short', () => {
       '# ADR-0004 — Feature d\n'
     );
     rmSync(join(dir, 'docs/99.adr/0004-feature-d.md'));
-    for (const flags of [['--renumber'], ['--check'], ['--apply']]) {
-      const out =
-        flags[0] === '--renumber'
-          ? spawnSync('sh', [SCRIPT, '--renumber'], {
-              cwd: dir,
-              encoding: 'utf8'
-            })
-          : run(dir, MAP, ...flags);
+    for (const flags of [[], ['--check'], ['--apply']]) {
+      const out = run(dir, MAP, ...flags);
+      assert.match(out.stderr, /0004-feature-d.md.renumber-tmp/);
       assert.equal(out.status, 2, `${flags}: ${out.stdout}${out.stderr}`);
       assert.match(out.stderr, /interrupted run left files behind/);
-      assert.doesNotMatch(out.stdout, /clean|nothing to renumber/);
+      assert.doesNotMatch(out.stdout, /clean/);
     }
   });
 
@@ -1511,17 +1554,6 @@ describe('a run that looks finished and is not', () => {
 const git = (dir: string, ...args: string[]) =>
   spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
 
-const renumber = (
-  dir: string,
-  env: Record<string, string>,
-  ...flags: string[]
-) =>
-  spawnSync('sh', [SCRIPT, '--renumber', ...flags], {
-    cwd: dir,
-    encoding: 'utf8',
-    env: { ...process.env, ...env }
-  });
-
 describe('an interrupted run is undone, never resumed', () => {
   const PENDING = 'docs/99.adr/migration.tsv.pending';
   const LOG = {
@@ -1545,43 +1577,52 @@ describe('an interrupted run is undone, never resumed', () => {
     )}:${process.env.PATH}`
   });
   /** Does what the message says, and nothing else. */
-  const undo = (dir: string, stderr: string) => {
+  const undo = (dir: string, stderr: string, ...paths: string[]) => {
     assert.match(stderr, /restore the tree with git/);
     const named = stderr.trim().split('\n').slice(1);
     assert.equal(named.at(-1), PENDING);
-    git(dir, 'restore', ':/');
+    assert.equal(git(dir, 'restore', '--', ...paths).status, 0);
     for (const f of named) rmSync(join(dir, f));
     assert.equal(git(dir, 'status', '--porcelain').stdout, '');
   };
 
   for (const [name, when] of [
     ['after the first citing file', '*" README.md"'],
-    ['after a record was parked', '*0002-queue.md.renumber-tmp'],
-    ['after a record got its new name', '*99.adr/0001-queue.md'],
-    ['after the last rename', '*99.adr/0003-cache.md'],
     ['after the protocol was written', '*99.adr/migration.tsv']
   ] as const)
-    test(`a renumbering cut off ${name}`, () => {
+    test(`a merge cut off ${name}`, () => {
       const dir = repo(LOG);
-      const cut = renumber(dir, cutAt('mv', when), '--apply');
+      const map = '0005\tmerge\t0003\n';
+      const cut = runIn(
+        dir,
+        map,
+        cutAt('mv', when),
+        '--batch=merge',
+        '--apply'
+      );
       assert.equal(cut.status, 143, cut.stdout + cut.stderr);
       const left = tree(dir);
       for (const out of [
-        renumber(dir, {}, '--apply'),
-        renumber(dir, {}),
+        run(dir, map, '--apply'),
+        run(dir, map),
         run(dir, '0002\tkeep\n', '--check'),
         run(dir, '0002\ttrim\n', '--apply')
       ]) {
         assert.equal(out.status, 2, out.stdout + out.stderr);
-        assert.doesNotMatch(out.stdout, /clean|nothing to renumber/);
+        assert.doesNotMatch(out.stdout, /clean/);
       }
       assert.deepEqual(tree(dir), left);
 
-      undo(dir, renumber(dir, {}, '--apply').stderr);
-      const fresh = renumber(dir, {}, '--apply');
+      undo(
+        dir,
+        run(dir, map, '--apply').stderr,
+        'README.md',
+        'docs/99.adr/0005-cache.md'
+      );
+      const fresh = run(dir, map, '--batch=merge', '--apply');
       assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
       const whole = repo(LOG);
-      renumber(whole, {}, '--apply');
+      run(whole, map, '--batch=merge', '--apply');
       assert.deepEqual(tree(dir), tree(whole));
     });
 
@@ -1605,7 +1646,11 @@ describe('an interrupted run is undone, never resumed', () => {
       assert.equal(out.status, 2, out.stdout + out.stderr);
     }
     assert.deepEqual(tree(dir), left);
-    undo(dir, run(dir, '0002\tdrop\n', '--apply').stderr);
+    undo(
+      dir,
+      run(dir, '0002\tdrop\n', '--apply').stderr,
+      'docs/99.adr/0002-queue.md'
+    );
     const fresh = run(dir, '0002\tdrop\n', '--apply');
     assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
   });
@@ -1629,7 +1674,7 @@ describe('an excluded path beside the log', () => {
   };
   const THEIRS = 'docs/archive v1/99.adr/0001-independent.md';
 
-  test('keeps its records in a batch and in a renumbering', () => {
+  test('keeps its records through the closing check', () => {
     const flags = ['--exclude=docs/archive v1', '--exclude=docs/old/'];
     const dir = repo(files);
     const out = run(dir, '0001\tdrop\n', ...flags, '--apply');
@@ -1639,9 +1684,9 @@ describe('an excluded path beside the log', () => {
     assert.ok(existsSync(join(dir, 'docs/old/99.adr/0001-older.md')));
     assert.equal(read(dir, 'docs/page.md'), files['docs/page.md']);
 
-    const again = renumber(dir, {}, ...flags, '--apply');
+    const again = run(dir, '0001\tdrop\n', ...flags, '--check');
     assert.equal(again.status, 0, again.stdout + again.stderr);
-    assert.ok(existsSync(join(dir, 'docs/99.adr/0001-api.md')));
+    assert.ok(existsSync(join(dir, 'docs/99.adr/0003-api.md')));
     assert.ok(existsSync(join(dir, THEIRS)));
     assert.equal(read(dir, 'docs/page.md'), files['docs/page.md']);
   });
@@ -1688,7 +1733,7 @@ describe('an excluded path beside the log', () => {
     ]) {
       const dir = repo(own);
       for (const out of [
-        renumber(dir, {}, `--exclude=${covers}`, '--apply'),
+        run(dir, '0003\tmerge\t0001\n', `--exclude=${covers}`, '--check'),
         run(dir, '0003\tmerge\t0001\n', `--exclude=${covers}`, '--apply')
       ]) {
         assert.equal(out.status, 2, `${covers}: ${out.stdout}${out.stderr}`);
@@ -1697,7 +1742,12 @@ describe('an excluded path beside the log', () => {
       }
       assert.equal(git(dir, 'status', '--porcelain').stdout, '');
     }
-    const whole = renumber(repo(own), {}, '--exclude=docs/de', '--apply');
+    const whole = run(
+      repo(own),
+      '0003\tmerge\t0001\n',
+      '--exclude=docs/de',
+      '--apply'
+    );
     assert.equal(whole.status, 0, whole.stdout + whole.stderr);
   });
 
@@ -1861,24 +1911,6 @@ describe('a link out of a log that is left out', () => {
     assert.equal(settled.status, 0, settled.stdout + settled.stderr);
   });
 
-  test('holds a renumbering until it names the new file', () => {
-    const dir = repo(
-      files('[api](../../99.adr/0003-api.md) [cache](/adr/0001-cache)')
-    );
-    for (const flags of [[], ['--apply']]) {
-      const out = renumber(dir, {}, LEFT_OUT, ...flags);
-      assert.equal(out.status, 1, out.stdout + out.stderr);
-      assert.ok(out.stdout.includes(`${THEIRS}:3:[api]`), out.stdout);
-    }
-    assert.equal(git(dir, 'status', '--porcelain').stdout, '');
-    const settled = '[api](../../99.adr/0002-api.md)\n';
-    writeFileSync(join(dir, THEIRS), settled);
-    const out = renumber(dir, {}, LEFT_OUT, '--apply');
-    assert.equal(out.status, 0, out.stdout + out.stderr);
-    assert.ok(existsSync(join(dir, 'docs/99.adr/0002-api.md')));
-    assert.equal(read(dir, THEIRS), settled);
-  });
-
   test('changes nothing where its target stays or is a record of its own', () => {
     const theirs = [
       '[api](../../99.adr/0003-api.md) and [api](/adr/0003-api)',
@@ -1927,7 +1959,7 @@ describe('two records with one id', () => {
     for (const out of [
       run(dir, '0001\tdrop\n'),
       run(dir, '0001\tdrop\n', '--apply'),
-      renumber(dir, {}, '--apply')
+      run(dir, '0001\tdrop\n', '--check')
     ]) {
       assert.equal(out.status, 2, out.stdout + out.stderr);
       assert.match(out.stderr, /0001-cache\.md/);
@@ -2742,11 +2774,11 @@ describe('a link pinned to a commit', () => {
       'README.md': page
     });
     git(dir, 'remote', 'add', 'origin', 'https://forge.invalid/acme/book.git');
-    const out = renumber(dir, {}, '--apply');
+    const out = run(dir, '0003\tmerge\t0001\n', '--apply');
     assert.equal(out.status, 0, out.stdout + out.stderr);
     assert.equal(
       read(dir, 'README.md'),
-      page.replace('main/docs/99.adr/0003', 'main/docs/99.adr/0002')
+      page.replace('main/docs/99.adr/0003-old', 'main/docs/99.adr/0001-a')
     );
   });
 });

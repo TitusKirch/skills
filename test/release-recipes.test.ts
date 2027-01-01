@@ -423,6 +423,241 @@ const cut = (begin: string, end: string) => {
 const syncPlan = cut('# release-sync:begin', '# release-sync:end');
 const syncPush = cut('# release-sync-push:begin', '# release-sync-push:end');
 
+const observer = () => cut('# observe:begin', '# observe:end');
+const hostEvents = `
+record() { echo "$(date +%s) $*" >>"$dir/events"; }
+subscribe() {
+  record "watch $*"
+  if [ "$shared" != yes ]; then owned=mine; fi
+  if [ "$1" = discovery ] && [ "$arrival" = 1000 ]; then echo ready > "$dir/during"; fi
+  coverage=$support
+}
+receive() {
+  record "wait $1"
+  case $signal in
+    lost) return 1 ;;
+    stop) exit 1 ;;
+  esac
+  arrival=\${refresh:-$arrival}
+  now=$(date +%s)
+  sleep "$(((arrival < $1 ? arrival : $1) - now))"
+}
+unsubscribe() { record "remove $1"; }
+`;
+
+describe('release discovery', () => {
+  const discover = (arrival: number, list: string, extra = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-discovery-'));
+    try {
+      const out = spawnSync(
+        'sh',
+        [
+          '-c',
+          `
+date() { cat "$dir/clock"; }
+sleep() { echo $(($(date +%s) + $1)) > "$dir/clock"; }
+echo 1000 > "$dir/clock"
+${hostEvents}
+gh() {
+  if [ "$4" = user ]; then
+    if [ -n "$repositoryDelay" ]; then record actor; fi
+    sleep "\${recheck:-0}"
+    echo "$actor_id"
+    return
+  fi
+  record "list $*"
+  case " $* " in
+    *" --slurp "*) echo 'unknown flag: --slurp' >&2; return 1 ;;
+    *" --paginate "*) ;;
+    *) return 1 ;;
+  esac
+  if [ "$(date +%s)" -lt "$arrival" ] || { [ "$arrival" = 1000 ] && [ ! -f "$dir/during" ] && [ "$events" = yes ]; }; then
+    echo '[]'
+  else
+    printf '%s\\n' "$list"
+    return "\${listStatus:-0}"
+  fi
+}
+actor_id=42
+release_recheck() { sleep "\${repositoryDelay:-0}"; }
+${cut('wait_recheck() {', 'release_push() {')}
+managed() {
+  if [ -n "$recheck" ]; then record managed; fi
+  [ "$1" = 7 ] || return 1
+  if [ "$target" = missing ]; then return 1; fi
+  if [ "$target" = stale ] && [ "$(date +%s)" -lt 1020 ]; then return 2; fi
+}
+${observer()}
+${cut('# discovery:begin', '# discovery:end')}
+find_release`
+        ],
+        {
+          encoding: 'utf8',
+          timeout: 3000,
+          env: {
+            ...process.env,
+            dir,
+            list,
+            arrival: String(arrival),
+            timeout: '90',
+            events: 'yes',
+            support: 'full',
+            host: 'github.com',
+            repository: 'example/project',
+            repo_id: '1',
+            qualified: 'github.com/example/project',
+            base: 'main',
+            prefix: 'bumpthis/release/main',
+            tool: 'bumpthis',
+            ...extra
+          }
+        }
+      );
+      return {
+        ...out,
+        calls: readFileSync(join(dir, 'events'), 'utf8').trim().split('\n')
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const pr = {
+    number: 7,
+    head: { ref: 'bumpthis/release/main', repo: { id: 1 } },
+    base: { ref: 'main', repo: { id: 1 } }
+  };
+  const pageStream = (...pages: unknown[][]) =>
+    pages.map((page) => JSON.stringify(page)).join('\n');
+
+  it('finds a later page with gh 2.46 and no watch support', () => {
+    const out = discover(1000, pageStream([], [pr]), { events: 'no' });
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout.trim(), '7');
+  });
+
+  it('rejects matches on separate pages before checking either PR', () => {
+    const out = discover(1000, pageStream([pr], [{ ...pr, number: 8 }]), {
+      events: 'no',
+      recheck: '0'
+    });
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /ambiguous release PRs/);
+    assert.equal(out.stdout, '');
+    assert.equal(out.calls.length, 1);
+  });
+
+  it('discards a matching page when gh fails before completing the list', () => {
+    const out = discover(1000, pageStream([pr]), {
+      events: 'no',
+      recheck: '0',
+      listStatus: '1'
+    });
+    assert.equal(out.status, 1);
+    assert.equal(out.stdout, '');
+    assert.doesNotMatch(out.stderr, /pending/);
+    assert.equal(out.calls.length, 1);
+    assert.match(out.calls[0]!, / list /);
+  });
+
+  it('separates absence from incomplete discovery', () => {
+    for (const list of ['', 'bad', pageStream([{}])]) {
+      const out = discover(1000, list);
+      assert.equal(out.status, 1, out.stderr);
+      assert.equal(out.stdout, '');
+      assert.equal(out.calls.length, 3, list);
+      assert.doesNotMatch(out.stderr, /pending/);
+    }
+    const manual = discover(1000, '[]', {
+      events: 'no',
+      wake: 'no',
+      deadline: '1011'
+    });
+    assert.match(manual.stderr, /Manual check at 1011/);
+    assert.equal(manual.status, 1);
+    const cli = discover(1030, pageStream([pr]), { events: 'no' });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.deepEqual(
+      cli.calls.map((row) => row.split(' ')[0]),
+      ['1000', '1020', '1040']
+    );
+  });
+
+  it('leaves discovery pending if repository verification uses the last second', () => {
+    const out = discover(1000, pageStream([pr]), {
+      deadline: '1001',
+      repositoryDelay: '1'
+    });
+    assert.equal(out.status, 1);
+    assert.deepEqual(out.calls, [
+      '1000 watch discovery github.com example/project main bumpthis',
+      '1001 remove mine'
+    ]);
+    assert.match(out.stderr, /pending/);
+  });
+
+  for (const deadline of ['1001', '1002']) {
+    it(`starts no further reads when revalidation consumes discovery deadline ${deadline}`, () => {
+      const out = discover(1000, pageStream([pr]), {
+        deadline,
+        target: 'stale',
+        recheck: '1'
+      });
+      assert.equal(out.status, 1, out.stderr);
+      assert.match(out.stderr, /pending/);
+      assert.deepEqual(
+        out.calls
+          .filter((row) => / list | managed/.test(row))
+          .map((row) => row.split(' ').slice(0, 2).join(' ')),
+        deadline === '1001' ? [] : ['1001 list', '1001 managed']
+      );
+    });
+  }
+
+  it('waits on the exact managed PR for promotion coverage without extending discovery', () => {
+    const pages = pageStream([pr]);
+    const stale = discover(1000, pages, {
+      target: 'stale',
+      deadline: '1011',
+      events: 'no'
+    });
+    assert.equal(stale.status, 1);
+    assert.equal(stale.stdout, '');
+    assert.match(stale.stderr, /1011/);
+    const fresh = discover(1000, pages, { target: 'stale', refresh: '1040' });
+    assert.deepEqual(fresh.calls.slice(-3), [
+      '1000 watch target github.com/example/project 7',
+      '1000 wait 1090',
+      '1040 remove mine'
+    ]);
+    assert.equal(fresh.stdout.trim(), '7');
+    assert.equal(discover(1000, pages, { target: 'missing' }).status, 1);
+  });
+
+  it('finds a PR created during registration or later without fixed reads', () => {
+    for (const at of [1000, 1055]) {
+      const result = discover(
+        at,
+        pageStream(
+          [{ ...pr, head: { ...pr.head, ref: pr.head.ref + '-old' } }],
+          [pr]
+        )
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), '7');
+      assert.deepEqual(
+        result.calls.map((row) => row.split(' ').slice(0, 2).join(' ')),
+        [
+          '1000 watch',
+          '1000 list',
+          ...(at === 1000 ? [] : ['1000 wait', '1055 list']),
+          at + ' remove'
+        ]
+      );
+      assert.match(result.calls[0]!, /example\/project main bumpthis/);
+    }
+  });
+});
+
 describe('promotion readiness from recorded GitHub evidence', () => {
   const identity = {
     repo: 'github.com/example/project',
@@ -472,12 +707,15 @@ describe('promotion readiness from recorded GitHub evidence', () => {
       );
       writeFileSync(join(dir, 'clock'), `${now}\n`);
       writeFileSync(join(dir, 'writes'), '');
+      writeFileSync(join(dir, 'events'), '');
       const out = spawnSync(
         'sh',
         [
           '-c',
           `gh() { echo "$*" >>"$dir/writes"; return 1; }
+wait_recheck() { sleep "\${recheck:-0}"; [ "$changed" != "$(date +%s)" ]; }
 check_snapshot() {
+  record read
   sleep "\${reading:-0}"
   i=$(cat "$dir/calls" 2>/dev/null || echo 0)
   i=$((i + 1))
@@ -486,6 +724,8 @@ check_snapshot() {
 }
 date() { cat "$dir/clock"; }
 sleep() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
+${hostEvents}
+${observer()}
 ${cut('# promotion-readiness:begin', '# promotion-readiness:end')}
 wait_checks "\${kind:-promotion}" || exit 1
 printf '%s\\n' 'request confirmation'`
@@ -496,6 +736,8 @@ printf '%s\\n' 'request confirmation'`
             ...process.env,
             dir,
             ...options,
+            qualified: identity.repo,
+            n: String(identity.number),
             assessed: JSON.stringify(identity),
             timeout: String(timeout)
           }
@@ -503,6 +745,7 @@ printf '%s\\n' 'request confirmation'`
       );
       return {
         ...out,
+        calls: readFileSync(join(dir, 'events'), 'utf8').trim().split('\n'),
         writes: readFileSync(join(dir, 'writes'), 'utf8'),
         waited: Number(readFileSync(join(dir, 'clock'), 'utf8')) - now
       };
@@ -695,6 +938,85 @@ printf '%s\\n' 'request confirmation'`
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, /request confirmation/);
     assert.equal(out.waited, 0);
+  });
+
+  for (const kind of ['promotion', 'release']) {
+    const watch = { kind, events: 'yes', support: 'full', arrival: '1055' };
+    it(`${kind} rechecks the watched PR on delivery and rejects stale green`, () => {
+      const out = assess([pending, {}], 90, watch);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(out.calls, [
+        '1000 watch checks github.com/example/project 7',
+        '1000 read',
+        '1000 wait 1090',
+        '1055 read',
+        '1055 remove mine'
+      ]);
+      const rebound = assess([pending, {}], 90, { ...watch, changed: '1055' });
+      assert.equal(rebound.status, 1);
+      assert.equal(rebound.stdout, '');
+      for (const field of ['sha', 'baseSha']) {
+        const moved = assess(
+          [pending, { after: { ...identity, [field]: 'e'.repeat(40) } }],
+          90,
+          watch
+        );
+        assert.equal(moved.status, 1);
+        assert.match(moved.stderr, /identity changed/);
+        assert.equal(moved.stdout, '');
+        assert.equal(moved.writes, '');
+      }
+    });
+  }
+
+  it('keeps stall inspections on completion-only watches and switches to timers after loss', () => {
+    const job = { ...running, started: 800, completed: [810, 830] };
+    const live = { current: [job] };
+    const partial = assess([live, live, {}], 90, {
+      events: 'yes',
+      support: 'partial',
+      arrival: '1031'
+    });
+    assert.equal(partial.status, 0, partial.stderr);
+    assert.equal(partial.waited, 31);
+    assert.equal(reports(partial)[1].progress, 'suspected stall');
+    const lost = assess([live, live, {}], 90, {
+      events: 'yes',
+      support: 'full',
+      signal: 'lost'
+    });
+    assert.equal(lost.status, 0, lost.stderr);
+    assert.equal(lost.waited, 20);
+    assert.deepEqual(lost.calls.slice(-3), [
+      '1000 read',
+      '1020 read',
+      '1020 remove mine'
+    ]);
+  });
+
+  it('leaves a shared registration active on shutdown and resumes within the saved end', () => {
+    const watch = {
+      events: 'yes',
+      support: 'full',
+      signal: 'stop',
+      shared: 'yes'
+    };
+    const stopped = assess([{ current: [running] }], 90, watch);
+    assert.equal(stopped.status, 1);
+    assert.deepEqual(stopped.calls.slice(-1), ['1000 wait 1090']);
+    const previous = JSON.stringify(reports(stopped));
+    const resumed = assess(
+      [{ current: [running] }],
+      90,
+      { previous, wake: 'no' },
+      1060
+    );
+    assert.equal(reports(resumed)[0].end, 1090);
+    assert.equal(reports(resumed)[0].last, 980);
+    const late = assess([{}], 90, { ...watch, previous }, 1091);
+    assert.equal(late.status, 1);
+    assert.equal(late.calls.join(''), '');
+    assert.match(late.stderr, /timed out/);
   });
 
   it('polls a current running job until it succeeds', () => {
@@ -1052,6 +1374,20 @@ printf '%s\\n' 'request confirmation'`
     assert.equal(out.status, 1);
     assert.match(out.stderr, /promotion timed out: pending\s+CI \/ Gate/);
     assert.equal(out.waited, 25);
+  });
+
+  it('starts no snapshot when revalidation consumes the deadline', () => {
+    const out = assess([{}], 1, {
+      recheck: '1',
+      events: 'yes',
+      support: 'full'
+    });
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /timed out/);
+    assert.deepEqual(out.calls, [
+      '1000 watch checks github.com/example/project 7',
+      '1001 remove mine'
+    ]);
   });
 
   it('refuses a green read that finishes after the deadline', () => {
@@ -2153,26 +2489,64 @@ ${cut('# shipped:begin', '# shipped:end')}`
 });
 
 describe('nothing after a merge runs before the forge reports it merged', () => {
+  const target = {
+    host: 'github.com',
+    repository: 'example/project',
+    qualified: 'github.com/example/project',
+    repo_id: '1',
+    n: '7'
+  };
+  const request = `[ "$#" = 4 ] && [ "$*" = "api --hostname github.com repos/example/project/pulls/7" ] || {
+  echo "unexpected gh arguments: $*" >&2
+  exit 1
+}`;
+  const assessed = (headRef: string) =>
+    JSON.stringify({
+      repo: target.qualified,
+      number: 7,
+      headRef,
+      baseRef: 'main',
+      sha: 'a'.repeat(40),
+      baseSha: 'b'.repeat(40)
+    });
+  const pull = (ref: string) => ({
+    number: 7,
+    head: { repo: { id: 1 }, ref, sha: 'a'.repeat(40) },
+    base: { repo: { id: 1 }, ref: 'main', sha: 'b'.repeat(40) },
+    state: 'open',
+    merged: false,
+    // GitHub can report a test merge while the PR is open.
+    merge_commit_sha: 'd'.repeat(40)
+  });
+  const landedPull = (ref: string) => ({
+    ...pull(ref),
+    base: { ...pull(ref).base, sha: 'c'.repeat(40) },
+    state: 'closed',
+    merged: true,
+    merge_commit_sha: 'c'.repeat(40)
+  });
   /** The read-back against a `gh` that answers each call with the next of `answers`. */
-  const readBack = (timeout: string, ...answers: string[]) => {
+  const readBack = (timeout: string, answers: string[], options = {}) => {
     const bin = mkdtempSync(join(tmpdir(), 'release-merged-'));
     try {
       answers.forEach((answer, i) =>
         writeFileSync(join(bin, `answer-${i}`), answer)
       );
-      // The last answer stays; `--jq` is the last argument and runs through the real jq.
+      // Reuse the last state until another answer arrives.
       writeFileSync(
         join(bin, 'gh'),
         `#!/bin/sh
-for filter; do :; done
+${request}
+echo "$(date +%s) view" >> "$dir/events"
 n=$(cat "${bin}/calls" 2>/dev/null || echo 0)
 echo $((n + 1)) > "${bin}/calls"
 [ -e "${bin}/answer-$n" ] || n=${answers.length - 1}
-jq -r "$filter" "${bin}/answer-$n"
+[ -s "${bin}/answer-$n" ] || exit 1
+cat "${bin}/answer-$n"
 `,
         { mode: 0o755 }
       );
-      // The clock moves only while the recipe sleeps.
+      writeFileSync(join(bin, 'events'), '');
       writeFileSync(join(bin, 'clock'), '1000\n');
       writeFileSync(
         join(bin, 'sleep'),
@@ -2184,29 +2558,199 @@ jq -r "$filter" "${bin}/answer-$n"
       });
       const done = spawnSync(
         'sh',
-        ['-c', `${cut('# merged:begin', '# merged:end')}\necho "next $merged"`],
+        [
+          '-c',
+          `${hostEvents}
+wait_recheck() { sleep "\${recheck:-0}"; }
+effect=pending
+${observer()}
+${cut('# merged:begin', '# merged:end')}\necho "next $merged"`
+        ],
         {
           encoding: 'utf8',
           env: {
             ...process.env,
             PATH: `${bin}:${process.env.PATH}`,
-            n: '7',
-            timeout
+            ...target,
+            dir: bin,
+            assessed: assessed('dev'),
+            timeout,
+            ...options
           }
         }
       );
       const waited = Number(readFileSync(join(bin, 'clock'), 'utf8')) - 1000;
-      return { ...done, waited };
+      const calls = readFileSync(join(bin, 'events'), 'utf8')
+        .trim()
+        .split('\n');
+      return { ...done, waited, calls };
     } finally {
       rmSync(bin, { recursive: true, force: true });
     }
   };
-  const queued = '{"state":"OPEN","mergeCommit":null}';
-  const merged = '{"state":"MERGED","mergeCommit":{"oid":"abc123"}}';
+  const queued = JSON.stringify(pull('dev'));
+  const merged = JSON.stringify(landedPull('dev'));
+
+  for (const kind of ['promotion', 'release']) {
+    it(`${kind} stops on drift or incomplete merge evidence before a later green response`, () => {
+      const open = pull(kind);
+      const done = landedPull(kind);
+      for (const invalid of [
+        { ...done, number: 8 },
+        { ...done, head: { ...done.head, repo: { id: 2 } } },
+        { ...done, base: { ...done.base, repo: { id: 2 } } },
+        { ...done, base: { ...done.base, ref: 'other' } },
+        { ...done, head: { ...done.head, sha: 'e'.repeat(40) } },
+        { ...open, base: { ...open.base, sha: 'e'.repeat(40) } },
+        { ...done, merged: null },
+        { ...done, merge_commit_sha: null },
+        { ...done, merge_commit_sha: 'abc' },
+        { ...open, merged: true }
+      ]) {
+        const first = JSON.stringify(invalid);
+        const out = readBack('60', [first, JSON.stringify(done)], {
+          assessed: assessed(kind)
+        });
+        assert.equal(out.status, 1, first);
+        assert.equal(out.stdout, '', first);
+        assert.deepEqual(out.calls, ['1000 view'], first);
+        assert.doesNotMatch(out.stderr, /closed without a merge/);
+      }
+    });
+
+    it(`${kind} stops immediately on unmerged closure despite a test merge SHA`, () => {
+      const open = pull(kind);
+      const out = readBack(
+        '60',
+        [JSON.stringify(open), JSON.stringify({ ...open, state: 'closed' })],
+        { assessed: assessed(kind) }
+      );
+      assert.equal(out.status, 1);
+      assert.equal(out.stdout, '');
+      assert.match(out.stderr, /#7 was closed without a merge/);
+      assert.equal(out.waited, 20);
+    });
+
+    it(`${kind} reconciles duplicate wakes after a lost merge response across restart`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'release-resume-'));
+      try {
+        const run = (at: number, state: string, signal = '') =>
+          spawnSync(
+            'sh',
+            [
+              '-c',
+              `
+date() { cat "$dir/clock"; }
+sleep() { echo $(($(date +%s) + $1)) > "$dir/clock"; }
+echo "$at" > "$dir/clock"
+${hostEvents}
+remember() { echo "$end" > "$dir/end"; }
+submit() { record "submit $kind"; return 1; }
+wait_recheck() { :; }
+gh() {
+  ${request}
+  record "view $*"
+  echo "$state"
+}
+effect=confirmed
+if [ -e "$dir/end" ]; then effect=pending; deadline=$(cat "$dir/end"); fi
+${observer()}
+${cut('# merged:begin', '# merged:end')}
+record "next $merged"`
+            ],
+            {
+              encoding: 'utf8',
+              timeout: 2000,
+              env: {
+                ...process.env,
+                at: String(at),
+                kind,
+                state,
+                signal,
+                dir,
+                events: 'yes',
+                support: 'full',
+                timeout: '90',
+                ...target,
+                assessed: assessed(kind)
+              }
+            }
+          );
+        const pending = JSON.stringify(pull(kind));
+        const complete = JSON.stringify(landedPull(kind));
+        const calls = () =>
+          readFileSync(join(dir, 'events'), 'utf8').trim().split('\n');
+        assert.equal(run(1000, pending, 'stop').status, 1);
+        assert.equal(run(1001, pending, 'stop').status, 1);
+        assert.equal(run(1002, JSON.stringify(landedPull('other'))).status, 1);
+        assert.deepEqual(
+          calls().filter((row) => row.includes(' wait ')),
+          ['1000 wait 1090', '1001 wait 1090']
+        );
+        assert.equal(readFileSync(join(dir, 'end'), 'utf8').trim(), '1090');
+        assert.equal(calls().filter((row) => row.includes(' next ')).length, 0);
+        const landed = run(1055, complete);
+        assert.equal(landed.status, 0, landed.stderr);
+        assert.equal(run(1090, complete).status, 1);
+        assert.deepEqual(
+          calls().filter((row) => / submit | next /.test(row)),
+          ['1000 submit ' + kind, '1055 next ' + 'c'.repeat(40)]
+        );
+        assert.equal(
+          calls().filter((row) => row.endsWith('remove mine')).length,
+          4
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('starts no merge read when revalidation consumes the saved deadline', () => {
+    const out = readBack('90', [merged], {
+      deadline: '1001',
+      recheck: '1',
+      events: 'yes',
+      support: 'full'
+    });
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /unresolved/);
+    assert.deepEqual(out.calls, [
+      '1000 watch merge github.com/example/project 7',
+      '1001 remove mine'
+    ]);
+  });
+
+  it('resumes a healthy merge watch after a failed view and falls back on actual loss', () => {
+    const watch = { events: 'yes', support: 'full', arrival: '1050' };
+    const recovered = readBack('90', ['', queued, merged], watch);
+    assert.equal(recovered.status, 0, recovered.stderr);
+    assert.deepEqual(recovered.calls, [
+      '1000 watch merge github.com/example/project 7',
+      '1000 view',
+      '1000 wait 1020',
+      '1020 view',
+      '1020 wait 1090',
+      '1050 view',
+      '1050 remove mine'
+    ]);
+    const lost = readBack('90', [queued, queued, merged], {
+      ...watch,
+      signal: 'lost'
+    });
+    assert.equal(lost.status, 0, lost.stderr);
+    assert.deepEqual(lost.calls.slice(1), [
+      '1000 view',
+      '1000 wait 1090',
+      '1000 view',
+      '1020 view',
+      '1020 remove mine'
+    ]);
+  });
 
   it('a queued PR stops the run at the timeout', () => {
     for (const timeout of ['0', '5', '50']) {
-      const done = readBack(timeout, queued);
+      const done = readBack(timeout, [queued]);
       assert.equal(done.status, 1);
       assert.equal(done.stdout, '');
       assert.match(done.stderr, /#7 is not merged/);
@@ -2214,22 +2758,10 @@ jq -r "$filter" "${bin}/answer-$n"
     }
   });
 
-  it('a PR closed without a merge stops at once, and says so', () => {
-    const done = readBack(
-      '60',
-      queued,
-      '{"state":"CLOSED","mergeCommit":null}'
-    );
-    assert.equal(done.status, 1);
-    assert.equal(done.stdout, '');
-    assert.match(done.stderr, /#7 was closed without a merge/);
-    assert.equal(done.waited, 20);
-  });
-
   it('a queue that lands the PR lets the run go on', () => {
-    const done = readBack('60', queued, '', merged);
+    const done = readBack('60', [queued, '', merged]);
     assert.equal(done.status, 0, done.stderr);
-    assert.equal(done.stdout.trim(), 'next abc123');
+    assert.equal(done.stdout.trim(), 'next ' + 'c'.repeat(40));
   });
 });
 

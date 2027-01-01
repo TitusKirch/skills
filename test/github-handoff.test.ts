@@ -110,6 +110,7 @@ function prepare() {
     "\nbound='" +
     JSON.stringify({ host: 'github.com', id: 5, login: 'me' }) +
     "'\n" +
+    'current_plan() { if grep -q "^POST " calls; then [ "$fault" != partialPlan ] && echo "$later"; else echo "$binding"; fi; }\n' +
     (recipe ?? 'exit 99');
   return { box, serial, head, tip, owner, drain, script };
 }
@@ -205,6 +206,8 @@ function handoff(t: TestContext, serial = false) {
         doing: 'implementing',
         waiting: 'review',
         loop: join(ROOT, 'scripts/work-loop.sh'),
+        binding: '',
+        later: '',
         fault,
         ...extra
       }
@@ -316,6 +319,33 @@ describe('interrupted shared branch', { concurrency: 4 }, () => {
         ]
       );
     });
+
+  for (const binding of ['', 'selected revision'])
+    test(`a ${binding ? 'changed' : 'new'} plan after posting the handoff holds the lease`, async (t) => {
+      const { run, read, file, body } = handoff(t);
+      if (binding) writeFileSync(file, body + '\nPlan binding: ' + binding);
+      const drift = { binding, later: 'changed revision' };
+      const first = await run('', drift);
+      assert.notEqual(first.status, 0);
+      assert.match(first.stdout, /handoff confirmed/);
+      const retry = await run('', drift);
+      assert.notEqual(retry.status, 0);
+      assert.equal(read().issue.labels[0].name, 'implementing');
+      assert.equal(read().comments.length, 1);
+      assert.ok(read().calls.every(([op]) => op !== 'PATCH'));
+      const recovered = await run('', { binding, later: binding });
+      assert.equal(recovered.status, 0, recovered.stderr);
+      assert.equal(read().comments.length, 1);
+      assert.equal(read().issue.labels[0].name, 'review');
+    });
+
+  test('an incomplete plan lookup after an ordinary handoff keeps the lease', async (t) => {
+    const { run, read, posted } = handoff(t);
+    const result = await run('partialPlan');
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(read().comments, [posted]);
+    assert.equal(read().issue.labels[0].name, 'implementing');
+  });
 
   const drifts: Record<string, (state: State) => Partial<State>> = {
     'two matching comments': ({ comments: [note] }) => ({

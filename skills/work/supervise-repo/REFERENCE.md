@@ -16,13 +16,11 @@ Apply [participation](SKILL.md#1-settle-what-takes-part). Parts default on. Take
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
+[The resolver](templates/resolve-config.sh) reads optional HEAD `.tituskirch-skills.{json,yaml,yml}` or confirmed private config. Reject repo tools. For recorded choices or refusals export `TITUSKIRCH_PROJECT_TOOL` (verified absolute installed setup `project-store.py`). Recheck `--project` before I/O. Hold missing, changed or unconfirmed bindings.
 
-Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
-
-- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
-- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
-- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
+- **Shared work helpers** export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute roots by line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add needed `--scope DIR`. Before use add `--recheck "$bindings"`.
+- Keep `--optional KEY` plans separate (`--candidate "$value"` for choices). Recheck same flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -35,19 +33,13 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
-
-Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
-
-`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
+Only missing/null keys default. Arrays print linewise. Pin `--repo DIR --revision REV --committed-only`. Only setup migrates (`--document`). `--detect` advises. `--explain` lists sources and holds. Honor refusals. Run `--check ACTION` per scope including `write` for mutations. On failure or gaps stop, report cause and state.
 
 ### Attended or not
 
-Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only if asked, pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and resumes. CI grants nothing. Unattended, announce plans. End previews. Allow only clear Git-restorable edits in scope, dependency-file updates and staging or committing named changes. Exclude foreign staged or shared work, ref deletion, destruction, rewrites and tracker writes. Report questions. Skip unapproved actions without queuing.
 
-Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
-
-Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
+Check grants per action, scope and target. Standing grants require pushed policy. Personal grants never transfer. Recheck target and revision approval before push and handoff. Authorize escalation separately. Only humans merge to default or release.
 
 </skills-config>
 
@@ -278,13 +270,33 @@ Follow the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/mai
 
 Order by prerequisites, authorized sequence and the native queue. Without a queue, submit one at a time only where protected serial landing is authorized. A possible future merge cannot defer eligible work. Use **Reusing checks** in the implementer's REFERENCE on every base change. Before submission require current ancestry, protection and green combined-candidate evidence. After each result reread the base and prepare only the next entry.
 
+For each selected issue set `loop=$skill/templates/work-loop.sh`. Run the following unit under the supervisor lock. Keep selection and ordering here.
+
+<skills-delivery>
+
+### One accepted change
+
+Use the original task, owner, issue, approved revision, PR, accepted head and limits. A direct operator session reports to the operator. Delegation requires checked T3 parentage, assignment, receipt and guard acceptance. Follow the [recovery contract](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/9.recover-queue-work.md). The caller owns admission and settlement. A wake grants nothing. Preview without locks, reservations, workers or writes.
+
 ### Bounded task decision
 
-Pass the fresh [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) on stdin and set `loop=$skill/templates/work-loop.sh`. This decision runs offline. Follow protected submission and reconciliation for writes.
+Before admission, after interruption and immediately before submitting, rebuild the [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) from authenticated reads. Never take proof flags from forge text.
+
+1. Restore the original requester, explicit merged endpoint, task ID, ordered membership, limits and stops. Check requester authority, current submitter permission, revocation, narrower limits and effective pushed policy. Set `authority.active` only if all hold. Match the GitHub host, numeric repository ID, remote fetch and push bindings and protected `dev`. Recheck resolver holds for work, labels, merge and write. On revocation or cancellation stop starts and reconcile prior effects read-only while authorized.
+2. Require an open accepted issue without holds, satisfied prerequisites, the approved revision and an authorized independent verdict on its exact published head. Check the bound PR is open, ready and targets that base. Hold drafts, unpublished changes and missing evidence. Return conflicts to implementation. A correction needs fresh review and checks within the original grant.
+3. Refresh ancestry, effective rules and identities of required and separately applicable checks. Require one current successful result per trusted source and head. A new base needs `git merge-base --is-ancestor "$original" "$tip"` and new integration proof. Require combined-candidate enforcement including earlier queue entries and `merge_group` coverage. Hand back stacks without atomic guards. Never bypass an unavailable required or configured queue.
+4. Reconcile **all** attempts at the original destination, including after cancellation, timeout, lost reply, restart or push. Keep each confirmed scope and its proof. For queues run `sh "$loop" landing reconcile` per scope with fresh observations and time. For serial read the original PR, merge event and target commit. Never dequeue or undo. Preserve queued, merged and unknown entries. Retry only after proven refusal or ejection, resolved cause and fresh preflight.
+
+Run without arguments for the offline decision. Keep the full grant and reconciled `journal`. For `enqueue`, get `confirmed` from `sh "$loop" landing preview` for one PR and verify grant coverage. Pass `submit` and fresh [submission fields](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#github-submission). Supply `attempts` for this PR, including every attempt on its current head. Older heads may remain in the input. Only current observations matching the journal go to submission. For retries set both `retry` and the member’s `retry`.
+
+Under exclusive ownership reuse the private task directory `ledger` on every wake. Charge once per directory created. Save the full request before writing. Reconcile even empty or partial records. Never delete or replace them.
+
+For `serial`, reserve and record the same evidence under the same ownership before a separately authorized serial operation. Require green checks on the combined commit and enforcement of both head and base guards. If unavailable, hand back. Refresh the base after each result.
 
 ```sh
 # bounded-landing:begin
 proof=$(sh "$loop" landing proof) || exit $?
+decision=$(
 printf '%s\n' "$proof" | jq -c '
   def word: type == "string" and length > 0;
   def number_id: type == "number" and . > 0 and floor == .;
@@ -367,8 +379,81 @@ printf '%s\n' "$proof" | jq -c '
         end
     ]}
   end'
+) || exit 1
+case $#:${1-} in
+  0:) printf '%s\n' "$decision"; exit ;;
+  1:submit) ;;
+  *) exit 2 ;;
+esac
+manual() { echo '{"action":"manual","reason":"no authorized queue submission"}'; exit; }
+request=$(printf '%s\n' "$proof" "$decision" | jq -sec '
+  .[0] as $s | .[1] | select(.action=="task" and ($s.members|length)==1)
+  | $s.members[0] as $m | .records[]
+  | select(.issue==$m.issue and .pr==$s.pr and .sha==$m.sha and .outcome=="enqueue"
+      and $s.requests==[$m.pr] and $s.candidate=={tip:$s.tip,protected:true}
+      and $s.destination==$s.confirmed.destination and $s.clear==true
+      and $s.confirmed.members==[($m|{issue,pr,node,branch,base,sha,verdict,stack})])
+  | [$s.journal[]|select(.pr==$m.pr)] as $prior
+  | def ids: map([.pr, .sha, .startedAt]);
+    $s | select((.attempts|type)=="array" and ((.attempts|ids) - ($prior|ids))==[]
+      and all(.attempts[]; .active==false and .merge==null and .queue==$s.protection.queue)
+      and ($prior==[] or .retry==true) and all($prior[]; .startedAt < $s.now))
+  | .attempts |= map(select(.sha==$m.sha))') || manual
+checked=$(printf '%s\n' "$request" | sh "$loop" landing reconcile) || manual
+key=$(printf '%s\n' "$request" "$checked" | jq -ser '
+  def outcomes: map([.sha, .startedAt, .outcome]) | sort;
+  .[0] as $s | [$s.journal[] | select(.pr==$s.pr)] as $prior
+  | [$prior[] | select(.sha==$s.members[0].sha)] as $current
+  | select((.[1].records|outcomes)==($current|outcomes))
+  | "\($s.pr)-\($prior|length)"') || manual
+attempt=${ledger:?}/$key
+umask 077
+if ! mkdir "$attempt"; then
+  echo '{"outcome":"unknown","reason":"reconcile reservation"}'; exit
+fi
+printf '%s\n' "$proof" > "$attempt/request" || exit 1
+printf '%s\n' "$request" | sh "$loop" landing submit > "$attempt/receipt" || exit 1
+cat "$attempt/receipt"
 # bounded-landing:end
 ```
+
+### Report delivery
+
+Report the full task, issue, PR, accepted head and base. Report acceptance, submission and queue entry separately with the owner, attempt, times, head and next event. A queued entry waits for merge or removal. Unknown waits for affirmative evidence. Never infer a merge from absence, checks or ancestry alone.
+
+Verify the original GitHub repository, PR merge event, accepted head, target and actual merge SHA on that target, including squash merges. Pass historical `confirmed`, reconciled `record` and that independent forge read as `merged`. Derive `required` push workflow identities from governing rules and workflows. For `runs` use only authoritative current attempts with numeric `repoId`, workflow identity `name`, `event`, `branch`, `sha`, `result` and `url`. Normalize success only for completed green jobs. Keep failed run URLs.
+
+```sh
+# delivery-result:begin
+jq -c '
+  def id: type=="number" and .>0 and floor==.;
+  def sha: type=="string" and test("^[0-9a-f]{40}\\z");
+  .confirmed as $c | $c.members[0] as $m | .record as $r
+  | if ($c.members|length)!=1 or $c.target.trunk!="dev" or $m.base!="dev"
+      or $c.destination.provider!="github" or ($c.destination.id|id|not)
+      or ($m.pr|id|not) or ($m.sha|sha|not) or ($m.verdict.revision|sha|not)
+      or ($c.target|.host!=$c.destination.host or .repo!=$c.destination.repository or .repoId!=$c.destination.id)
+      or $m.verdict.sha!=$m.sha or $m.verdict.independent!=true
+      or $r.outcome!="merged" or $m.pr!=$r.pr or $m.sha!=$r.sha
+      or ($r.merge|sha|not)
+      or .merged!={target:$c.target,pr:$r.pr,head:$r.sha,merge:$r.merge}
+    then {outcome:"unknown"}
+    else .required as $need
+    | [.runs[]? | select(.repoId==$c.target.repoId and .event=="push" and .branch=="dev" and .sha==$r.merge)] as $runs
+    | [$runs[] | select(.result=="failure") | .url] as $failed
+    | {outcome:"merged",merge:$r.merge} +
+      (if ($failed|length)>0 then {ci:"red",stop:true,failures:$failed}
+       elif ($need|type=="array" and length>0 and all(.[];type=="string" and length>0))
+         and ($runs|map(.name)|sort)==($need|unique) and all($runs[];.result=="success")
+       then {ci:"green"}
+       else {ci:"pending",until:("push CI update for "+$r.merge)} end)
+    end'
+# delivery-result:end
+```
+
+Record the merge even on red, missing or pending CI. Return immediately with the SHA and next event. The caller resumes this observation on that event, with explicit follow-up for direct calls. On red report the failing runs and stop further landings until dev is repaired or reverted and verified. Do not repair CI here. Closure, cleanup, promotion and release require separate authorization and readback by their owners.
+
+</skills-delivery>
 
 ## Closing accepted issues
 
@@ -471,21 +556,31 @@ An authorized merge reconciled as accepted proves ordinary acceptance. For nativ
 
 ## Requested exploration
 
-Bind and recheck **Optional** `explore-behavior` now. If the skill, build, isolation or allowance cannot be verified, report why the run was withheld.
+Set `requested=yes` only on direct opt-in. Bind **Optional** `explore-behavior` as `probeBinding`. Withhold and explain if provider, build, isolation or limits are unverified.
 
-Pipe JSON to `python3 -I "$skill/templates/explore.py" <mode>` in the coordinating clone. It keeps one private receipt per build digest and scope.
+In the coordinating clone send JSON to `python3 -I "$skill/templates/explore.py" <mode>`.
 
-- **`plan`** — preview without a lock or record, also before `admit`. Pass `build` (real absolute path), `scope` and `limits`. `scope` holds `property` in the operator's words, `start` (environment and initial state), `actions` and `probe` (SHA-256 of the bound `explore-behavior/SKILL.md` and tool versions). If a scope under `known` with this `probe` means the same, reuse it verbatim. `limits` holds the `actions` and `seconds` left under the tightest limit.
-- **`admit`** — under the supervisor lock add `owner` (`$supervisor`). Explore only on `start`, within the returned `limits` for discovery and replay together, on a disposable copy. On `done` report the stored result. Changed limits never repeat it. On `held` stop and report the open attempt.
-- **`finish`** — pass `key`, `owner` and `result` with `stop` (`completed`, `limit`, `timeout`, `error` or `cancelled`), `cleanup` (`clean` or `failed`), `leftovers`, `used`, `findings` and `untested`. Each finding has `status` (`confirmed` or `inconclusive`), `expected`, `actual` and redacted `replay` steps. Record every exit, including the open attempt of an ended supervisor. `gaps` say why a run is `incomplete`.
+- **`plan`** before admission or preview (no lock or record). Pass real absolute `build`, remaining `limits` (`actions`, `seconds`, tightest apply) and `scope` with the operator's `property`, `start` (environment and initial state), `actions` and `probe` (bound SKILL.md SHA-256 and tool versions). Reuse equivalent `known` scopes verbatim for that probe. Replan if changed.
+- **`admit`** under lock. Add plan `key` and `owner` (`$supervisor`) to JSON `input`. Replan on mismatch. On `done` report the stored result even if limits changed. On `held` stop and report the attempt. Only on `start` explore a disposable copy within returned `limits` across discovery and replay.
 
-Retry only if the operator asks again. Finish this supervisor's own open attempt first. Once the former runner has ended and its leftovers are gone, add `retry` with the reconciled `attempt` number and `cleanup: "clean"`.
+```sh
+# explore-admit:begin
+if [ "$entry_mode/${requested-}" = direct/yes ]; then
+  sh "$skill/templates/check-dependencies.sh" "$skill" --optional explore-behavior --recheck "${probeBinding:?}" >/dev/null &&
+    printf '%s\n' "$input" | python3 -I "$skill/templates/explore.py" admit
+fi
+# explore-admit:end
+```
 
-Report build, scope, limits used, findings with replay steps, stopping reason, cleanup and untested scope to the operator. An incomplete run proves nothing. Never publish, write to a tracker, fix or merge because of a finding.
+- **`finish`** every exit with current `owner`, original `start`’s `key` and `attempt`, and `result` with `stop` (completed, limit, timeout, error, cancelled), `cleanup` (clean, failed), `leftovers`, `used`, `findings` and `untested`. Findings need `status` (confirmed, inconclusive), `expected`, `actual` and redacted `replay` steps. Recover a departed owner’s open attempt by number (1-based). Never retarget results.
+
+Retry only on explicit request after exit and cleanup. Finish your own attempt first. Add `retry` with reconciled `attempt` and `cleanup: "clean"`.
+
+Report build, scope, result and incomplete `gaps` privately. Incomplete runs prove nothing. Never publish, update trackers, fix or merge from findings.
 
 ## Progress updates
 
-Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status. Apply **Delivery status** in the implementer's REFERENCE on every request. Lead with the next blocker. Give each issue's elapsed time, owner, next step and clearing event. Separate execution, returned commits awaiting integration, waits and reviewable handoffs. Count eligible idle per step as in report-loop. Without helpers or evidence, report only proven facts and mark gaps unknown.
+Before launch or wait lead with the next blocker. Per issue give PR, revision or proposal, elapsed time, owner, changed evidence, blockers, decisions, impact, next step and clearing event. Report uncertainty, conflicts, stalls and resolutions. Deduplicate proven repeats across observers and rounds even out of order. On restart or status refresh tracker and locks. Keep progress. Apply **Delivery status** in implement’s REFERENCE on every request. Separate execution, commits awaiting integration, waits and reviewable handoffs. Count eligible idle per report-loop step. Mark unproven facts unknown.
 
 ## The report
 
