@@ -15,7 +15,7 @@ import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
 type Candidate = {
   ref: string;
   mutex?: string[];
-  wait?: { reason: string; until: string };
+  wait?: { reason: string; until: string; wakeAt?: number };
   slots?: number;
   needs?: Partial<Record<Resource, number>>;
   pools?: Partial<Record<Resource, string>>;
@@ -872,4 +872,24 @@ it('requires both host and container headroom and separates disk volumes', () =>
   }
   snapshot.attempts[0]!.pools!.disk = 'scratch';
   assert.equal(admission(snapshot, review).start, null);
+});
+
+it('carries a provider pool wait through preview while another account proceeds', () => {
+  const wait = {
+    reason: 'blue slots throttled',
+    until: 'retry time',
+    wakeAt: 12
+  };
+  const snapshot = adaptive([{ ref: 'held', wait }, { ref: 'other' }]);
+
+  const decision = admission(snapshot, implement);
+  assert.equal(decision.start, 'other');
+  assert.deepEqual(decision.waiting, [
+    { ref: 'held', reason: wait.reason, until: wait.until }
+  ]);
+  snapshot.candidates.pop();
+  const paused = admission(snapshot, implement);
+  assert.equal(paused.start, null);
+  assert.equal(paused.wakeAt, 12);
+  assert.equal(paused.action, 'wait');
 });
