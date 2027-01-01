@@ -121,6 +121,75 @@ function checkout(prefix = 'supervise-repo-') {
   return { dir, git, commit, landElsewhere, lock, stub, run, remote, task };
 }
 
+describe('requested exploration', () => {
+  function trigger() {
+    const c = checkout();
+    const registry = join(dirname(c.dir), 'installed');
+    const skill = join(registry, 'supervise-repo');
+    const provider = join(registry, 'explore-behavior');
+    copyStandalone('work/supervise-repo', skill);
+    copyStandalone('repo/explore-behavior', provider);
+    const env = { skill, TITUSKIRCH_RUNTIME_SCOPES: '' };
+    const binding = c.run(
+      'sh "$skill/templates/check-dependencies.sh" "$skill" --optional explore-behavior',
+      env
+    );
+    assert.equal(binding.status, 0, binding.err);
+    const request = {
+      owner: 'one',
+      build: join(c.dir, 'README.md'),
+      limits: { actions: 2, seconds: 10 },
+      scope: {
+        property: 'stable text',
+        start: 'empty',
+        actions: ['read'],
+        probe: 'v1'
+      }
+    };
+    const plan = c.run(
+      'echo "$input" | python3 -I "$skill/templates/explore.py" plan',
+      { ...env, input: JSON.stringify(request) }
+    );
+    assert.equal(plan.status, 0, plan.err);
+    assert.equal(c.lock('acquire', 'supervisor', 'one').status, 0);
+    const admit = (requested: string, entry_mode = 'direct') =>
+      c.run(recipe('explore-admit'), {
+        ...env,
+        entry_mode,
+        requested,
+        probeBinding: binding.out,
+        input: JSON.stringify({ ...request, key: JSON.parse(plan.out).key })
+      });
+    return {
+      admit,
+      provider,
+      store: join(c.dir, '.git/tituskirch-skills/work/explore')
+    };
+  }
+
+  it('starts nothing with a disabled trigger even for an admissible plan', () => {
+    const { admit, store } = trigger();
+    const skipped = { status: 0, out: '', err: '' };
+    assert.deepEqual(admit('no'), skipped);
+    assert.deepEqual(admit('yes', 'workspace'), skipped);
+    assert.ok(!existsSync(store));
+    const enabled = admit('yes');
+    assert.equal(enabled.status, 0, enabled.err);
+    assert.equal(JSON.parse(enabled.out).outcome, 'start');
+  });
+
+  it('withholds admission when the bound exploration provider disappears', () => {
+    const { admit, provider, store } = trigger();
+    rmSync(provider, { recursive: true });
+    assert.deepEqual(admit('no'), { status: 0, out: '', err: '' });
+    const missing = admit('yes');
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.err, /explore-behavior.*missing/);
+    assert.equal(missing.out, '');
+    assert.ok(!existsSync(store));
+  });
+});
+
 describe('reviewing a handoff after quiet', () => {
   const issue = 'github:octo/skills#42';
   const head = 'a'.repeat(40);
