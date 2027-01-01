@@ -3065,13 +3065,22 @@ describe('only the approved label moves the approved text forward', () => {
     const implement = reconcile
       ?.split(/^\*\*Implement\*\*/m)[1]
       ?.split(/^\*\*Review\*\*/m)[0];
-    const precondition =
-      /(?:\bcheck\s+before\s+\[[^\]\n]+\]\(REFERENCE\.md#setting-approved-back\)|`approved`[^.\n]*\[[^\]\n]+\]\(REFERENCE\.md#setting-approved-back\)\s+first\b)/i;
-    assert.match(implement ?? '', precondition);
+    // Bind the timing to the action named by the link, in either clause order.
+    const reclaim = (implement ?? '').replace(
+      /\[(restore|restoring) (?:approval|`approved`)\]\(REFERENCE\.md#setting-approved-back\)/i,
+      '<restore>'
+    );
+    assert.match(
+      reclaim,
+      /(?:^|[.!?]\s+)(?:check\s+before\s+<restore>|before\s+<restore>,?\s+check\b)/i
+    );
     const stop = text('SKILL.md')
       .split(/^\*\*On a stop after claiming\*\*/m)[1]
       ?.split(/\n\n/)[0];
-    assert.match(stop ?? '', precondition);
+    assert.match(
+      stop ?? '',
+      /`approved`[^.\n]*\[[^\]\n]*\bcheck\b[^\]\n]*\]\(REFERENCE\.md#setting-approved-back\)\s+first\b/i
+    );
     const queue = text('../implement-issue-queue/SKILL.md')
       .split(/^### 2\. Reconcile\b/m)[1]
       ?.split(/^### /m)[0];
@@ -3080,7 +3089,18 @@ describe('only the approved label moves the approved text forward', () => {
       const revision = text(`trackers/${tracker}.md`)
         .split(/^- \*\*Approved revision\*\*/m)[1]
         ?.split(/^- /m)[0];
-      assert.match(revision ?? '', /`rerun`[^.\n]*\bbefore\s+`approved`/i);
+      const triggers = revision?.split('`rerun`')[1]?.split(/[.:\n]/)[0] ?? '';
+      assert.doesNotMatch(triggers, /\b(?:never|not|except)\b/i, tracker);
+      assert.match(
+        triggers,
+        /\bexplicit\s+re-?run\b.*\bblocked\s+issues?\b/i,
+        tracker
+      );
+      assert.match(
+        triggers,
+        /\bbefore\s+`approved`\s+is\s+(?:set back|restored)\b/i,
+        tracker
+      );
     }
   });
 });
