@@ -425,3 +425,40 @@ test('a failed restore after a settled no-start retries only the owned label swa
   assert.equal(step(next).action, 'assess');
   assert.equal(step(next).action, 'reconcile');
 });
+
+test('a reply withdrawn after claim readback still invalidates the undispatched assessment', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'queue-'));
+  const step = (changes: object) => wake(dir.path, changes);
+  assert.equal(step({ claim: true }).add, 'triaging');
+  const claimed = { states: ['triaging'], event: 'claim:10' };
+  assert.equal(
+    step({ ...claimed, discussion: 'reply', grants: {} }).action,
+    'reconcile'
+  );
+  const restore = { action: 'labels', remove: 'triaging', add: 'needsTriage' };
+  assert.equal(step({ ...claimed, grants: {} }).action, 'reconcile');
+  assert.equal(step({ ...claimed, mapped: false }).action, 'reconcile');
+  assert.equal(step({ ...claimed, event: 'foreign' }).action, 'hold');
+  assert.equal(step({ ...claimed, event: undefined }).action, 'hold');
+  assert.equal(step({ attempt: 'two' }).action, 'hold');
+  assert.deepEqual(step(claimed), restore);
+
+  const missing = { attempt: 'one', effect: 'labels' };
+  assert.equal(step(claimed).action, 'reconcile');
+  for (const change of [
+    { missing: { ...missing, attempt: 'other' } },
+    { missing: { ...missing, effect: 'claim' } },
+    { grants: {} },
+    { mapped: false }
+  ]) {
+    assert.equal(step({ ...claimed, missing, ...change }).action, 'reconcile');
+  }
+  assert.equal(step({ ...claimed, missing, event: 'foreign' }).action, 'hold');
+  assert.deepEqual(step({ ...claimed, missing }), restore);
+  assert.equal(step({ attempt: 'two' }).action, 'reconcile');
+  const restored = { event: 'restore:11' };
+  assert.equal(step(restored).action, 'hold');
+  const next = { ...restored, attempt: 'two' };
+  assert.equal(step(next).action, 'assess');
+  assert.equal(step(next).action, 'reconcile');
+});

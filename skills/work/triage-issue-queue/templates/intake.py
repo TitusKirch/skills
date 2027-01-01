@@ -108,11 +108,13 @@ if missing and pending in ("claim", "labels", "comment"):
 if pending == "claim":
     if not event or state != "triaging":
         finish("reconcile")
-    record.update(claim=event, pending="assessment" if same else None)
+    record.update(claim=event, pending="assessment" if same else None, stale=not same)
     save()
     if same:
         finish("assess")
     pending = None
+if record.get("claim") and state != "triaging" and pending is None:
+    finish("hold")
 if state == "triaging" and (not event or record.get("claim") != event):
     finish("hold")
 no_start = ((pending == "assessment" or retry_restore) and not result
