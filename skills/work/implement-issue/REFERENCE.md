@@ -411,7 +411,7 @@ Base movement invalidates affected integration, landing and base-dependent proof
 
 ### CI opt-in notice
 
-Direct workers and drains announce `verifyCi` and `update-tituskirch-skills` once for GitHub worktree repos with tiers and a plausible exact-head workflow. Skip decided settings (including `false`) and delegated workers. Continue on defaults.
+Skip `verifyCi` hints for local verification. If requested CI substitution is unavailable, explain the fallback and remedy once through the outer caller, also unattended. Setup requires GitHub worktree PRs, tiers and proven exact-head CI. Never reoffer declines. Report unsafe workflows, conflicts and missing authority regardless.
 
 ## Diagnosis discipline
 
