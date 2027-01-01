@@ -220,12 +220,14 @@ test('a concurrent incident survives restart exactly once while the original dia
   assert.equal(lock('release', run.supervisor), 0);
 });
 
-test('delivery checks its live parent before admission without taking over a stale supervisor', () => {
+test('inline delivery rechecks the reservation and parent read-only on resume and submission', async () => {
   using h = harness();
   const send = index(h.clone);
   const scope = { ...run, owner: 'main', project: 'project-a' };
   send('begin', { ...scope, now: 1, routed: false, roles: ['deliver'] });
   const owner = bind(send, 'deliver');
+  const { task, finish } = taskCommands(h);
+  await task(h.clone, 'begin', run.task);
   const lock = join(ROOT, 'scripts/worklock.sh');
   const invoke = (op: string, id: string) =>
     spawnSync('sh', [lock, op, 'supervisor', id], { cwd: h.clone }).status;
@@ -236,23 +238,47 @@ test('delivery checks its live parent before admission without taking over a sta
     .split('# parent:begin')[1]
     ?.split('# parent:end')[0];
   assert.ok(recipe);
-  const check = (changes: object = {}) =>
+  const check = async (changes: object = {}) =>
     spawnSync('sh', ['-c', recipe], {
       cwd: h.clone,
       encoding: 'utf8',
       env: {
         ...h.env,
         lock,
+        budget: JSON.stringify(await task(h.launch, 'continue', run.task)),
         live: JSON.stringify({ ...scope, ...owner, ...changes }),
         status: JSON.stringify(send('status'))
       }
     }).status;
-  assert.notEqual(check(), 0);
+  assert.notEqual(await check(), 0);
   assert.equal(invoke('acquire', 'foreign'), 0);
-  assert.notEqual(check(), 0);
+  assert.notEqual(await check(), 0);
   assert.equal(invoke('release', 'foreign'), 0);
   assert.equal(invoke('acquire', run.supervisor), 0);
-  assert.equal(check(), 0);
+  const file = join(
+    h.clone,
+    '.git/tituskirch-skills/work/supervisor.lock/owner'
+  );
+  const stamp = readFileSync(file, 'utf8').replace(
+    /refreshed=\d+/,
+    'refreshed=' + (Math.floor(Date.now() / 1000) - 60)
+  );
+  writeFileSync(file, stamp);
+  assert.notEqual(await check(), 0);
+  const { attempt, assignment } = owner;
+  assert.equal(
+    (
+      await task(
+        h.clone,
+        'reserve',
+        run.task,
+        attempt,
+        reservation(attempt, { item: 'queue:deliver' })
+      )
+    ).state,
+    'reserved'
+  );
+  assert.equal(await check(), 0);
   for (const key of [
     'owner',
     'supervisor',
@@ -262,19 +288,27 @@ test('delivery checks its live parent before admission without taking over a sta
     'attempt',
     'task'
   ])
-    assert.notEqual(check({ [key]: 'foreign' }), 0);
+    assert.notEqual(await check({ [key]: 'foreign' }), 0);
   send('pause', { role: 'deliver' });
-  assert.notEqual(check(), 0);
+  assert.notEqual(await check(), 0);
   send('resume', { role: 'deliver' });
-  const file = join(
-    h.clone,
-    '.git/tituskirch-skills/work/supervisor.lock/owner'
-  );
+  assert.equal(await check(), 0);
+  assert.equal(readFileSync(file, 'utf8'), stamp);
+  assert.equal(invoke('release', run.supervisor), 0);
+  assert.notEqual(await check(), 0);
+  assert.equal(invoke('acquire', 'replacement'), 0);
+  assert.notEqual(await check(), 0);
+  assert.equal(invoke('release', 'replacement'), 0);
+  assert.equal(invoke('acquire', run.supervisor), 0);
   const stale = readFileSync(file, 'utf8').replace(
     /refreshed=\d+/,
     'refreshed=1'
   );
   writeFileSync(file, stale);
-  assert.notEqual(check(), 0);
+  assert.notEqual(await check(), 0);
   assert.equal(readFileSync(file, 'utf8'), stale);
+  writeFileSync(file, stamp);
+  await finish(attempt, assignment, 'complete');
+  assert.notEqual(await check(), 0);
+  assert.equal(readFileSync(file, 'utf8'), stamp);
 });

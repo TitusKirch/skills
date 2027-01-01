@@ -50,15 +50,17 @@ Wait, recheck all queues together and use `quiet` with waited:true,clear:true on
 
 ## Delivery ownership
 
-Require success before admission and submission. Use fresh index status, bound worklock path as lock and live JSON from verified parent, guard and reservation.
+On resume and before each action including submission require fresh index status, bound worklock as lock, live JSON from verified parent and guard, and `task continue TASK` as budget. Stop on failure.
 
 ```sh
 # parent:begin
 rc=0
 held=$(sh "$lock" judge supervisor) || rc=$?
 [ "$rc" = 10 ] || exit 1
-jq -en --argjson s "$status" --argjson l "$live" --arg held "$held" '
+jq -en --argjson s "$status" --argjson l "$live" --argjson b "$budget" --arg held "$held" '
   $s.roles.deliver as $d |
+  $b.task==$s.task and
+  ([$b.outstanding[]|select(.item=="queue:deliver")|[.id,.workers]]==[[$d.attempt,[$d.attempt]]]) and
   $s.stopped==false and $d.paused==false and
   ([$held|splits("\n")|select(startswith("run="))]==["run="+$s.supervisor]) and
   all("task","project","owner","supervisor","assignment","thread","attempt";

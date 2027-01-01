@@ -129,7 +129,7 @@
     },
     "work/captain": {
       "skillMd": 2821,
-      "markdown": 11243
+      "markdown": 11431
     },
     "work/catch-up": {
       "skillMd": 4495,
@@ -140,12 +140,12 @@
       "markdown": 19757
     },
     "work/deliver-issue": {
-      "skillMd": 2072,
-      "markdown": 2130
+      "skillMd": 2012,
+      "markdown": 2070
     },
     "work/deliver-issue-queue": {
-      "skillMd": 2290,
-      "markdown": 9476
+      "skillMd": 2210,
+      "markdown": 9336
     },
     "work/handoff": {
       "skillMd": 10493,
