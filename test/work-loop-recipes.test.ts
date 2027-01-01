@@ -3038,28 +3038,50 @@ describe('only the approved label moves the approved text forward', () => {
     assert.deepEqual(gitlab('rerun', events, [filed]).later, []);
   });
 
-  it('every place that sets approved back asks first, with the call the recipes print', () => {
-    const text = (path: string) =>
-      readFileSync(join(ROOT, 'skills/work', path), 'utf8');
-    const unit = text('implement-issue/REFERENCE.md');
-    assert.match(unit, /^### Setting `approved` back$/m);
-    assert.match(
-      text('implement-issue/COORDINATION.md'),
-      /A reclaim to `approved` takes \[the check\]\(REFERENCE\.md#setting-approved-back\) first/
+  it('reclaim keeps an outsider edit between approval and claim visible after a maintainer edit', () => {
+    const events: Event[] = [approved, [12, 'runner', READY, false]];
+    const fixed = edit(at(13), 'maintainer', 'the bug\n\nand also this.');
+    const edits = [fixed, extended, filed];
+    const verdict = github('rerun', events, edits);
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((change: Record<string, unknown>) => change.editor),
+      ['outsider', 'maintainer']
     );
-    assert.match(
-      text('implement-issue/SKILL.md'),
-      /\*\*Setting `approved` back takes \[a check\]\(REFERENCE\.md#setting-approved-back\) first\*\*/
-    );
-    assert.match(
-      text('implement-issue-queue/SKILL.md'),
-      /\*\*`approved` takes a check first\*\*/
-    );
-    for (const tracker of ['github', 'gitlab'])
-      assert.match(
-        text(`implement-issue/trackers/${tracker}.md`),
-        /`rerun` on an explicit re-run of a blocked issue and before `approved` is set back/
-      );
+    const read = gitlab('rerun', events, edits);
+    assert.equal(read.at, at(9));
+    // GitLab returns description notes newest first.
+    assert.deepEqual(read.later, ['maintainer', 'outsider']);
+  });
+
+  it('implementation reclaim and lease return link to the approval check before restoration', () => {
+    const text = (path: string) => readFileSync(join(IMPLEMENT, path), 'utf8');
+    assert.match(text('REFERENCE.md'), /^### Setting `approved` back$/m);
+    // A link in the later gateUnavailable instructions cannot guard reclaim.
+    const reconcile = text('COORDINATION.md')
+      .split(/^## Reconcile$/m)[1]
+      ?.split(/^## /m)[0];
+    const implement = reconcile
+      ?.split(/^\*\*Implement\*\*/m)[1]
+      ?.split(/^\*\*Review\*\*/m)[0];
+    const precondition =
+      /(?:\bcheck\s+before\s+\[[^\]\n]+\]\(REFERENCE\.md#setting-approved-back\)|`approved`[^.\n]*\[[^\]\n]+\]\(REFERENCE\.md#setting-approved-back\)\s+first\b)/i;
+    assert.match(implement ?? '', precondition);
+    const stop = text('SKILL.md')
+      .split(/^\*\*On a stop after claiming\*\*/m)[1]
+      ?.split(/\n\n/)[0];
+    assert.match(stop ?? '', precondition);
+    const queue = text('../implement-issue-queue/SKILL.md')
+      .split(/^### 2\. Reconcile\b/m)[1]
+      ?.split(/^### /m)[0];
+    assert.match(queue ?? '', /`approved`[^.\n]*\bcheck\b[^.\n]*\bfirst\b/i);
+    for (const tracker of ['github', 'gitlab']) {
+      const revision = text(`trackers/${tracker}.md`)
+        .split(/^- \*\*Approved revision\*\*/m)[1]
+        ?.split(/^- /m)[0];
+      assert.match(revision ?? '', /`rerun`[^.\n]*\bbefore\s+`approved`/i);
+    }
   });
 });
 
