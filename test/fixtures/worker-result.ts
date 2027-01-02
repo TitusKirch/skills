@@ -41,6 +41,14 @@ export function started(
   const h = harness();
   const w = h.begin(change);
   if (accept) h.ok(h.accept(w.id, w.child));
+  return completion(h, w, window);
+}
+
+export function completion(
+  h: ReturnType<typeof harness>,
+  w: ReturnType<typeof h.begin>,
+  window = WINDOW
+) {
   const done = {
     taskId: w.reply.taskId,
     childThreadId: w.child,
@@ -60,6 +68,11 @@ export function started(
     updatedAt: ago(0),
     waitingForInput: false,
     pendingBackgroundTasks: [] as object[]
+  };
+  const sparse = {
+    pendingBackgroundTasks: undefined,
+    waitingForInput: undefined,
+    latestRunId: undefined
   };
   const run = (evidence: object, id = w.id) =>
     spawnSync('sh', [script, 'worker-result', id], {
@@ -108,5 +121,5 @@ export function started(
       'Done.\n\n' + block({ assignment: w.id, ...value }),
       runId
     );
-  return { ...h, h, w, done, idle, run, read, reading, say };
+  return { ...h, h, w, done, idle, sparse, run, read, reading, say };
 }

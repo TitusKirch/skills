@@ -46,11 +46,11 @@ Stop there. Report state, proof, open steps and owners.
 - Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use `glab` for GitLab.
 - **The bot's own config** — `.github/dependabot.yml`, or Renovate's config (`renovate.json`, `.gitlab/renovate.json`, the `renovate` key in `package.json`), for **context only**: which ecosystems exist, their base branches, their groups, their cooldown. It tells you what to _expect_; it is **never** a selection input and never a tier input. No such file → the bot may still be raising requests from a preset or a group-level config; carry on.
 - **Config** — resolve the [committed repo configuration](REFERENCE.md#verify-a-dependency-head) before assessing requests.
-- Report an unset `mergeDeps.merge` once. Also report unset `mergeDeps.zeroMinorIsMajor` for `grouped` or `all`. For each print _"`<key>` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Use defaults without a question or write, including unattended.
+- Explain `mergeDeps.merge` or `mergeDeps.zeroMinorIsMajor` only when it affects requested merges or risk treatment. Give each constraint and safe next step once across targets, through the caller if nested. Keep all holds. Never reoffer declines.
 
 ### 2. Select — the dependency bot only
 
-Use `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. For live work use `task begin` once or `task continue` with the inherited ID. Announce both ceilings. Reconcile outstanding admissions, checks and submissions with live evidence. Before each eligible assessment, including report-only, use `task admit TASK ID mergeDeps ITEM HEAD_SHA DRAIN`. Start once on `admitted`. Keep the same task across workers, drains and retries.
+Use `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. For live work use `task begin` once or `task continue` with the inherited ID. Announce applicable ceilings. Spare capacity never expands the authorized set. Reconcile outstanding admissions, checks and submissions with live evidence. Before each eligible assessment, including report-only, use `task admit TASK ID mergeDeps ITEM HEAD_SHA DRAIN`. Start once on `admitted`. Keep the same task across workers, drains and retries.
 
 **Select strictly by author.** See [The queue’s author](REFERENCE.md#the-queues-author) for the GitHub constant and GitLab identity.
 
@@ -133,16 +133,7 @@ Use the forge's own vocabulary throughout — **pull request** on GitHub, **merg
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
@@ -150,17 +141,9 @@ findings report) is read **once, in a terminal**, so **every part of it renders 
 
 ## Leading the report
 
-Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
-all other headings. Give these facts in a few lines so readers can act on the lead alone.
-
-- Give the total and counts by group using the same names as below.
-- Name what the run acted on or proposes to act on, even if nothing.
-- State the decision requested or **no decision needed**.
-- Say what remains unknown, including skipped checks and unreadable inputs.
-
-Show every actionable item in full below. Other groups may be summarized with a count,
-reason and command to list them. If nothing was found, say so in one line naming the scope searched.
-The `tldr` skill uses the same opening for summaries on request.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.
 
 </skills-tldr>
 

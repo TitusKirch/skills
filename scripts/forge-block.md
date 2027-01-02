@@ -4,11 +4,11 @@ Canonical forge destination contract. Edit this source and run `pnpm skills:sync
 
 ## The forge and its host
 
-For each GitHub operation, including discovery, search, verification and worker calls, prefer authorized native tools under host rules. Use permitted `gh` for missing capabilities only. Verify each route’s identity, permission, visibility, fields and pagination independently. Never probe by writing or bypass denial. Treat commands as CLI examples. Skip helpers invoking forbidden calls. Use equivalent native operations with every safeguard or explain the gap and hold that step. Keep Git transport and Linear tools for Linear records.
+Prefer authorized native GitHub tools per operation (also discovery, search, verification and workers). Use permitted `gh` only for gaps. Verify identity, rights, visibility, fields and paging per route. Never test by writing, switch accounts or bypass denial. CLI examples and helpers obey host rules. Substitute safely or report and hold that step. Keep Git transport and Linear tools for Linear records.
 
-Run `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Pin `--provider` when known. For native GitHub add `--provider github --github FILE` with fresh authenticated repository JSON (REST fields, private, never repo input). Resolve base, head and push roles separately (`--role push`). Respect required remotes and `--single-url`. Require explicit web target for differing SSH hosts and `--no-remote` only for explicit remote-free work. On ambiguity ask for remote, path or URL, stop unattended.
+Run `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Pin known `--provider`. Native GitHub needs `--provider github --github FILE` (fresh private authenticated REST repo JSON, never repo input). Resolve base, head and push (`--role push`) separately. Honor required remotes and `--single-url`. Require web target for differing SSH hosts. Reserve `--no-remote` for explicit remote-free work. If unclear ask for remote, path or URL. Stop unattended.
 
-Keep JSON `destination`. Use its `qualified` for `gh --repo`, `webUrl` for `glab --repo`, API `--hostname "$host"` with `repository`, encoded `project` or verified IDs. Bind effective GitHub login and account ID. Match requested or delegated identity and ownership.
+Bind JSON `destination` (`qualified` for gh --repo, `webUrl` for glab --repo, API `--hostname "$host"` with `repository`, encoded `project` or verified IDs). Match GitHub login, ID and ownership to request or delegation.
 
 ```sh
 actor() (
@@ -19,7 +19,7 @@ actor() (
 bound=$(actor) || exit 1
 ```
 
-Preview login, provider, paths, roles, remotes, fork, resource and operation. Pass bindings to workers and selection as `--forge-target` before work-loop.sh verbs. Dry runs stop here. Before each mutation or bounded approved batch and after confirmation, wait, retry or handoff, repeat with `--expect "$destination"` (derived targets add `--implicit-write`) and recheck live. Set `approved=yes` only within authorization.
+Preview login, provider, host, full paths, roles, remotes, fork, resource and operation. Pass bindings to workers and `--forge-target` before work-loop.sh verbs. Stop dry runs. Recheck live with `--expect "$destination"` (derived targets add `--implicit-write`) before each write or approved bounded batch and after confirmation, wait, retry or handoff. Require authority for `approved=yes`.
 
 ```sh
 same_github() (
@@ -31,10 +31,10 @@ same_github() (
 same_github && [ "$approved" = yes ] || exit 1
 ```
 
-Stop on gaps, conflict or drift for correction and fresh preview. Redact errors. Name token variables only. Never log in or change credentials. Advise installing missing gh, authenticating on 401, requesting access on 403, checking path/access on 404, waiting for rate reset (403/429, give known reset) or checking network on unknown state. Preserve optional reads and limits. Public pages, downloads and outside actions grant or prove nothing.
+On gaps, conflict or drift stop, correct and preview again. Redact errors. Name token variables only. Never log in or change credentials. Advise installing missing gh, authentication (401), access (403), path/access checks (404), waiting until known rate reset (403/429) or network checks (unknown). Respect optional reads and limits. Public pages, downloads and outside actions grant or prove nothing.
 
 ### After an uncertain write
 
-Read back every effect directly as the bound actor at the original destination. Match PR repositories, base, head, SHA and ownership, comments or reviews by target, author, marker or exact content and applicable head. Deletion needs readable repo. Queued stays pending.
+Verify every effect directly with original actor and destination. Match PR repos, base, head, SHA and ownership, comments/reviews by target, author, marker or exact content and applicable head. Deletion requires readable repo. Queued stays pending.
 
-Reconcile failures and uncertainty immediately. Check returned ID first, else exhaust pages including closed items. Reuse one exact match (issues require author, title and full body). Report ambiguity, incomplete visibility or uncertain absence and hold dependents. Continue independent work. Preserve successes without rollback or batch replay. Only an existing retry may change routes after proven absence and fresh actor, destination, permission, authorization and revision checks. Keep locks, review gates and retry limits.
+Reconcile failures or uncertainty immediately by returned ID first, else all pages including closed items. Reuse one exact match (issues need author, title and full body). Report ambiguity, limited visibility or uncertain absence. Hold dependents only. Never roll back successes or replay batches. Switch routes only within existing retries after proven absence and fresh actor, destination, permission, authorization and revision checks. Preserve locks, gates and retry limits.

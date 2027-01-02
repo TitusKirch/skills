@@ -6,25 +6,9 @@ Supporting detail for [`maintain-repo`](SKILL.md).
 
 ## Step catalogue
 
-| Skill                      | Signal                      | Missing                                 |
-| :------------------------- | :-------------------------- | :-------------------------------------- |
-| `triage-security`          | GitHub remote               | Report unsupported or unavailable       |
-| `merge-deps`               | Reachable forge remote      | Report unknown advisory coverage        |
-| `update-deps`              | Known manifest or lockfile  | Report unreadable ecosystems            |
-| `update-tituskirch-skills` | Root skills config          | Guided config setup                     |
-| `sync-manifest-links`      | Repo-owned package manifest | Report no manifest to reconcile         |
-| `write-agent-instructions` | Client instruction file     | Scaffold with the same skill            |
-| `write-contributing`       | `CONTRIBUTING.md`           | Scaffold with the same skill            |
-| `compact-readme`           | `README.md`                 | Scaffold with `write-readme` on request |
-| `write-docs`               | `docs/`                     | Scaffold with the same skill            |
+After preflight run selected `triage-security` first here on GitHub. Report once, including unsupported or unavailable coverage. Never file or share sensitive details. Pass aggregate results in memory even if unknown. Only the reader refreshes counts. With a reachable remote check bot advisories even without PRs. Otherwise report coverage unknown.
 
-A skill decides whether work is needed. Creating a missing file or migrating another client's file to `AGENTS.md` takes an explicit request. Show migration file effects in the plan. Skip compaction of a freshly scaffolded README.
-
-Scaffold a requested README with **Optional** `write-readme`. If it is missing, report that and skip it.
-
-After normal preflight run selected `triage-security` first in this session. Report once. Never file or share sensitive details. Pass even an unknown snapshot in memory. Only the reader can refresh counts.
-
-Give `merge-deps` the pass's base. Check advisories even without PRs. Report holds for other bases.
+Check manifests or lockfiles for dependencies (report unreadable ecosystems), root skills config for guided setup and owned manifests for links. Report missing signals. For instructions, contributor guide, README and docs reconcile existing files only. On explicit request scaffold through the same skill except README via **Optional** `write-readme` (skip if absent, never compact immediately). Show requested instruction migrations and file effects.
 
 ## Routine and held work
 
@@ -54,12 +38,12 @@ With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)), sch
 
 Only a request that names majors allows them, only in `update-deps` and by its rules for exact pins, Node and Go. Hold a major that no available check exercises, such as an Actions tag or a base image, without trying it.
 
-Each attempt gets its own worktree. Only a commit that passed the gate itself reaches the pass. A failed attempt stays where it is, so nothing in it is lost. Put `pass-files` in front of every command that uses its functions.
+Prefix recipes using its functions with `pass-files`. Keep failed attempts. Only the pass commits in trials, in order. Never apply a major as a patch or commit it twice.
 
 1. Finish and commit the routine updates. Unless the gate is green on exactly this `HEAD`, hold every major.
 2. Run `major-try`. Hand over one package, or the group that a shared version or peer requirement ties together. For it `$try` replaces `$path` in the skill, a worker and its check, the gate and the commit.
-3. Run the gate. Green → one commit in `$try`. Note `gated=$(git -C "$try" rev-parse HEAD)` and run the gate again on exactly that commit (`--commit "$gated"`), since hooks, filters and ignore rules can make it differ from the files. Green again → `major-end` with `result=green`.
-4. Red, unavailable or a failed command → `major-end` with `result=red`. Never retry it or start a second worker.
+3. Run the trial gate. At its [turn](#ordered-integration) revalidate first. Green → one commit in `$try`. Note `gated=$(git -C "$try" rev-parse HEAD)` and run the gate again on exactly that commit (`--commit "$gated"`), since hooks, filters and ignore rules can make it differ from the files. Green again → `major-end` with `result=green`.
+4. Red, unavailable or a failed command → keep the attempt. Use `major-end` with `result=red` only if still at its parent. After a verified earlier integration report the failed trial directly. Never retry it or start a second worker.
 5. On `held` list the major with the failed check and the printed line and go on. If a recipe fails, stop the pass.
 
 ```sh
@@ -131,11 +115,9 @@ echo "$said"
 
 ## Product skills
 
-- Start with an operation the request already covers within selected work. Identify the product from repository evidence or the user's explicit naming. Match installed skill descriptions, then verify the skill's supported operation, tool compatibility and scope before calling it. With no relevant operation or product, run ordinary upkeep without consultation or a gap report.
-- Name the target. Maintaining the product and maintaining a project that uses it require separate authority. Ordinary dependencies and pins, including reusable workflow refs, stay with `update-deps`. Give an explicitly requested product migration to the product skill and exclude the same edits from other calls.
-- Pass the exact target, operation and narrowest limit from the request, the pass and the product skill. A check stays read-only. Only an explicit upgrade request permits upgrade work, never discovery, product naming, general upkeep or a due step. The human answers every required confirmation. Apply both sets of unattended restrictions and hold work that exceeds them. Delegation grants no install, commit, scheduling or publishing authority.
-- Calls are optional. If the skill or tool is missing, compatibility is unverified, or the skill cannot honor a limit, skip or hold the operation and continue independent work. Leave the procedure to the product skill. Report each distinct gap once per run by product, in the skill's words when available, with reason and affected scope.
-- Consult within authorized work, one step at a time, including eligible checks inside due steps. The existing schedule, schema and due-step selection govern the pass. An unfinished upgrade or failed gate stops later steps. Leave edits uncommitted and report the repository state, product changes already made and outstanding recovery. Reversal requires approval. Only the pass commits under its green-gate rule.
+Identify product from repo evidence or explicit naming. Distinguish product from consuming project. Verify installed descriptions, supported operation, tools and scope. Discovery grants nothing and creates no schedule entry. Keep ordinary pins and reusable workflow refs with `update-deps`. Assign requested migrations exclusively to the product skill.
+
+Pass target, operation and narrowest request, pass and skill limits including both unattended rules. Checks stay read-only. Require explicit upgrades and all human confirmations. Delegation grants no install, commit, scheduling or publishing rights. Consult only within selected work, including due steps. Without relevance proceed silently. On missing or incompatible tooling or limits skip or hold and continue independent work. Report distinct gaps once per product with scope and reason in the skill's words. Report partial upgrades and recovery. Stop on unfinished pass edits.
 
 ## Preflight
 
@@ -325,40 +307,100 @@ Record in the maintenance worktree, landed or not. The recorded commit keeps the
 
 A step that ran and **held part** of its work — merges, majors or manifest link replacements — records `changed` or `unchanged` with `--note` naming what it held.
 
+For a scheduled step interrupted after its final commit, verify the attempt, exclusive log access, path and valid history first. Include any holds in the record. With its proven parent `before`, final commit `tip` and runs.log path `log`, append `changed` only on `record`. Stop on ambiguity.
+
+```sh
+# pass-resume:begin
+[ "$(git -C "$path" symbolic-ref HEAD)" = "refs/heads/$branch" ] &&
+  [ "$(git -C "$path" rev-parse "${tip:?}^@")" = "${before:?}" ] && holds "$path" "$tip" || exit 1
+[ ! -L "${log:?}" ] || exit 1
+[ -e "$log" ] || { echo record; exit; }
+awk -F '\t' -v b="$base" -v s="$step" -v t="$tip" '
+  $3==b && $4==s && $6==t {n++; ok=$5=="changed"}
+  END {if(n>1 || (n && !ok)) exit 1; print n?"recorded":"record"}' "$log"
+# pass-resume:end
+```
+
 ## Steps as workers
 
 Keep alerts here. The pass owns verification, commits and reporting.
 
+### Ordered integration
+
+Pin reads to immutable inputs. Give each trial a separate owned tree and private mutable resources, including disposable environments for cache-writing checks. Trials return evidence and edits only. Deny writes to the pass, forge and log. Without proof use safe authorized sequential execution or hold if required isolation is missing.
+
+Use the pass's private `plan` JSON. List unresolved `rows` in order with unique `id` and `state` (pending, live, ready or held). Default `parallel` and `stopped` to false. Enable `parallel` only with proven overlap capacity. Set `stopped` on any pass stop. Give each row canonical `read` and `write` key arrays including shared lockfiles even across trials. Use the same key for overlapping paths or resources. List unmet earlier prerequisites in `after` (coupled upgrades, manifest links consuming config). Choose `mode` by actual effects.
+
+- `read` for pinned read-only checks, `trial` for proven isolation. Include mutable caches and generated outputs. Preflight each actual checkout.
+- `serial` for unknown effects, pass edits, bot merges through their gate or safe sequential fallback.
+- `missing` if required isolation is unavailable. Hold even with one slot.
+
+Bind results to launch snapshot `at`. Before use recheck ownership, permissions, base, pass tip, inputs, command, config and scheduled scope for `current`. Replan on drift including bot merges. A moved remote base never authorizes taking that update. Invalidate affected evidence. Stop on uncertain proof.
+
+```sh
+# pass-next:begin
+printf '%s' "$plan" | jq -r '
+  def independent: .mode=="read" or .mode=="trial";
+  def hits($a;$b): any($a[]; . as $k | $b | index($k));
+  select(.stopped == false) | [.rows[]|select(.state!="held")] as $r |
+  [.rows[]|select(.state=="held").id] as $held |
+  if $r[0] and ($r[0].mode=="missing" or hits($r[0].after;$held)) then "hold " + $r[0].id
+  elif $r[0].state == "ready" then
+    (if (.current and $r[0].at)|not then "stop "
+     elif .current==$r[0].at then "use "
+     elif ($r[0]|independent) then "repeat "
+     else "stop " end) + $r[0].id
+  else
+    .parallel as $p | range($r|length) as $i | $r[$i] |
+    select(.state=="pending" and (.after|length)==0 and (independent or .mode=="serial")) as $x |
+    select(($i==0 and all($r[]; .state!="live")) or
+      ($p==true and independent and all($r[:$i][], ($r[]|select(.state=="live"));
+        (.state=="pending" and .mode=="missing") or
+        independent and (hits(.write;$x.read+$x.write) or hits(.read;$x.write)|not)))) |
+    "start " + .id
+  end'
+# pass-next:end
+```
+
+Check evidence and earlier IDs first. Take one decision then refresh. No output means wait for outstanding work or report remaining holds. Stop on error.
+
+- `start` — try eligible rows in order under shared admission and supervisor limits. Mark reserved starts live. Refill on settlement. With one slot keep order.
+- `hold` — retain failed isolated trials and propagate holds to dependents.
+- `stop` — reconcile without replaying shared effects.
+- `repeat` — retain the stale attempt. Return its row to pending for fresh authorization, admission and execution on the current tree.
+- `use` — integrate once, remove the row and clear its ID from prerequisites.
+
+Only settled successes become ready. Recheck proof and expected pass tip at use and immediately before each effect. For serial work check before acting and reconcile expected changes directly, including merged heads and gates. Never submit twice.
+
+On explicit resume reconcile reservations, receipts, history, trial trees, forge and applicable schedule evidence before starts or commits. Match attempts to exact parents, effects and commits. Ignore duplicate completions, finish missing records once and hold ambiguity for inspection. Drain or reconcile before reverting to sequential execution.
+
 ### Before a worker starts
 
-For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and each start, retry or resume. Recheck the original task for this step, restrictions and sign-in. Explain client, model and effort. Ask only as that recipe says. Hold affected steps on missing guidance or failed checks. Report the remedy. No substitutes.
+Before locks, claims, charges, starts, retries and resumes follow **Launching a worker** and **Rolling admission** in **Optional** `implement-issue`'s COORDINATION. Recheck task, restrictions and sign-in. Explain client, model and effort. Ask as directed. Hold on failure or missing guidance. Give the remedy. Never substitute.
 
-Check twice, because the plan creates no worktree. Before the plan leave `path` empty: the user's checkout stands in and the plan names the second check as open. After [the worktree](#the-maintenance-worktree) repeat it with `path`, before any lock, claim, reservation or start. A hold then skips the step.
+Preview `maintenance` with launch proof and empty `path`. Flag the pending check. Repeat with the [pass tree](#the-maintenance-worktree) or isolated trial as `path` before reservation. Dispatch there with `writes: true`. Skip held steps.
 
 ```sh
 # pass-worker:begin
 # $selection is one worker's private JSON.
 checkout=${path:-$(git rev-parse --show-toplevel)}
-printf '%s' "$selection" | jq --arg checkout "$checkout" '.checkout = $checkout' |
+printf '%s' "$selection" | jq --arg checkout "$checkout" --arg path "${path:-}" '.checkout = $checkout | .writes = ($path != "")' |
   python3 -I "$guard" preflight --dry-run
 # pass-worker:end
 ```
 
-Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` once or `task continue "$task"` on the same task. Reconcile outstanding work. For each worker or check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh member ID, reconciled occupancy, deadline and measured resources. Only `reserved` permits one start. Unknown capacity allows one from reconciled idle. Reassess at events or `wakeAt`, stopping at the deadline. Keep locks, effort, spending and isolation limits. Settle with `task finish TASK ID OUTCOME PROOFS_JSON` and `ended` or `noStart` evidence per member. Use `error` for failure. Uncertainty stays charged.
+See `sh "$skill/templates/work-loop.sh" task help`. Run `task begin "$task"` once or resume with `task continue "$task"`. Reconcile. For each worker, trial or check run `task reserve TASK ID RESERVATION_JSON` with stable item, fresh reservation and member IDs (`workers` or one `checks` ID), occupancy, deadline, measured resources and shared-effect mutexes. Only `reserved` allows one start. Unknown capacity permits one from reconciled idle. Reassess on events or `wakeAt` until deadline. Keep locks, effort, spending and isolation limits. After exit, readback and cleanup run `task finish TASK ID OUTCOME PROOFS_JSON` with `ended` or `noStart` proof per member. Use `error` on failure. Uncertainty stays charged.
 
 ### Starting and reading a worker
 
-The worker runs in the maintenance worktree or a major's `$try`, one at a time, never elsewhere. Its prompt asks it to run the step's skill and hands over, as data:
+Follow **Start, accept, wait, read** in `implement-issue`'s COORDINATION. Use one drain run, fresh attempt IDs and step as `phase`. Recheck HEAD and attendance before writes. Send each worker
 
-- the **skill** and the **request** from the step table;
-- all **limits** from the request and [scheduled run](#unattended), the pass’s base as the only target for bot requests and any safe, reusable aggregate result;
-- the worktree, HEAD, task ID, inherited attendance and the instruction to leave commits to the pass;
-- [`approved: routine`](#routine-and-held-work) as its direct parent and the instruction to return held work instead of asking, or `confirm each plan`;
-- its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
+- Skill, request, limits including [schedule](#unattended), safe reusable results and pass base (sole bot target).
+- Worktree, pinned HEAD, allowed effects, prerequisites, task ID and attendance. The pass commits and logs.
+- Parent's [`approved: routine`](#routine-and-held-work) (return holds without asking) or `confirm each plan`.
+- Role, order, prior attempt and [escalation](#escalation) assessment and failure criteria for both workers.
 
-Use one drain run and a fresh attempt ID per worker. Start and read it as **Start, accept, wait, read** in `implement-issue`'s COORDINATION says, with the step as `phase`. Recheck HEAD and attendance before writes.
-
-**The worker ends with a step result**, the last thing in its output:
+Require this final step result.
 
 ```json
 {
@@ -377,21 +419,19 @@ Use one drain run and a fresh attempt ID per worker. Start and read it as **Star
 }
 ```
 
-| `outcome`  | The worker                                                             |
-| :--------- | :--------------------------------------------------------------------- |
-| `done`     | did what it was asked, or found nothing to do                          |
-| `declined` | the human said no to a confirmation the request asked for              |
-| `handOn`   | first of an escalation: assessed the task as hard and changed nothing  |
-| `failed`   | a command failed — `failed` names it: an install, a lockfile, a merge  |
-| `blocked`  | ended without finishing what it was asked, for a reason `reason` names |
+- `done` — finished or nothing due.
+- `declined` — human refused a requested confirmation.
+- `handOn` — first worker assessed hard work without edits.
+- `blocked` — unfinished. Give the cause in `reason`.
+- `failed` — command failure. Set `failed` to command, exit and safe tail, e.g. `{"command":"pnpm verify","exit":1,"output":"2 failures"}`. Otherwise use null.
 
-`held` lists all work left for a human, `[]` for none. Use `failed: null` or supply the command, exit status and last safe output lines, such as `{"command": "pnpm verify", "exit": 1, "output": "2 tests failed: …"}`. For an identified bot request add its number as `request` and the full `head` SHA. Never include alert payloads or diagnostics.
+List all human work in `held` or use `[]`. Include identified bot request number (`request`) and full `head` SHA. Omit alert payloads and diagnostics.
 
-**The result says what to check; the tree and the gate decide.** The pass reads the tree and runs the gate itself after every worker, as after a step in its session, and a green the worker reports counts only by the same rule. **A missing or malformed result, or an indeterminate worker, is no trigger and no outcome**: the pass stops, says where the tree stands, and leaves the worker's thread for the operator.
+The pass inspects the tree and gates every worker as for local steps, including reuse rules. Missing, malformed or indeterminate results trigger no escalation or outcome. Stop, report tree state and leave the thread for the operator.
 
 ### A worker that asks
 
-A worker asks where each step is to be confirmed, or as an older copy that does not know the handover. Before stopping on an indeterminate result, look at its open request or last message:
+Before stopping, check open requests and the last message for plan confirmation, including from older workers.
 
 ```sh
 # pass-asks:begin
@@ -404,18 +444,20 @@ printf '%s' "$reply" | jq -er --arg asked "$asked" --argjson attended "$attended
 # pass-asks:end
 ```
 
-On `forward` put the question to the operator unchanged and take the answer back to the same thread, as a follow-up phase if its turn ended. Then read its result again. On `hold` end the worker and hold the step.
+On `forward` ask unchanged, relay the answer in-thread (new phase if idle) and reread the result. On `hold` end the worker and hold the step.
 
 ### Escalation
 
 Only `merge-deps` and `update-deps` may plan a second attempt. Keep the same base and limits. Retry failures only with a fresh reservation carrying `retry:{id,authorized:true,evidence}` for the last failure and verified progress or changed conditions. Without authority or progress, stop.
 
-1. Before planning or changing anything, the first worker assesses difficulty. Do routine patch or minor work. Hand hard cases such as breaking changes, many packages or known trouble spots to the second worker immediately (`handOn`).
-2. Apply the retry rule to a red gate, failed command or `blocked` outcome. A bot request whose own head verifies red counts as `failed` even on a clean pass tree. Keep it unmerged and include the request, head, command and safe output. Conflicts follow the step’s own rules. A held item, a [requested major](#requested-majors) or a decline does not escalate. Missing results stop the pass.
-3. Give the second worker the same tree, diff, untracked files, failures and completed merges. It may build on the first attempt or start over. Keep merges and hold affected requests until reassessment clears them.
-4. A second failure or `blocked` result [stops the pass](SKILL.md#4-stop--and-leave-it-readable) for a human even with a clean tree and green gate. Identify any failing request, head and check. Report both attempts and the reason for escalation. Log only the final outcome.
+1. Before planning or edits, assess difficulty. Handle routine patches and minors. Immediately return `handOn` for hard cases (breaking changes, many packages or known trouble).
+2. Apply retry rules on red gates, command failures or `blocked`. A bot head failing verification counts as `failed` even on a clean tree. Keep it unmerged. Include request, head, command and safe output. Follow step conflict rules. Never escalate holds, [requested majors](#requested-majors) or declines. Stop on missing results.
+3. Pass the same tree, diff, untracked files, failures and merges. Allow continuation or restart. Preserve merges and hold affected requests pending reassessment.
+4. On another failure or `blocked`, [stop](SKILL.md#4-stop--and-leave-it-readable) for human help even if clean and green. Identify failing request, head and check. Report both attempts and escalation reason. Log final outcome only.
 
 ## The report
+
+Count steps at integration. Report speculative starts and discarded results separately.
 
 ```text
 ## TL;DR
@@ -436,11 +478,10 @@ H1 update-deps  package.json, pnpm-lock.yaml
    vitest 2.0.5 → 3.2.0, breaking. To do it: "update vitest to 3.2.0"
 ```
 
-- **Every held item appears once, under Needs you**, with an id, its paths, its effect and the request that would perform it. For a failed major add the failed check and the attempt's path. Ask nothing about it during the run and store nothing.
-
-- **One line per step**, plus what it could not establish and its gap report. Its own report was already shown when it ran.
-- **The headings are in the run's language**; outcomes keep their words in every language, so two reports can be compared.
-- **After a stop, the report says where the tree stands**: which files are modified, which step they belong to, and that no later step ran. After a red gate that followed a merge it says instead **what is on the forge**: which requests landed on which branch, and that the base there is red.
+- List each hold once under Needs you with id, paths, effect and the request to proceed. Include the failed check and attempt path for failed majors. Never prompt or save decisions during the pass.
+- Give each step one line with gaps and unknowns. Workers return setup gaps to the pass. Report each constraint and remedy once per request, also unattended. Keep every target and changed blocker. When supervised, send these to the supervisor for reporting instead.
+- Use the run’s language for headings. Keep outcome names stable.
+- On stops name modified files, responsible step and unrun steps. After a red post-merge gate report landed requests, target and red base instead.
 
 ## Config
 
@@ -452,13 +493,11 @@ With no settings the ordinary pass remains available.
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
+[The resolver](templates/resolve-config.sh) reads optional HEAD `.tituskirch-skills.{json,yaml,yml}` or confirmed private config. Reject repo tools. For recorded choices or refusals export `TITUSKIRCH_PROJECT_TOOL` (verified absolute installed setup `project-store.py`). Recheck `--project` before I/O. Hold missing, changed or unconfirmed bindings.
 
-Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
-
-- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
-- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
-- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
+- **Shared work helpers** export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute roots by line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add needed `--scope DIR`. Before use add `--recheck "$bindings"`.
+- Keep `--optional KEY` plans separate (`--candidate "$value"` for choices). Recheck same flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -471,19 +510,13 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
-
-Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
-
-`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
+Only missing/null keys default. Arrays print linewise. Pin `--repo DIR --revision REV --committed-only`. Only setup migrates (`--document`). `--detect` advises. `--explain` lists sources and holds. Honor refusals. Run `--check ACTION` per scope including `write` for mutations. On failure or gaps stop, report cause and state.
 
 ### Attended or not
 
-Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only if asked, pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and resumes. CI grants nothing. Unattended, announce plans. End previews. Allow only clear Git-restorable edits in scope, dependency-file updates and staging or committing named changes. Exclude foreign staged or shared work, ref deletion, destruction, rewrites and tracker writes. Report questions. Skip unapproved actions without queuing.
 
-Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
-
-Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
+Check grants per action, scope and target. Standing grants require pushed policy. Personal grants never transfer. Recheck target and revision approval before push and handoff. Authorize escalation separately. Only humans merge to default or release.
 
 </skills-config>
 
@@ -491,8 +524,7 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ## Running the repo's checks
 
-Resolve root `verify` and provenance together at the first read. Keep the skill's `--repo` and
-`--revision`. Reuse the private result across tiers for the same inputs.
+Resolve root `verify` and provenance together first. Keep `--repo` and `--revision`. Reuse privately across tiers only for identical inputs.
 
 ```sh
 resolution=$(sh "$skill/templates/resolve-config.sh" --with-provenance --check verify) || exit
@@ -502,42 +534,26 @@ verify=$(printf '%s' "$resolved" | jq -r '.verify | if . == null then empty
   elif type == "string" and test("\\S") then . else error("invalid verify") end') || exit
 ```
 
-For absent or null `verify`, the resolver suggests a command from committed files.
-Show the source (`--detect`). Detection grants no permission to install or run anything.
+Absent/null `verify` triggers detection from committed files. Show `--detect` source. Detection authorizes nothing.
 
-| Where to look                        | In this order               |
-| :----------------------------------- | :-------------------------- |
-| `package.json` → `scripts`           | `verify` · `check` · `test` |
-| `composer.json` → `scripts`          | `verify` · `check` · `test` |
-| A `Makefile` target                  | `verify` · `check` · `test` |
-| `Cargo.toml`, with none of the above | `cargo test [--locked]`     |
+| Source in order         | Per file                |
+| :---------------------- | :---------------------- |
+| `package.json` scripts  | verify, check, test     |
+| `composer.json` scripts | verify, check, test     |
+| `Makefile` targets      | verify, check, test     |
+| `Cargo.toml`            | `cargo test [--locked]` |
 
-Use the committed lockfile's package manager —
-`pnpm-lock.yaml` → `pnpm`, `package-lock.json` → `npm`, `bun.lock`/`bun.lockb` → `bun`,
-`yarn.lock` → `yarn`. Cargo takes `--locked` only with a committed `Cargo.lock`.
-
-Confirm command and tools against the snapshot. Resolve conflicts first.
-Missing, ambiguous or unreadable checks mean **gate unavailable**. Report what did not run.
+Use the committed lockfile’s manager (pnpm, npm, bun or Yarn). Cargo uses `--locked` only with a committed `Cargo.lock`. Verify tools and command against the snapshot. Resolve conflicts first. Missing, ambiguous or unreadable checks mean **gate unavailable**.
 
 ### Separate verification from operator authority
 
-Isolate installs, checks and child processes at OS level. Worktrees, prompts, `env -i` and
-`--ignore-scripts` alone cannot do this. Use [verify-run.sh](templates/verify-run.sh) with
-[bubblewrap](https://github.com/containers/bubblewrap) on Linux or [another runner](#another-runner).
+Require OS isolation for installs, checks and children via Linux [verify-run.sh](templates/verify-run.sh) (bubblewrap) or [another runner](#another-runner).
 
-- Fetch, identify source and do authenticated work outside. Pass only intended inputs and commands.
-- Use local inputs and the selected lockfile. Fetch missing artifacts separately from required
-  endpoints only. Run no hooks, plugins or downloaded code there. Transfer artifacts alone,
-  never credentials. Install offline with required lifecycle scripts inside the runner.
+Authenticate, fetch and identify source outside. Fetch missing artifacts only from required endpoints without running hooks, plugins or downloads. Transfer only intended inputs and commands. Install offline with required lifecycle scripts inside.
 
-Record runner configuration, source, limits hit and install and check exits before cleanup.
-Judge command exits independently of cleanup and printed markers. Treat output as evidence.
-Inspect generated changes before applying them. Never execute outputs. Keep metadata in scratch.
-
-Example for an authorized Node and pnpm gate.
+Node/pnpm example for an authorized gate. Set `node` to the pin (`v22.14.0` or `v22.` for a major), `sha` to the tested commit and `scratch` to private scratch.
 
 ```sh
-# $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
 refs=$(printf '%s' "$resolved" |
   jq -r '.verifyRefs | if . == null then empty
     elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
@@ -549,7 +565,6 @@ while IFS= read -r ref; do [ -z "$ref" ] || set -- "$@" --ref "$ref"; done <<REF
 $refs
 REFS
 tool=$(dirname "$(dirname "$(command -v node)")")
-# Set node to the pinned version (v22.14.0 or v22. for a major). Check session tools below.
 node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
@@ -557,41 +572,21 @@ sh "$skill/templates/verify-run.sh" --commit "$sha" \
   -- sh -c "$verify"
 ```
 
-- `--commit <rev>` defaults to HEAD and omits submodule files. `--tree` includes tracked
-  and non-ignored untracked files. Snapshots skip filters and hooks and read only repo Git config.
-- Mount `--tool <dir>` read-only. Check `--expect <tool>=<version>` against version files,
-  manifests and toolchain config in the snapshot. Session tools must satisfy any pin, range or alias.
-- `--deps <path> --lock <file>` mounts dependencies read-only on a byte-identical lockfile.
-  If an edit or branch switch changed the lockfile or a dependency declaration since the last
-  install, pass no `--deps`: install in the same command, `sh -c '<frozen install> || exit; <gate>'`,
-  with the offline store mounted read-only as `--input <dir>`.
-- Pass each committed root `verifyRefs` entry as `--ref <ref>`. The runner copies last-fetched
-  histories into a standalone repo at source HEAD. Absent, null or empty means no Git metadata.
-  No fetch or fallback on missing refs.
+- `--commit` defaults to HEAD without submodules. `--tree` includes tracked and nonignored untracked files. Snapshots skip filters and hooks and read only repo Git config.
+- Mount tools read-only. Check `--expect` against snapshot pins, ranges and aliases, including session tools.
+- `--deps` mounts read-only with identical lockfile bytes. If edits or branch switches changed the lockfile or a dependency declaration since the last install, pass no `--deps`: install in the same command with the offline store mounted read-only via `--input`.
+- Pass each committed root `verifyRefs` entry via `--ref` for standalone history at source HEAD. Absent, null or empty means no Git metadata. Never fetch or substitute missing refs.
 
-**Green (0)** means success inside isolation. **Red (1)** means command failure there,
-including install or test failures with correct provisioning. **Unavailable (3)** covers
-missing isolation or inputs (including required submodule files and offline dependencies),
-toolchain mismatch, unreadable ref lists, unresolved refs, missing history or resource limits
-(see script header). Report “gate unavailable” and the cause. Stop dependent actions.
-Never fall back to operator privileges.
+**Green (0)** means isolated success. **Red (1)** means a provisioned command failed, including install or tests. **Unavailable (3)** covers missing isolation, inputs, required submodules, offline dependencies, refs or history, unreadable refs, tool mismatch or limits. Report “gate unavailable”, cause and skipped work. Stop dependent actions. Never revert to operator privileges.
 
-Use a new private log per attempt. Inspect unclear diagnostics there. Redact secrets and report
-missing or truncated evidence, JSON verdict and reason, `verifyRefs` source and list (even empty).
+Keep metadata in scratch. Use fresh private logs and inspect unclear results. Judge exits independently of cleanup and printed markers. Inspect generated changes before applying. Never execute outputs. Before cleanup record runner, source, toolchain, limits hit and install/check exits. Redact secrets. Report gaps, truncation, JSON verdict, reason and `verifyRefs` source and list (even empty).
 
 ### Another runner
 
-Containers, VMs and client sandboxes must meet all controls above. Record source, toolchain
-and command exit.
+Containers, VMs and client sandboxes need equivalent controls.
 
-- Exclude credentials, SSH, agent and container sockets, host home and original Git common dir.
-  Supply Git only as a standalone copy of declared refs without hooks, helpers, authenticated
-  remotes, alternates or backlinks.
-- Mount source, tools and dependencies read-only. Copy the snapshot including intended edits
-  into disposable scratch. Only scratch (including HOME, temp and caches) is writable.
-  Start empty except safe PATH and locale.
-- No privileged containers, host networking or external network during installs or checks.
-  Allow isolated loopback. Set and record finite CPU, memory, process, disk, output and wall-time
-  limits. Kill the whole workload on timeout.
+- Exclude credentials, SSH, agent and container sockets, host home and original Git common dir. Supply declared refs alone without hooks, helpers, authenticated remotes, alternates or backlinks.
+- Mount tools, dependencies and source read-only. Copy snapshot with intended edits to disposable scratch, the only writable space including HOME, temp and caches. Clear environment except safe PATH and locale.
+- No privileged containers, host or external networking during installs or checks. Allow isolated loopback. Set and record finite CPU, memory, process, disk, output and wall-time limits. Kill all on timeout.
 
 </skills-verify>

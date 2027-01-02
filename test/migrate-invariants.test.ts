@@ -37,6 +37,10 @@ const LABELS: Record<string, string> = {
   accepted: 'ai: accepted',
   blocked: 'ai: blocked',
   needsTriage: 'needs triage',
+  triaging: 'ai: triaging',
+  needsRefinement: 'ai: needs refinement',
+  awaitingDecision: 'ai: awaiting decision',
+  needsInformation: 'needs more information',
   refining: 'ai: refining',
   awaitingApproval: 'ai: awaiting approval',
   hold: 'ai: hold'
@@ -213,6 +217,7 @@ const BEHIND: Record<string, string> = {
   'work.review.githubLabelMirror': 'permission',
   'work.review.blockOn': 'part of the gate',
   'work.review.hints': 'object',
+  'work.triage.enabled': 'changes intake for every tracker',
   'work.refine.append': 'permission',
   'work.refine.replaceBody': 'permission',
   'work.local': 'destination',

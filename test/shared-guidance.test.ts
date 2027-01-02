@@ -70,6 +70,7 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
   );
   for (const section of [
     'config',
+    'delivery',
     'authority',
     'authority-reduced',
     'verify',
@@ -276,6 +277,23 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
   });
 }
 
+test('a shared triage queue binds its own manifest and both required units', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const queue = join(scope, 'triage-issue-queue');
+  const result = spawnSync(
+    'sh',
+    [join(queue, 'templates/check-dependencies.sh'), queue],
+    { encoding: 'utf8' }
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const files = result.stdout.split('\n').map((line) => line.split('\t')[2]);
+  for (const name of ['triage-issue-queue', 'triage-issue', 'implement-issue'])
+    assert.ok(files.includes(join(scope, name, 'dependencies.tsv')), name);
+});
+
 test('a fresh dependency plan cannot rebind the shared resolver mid-run', (t) => {
   const box = sandbox(null);
   t.after(box.cleanup);
@@ -365,6 +383,7 @@ test('shared guidance preflight rejects incomplete required consumers', async (t
   const scope = join(dirname(box.xdg), 'guidance');
   exportGuidance(scope);
   const relationships = [
+    ['deliver-issue-queue', 'deliver-issue', 'delivery'],
     ['refine-issue-queue', 'refine-issue', 'result'],
     ['implement-issue-queue', 'implement-issue', 'result'],
     ['review-issue-queue', 'implement-issue', 'result'],

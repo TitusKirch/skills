@@ -360,3 +360,162 @@ describe('the highest id is the repository’s, wherever the session stands', ()
     assert.equal(c.highest(), '0001');
   });
 });
+
+describe('session transfer', () => {
+  function next(work: string, facts: Record<string, string>) {
+    const result = spawnSync('sh', ['-c', printed('handoff-route')], {
+      cwd: work,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        state: 'new',
+        owner: 'source',
+        access: 'yes',
+        request: 'context',
+        effect: 'context',
+        ...facts
+      }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  }
+
+  it('only offers a note for a bundled transfer, denied access or absent host', () => {
+    const { work, git, head } = clone({});
+    const prior = join(work, '.agents/handoffs/0001-export.md');
+    mkdirSync(join(work, '.agents/handoffs'), { recursive: true });
+    writeFileSync(prior, 'keep');
+    writeFileSync(join(work, 'sub/a'), 'staged');
+    git('add', 'sub/a');
+    writeFileSync(join(work, 'sub/a'), 'working');
+    writeFileSync(join(work, 'draft'), 'untracked');
+    const snapshot = () => [
+      head(),
+      readFileSync(join(work, '.git/index')),
+      spawnSync('git', ['show-ref'], { cwd: work }).stdout,
+      spawnSync('git', ['status', '--porcelain', '-uall'], {
+        cwd: work,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
+      }).stdout,
+      readFileSync(join(work, 'sub/a')),
+      readFileSync(prior),
+      readFileSync(join(work, 'draft'))
+    ];
+    const before = snapshot();
+    assert.equal(next(work, { effect: 'files' }), 'offer-note');
+    assert.equal(next(work, { access: 'denied' }), 'offer-note');
+    assert.equal(next(work, { effect: 'unsupported' }), 'offer-note');
+    assert.equal(next(work, {}), 'send-context');
+    assert.deepEqual(snapshot(), before);
+  });
+
+  it('reconciles one lost move and checks the receiving checkout before continuing', () => {
+    const { work, git, head } = clone({});
+    const target = join(work, '../target');
+    git('clone', '-q', '.', target);
+    writeFileSync(join(work, 'sub/a'), 'local');
+    const actions: string[] = [];
+    const step = (state: string, owner: string, goal = '') => {
+      const inputs =
+        readFileSync(join(target, 'sub/a'), 'utf8') === 'local'
+          ? 'match'
+          : 'missing';
+      const action = next(owner === 'source' ? work : target, {
+        request: 'files',
+        effect: 'files',
+        state,
+        owner,
+        inputs,
+        revision: head(),
+        goal
+      });
+      actions.push(action);
+      if (action === 'continue')
+        writeFileSync(join(target, 'sub/a'), 'finished');
+    };
+    step('new', 'source');
+    for (const state of ['proposed', 'unknown', 'accepted'])
+      step(state, 'source');
+    step('accepted', 'destination', 'continue');
+    assert.equal(readFileSync(join(target, 'sub/a'), 'utf8'), 'a\n');
+    writeFileSync(join(target, 'sub/a'), 'local');
+    step('accepted', 'destination');
+    step('accepted', 'destination', 'continue');
+    step('completed', 'destination', 'continue');
+    assert.deepEqual(actions, [
+      'send-files',
+      'reconcile',
+      'reconcile',
+      'reconcile',
+      'uncertain',
+      'check-goal',
+      'continue',
+      'reconcile'
+    ]);
+    assert.equal(readFileSync(join(target, 'sub/a'), 'utf8'), 'finished');
+  });
+
+  it('preserves the work when the current target already meets the goal', () => {
+    const { work, head } = clone({});
+    const facts = {
+      state: 'accepted',
+      owner: 'destination',
+      revision: head(),
+      inputs: 'match',
+      goal: 'already satisfied'
+    };
+    writeFileSync(join(work, 'sub/a'), 'redundant edit');
+    assert.equal(
+      next(work, { ...facts, revision: '0'.repeat(40) }),
+      'uncertain'
+    );
+    assert.equal(next(work, { ...facts, access: 'denied' }), 'uncertain');
+    assert.equal(next(work, facts), 'already satisfied');
+    assert.equal(readFileSync(join(work, 'sub/a'), 'utf8'), 'redundant edit');
+    assert.equal(head(), facts.revision);
+  });
+
+  it('keeps an explicit note local until its commit and push are covered', () => {
+    const { work, git, head, find } = clone({});
+    const start = head();
+    const file = '.agents/handoffs/0001-export.md';
+    const note = (grant: string) => {
+      const action = next(work, {
+        request: 'note',
+        effect: 'unsupported',
+        grant
+      });
+      if (action === 'write-note') {
+        mkdirSync(join(work, '.agents/handoffs'), { recursive: true });
+        writeFileSync(join(work, file), 'Resume export');
+      }
+      if (action === 'commit-note' || action === 'publish-note') {
+        git('add', file);
+        git(
+          '-c',
+          'user.name=t',
+          '-c',
+          'user.email=t@example.invalid',
+          '-c',
+          'commit.gpgsign=false',
+          'commit',
+          '-qm',
+          'note'
+        );
+      }
+      if (action === 'publish-note')
+        git('push', '-q', 'origin', 'HEAD:refs/heads/feat/export');
+    };
+    git('switch', '-qc', 'feat/export');
+    note('');
+    assert.equal(readFileSync(join(work, file), 'utf8'), 'Resume export');
+    assert.equal(head(), start);
+    assert.deepEqual(find().lines, []);
+    assert.equal(
+      next(work, { request: 'note', grant: 'commit' }),
+      'commit-note'
+    );
+    note('commit+push');
+    assert.deepEqual(find().lines, ['refs/handoff-search/feat/export:' + file]);
+  });
+});

@@ -75,12 +75,17 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 
 | Skill                                                                 | Description                                                                                                                                               |
 | :-------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`captain`](skills/work/captain/SKILL.md)                             | Supervises independent T3 Code queue threads from one conversation.                                                                                       |
 | [`catch-up`](skills/work/catch-up/SKILL.md)                           | Tells you what a session you lost track of is about, where it stands, what waits on you and what to do next.                                              |
 | [`decide`](skills/work/decide/SKILL.md)                               | Asks named decisions in dependency order while letting independent work continue.                                                                         |
-| [`handoff`](skills/work/handoff/SKILL.md)                             | Hands off in-progress work to another agent or session via a committed handoff document.                                                                  |
+| [`deliver-issue`](skills/work/deliver-issue/SKILL.md)                 | Delivers one independently accepted GitHub PR through protected dev or reports its outstanding gate.                                                      |
+| [`deliver-issue-queue`](skills/work/deliver-issue-queue/SKILL.md)     | Coordinates protected delivery of accepted GitHub PRs to dev and follows each merge through push CI.                                                      |
+| [`handoff`](skills/work/handoff/SKILL.md)                             | Continues work in another session or writes and resumes a numbered handoff note.                                                                          |
 | [`implement-issue`](skills/work/implement-issue/SKILL.md)             | Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.                                                      |
 | [`implement-issue-queue`](skills/work/implement-issue-queue/SKILL.md) | Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.                                                        |
 | [`issue`](skills/work/issue/SKILL.md)                                 | Creates/updates/searches issues across GitHub, GitLab (glab), Linear (MCP) or local files, tracker chosen by config.                                      |
+| [`recover-ci`](skills/work/recover-ci/SKILL.md)                       | Diagnoses one failed CI check, finds existing repairs and recommends an owner and verification step.                                                      |
+| [`recover-ci-queue`](skills/work/recover-ci-queue/SKILL.md)           | Coordinates shared CI repairs and verifies recovery per PR and target.                                                                                    |
 | [`refine-issue`](skills/work/refine-issue/SKILL.md)                   | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.                                     |
 | [`refine-issue-queue`](skills/work/refine-issue-queue/SKILL.md)       | Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.                                      |
 | [`report-loop`](skills/work/report-loop/SKILL.md)                     | Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates. |
@@ -91,6 +96,8 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`supervise-workspace`](skills/work/supervise-workspace/SKILL.md)     | Gives selected repositories one turn each, then resumes unfinished work in order.                                                                         |
 | [`tldr`](skills/work/tldr/SKILL.md)                                   | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
 | [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                   | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
+| [`triage-issue`](skills/work/triage-issue/SKILL.md)                   | Assess one issue and distinguish a confirmed defect, a product decision and a proposal ready for refinement.                                              |
+| [`triage-issue-queue`](skills/work/triage-issue-queue/SKILL.md)       | Route new reports and revisit waiting issues when evidence changes, with optional handoff to refinement.                                                  |
 
 ### Docs & READMEs
 
