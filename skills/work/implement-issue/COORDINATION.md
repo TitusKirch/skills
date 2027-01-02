@@ -123,15 +123,19 @@ Check often. Four hours only diagnoses frozen locks. Never auto-reclaim.
 
 ## Launching a worker
 
-Run directly or under Captain with one watcher per queue in the task (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). Watchers select, admit, reconcile and settle. Owners check, account and clean up locally.
+Directly or under Captain use one watcher per queue per task (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). Watchers select, admit, reconcile and settle. Owners check, account and clean up locally.
 
-Require T3 delegation. Honor requested roles. Reuse suitable children and keep consensus pairs across phases with independent first turns. Weigh context and parallel gains against cost. Keep small reads local. When write access ends stop writes and use fresh children or local reads for permitted lookups.
+Require T3 delegation. Honor requested roles. Reuse suitable children and keep consensus pairs across phases with independent first turns. Weigh context and parallel gains against cost. Read small inputs locally. On losing write access stop writes. Use fresh children or local reads for permitted lookups.
 
 Show run, items or backlog including additions, purposes, sign-ins, restrictions, model, effort and dry-run `disclose` once per provider at task start. Never call subscriptions free or included.
 
 Before locks, claims, charges or starts trace [authority](REFERENCE.md#reusing-a-confirmed-decision) privately through parents. Recheck [sign-in](#sign-in-and-extra-cost). Respect refusals, expiry, revocation and limits. Extra cost or scope requires explicit approval. Ask once per gap. Honor approved setup, subscription and capacity. Give remedies and continue independent work.
 
 Inherit permissions (omit `runtimeMode`). Hold Codex under `approval-required`. Verify availability, outward grants and separate merge grants. No isolation setting needed.
+
+```json
+{ "issue": { "language": "de" }, "pr": { "base": "dev" } }
+```
 
 ### Isolation by operation
 
@@ -146,10 +150,10 @@ Hold on missing proof and name it. Before rollback stop starts, reconcile and se
 
 Omit `placement` locally. For one implement, review or refine unit require a reviewed identity and artifact transfer contract. Keep Captain, index, drains, locks, charges, leases, delivery and reconciliation local. Defer pairs, nested work and follow-ups. Never switch on pin failure.
 
-Check `t3_environment_links` and delegation separately from desktop balancing. Require matching setup, permissions, restrictions, sign-in, spend, provider, project, revision, isolation and installations. Verify serialized private guard records, live reads of both owners and T3 subtree, and private byte transfer. Defer gaps and name the next check.
+Check `t3_environment_links` and delegation independently of desktop balancing. Match setup, permissions, restrictions, sign-in, spend, provider, project, revision, isolation and installs. Verify serialized private guard records, live reads of both owners and T3 subtree, and private byte transfer. Defer gaps with next check.
 
 1. Preview [admission](#rolling-admission) on both hosts. Add `placement` to [selection](#before-any-issue-is-claimed) per [guard](templates/worker-guard.py) `route`. Supply reviewed contract, revision, allowed IDs, pin or null, fingerprints and ordered offers. Prove common Git identity or explicit isolated exception. Accept native selection only if reservable before start.
-2. Lock and claim locally by attempt. On target use the same task and ID for `task reserve` with `checks:[ID]`, preview binding as `item` and `placement`, host demand and zero provider demand. On `reserved` pass that row as `placement` in coordinating `task admit` with `workers:[ID]`, local overhead and provider demand. Keep shared quotas. Use separate host-local ledgers.
+2. Lock and claim locally by attempt. On target use the same task and ID for `task reserve` with `checks:[ID]`, preview binding as `item` and `placement`, host demand and zero provider demand. Pass `reserved` row as `placement` in coordinator `task admit` with `workers:[ID]`, local overhead and provider demand. Keep shared quotas. Use separate host-local ledgers.
 3. On `admitted` require live `BINDING.placement` per guard `ownership` on every access. Pass preview binding as `selected`. Verify environment and project before dispatch. Bind receipt to physical target checkout. Worker accepts and enters for artifact work only.
 4. Preserve grants, claims, drafts and commits through [recovery](#start-accept-wait-read). Verify current input, owner and transferred `ASSIGNMENT.artifact` in the guard vault. For `settle` add `binding` to reconciliation proof. For accepted unrevoked returns include `artifact` SHA-256 and raw worker-result input as `completion`. Inspect content independently and run required gates before handoff.
 5. Coordinator confirms one Unit result v2. After verified cleanup or non-start project identical member proof as `settlement` at both owners before `task finish`. Reconcile missing replies by ID. Report target, owner, wait and clearing event at run intervals or existing deadlines.
