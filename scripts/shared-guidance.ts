@@ -212,7 +212,7 @@ function sharedChecker(checker: string) {
  command -p grep -Fxqs '${referenceMarker}' "$dir/REFERENCE.md"
 }; then
  core=$(provider ${configCore} "$chain -> read-guidance") || exit
- reader=$(provider_file "$core" ${reader} capabilities.tsv) &&
+ reader=$(dir="$core"; payload ${reader} capabilities.tsv) &&
   sums=$(${guidanceFiles('$2', '$reader')}) ||
   reject 'incomplete guidance contract'
  while IFS="$tab" read -r path wanted; do
