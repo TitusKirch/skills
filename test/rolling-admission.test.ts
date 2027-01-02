@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   cpSync,
   mkdirSync,
@@ -1292,14 +1293,28 @@ for (const use of ['review', 'refine']) {
     }
     const check = () => h.call('main', ['tree', w.id]);
     assert.equal(h.ok(check()).tree, 'unchanged');
-    g.publish({
-      prepared: { ...g.refresh().prepared, tree: { head: hash('wrong') } }
-    });
+    g.duringShow('main', { current: false });
     h.held(check());
+    g.publish();
+    const changed = {
+      prepared: { ...g.refresh().prepared, tree: { head: hash('wrong') } }
+    };
+    g.publish(changed);
+    h.held(check());
+    h.held(enter());
     g.publish();
     writeFileSync(join(checkout, 'file.txt'), 'unexpected edit');
     h.held(enter());
     writeFileSync(join(checkout, 'file.txt'), 'one\n');
+    h.t3.replaceDuring(
+      w.child,
+      'configure',
+      join(checkout, 'file.txt'),
+      'late edit'
+    );
+    h.held(enter());
+    writeFileSync(join(checkout, 'file.txt'), 'one\n');
+    assert.equal(enter().status, 0);
     const s = completion(h, w);
     const artifact = hash('findings');
     const binding = g.placement.binding;
@@ -1341,6 +1356,7 @@ for (const use of ['review', 'refine']) {
       );
       h.held(h.call('main', ['verdict', w.id, head]));
       g.publish({ current: false });
+      g.duringShow(w.child, { current: true });
       h.held(verdict());
       g.publish({
         prepared: {
@@ -1348,6 +1364,9 @@ for (const use of ['review', 'refine']) {
           tree: { head, dirty: { file: 'changed' } }
         }
       });
+      h.held(verdict());
+      g.publish();
+      g.duringShow(w.child, changed);
       h.held(verdict());
       g.publish();
       assert.equal(h.ok(verdict()).tree, 'unchanged');
@@ -1402,8 +1421,43 @@ for (const use of ['implement', 'review', 'refine']) {
       { child: watcher.child, vars }
     );
     const w = g.launch();
-    h.ok(call(['receipt', w.id], w.reply));
+    const receipt = () => call(['receipt', w.id], w.reply);
+    g.duringShow(w.child, { effort: {} });
+    h.held(receipt());
+    g.publish();
+    h.ok(receipt());
+    g.publish({ admission: {} });
+    h.held(receipt());
+    g.publish();
+    h.ok(receipt());
+    g.duringShow(w.child, { current: false });
+    h.held(h.accept(w.id, w.child));
+    g.duringShow(w.child, { current: true });
+    h.held(h.accept(w.id, w.child));
+    g.publish();
     h.ok(h.accept(w.id, w.child));
+    const enter = () => h.call(w.child, ['enter', w.id]);
+    g.duringShow(w.child, { current: false });
+    h.held(enter());
+    // Both samples must authorize the action, but a legitimate refresh may differ.
+    g.duringShow(w.child, { expiresAt: h.offer.expiresAt + 1 });
+    h.held(enter());
+    g.publish();
+    assert.equal(enter().status, 0);
+    for (const change of [
+      { worktreePath: h.launch },
+      { activeRunId: 'other' },
+      { runtimeMode: 'approval-required' }
+    ]) {
+      h.t3.changeDuringConfigure(w.child, change);
+      h.held(enter());
+      h.t3.change(w.child, {});
+    }
+    h.t3.changeDuringConfigure(w.child, {
+      updatedAt: new Date().toISOString()
+    });
+    assert.equal(enter().status, 0);
+    h.t3.change(w.child, { worktreePath: w.cwd });
     const s = completion(h, w);
     const artifact = hash('work');
     const binding = g.placement.binding;
@@ -1440,6 +1494,12 @@ for (const use of ['implement', 'review', 'refine']) {
     if (use === 'review')
       assert.equal(h.ok(call(args, proof)).tree, 'unchanged');
     else h.held(call(args, proof));
+    for (const change of [{ expiresAt: 0 }, { grant: {} }]) {
+      g.duringShow(w.child, change);
+      h.held(call(['settle', w.id], proof));
+      assert.equal(h.record(w.id).settled, null);
+      g.publish();
+    }
     h.ok(call(['settle', w.id], proof));
     assert.deepEqual(
       h
@@ -1465,7 +1525,7 @@ for (const valid of [true, false]) {
   it(
     `checks linked private binding and ` +
       (valid ? 'confirms the stored result' : 'rejects another assignment'),
-    () => {
+    async () => {
       using h = linked();
       const state = join(h.base, 'private');
       mkdirSync(state, { mode: 0o700 });
@@ -1513,6 +1573,21 @@ for (const valid of [true, false]) {
         mode: 0o600
       });
       const assignment = valid ? w.id : 'another-assignment';
+      if (valid) {
+        const writer = spawn('python3', ['-I', h.guard, 'result', w.id], {
+          cwd: w.cwd,
+          env: { ...h.env, T3CODE_THREAD_ID: w.child }
+        });
+        const closed = once(writer, 'close');
+        // Fill the pipe so the guard has to start reading before we withdraw the grant.
+        assert.equal(writer.stdin.write(' '.repeat(2 ** 22)), false);
+        await once(writer.stdin, 'drain');
+        g.publish({ grant: {} });
+        writer.stdin.end(JSON.stringify({ assignment, ...result }));
+        assert.equal((await closed)[0], 1);
+        assert.equal(h.record(w.id).result, null);
+        g.publish();
+      }
       h.ok(h.call(w.child, ['result', w.id], { assignment, ...result }));
       s.say({});
       if (valid)

@@ -224,6 +224,13 @@ export function granted(
     };
   };
   const initial = refresh();
+  const duringShow = (child: string, extra: object) =>
+    h.t3.replaceDuring(
+      child,
+      'show',
+      join(vault, placement.binding + '.placement'),
+      JSON.stringify({ ...initial, prepared, ...extra })
+    );
   const publish = (extra = {}, source = initial) => {
     const evidence = { ...source, prepared, ...extra };
     for (const dir of [vault, join(remote, 'tituskirch-worker-guard')]) {
@@ -260,6 +267,7 @@ export function granted(
     raw,
     loop,
     publish,
+    duringShow,
     refresh,
     dispatch,
     vault,

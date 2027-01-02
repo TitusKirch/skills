@@ -65,6 +65,9 @@ export function server(bin: string, home: string) {
     `#!/bin/sh
 [ "$1" = thread ] || exit 9
 file="${store}/$(printf %s "$3" | tr -c 'A-Za-z0-9\\n' _)"
+if [ -f "$file.$2.next" ]; then
+  mv "$file.$2.next" "$(cat "$file.$2.path")" || exit 1
+fi
 case $2 in
   show) [ -f "$file" ] || { echo "Thread $3 is no longer available." >&2; exit 1; }; exec cat "$file" ;;
   configure) exec cat "$file.options" ;;
@@ -74,6 +77,17 @@ exit 9
     { mode: 0o700 }
   );
   const file = (id: string) => join(store, id.replaceAll(/[^A-Za-z0-9]/g, '_'));
+  // Change an external input while the next T3 read is in flight, without a timer.
+  function replaceDuring(
+    id: string,
+    command: 'show' | 'configure',
+    path: string,
+    contents: string
+  ) {
+    const key = file(id) + '.' + command;
+    writeFileSync(key + '.path', path);
+    writeFileSync(key + '.next', contents, { mode: 0o600 });
+  }
   const messages = new Map<string, object[]>();
   const threads = new Map<string, Thread>();
   let next = 0;
@@ -200,6 +214,14 @@ exit 9
   }
   return {
     change,
+    replaceDuring,
+    changeDuringConfigure: (id: string, patch: Partial<Thread>) =>
+      replaceDuring(
+        id,
+        'configure',
+        file(id),
+        JSON.stringify({ thread: { ...threads.get(id), ...patch } })
+      ),
     get: (id: string) => threads.get(id)!,
     root,
     say,

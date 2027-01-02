@@ -148,15 +148,15 @@ Hold on missing proof and name it. Before rollback stop starts, reconcile and se
 
 ### Linked workers
 
-Omit `placement` locally. Link single implement, review or refine units only. Keep Captain, index, drains, locks, charges, leases, delivery and reconciliation local. Never switch on pin failure. Defer pairs, nesting, follow-ups and gaps with next check.
+Omit `placement` locally. Link one implement, review or refine unit. Honor pins. Defer pairs, nesting, follow-ups and gaps with next check. Captain, index, drains, locks, charges, leases, delivery and reconciliation stay local.
 
-Verify `t3_environment_links` and delegation separately from desktop balancing. Check both installations and [launch prerequisites](#before-any-issue-is-claimed). Match project, revision, isolation, permissions, sign-in, spend and provider. Require reviewed identity and private transfer contract, common Git identity or explicit isolated exception, serialized private guard records and live reads of both owners and T3 subtree.
+Verify `t3_environment_links` and delegation separately from desktop balancing. Check both hosts’ [prerequisites](#before-any-issue-is-claimed), project, revision, isolation, permissions, sign-in, spend and provider. Require reviewed identity and private transfer contract, shared Git identity or explicit isolation exception, serialized private records and live reads of both owners and T3 subtree.
 
-1. Preview [admission](#rolling-admission) on both hosts. In `selection.placement` give [guard](templates/worker-guard.py) `route` the contract, revision, allowed IDs, pin or null, fingerprints and ordered offers. Reserve native choices before start.
-2. Lock and claim locally. Use one task and attempt across separate host ledgers. Target `task reserve` takes `checks:[ID]`, preview binding as `item` and `placement`, host demand and zero provider demand. Coordinator `task admit` takes that `reserved` row as `placement`, `workers:[ID]`, local overhead and provider demand. Keep shared quotas.
-3. Once `admitted` require live `BINDING.placement` per `ownership` on every access. Pass binding as `selected`. Verify environment and project before dispatch. Bind receipt to physical checkout. Worker accepts and enters for artifacts only.
-4. Keep grants, claims, drafts and commits through [recovery](#start-accept-wait-read). Hold moves and identity conflicts. Keep queue bindings. Guard helpers use the assignment runtime. Add `binding` to `settle` proof. For accepted unrevoked returns include vault `ASSIGNMENT.artifact` SHA-256 as `artifact` and raw `worker-result` input as `completion`. Independently verify owner, bytes, input and gates.
-5. Coordinator confirms one Unit result v2. After verified cleanup or non-start project identical `settlement` proof at both owners before `task finish`. Reconcile by ID. Report target, owner, wait and clearing event at run intervals or deadlines.
+1. Preview both [admissions](#rolling-admission). Set `selection.placement` per [route](templates/worker-guard.py) with contract, revision, allowed IDs, pin or null, fingerprints and ordered offers. Reserve native choices too.
+2. Lock and claim locally. Use one task and attempt in separate ledgers. Target `task reserve` needs `checks:[ID]`, preview binding as `item` and `placement`, host demand and zero provider demand. Local `task admit` needs that `reserved` row as `placement`, `workers:[ID]`, overhead and provider demand. Keep shared quotas.
+3. Once `admitted` pass binding as `selected`. Check project and environment before dispatch. Bind receipt to physical checkout. Workers accept and enter for artifacts only. Check live `BINDING.placement` per `ownership` on access and after blocking reads.
+4. Keep grants, claims, drafts and commits through [recovery](#start-accept-wait-read). Hold moves and identity conflicts. Keep queue bindings and guard runtime. Add `binding` to `settle`. For accepted unrevoked returns include vault `ASSIGNMENT.artifact` SHA-256 as `artifact` and raw `worker-result` input as `completion`. Verify owner, bytes, input and gates independently.
+5. Coordinator confirms one Unit result v2. After verified cleanup or non-start project identical `settlement` to both owners before `task finish` by ID. Report target, owner, wait and clearing event at run intervals or deadlines.
 
 ### Choosing provider and model
 
@@ -222,19 +222,19 @@ Do ready work, heartbeat and end turn for completion wake. Never poll `task_stat
 - Scheduling failure bars starts. Wait in turn with bounded heartbeats for workers or provider retries, else report and finish.
 - After interruption, cancellation or Stop await operator permission to start. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report possible surviving Codex commands. Cancellation proves no exit.
 
-**Recovery.** Only parents record receipts and settle. After both revocations and verified watcher exit its parent takes over in the coordinating clone. Late receipts serve settlement only. Verify request, run and worktree. Preserve dirty and foreign trees. Never restore entry.
+**Recovery.** Only parents record receipts and settle. After both revocations and verified watcher exit its parent takes over in the coordinating clone. Late receipts never restore entry. Check request, run and worktree. Preserve dirty and foreign trees.
 
 Reconcile commands, descendants and effects. Verify exits and save private proof. For takeover pipe `{"watcher":"<assignment>","task":"<task>","survivors":[],"reconciled":true,"proof":"<locator>"}` to `python3 -I "$guard" settle "$child_assignment"`. Settle watcher last. No lock recovery or restart.
 
-Without receipt revoke and hold. To settle add `request` (clientRequestId) and proven `noStart` (`neverInvoked` or explicit T3 `refusedBeforeStart`). Omit `watcher` for direct settlement. `gaveUp` proves start. Replay identical proof only. Restore holds on contradictions even after checkout cleanup. Report and reconcile before release or retry.
+Without receipt revoke and hold. Add `request` (clientRequestId) and proven `noStart` (`neverInvoked` or explicit T3 `refusedBeforeStart`) to settle. Omit `watcher` for direct settlement. `gaveUp` proves start. Replay identical proof only. Contradictions restore holds even after checkout cleanup. Report and reconcile before release or retry.
 
-On completion read `task_status` once. Get the whole subtree from `t3_thread_list` with `includeSubagents`, all pages. From the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text to:
+Read `task_status` once on completion and all `t3_thread_list` pages with `includeSubagents`. In the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text into
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$assignment"
 ```
 
-On lock wake pass only `rows`. On `working` end the turn. On `unread` add the completed task. The helper validates the last message's final JSON block and assignment ID, returning `{state,reason?,task,run,result?}`. Report `indeterminate` reasons.
+On lock wake pass only `rows`. End turn on `working`. On `unread` add the completed task. Expect `{state,reason?,task,run,result?}` after final JSON block and assignment ID checks on the last message. Report `indeterminate` reasons.
 
 Confirm `state: result` against fresh [tracker outcomes](REFERENCE.md#outcomes).
 
@@ -243,7 +243,7 @@ Confirm `state: result` against fresh [tracker outcomes](REFERENCE.md#outcomes).
 - `gateUnavailable` requires no lease and opening or [restored state](REFERENCE.md#setting-approved-back).
 - Reconcile `error` without assuming effects.
 
-For review run `python3 -I "$guard" tree "$assignment"`, adding expected HEAD after verified tracker-only commits. Ignore unrelated refs. Unexplained changes mean error. Before ready and again before posting run `python3 -I "$guard" verdict "$assignment" "$sha"` with live SHA (null pin allows only `blocked` or `escalated`, never ready). For [linked reviews](#linked-workers) the coordinator pipes fresh `settle` proof to both checks before settlement. Hold delivery for fresh review after verdict.
+For review run `python3 -I "$guard" tree "$assignment"`. Add expected HEAD after verified tracker-only commits. Ignore unrelated refs. Unexplained changes mean error. Before ready and before posting run `python3 -I "$guard" verdict "$assignment" "$sha"` with live SHA. Null pins allow only `blocked` or `escalated`. For [linked reviews](#linked-workers) the coordinator pipes fresh `settle` proof to both checks before settlement. Hold delivery for fresh review after verdict.
 
 Reconcile gaps first. Stop drains on `gateUnavailable` or `error`. Save evidence before settlement. Count one outcome per admission. Ignore duplicates, hold conflicts. Report thread link, item or phase and disposition. `handoff` resumes no worker.
 
