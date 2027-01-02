@@ -328,6 +328,19 @@ export function harness(provider = worker) {
     HOME: home,
     XDG_STATE_HOME: join(home, 'state')
   };
+  // Set just the guard's wall clock, leaving subprocess timeouts and the ledgers live.
+  let clock: string[] = [];
+  function guardTime(now: number) {
+    clock = [
+      '-c',
+      `
+import runpy, sys, time
+sys.argv.pop(0)
+time.time = lambda: ${now}
+runpy.run_path(sys.argv[0], run_name="__main__")
+`
+    ];
+  }
   function call(
     thread: string,
     args: string[],
@@ -335,7 +348,7 @@ export function harness(provider = worker) {
     vars: Record<string, string | undefined> = {},
     cwd = t3.get(thread)?.worktreePath ?? clone
   ) {
-    return spawnSync('python3', ['-I', guard, ...args], {
+    return spawnSync('python3', ['-I', ...clock, guard, ...args], {
       cwd,
       encoding: 'utf8',
       env: {
@@ -427,6 +440,7 @@ export function harness(provider = worker) {
     env,
     git,
     guard,
+    guardTime,
     held,
     launch,
     ok,

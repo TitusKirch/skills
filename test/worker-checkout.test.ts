@@ -430,6 +430,25 @@ it('accepts only the prepared T3 worktree in the assigned environment and fences
   );
   h.held(accept(), /restriction/);
   localRule('revoke', rule.id);
+  // Let a restriction take effect while the resolver waits for the update.
+  const resolver = join(h.guard, '..', 'resolve-config.sh');
+  const normal = readFileSync(resolver, 'utf8');
+  h.t3.replaceDuring(
+    w.child,
+    'configure',
+    resolver,
+    `python3 -I - <<'INSTALL_RULE' || exit 1
+import subprocess
+subprocess.run(["python3", "-I", ${JSON.stringify(h.guard)}, "restrict", "codex", "-",
+                "${h.source.issue}", "${h.source.task}", "-", "--operator"],
+               check=True, stdout=subprocess.DEVNULL, timeout=4)
+INSTALL_RULE
+${normal}`
+  );
+  h.held(accept(), /operator restriction/);
+  writeFileSync(resolver, normal);
+  const updated = h.ok(h.call('main', ['status'], undefined, {}, h.target));
+  localRule('revoke', updated.rules[0].id);
   g.publish({ stopped: true });
   h.held(accept());
   g.publish();

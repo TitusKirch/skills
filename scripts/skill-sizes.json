@@ -16,7 +16,7 @@
     "result-block.md": 7123,
     "tldr-block.md": 1499,
     "verify-block.md": 6097,
-    "worklock-block.md": 17238
+    "worklock-block.md": 17133
   },
   "skills": {
     "repo/address-review": {
@@ -153,7 +153,7 @@
     },
     "work/implement-issue": {
       "skillMd": 18319,
-      "markdown": 175791
+      "markdown": 175625
     },
     "work/implement-issue-queue": {
       "skillMd": 10107,

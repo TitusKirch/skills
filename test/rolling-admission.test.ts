@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   cpSync,
@@ -24,8 +24,11 @@ import {
   checkoutRuntime,
   copyStandalone
 } from './helpers.ts';
-import { granted, hash, linked } from './fixtures/placement.ts';
-import { completion } from './fixtures/worker-result.ts';
+import { granted, hash, linked, type Linked } from './fixtures/placement.ts';
+import {
+  completion,
+  review as reviewSelection
+} from './fixtures/worker-result.ts';
 import { dry } from './fixtures/t3.ts';
 
 type Candidate = {
@@ -1378,32 +1381,288 @@ for (const use of ['review', 'refine']) {
   });
 }
 
+function linkedWatcher(h: Linked, use: string) {
+  const skill = use + '-issue';
+  const queue = skill + '-queue';
+  for (const name of [queue, ...(use === 'implement' ? [] : [skill])])
+    cpSync(join(ROOT, 'skills/work', name), join(h.registry, name), {
+      recursive: true
+    });
+  const installed = join(h.registry, queue);
+  const runtime = bindRuntime(installed, [h.registry]);
+  const watcher = h.begin(
+    {
+      use: 'watch',
+      attempt: 'watcher',
+      issue: 'queue:' + use,
+      skill: queue,
+      phase: 'drain',
+      nested: true,
+      authorization: { ...h.source.authorization, uses: ['watch'] }
+    },
+    'main',
+    runtime
+  );
+  h.ok(h.accept(watcher.id, watcher.child));
+  return {
+    ...watcher,
+    vars: { ...runtime, TITUSKIRCH_ASSIGNMENT: watcher.id }
+  };
+}
+
+// The two guards use real locks. Pause the preview after its watcher check,
+// then return the child's configuration as the preview requests the vault.
+const concurrentGuards = `
+import fcntl, os, runpy, sys
+sys.argv.pop(0)
+def meet(name, mode):
+    with open(os.path.join(os.environ["HOME"], name), mode):
+        pass
+def schedule(event, args):
+    if sys.argv[1] == "preflight":
+        if event == "subprocess.Popen" and args[1][3:5] == ["worktree", "list"]:
+            meet("preview", "w")
+            meet("configure", "r")
+        if event == "fcntl.flock" and args[1] == fcntl.LOCK_EX and os.path.samefile(
+                args[0], os.path.join(os.environ["XDG_STATE_HOME"], "tituskirch-worker-guard")):
+            meet("assign", "w")
+    elif event == "subprocess.Popen" and args[1][:3] == ["t3", "thread", "configure"]:
+        meet("configure", "w")
+        meet("assign", "r")
+if sys.argv[1] == "accept":
+    meet("preview", "r")
+sys.addaudithook(schedule)
+runpy.run_path(sys.argv[0], run_name="__main__")
+`;
+
+for (const source of ['coordinator', 'watcher']) {
+  it(`allows a ${source} preview during linked acceptance in the same clone`, async () => {
+    using h = linked('linked');
+    h.sharedCheckout();
+    h.offer.isolation = 'shared';
+    const reviewer = linkedWatcher(h, 'review');
+    const preview =
+      source === 'watcher'
+        ? linkedWatcher(h, 'implement')
+        : { child: 'main', vars: { TITUSKIRCH_RUNTIME_SCOPES: h.registry } };
+    const head = h.source.worktree.base;
+    const until = h.offer.observedAt + 60;
+    const g = granted(
+      h,
+      {
+        ...reviewSelection,
+        reviewed: head,
+        authorization: { ...h.source.authorization, until }
+      },
+      null,
+      reviewer
+    );
+    const w = g.launch();
+    h.ok(h.call(reviewer.child, ['receipt', w.id], w.reply, reviewer.vars));
+    execFileSync('mkfifo', ['preview', 'configure', 'assign'], {
+      cwd: h.env.HOME
+    });
+    const run = async (
+      id: string,
+      args: string[],
+      vars = {},
+      data?: object
+    ) => {
+      const proc = spawn(
+        'python3',
+        ['-I', '-c', concurrentGuards, h.guard, ...args],
+        {
+          cwd: h.t3.get(id).worktreePath,
+          env: {
+            ...h.env,
+            T3CODE_THREAD_ID: id,
+            TITUSKIRCH_SKILLS_UNATTENDED: '1',
+            ...vars
+          },
+          timeout: 8000,
+          killSignal: 'SIGKILL'
+        }
+      );
+      let out = '',
+        err = '';
+      proc.stdout.on('data', (chunk) => {
+        out += chunk;
+      });
+      proc.stderr.on('data', (chunk) => {
+        err += chunk;
+      });
+      proc.stdin.end(JSON.stringify(data));
+      const [code, signal] = await once(proc, 'close');
+      return { code, signal, out, err };
+    };
+    const [plan, acceptance] = await Promise.all([
+      run(
+        preview.child,
+        ['preflight', '--dry-run'],
+        preview.vars,
+        h.selection({
+          issue: 'github:org/project#826',
+          ref: '826',
+          attempt: 'other'
+        })
+      ),
+      run(w.child, ['accept', w.id, '0'])
+    ]);
+    assert.deepEqual(
+      [plan.code, acceptance.code],
+      [0, 0],
+      JSON.stringify({ plan, acceptance })
+    );
+    assert.equal(JSON.parse(plan.out).restricted, false);
+    assert.equal(JSON.parse(acceptance.out).accepted, w.id);
+    const worker = (cmd: string, ...args: string[]) =>
+      h.call(w.child, [cmd, w.id, ...args], {});
+    const owner = (cmd: string, data?: object, ...args: string[]) =>
+      h.call(reviewer.child, [cmd, w.id, ...args], data, reviewer.vars);
+    assert.equal(worker('enter').status, 0);
+    assert.equal(h.ok(worker('verdict', head)).tree, 'unchanged');
+
+    // Expiry still bars worker access and use of an accepted return.
+    const s = completion(h, w);
+    const artifact = hash('findings');
+    const binding = g.placement.binding;
+    writeFileSync(join(g.vault, w.id + '.artifact'), 'findings', {
+      mode: 0o600
+    });
+    s.say({ placement: binding, artifact });
+    const exit = {
+      task: h.source.task,
+      binding,
+      reconciled: true,
+      survivors: [],
+      proof: 'verified exit'
+    };
+    const delivered = {
+      ...exit,
+      artifact,
+      completion: {
+        task: s.done,
+        rows: [{ ...s.idle, parentThreadId: reviewer.child }]
+      }
+    };
+    h.guardTime(until);
+    for (const cmd of ['enter', 'input', 'paid', 'result'])
+      h.held(worker(cmd), /expired/);
+    h.held(worker('verdict', head), /expired/);
+    h.t3.change(w.child, { activeRunId: null, pendingBackgroundTasks: [] });
+    h.held(owner('tree'), /expired/);
+    h.held(owner('verdict', delivered, head), /expired/);
+    h.held(owner('settle', delivered), /expired/);
+    h.ok(owner('revoke-assignment'));
+    h.held(owner('settle', delivered));
+    h.ok(owner('settle', exit));
+  });
+}
+
+for (const outcome of ['noStart', 'cancelled']) {
+  it(`reconciles a revoked linked worker after its deadline with proof of ${outcome}`, () => {
+    using h = linked('linked');
+    const watcher = linkedWatcher(h, 'implement');
+    const until = h.offer.observedAt + 60;
+    const g = granted(
+      h,
+      {
+        authorization: { ...h.source.authorization, until }
+      },
+      '701',
+      watcher
+    );
+    g.publish();
+    const launch = outcome === 'cancelled' ? g.launch() : null;
+    const id = launch?.id ?? h.ok(g.dispatch()).assignment;
+    const owner = (command: string, data?: object) =>
+      h.call(watcher.child, [command, id], data, watcher.vars);
+    h.ok(owner('revoke-assignment'));
+    h.guardTime(until);
+    g.publish({}, g.refresh());
+    assert.equal(h.call(watcher.child, ['enter', watcher.id]).status, 0);
+    const proof = {
+      task: h.source.task,
+      binding: g.placement.binding,
+      reconciled: true,
+      survivors: [],
+      proof: 'request, commands and descendants verified'
+    };
+    const refusal = { noStart: 'refusedBeforeStart', request: 'w-' + id };
+    const settle = (extra = {}) => owner('settle', { ...proof, ...extra });
+    const preview = () =>
+      dry(
+        h,
+        { attempt: 'retry', placement: h.placement },
+        watcher.child,
+        watcher.vars
+      );
+    h.held(settle());
+    h.held(preview(), /unresolved/);
+    if (launch) {
+      const receipt = () => owner('receipt', launch.reply);
+      h.held(settle(refusal));
+      g.publish({ grant: {} });
+      h.held(receipt());
+      g.publish();
+      h.ok(receipt());
+      h.ok(receipt());
+      h.held(h.accept(id, launch.child), /revoked/);
+      h.held(settle());
+      h.t3.change(launch.child, {
+        activeRunId: null,
+        status: 'cancelled',
+        pendingBackgroundTasks: ['command']
+      });
+      h.held(settle());
+      h.t3.change(launch.child, { pendingBackgroundTasks: [] });
+    } else {
+      h.held(settle({ ...refusal, request: 'other' }));
+    }
+    const evidence = launch ? {} : refusal;
+    for (const change of [
+      { current: false },
+      { expiresAt: until },
+      { admission: {} },
+      { lease: 'old' }
+    ]) {
+      g.publish(change);
+      h.held(settle(evidence));
+    }
+    for (const dir of [h.clone, h.target])
+      assert.equal(g.loop(dir, 'continue').outstanding[0].id, g.attempt);
+    g.publish({}, g.refresh());
+    h.ok(settle(evidence));
+    const settlement = {
+      id: g.attempt,
+      state: launch ? 'ended' : 'noStart',
+      proof: id
+    };
+    g.publish({ settlement });
+    for (const dir of [h.clone, h.target]) {
+      g.loop(
+        dir,
+        'finish',
+        g.attempt,
+        launch ? 'error' : 'noStart',
+        JSON.stringify([settlement])
+      );
+      assert.deepEqual(g.loop(dir, 'continue').outstanding, []);
+    }
+    h.ok(settle(evidence));
+    h.ok(preview());
+    h.held(settle({ ...evidence, proof: 'different exit' }), /conflict/);
+    h.held(preview(), /unresolved/);
+  });
+}
+
 for (const use of ['implement', 'review', 'refine']) {
   it(`settles a linked return under the shared ${use} queue's own bindings`, () => {
     using h = linked('linked');
     const skill = use + '-issue';
-    const queue = skill + '-queue';
-    for (const name of [queue, ...(use === 'implement' ? [] : [skill])])
-      cpSync(join(ROOT, 'skills/work', name), join(h.registry, name), {
-        recursive: true
-      });
-    const installed = join(h.registry, queue);
-    const runtime = bindRuntime(installed, [h.registry]);
-    const watcher = h.begin(
-      {
-        use: 'watch',
-        attempt: 'watcher',
-        issue: 'queue:' + use,
-        skill: queue,
-        phase: 'drain',
-        nested: true,
-        authorization: { ...h.source.authorization, uses: ['watch'] }
-      },
-      'main',
-      runtime
-    );
-    h.ok(h.accept(watcher.id, watcher.child));
-    const vars = { ...runtime, TITUSKIRCH_ASSIGNMENT: watcher.id };
+    const installed = join(h.registry, skill + '-queue');
+    const watcher = linkedWatcher(h, use);
+    const { vars } = watcher;
     const call = (args: string[], input: object) =>
       h.call(watcher.child, args, input, vars);
     if (use !== 'implement') h.offer.isolation = 'shared';
@@ -1418,7 +1677,7 @@ for (const use of ['implement', 'review', 'refine']) {
         independent: true
       },
       null,
-      { child: watcher.child, vars }
+      watcher
     );
     const w = g.launch();
     const receipt = () => call(['receipt', w.id], w.reply);

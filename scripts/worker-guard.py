@@ -120,17 +120,20 @@ def restrictions(folder):
     return [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]
 
 
+def check_start(a, book):
+    # Lock the clone after the vault and T3 reads.
+    if book is not None:
+        permitted(restrictions(book), [a[k] for k in FIELDS], (a["task"], a["attempt"]), a["catalog"])
+    unexpired(a)
+
+
 def apply(common, folder, cmd, args):
-    runs, until, catalog, plan = (), None, None, None
-    if cmd == "preflight":
-        require(args in ([], ["--dry-run"]))
-        plan = preflight(common)
-        cmd, runs, until, catalog = "check", (plan["task"], plan["attempt"]), plan["until"], plan["catalog"]
-        dry, args = args, [plan[k] for k in FIELDS]
-    if cmd == "check":
-        # Legacy callers skip preflight.
+    if cmd in ("preflight", "check"):
         for path in {__file__, os.path.realpath(__file__)}:
             check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "COORDINATION.md"))
+    if cmd == "preflight":
+        require(args in ([], ["--dry-run"]))
+        return assign(preflight(common), args, folder)
     rules = [] if folder is None else restrictions(folder)
     now = int(time.time())
     if cmd == "status" and not args:
@@ -138,9 +141,8 @@ def apply(common, folder, cmd, args):
     if cmd == "check":
         check_tokens(args)
         require("-" not in args[:2])
-        require(until is None or (type(until) is int and now < until))
-        permitted(rules, args, runs, catalog)
-        return {"restricted": False} if plan is None else assign(plan, dry)
+        permitted(rules, args, (), None)
+        return {"restricted": False}
     require(args and args.pop() == "--operator")
     if cmd == "restrict":
         expiry = args.pop()
@@ -446,7 +448,11 @@ def local_owner(a):
     return dict(line.split("=", 1) for line in lock.stdout.splitlines()[1:])
 
 
-def ownership(a, folder, *, starting=False, worker=False, receipt=None):
+def watcher(a, folder):
+    return recall(folder, a["watcher"]) if a.get("watcher") else None
+
+
+def ownership(a, folder, *, starting=False, worker=False, receipt=None, recovery=False):
     """Recheck the live owner and both grants."""
     link, key, stage = a["placement"], a["attempt"], a["use"]
     binding = link["binding"]
@@ -476,13 +482,21 @@ def ownership(a, folder, *, starting=False, worker=False, receipt=None):
         if starting or worker and not a["accepted"]:
             require(x["eligible"] is True and x["paused"] is x["stopped"] is False)
         require(fresh(x))
-        unexpired(a)
+        parent = not worker and watcher(a, folder)
+        if parent and (starting or not parent["revoked"]):
+            unexpired(usable(parent))
+        if not (recovery and a["revoked"]):
+            unexpired(a)
     except (OSError, ValueError, TypeError, LookupError):
         sys.exit("Hold: reconcile linked target, claim and both grants before proceeding.")
 
 
+def read_input():
+    return json.load(sys.stdin, object_pairs_hook=distinct)
+
+
 def preflight(common):
-    p = json.load(sys.stdin, object_pairs_hook=distinct)
+    p = read_input()
     callers = p["callers"]
     require(type(callers) is list and callers)
     for path in callers:
@@ -630,50 +644,53 @@ def exclusive(a, folder):
                 "another assignment owns the worktree")
 
 
-def assign(plan, dry):
+def assign(a, dry, book):
     folder = vault(fcntl.LOCK_EX)
-    active = outstanding(plan["common"])
-    require(not any(a["issue"] == plan["issue"] and (
-            "placement" in a or "placement" in plan or not a["receipt"] or a["revoked"] or a["gaveUp"])
-            for a in active), "an earlier launch for this item is unresolved")
-    if plan["trees"] is None:
-        exclusive(plan, folder)
-    key, before = secrets.token_hex(12), None
-    if not plan["follows"]:
-        # Attempts name lock owners.
-        require(not any(all(a[k] == plan[k] for k in ("common", "issue", "attempt")) for a in records(folder)),
+    history = records(folder)
+    item = [b for b in history if b["common"] == a["common"] and b["issue"] == a["issue"]]
+    require(not any(not b["settled"] and (
+            "placement" in b or "placement" in a or not b["receipt"] or b["revoked"] or b.get("gaveUp"))
+            for b in item), "an earlier launch for this item is unresolved")
+    if a["trees"] is None:
+        exclusive(a, folder)
+    before = None
+    if not a["follows"]:
+        require(not any(b["attempt"] == a["attempt"] for b in item),
                 "this attempt was already started. A retry needs a fresh attempt ID")
     else:
-        before = recall(folder, plan["follows"])
-        require(not any(a["follows"] == plan["follows"] and (a["accepted"] or not a["settled"])
-                        for a in records(folder)), "the earlier phase already has a successor")
-        same = ("common", "task", "issue", "use", "skill", "private", "project", "place", "cwd",
-                "driver", "instance", "model", "effort", "mode", "parent", "writer", "projectId")
+        before = recall(folder, a["follows"])
+        require(not any(b["follows"] == a["follows"] and (b["accepted"] or not b["settled"])
+                        for b in history), "the earlier phase already has a successor")
+        fields = "common task issue use skill private project place cwd driver instance model effort mode parent writer projectId"
         require("placement" not in before and before["accepted"] and before["settled"] and not before["revoked"] and
-                all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
+                pick(before, fields) == pick(a, fields), "the earlier phase does not match or has not settled")
         verify_child(before, settled=True)
-    paid = plan["paid"]
+    paid = a["paid"]
     if paid:
-        same = [a for a in records(folder) if a.get("paid") and a["paid"]["id"] == paid["id"]]
-        require(all(a["paid"] == paid and a["root"] == plan["root"] for a in same),
+        same = [b for b in history if b.get("paid") and b["paid"]["id"] == paid["id"]]
+        require(all(b["paid"] == paid and b["root"] == a["root"] for b in same),
                 "this approval belongs to another run or was changed")
-        require(plan["billing"] in FREE or isinstance(paid["limit"], str) or
-                sum(a["billing"] not in FREE for a in same) < paid["limit"]["starts"], "all approved starts are used")
-    link = plan.get("placement")
+        require(a["billing"] in FREE or isinstance(paid["limit"], str) or
+                sum(b["billing"] not in FREE for b in same) < paid["limit"]["starts"], "all approved starts are used")
+    check_start(a, book)
+    if a["watcher"]:
+        unexpired(usable(watcher(a, folder)))
+    link = a.get("placement")
     if dry:
         result = {"restricted": False}
         if link:
             result["placement"] = link
-        if plan["billing"] == "subscription":
-            result["disclose"] = UNSEEN % (plan["provider"].title(), SIGN_IN[plan["provider"]][1])
+        if a["billing"] == "subscription":
+            result["disclose"] = UNSEEN % (a["provider"].title(), SIGN_IN[a["provider"]][1])
         return result
     target = {}
     if link:
-        require(plan.pop("selected") == link["binding"], "placement changed since preview")
-        ownership(plan, folder, starting=True)
+        require(a.pop("selected") == link["binding"], "placement changed since preview")
+        ownership(a, folder, starting=True)
         target = pick(link, "environmentId projectId")
-        plan["phase"] = "artifact"
-    a = dict(plan, id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
+        a["phase"] = "artifact"
+    key = secrets.token_hex(12)
+    a.update(id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
              settled=None, gaveUp=None, result=None, thread=before and before["receipt"]["thread"])
     save(folder, a, key + ".json")
     call = "python3 -I " + (shlex.quote(GUARD) if not a["private"] else
@@ -720,7 +737,8 @@ def usable(a):
 
 
 def unexpired(a):
-    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+    end = a["until"]
+    require(end is None or type(end) is int and time.time() < end, "assignment expired")
 
 
 def check_worker(a, folder, accepting=False):
@@ -731,6 +749,8 @@ def check_worker(a, folder, accepting=False):
     if "placement" in a:
         ownership(a, folder, worker=True)
         verify_child(a, entering=not accepting)
+        if accepting:
+            check_start(a, rulebook(common_dir(a["cwd"]), True))
         ownership(a, folder, worker=True)
     elif not accepting:
         check_context(a, thread(THREAD))
@@ -797,10 +817,6 @@ def verify_child(a, settled=False, entering=False):
     linked = "placement" in a
     if not linked:
         require(settled or a["scratch"] or git(cwd, "rev-parse", "HEAD") == a["head"], "the checkout changed")
-    elif not entering:
-        book = rulebook(common_dir(cwd), True)
-        if book is not None:
-            permitted(restrictions(book), [a[k] for k in FIELDS], (a["task"], a["attempt"]), a["catalog"])
     project_check(cwd, a["project"], a["projectMode"], a["runtime"])
     if not linked:
         return
@@ -840,11 +856,11 @@ def accept(key, wait=240):
         "accepted": key, **pick(a, "issue use run attempt cwd head reviewed")}
 
 
-def update(key, change):
+def update(key, change, *args):
     folder = vault(fcntl.LOCK_EX)
     a = recall(folder, key)
     try:
-        change(a, folder)
+        change(a, folder, *args)
     except ExitConflict as error:
         if a["settled"]:
             conflict(a, folder, str(error))
@@ -883,17 +899,20 @@ def exited(a):
     return [run, status]
 
 
+def here(a):
+    return common_dir(".") == a["common"] and thread(THREAD)["projectId"] == a["projectId"]
+
+
 def coordinator(a, folder):
     require(not a.get("conflict"), "unresolved conflict")
     if "placement" in a:
-        require(common_dir(".") == a["common"] and thread(THREAD)["projectId"] == a["projectId"])
-    w = recall(folder, a["watcher"]) if a.get("watcher") else None
+        require(here(a))
+    w = watcher(a, folder)
     if not w or not w["revoked"]:
         require(a["parent"] == THREAD, "only the coordinator parent may record or settle")
         return
     require(w["parent"] == THREAD and w["receipt"]["thread"] == a["parent"] and
-            w["task"] == a["task"] and w["common"] == a["common"] == common_dir(".") and
-            w["projectId"] == thread(THREAD)["projectId"] and a["revoked"])
+            w["task"] == a["task"] and w["common"] == a["common"] and here(w) and a["revoked"])
     w["exit"] = exited(w)
     return w
 
@@ -904,8 +923,7 @@ def conflict(a, folder, report):
     sys.exit("Hold: conflicting launch or exit evidence. Reconcile this assignment.")
 
 
-def receipt(a, folder):
-    r = json.load(sys.stdin, object_pairs_hook=distinct)
+def receipt(a, folder, r):
     got = receipt_ids(r)
     require(all(map(token, got.values())))
     require(a["thread"] in (None, got["thread"]) and got["thread"] != a["parent"])
@@ -940,7 +958,7 @@ def receipt(a, folder):
     elif not a["receipt"] and not late:
         exclusive(a, folder)
     if linked and not a["settled"]:
-        ownership(a, folder, receipt=got)
+        ownership(a, folder, receipt=got, recovery=True)
     else:
         a["receipt"] = got
 
@@ -971,12 +989,22 @@ def unchanged(a, head=None):
         then["head"], now["head"], json.dumps(sorted(paths | landed))))
 
 
-def exit_proof(a, folder):
+def evidence(key, verdict=False):
+    # Route stdin before locking. Its producer may need the vault.
+    folder = vault()
+    a = recall(folder, key)
+    if a["parent"] == THREAD:
+        needed = "placement" in a or not verdict and not a["receipt"]
+    else:
+        w = not verdict and watcher(a, folder)
+        needed = w and w["revoked"]
+    return read_input() if needed else {}
+
+
+def exit_proof(a, folder, data):
     w = coordinator(a, folder)
     linked, receipt = "placement" in a, a["receipt"]
-    data = {}
     if w or linked or not receipt:
-        data = json.load(sys.stdin, object_pairs_hook=distinct)
         fields = {"watcher", "task", "reconciled", "survivors", "proof"}
         if linked:
             fields.add("binding")
@@ -991,7 +1019,7 @@ def exit_proof(a, folder):
                 if receipt:
                     exited(a)
                 return
-            ownership(a, folder)
+            ownership(a, folder, recovery=True)
             require(data["binding"] == a["placement"]["binding"])
             if delivering:
                 reply = output("sh", HERE + "/work-loop.sh", "worker-result", a["id"], input=raw, env=runtime_env(a))
@@ -1007,19 +1035,18 @@ def exit_proof(a, folder):
         else:
             require(data.keys() <= fields | {"request", "noStart"} and
                     a["revoked"] and not a["gaveUp"] and not a["accepted"] and
-                    a["common"] == common_dir(".") and thread(THREAD)["projectId"] == a["projectId"] and
-                    data.get("request") == "w-" + a["id"] and
+                    here(a) and data.get("request") == "w-" + a["id"] and
                     data.get("noStart") in ("neverInvoked", "refusedBeforeStart"),
                     "missing non-start proof or launch receipt")
     if linked or a["revoked"] or not a["accepted"]:
         status = [w and w["exit"], exited(a) if receipt else "noStart"]
         if linked:
-            ownership(a, folder)
+            ownership(a, folder, recovery=True)
         return status, data
 
 
-def settle(a, folder):
-    proof = exit_proof(a, folder)
+def settle(a, folder, data):
+    proof = exit_proof(a, folder, data)
     if proof:
         status, evidence = proof
         if a.setdefault("terminal", status) != status:
@@ -1033,6 +1060,7 @@ def assignment(cmd, args):
     if cmd == "accept":
         return accept(key, *rest)
     if cmd == "verdict":
+        data = evidence(key, verdict=True)
         folder = vault(fcntl.LOCK_SH)
         a = usable(recall(folder, key))
         require(a["use"] == "review")
@@ -1042,7 +1070,7 @@ def assignment(cmd, args):
             if "placement" in a and THREAD == a["parent"]:
                 require(a["accepted"])
                 unexpired(a)
-                exit_proof(a, folder)
+                exit_proof(a, folder, data)
                 return {"tree": "unchanged"}
         check_worker(a, folder)
         if head:
@@ -1050,7 +1078,7 @@ def assignment(cmd, args):
         require(rest in (["blocked"], ["escalated"]))
         return dict(unchanged(a), outcome=rest[0])
     if cmd == "tree":
-        folder = vault()
+        folder = vault(fcntl.LOCK_SH)
         a = recall(folder, key)
         if "placement" in a:
             coordinator(a, folder)
@@ -1065,16 +1093,16 @@ def assignment(cmd, args):
         return live(key)[cmd]
     if cmd == "result":
         live(key)
-        value = json.load(sys.stdin, object_pairs_hook=distinct)
+        value = read_input()
         def record(a, folder):
             if "placement" in a:
                 check_worker(usable(a), folder)
             a["result"] = value
         update(key, record)
     elif cmd == "receipt":
-        update(key, receipt)
+        update(key, receipt, read_input())
     elif cmd == "settle":
-        update(key, settle)
+        update(key, settle, evidence(key))
     else:
         def revoke(a, folder):
             a["revoked"] = a["revoked"] or int(time.time())

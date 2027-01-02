@@ -254,13 +254,13 @@ Under issue lock reread state and artifact, reconcile and release. Live locks ba
 
 ### Early recovery
 
-Default off even on failure, cancellation or completion. Report thread and state. Only a repo decision proving client exit lets the launching drain recover once per issue.
+Default off, even on exit or expiry. Report thread and state. Only the launching drain may recover once per issue with repo-defined proof of client exit.
 
 1. Revoke assignment, complete `task_cancel`, verify no active run, children or commands and require rejected `accept`.
-2. Run `sh "$skill/templates/worklock.sh" reap implement:42 "$worker"` only for matching host and worker issue lock. Require 0 (free or reaped). On foreign owner (12) or error (2) stop. Preserve replacements and unreadable locks.
-3. Reconcile under lock. Reread issue, claim history and artifact. Waive age and assignee guards only for current reaped `claim=`, never replaced during worker lifetime or followed by another transition. Only proven original runs resume or release private claims. Otherwise hold for operator.
+2. Run `sh "$skill/templates/worklock.sh" reap implement:42 "$worker"` only for matching host and worker issue lock. Require 0 (free or reaped). Stop on foreign owner (12) or error (2) with locks intact.
+3. Under lock reread issue, claim history and artifact. Waive age and assignee guards only for current reaped `claim=`, never replaced during worker lifetime or followed by any transition. Only proven original runs resume or release private claims. Otherwise hold for operator.
 
-On required read, write or verification failure stop that issue without retry this run. Preserve unpublished work. Report proof, reaped owners, lock disposition, failed step and confirmed state per issue. Failed readback leaves current state unknown.
+Stop that issue for this run on required read, write or verification failure. Keep unpublished work. Report proof, reaped owners, lock status, failed step and state per issue (unknown on failed readback).
 
 ### Other machines
 

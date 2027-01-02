@@ -84,16 +84,29 @@ for (const outcome of ['completed', 'cancelled'] as const)
 
 it('checks the live issue lock when the watcher’s parent takes over a late receipt', () => {
   using h = linked();
+  const until = h.offer.observedAt + 60;
   const watcher = parent(h, {
     use: 'watch',
     issue: 'queue:implement',
     skill: 'implement-issue-queue',
     phase: 'drain',
-    authorization: { ...h.source.authorization, uses: ['watch'] }
+    authorization: {
+      ...h.source.authorization,
+      uses: ['watch'],
+      until: until + 1
+    }
   });
-  const g = granted(h, {}, null, watcher);
+  const g = granted(
+    h,
+    { authorization: { ...h.source.authorization, until } },
+    null,
+    watcher
+  );
   const w = g.launch();
   h.ok(h.call(watcher.child, ['revoke-assignment', w.id]));
+  h.guardTime(until + 1);
+  h.held(h.call(watcher.child, ['enter', watcher.id]), /expired/);
+  h.held(h.call(watcher.child, ['receipt', w.id], w.reply), /expired/);
   h.ok(h.call('main', ['revoke-assignment', watcher.id]));
   for (const id of [w.child, watcher.child])
     h.t3.change(id, {
