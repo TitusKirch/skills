@@ -137,6 +137,13 @@ for (const variant of ['standalone', 'shared'] as const) {
         ''
       ],
       [join(supervisor, 'templates/visit.py'), workspace, ''],
+      [join(supervisor, 'templates/check-dependencies.sh'), workspace, ''],
+      [join(workspace, 'templates/workspace.py'), workspace, ''],
+      [
+        join(shared ? core : join(supervisor, 'templates'), 'work-loop.sh'),
+        workspace,
+        ''
+      ],
       [
         join(setup, 'templates/project-store.py'),
         supervisor,
@@ -152,7 +159,9 @@ for (const variant of ['standalone', 'shared'] as const) {
         file,
         file === manifest
           ? old.replace('file\ttemplates/visit.py\n', '')
-          : text.replace('# workspace-visit: 1', '# legacy')
+          : text.replace(/# workspace-visit: (\d+)/, (_, n) =>
+              n === '2' ? '# workspace-visit: 1' : '# legacy'
+            )
       );
       const held = preflight(entry, ...args);
       assert.equal(held.status, 1, file);
@@ -162,6 +171,25 @@ for (const variant of ['standalone', 'shared'] as const) {
     }
   });
 }
+
+test('a bundled checker cannot validate a shared helper from a partially upgraded manifest', (t) => {
+  const skill = copy(installation(t), 'repo', 'verify-behavior');
+  assert.equal(preflight(skill).status, 0);
+  // A resolver-only shared installation resolves a provider directory.
+  // A stale bundled checker must never take a same-named local file instead.
+  const path = join(skill, 'dependencies.tsv');
+  const resolver = join(skill, 'templates/resolve-config.sh');
+  cpSync(resolver, join(skill, 'provider'));
+  rmSync(resolver);
+  rmSync(join(skill, 'templates/verify-run.sh'));
+  writeFileSync(
+    path,
+    'skill\tverify-behavior\ncore\tresolve-config\t4\tshared\tprovider\n'
+  );
+  const stale = preflight(skill);
+  assert.equal(stale.status, 1);
+  assert.equal(stale.stdout, '');
+});
 
 test('workspace requires an invocable external skill even when optional consumers can fall back', (t) => {
   const install = installation(t);

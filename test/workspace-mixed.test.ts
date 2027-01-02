@@ -9,6 +9,7 @@ import {
   snapshot,
   threads
 } from './fixtures/workspace-mixed.ts';
+import { parallel, type Ticket } from './fixtures/workspace-overlap.ts';
 import { completion, limits, used, world } from './fixtures/workspace.ts';
 
 it('resumes one confirmed pass across five repositories without replaying a charge or leaking another checkout', () => {
@@ -280,4 +281,53 @@ it('resumes one confirmed pass across five repositories without replaying a char
     after.delete(file);
   }
   assert.deepEqual(after, original);
+});
+
+it('the clone binds verified target scope and checks its own provisional ledger before entry', () => {
+  using w = parallel([...names]);
+  const repo = install(w);
+  const local = repo(names[0], true);
+  const read = {
+    ...w.pre[0]!,
+    tracker: 'github',
+    confirmed: true,
+    deadline: w.preview.until,
+    targets: ['github.com/team/tracker'],
+    after: [],
+    proof: {
+      client: true,
+      billing: true,
+      permissions: true,
+      dependencies: true,
+      restrictions: true,
+      targets: true
+    }
+  };
+  const pre = local.visit('preflight', read);
+  assert.deepEqual(pre.targets, read.targets);
+  assert.deepEqual(pre.after, []);
+  const unverified = local.visit('preflight', {
+    ...read,
+    proof: { ...read.proof, targets: false }
+  });
+  assert.equal(unverified.targets, undefined);
+  Object.assign(w.pre[0]!, pre);
+  const auth = w.confirm(w.plan);
+  const ticket: Ticket = w.call('begin', w.dispatch(auth, 0));
+  const held = w.reserve(ticket);
+  const input = { ...read, limits: ticket.limits, deadline: ticket.deadline };
+  const key = { ...auth, supervisor: ticket.supervisor };
+  const ledger = w.task(ticket, 'continue');
+  const entry = w.call('entry', { ...key, ledger });
+  assert.equal(entry.item, ticket.repo + '#1');
+  for (const [e, d] of [
+    [ticket, input],
+    [entry, { ...input, after: ['github:team/other'] }],
+    [{ ...entry, reservation: 'foreign' }, input]
+  ] as const)
+    assert.throws(() => local.enter(e, d));
+  assert.equal(local.enter(entry, input), ticket.supervisor);
+  local.release(ticket.supervisor);
+  assert.equal(held.launch().state, 'admitted');
+  assert.throws(() => local.enter(entry, input));
 });

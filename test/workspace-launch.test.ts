@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { approval, server, signIn, worker } from './fixtures/t3.ts';
 import { world } from './fixtures/workspace.ts';
+import { parallel } from './fixtures/workspace-overlap.ts';
 import { ROOT, copyStandalone } from './helpers.ts';
 
 const source = join(worker, 'templates/worker-guard.py');
@@ -50,7 +51,8 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
         variant === 'paid'
           ? { ...approval, uses: ['supervisor', 'implement'] }
           : null;
-      using w = world();
+      using w = parallel(['work']);
+      const overlap = variant === 'visit';
       if (paid) {
         Object.assign(w.preview, { until: null });
         Object.assign(w.pre[0]!, {
@@ -77,9 +79,16 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
           reason: 'verify client'
         });
       const auth = w.confirm(
-        describe ? { ...w.preview, rehearsal: w.rehearsal() } : w.preview
+        describe
+          ? { ...w.preview, rehearsal: w.rehearsal() }
+          : overlap
+            ? w.plan
+            : w.preview
       );
-      const first = w.call('begin', w.dispatch(auth));
+      const first = w.call(
+        'begin',
+        overlap ? w.dispatch(auth, 0) : w.sequential(auth)
+      );
       const e = describe
         ? w.call('rehearse', {
             ...auth,
@@ -188,6 +197,7 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
         const r = launch({}, {}, ['--dry-run']);
         assert.equal(r.status, 0, `${createdBy}: ${r.stderr}`);
       }
+      let transfer: (() => { state: string }) | undefined;
       if (!paid && !describe) {
         // It answers for this clone and this visit only.
         assert.match(refused({ checkout: other }, { path: other }), /Ask once/);
@@ -199,15 +209,51 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
           auth.run + '.json'
         );
         const saved = readFileSync(run, 'utf8');
-        const { intent, ...rest } = JSON.parse(saved);
+        const { visits, ...rest } = JSON.parse(saved);
+        const v = visits[e.supervisor];
+        const task = 'e'.repeat(24);
+        assert.match(
+          refused(
+            {
+              issue: task,
+              run: task,
+              authorization: { ...selection.authorization, issues: [task] }
+            },
+            { task }
+          ),
+          /Ask once/
+        );
+        assert.match(refused(), /Ask once/);
         for (const over of [
-          { ...rest, intent, until: 1 },
-          { ...rest, intent: { ...intent, deadline: 1 } }
+          { ...rest, visits, until: 1 },
+          {
+            ...rest,
+            visits: {
+              [e.supervisor]: { ...v, entry: { ...v.entry, deadline: 1 } }
+            }
+          }
         ]) {
           writeFileSync(run, JSON.stringify(over));
           assert.match(refused(), /Ask once/);
         }
         writeFileSync(run, saved);
+        const reserved = w.reserve(e);
+        transfer = reserved.launch;
+        assert.equal(reserved.hold.state, 'reserved');
+        w.call('entry', {
+          ...auth,
+          supervisor: e.supervisor,
+          ledger: w.task(e, 'continue')
+        });
+        // A caller can present a different, internally consistent ticket.
+        const switched = { ...w.client, model: 'other' };
+        assert.match(
+          refused(
+            { model: 'other', catalog: ['other'] },
+            { client: switched, clients: [switched] }
+          ),
+          /Ask once/
+        );
       }
       if (paid) {
         refused({ paid: null });
@@ -270,6 +316,7 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
       assert.deepEqual(
         w.call('receipt', {
           ...auth,
+          supervisor: e.supervisor,
           receipt,
           thread: t3.get(reply.childThreadId)
         }),
@@ -277,45 +324,93 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
       );
       if (!describe) {
         // Its workers inherit the confirmed clone and nothing beside it.
-        const nested = (cwd: string) =>
-          spawnSync('python3', ['-I', guard, 'preflight', '--dry-run'], {
-            cwd,
-            env: {
-              ...w.env,
-              T3CODE_THREAD_ID: reply.childThreadId,
-              TITUSKIRCH_ASSIGNMENT: plan.assignment,
-              TITUSKIRCH_SKILLS_UNATTENDED: '1'
-            },
-            input: JSON.stringify({
-              ...selection,
-              issue: 'github:team/work#1',
-              attempt: 'worker-1',
-              use: 'implement',
-              worktree: {
-                supported: true,
-                projectId: t3.get(reply.childThreadId).projectId,
-                base: execFileSync('git', ['rev-parse', 'HEAD'], {
-                  cwd,
-                  env: w.env,
-                  encoding: 'utf8'
-                }).trim()
+        const nested = (cwd: string, change: object = {}, dry = true) =>
+          spawnSync(
+            'python3',
+            ['-I', guard, 'preflight', ...(dry ? ['--dry-run'] : [])],
+            {
+              cwd,
+              env: {
+                ...w.env,
+                T3CODE_THREAD_ID: reply.childThreadId,
+                TITUSKIRCH_ASSIGNMENT: plan.assignment,
+                TITUSKIRCH_SKILLS_UNATTENDED: '1'
               },
-              nested: false,
-              checkout: cwd,
-              authorization: {
-                ...selection.authorization,
-                issues: 'backlog',
-                uses: ['implement']
-              }
-            }),
-            encoding: 'utf8'
-          });
+              input: JSON.stringify({
+                ...selection,
+                ...(overlap && { task: e.task, run: e.supervisor }),
+                skill: 'implement-issue',
+                issue: 'github:team/work#1',
+                attempt: e.first?.[0] ?? 'worker-1',
+                use: 'implement',
+                worktree: {
+                  supported: true,
+                  projectId: t3.get(reply.childThreadId).projectId,
+                  base: execFileSync('git', ['rev-parse', 'HEAD'], {
+                    cwd,
+                    env: w.env,
+                    encoding: 'utf8'
+                  }).trim()
+                },
+                nested: false,
+                checkout: cwd,
+                authorization: {
+                  ...selection.authorization,
+                  run: overlap ? e.task : auth.run,
+                  issues: 'backlog',
+                  uses: ['implement']
+                },
+                ...change
+              }),
+              encoding: 'utf8'
+            }
+          );
         t3.change(reply.childThreadId, { worktreePath: other });
         assert.match(nested(e.path).stderr, /worktree support and project/);
         t3.change(reply.childThreadId, { worktreePath: e.path });
         const inside = nested(e.path);
         assert.equal(inside.status, 0, inside.stderr);
         assert.match(nested(other).stderr, /Ask once/);
+        if (overlap) {
+          const rule = JSON.parse(
+            operator('restrict', 'codex', '-', '-', auth.run, '-', '--operator')
+              .stdout
+          ).id;
+          assert.match(nested(e.path).stderr, /operator restriction/);
+          assert.equal(operator('revoke', rule, '--operator').status, 0);
+          for (const change of [
+            { run: 'other-supervisor' },
+            {
+              authorization: {
+                ...selection.authorization,
+                run: e.task,
+                issues: 'backlog',
+                uses: ['implement'],
+                until: null
+              }
+            },
+            { attempt: 'different' },
+            { issue: 'github:team/work#2' },
+            { effort: 'low' }
+          ])
+            assert.notEqual(nested(e.path, change).status, 0);
+          assert.notEqual(nested(e.path, {}, false).status, 0);
+          assert.equal(transfer!().state, 'admitted');
+          w.call('entry', {
+            ...auth,
+            supervisor: e.supervisor,
+            ledger: w.task(e, 'continue')
+          });
+          const authorized = nested(e.path, {}, false);
+          assert.equal(authorized.status, 0, authorized.stderr);
+          w.call('narrow', {
+            ...auth,
+            operator: true,
+            repo: e.repo,
+            actions: []
+          });
+          assert.notEqual(nested(e.path).status, 0);
+        }
       }
       w.call('cancel', { ...auth, reason: 'revoked' });
       const late = launch();
@@ -333,7 +428,7 @@ import hashlib, json, sys
 path = sys.argv[1]
 data = json.load(open(path))
 data.pop("checksum")
-data.update(v=2)
+data.update(v=3)
 text = json.dumps(data, sort_keys=True, separators=(",", ":"))
 data["checksum"] = hashlib.sha256(text.encode()).hexdigest()
 open(path, "w").write(json.dumps(data, sort_keys=True, separators=(",", ":")))

@@ -1,4 +1,5 @@
-"""One private visit at a time. Never start a client or mutate a checkout."""
+# workspace-visit: 2
+"""Coordinate private visits without running clients or changing checkouts."""
 import fcntl
 import hashlib
 import json
@@ -7,7 +8,6 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -33,12 +33,12 @@ def stamp(obj):
     return hashlib.sha256(pack(obj)).hexdigest()
 
 
-def read(path):
+def read(path, guard=False):
     s = path.lstat()
     need(path.is_file() and not path.is_symlink() and s.st_uid == os.geteuid()
          and s.st_mode & 0o777 == 0o600 and s.st_nlink == 1, "check private file")
     data = json.loads(path.read_bytes(), object_pairs_hook=distinct)
-    need(isinstance(data, dict) and data.pop("checksum") == stamp(data), "check damaged state")
+    need(isinstance(data, dict) and (guard or data.pop("checksum") == stamp(data)), "check damaged state")
     return data
 
 
@@ -76,7 +76,9 @@ def clone(path, row, hosts):
     need(m and isinstance(hosts, list) and m[1].lower() in hosts and
          (not m[2] or 1 <= int(m[2]) <= 65535) and m[3].removesuffix("/").removesuffix(".git") == slug and
          all(re.fullmatch(r"[\w.-]+", part) and part not in (".","..") for part in slug.split("/")))
-    return (m[1]+"/"+slug).lower(), stamp([origin, str(common), *[(d.stat().st_dev, d.stat().st_ino) for d in (path, common)]])
+    ids = [(d.stat().st_dev, d.stat().st_ino) for d in (path, common)]
+    return dict(project=(m[1]+"/"+slug).lower(), common=stamp(ids[1]),
+                identity=stamp([origin, str(common), *ids]))
 
 
 def scan(data):
@@ -112,7 +114,7 @@ def scan(data):
             need(not any(p in (".git", "tituskirch-skills.tmp") or
                          p.endswith((".worktrees", ".tkstack")) for p in parts))
             issue = "not the verified main clone or origin"
-            project, identity = clone(path, row, data["hosts"][row["forge"]])
+            identity = clone(path, row, data["hosts"][row["forge"]])
             issue = "unknown frozen state"
             tag = data["tags"][name]
             need(count(tag["status"]) and tag["status"] == 0 and tag["path"] == name and type(tag["frozen"]) is bool)
@@ -120,7 +122,7 @@ def scan(data):
             need(tag.get("role", "main") == "main")
             issue = "frozen"
             need(not tag["frozen"])
-            candidates.append(dict(item, project=project, identity=identity))
+            candidates.append(dict(item, **identity))
         except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
             excluded.append(dict(item, reason=issue))
     need(len({c["path"] for c in candidates}) == len(candidates), reason)
@@ -193,6 +195,10 @@ def scope(c):
     need(count(p["v"]) and p["v"] == 1 and p["repo"] == c["repo"])
     need(count(p["approvals"]))
     budget(p)
+    if "targets" in p or "after" in p:
+        need(p["targets"] and names(p["targets"]) and names(p["after"]))
+    n = p.get("group", 1)
+    need(count(n) and (n == 1 or n == 2 and p["next"] == "refine"))
     need(p["used"] == {"starts": 0, "seconds": 0, "upkeep": 0})
 
 
@@ -220,7 +226,7 @@ def preview(q, stored):
             gaps.setdefault(reason, []).append(c["repo"])
         choices.append(c)
     need(not pending and all(names([c[k] for c in choices if c["selection"] == "include"])
-                             for k in ("project","repo")),
+                             for k in ("project","repo","common")),
          "choose one main clone per repository")
     prior, last = [], None
     if os.path.lexists(stored):
@@ -240,7 +246,9 @@ def preview(q, stored):
         else:
             new.append(c["path"])
     changes = dict(new=new, moved=moved, missing=missing)
-    plan = dict(v=3, root=root, t3=q["t3"], until=q["until"], choices=choices, **inventory,
+    overlap, limit = q.get("overlap", False), q.get("slotLimit")
+    need(type(overlap) is bool and (limit is None or count(limit)))
+    plan = dict(v=4, overlap=overlap, slotLimit=limit, root=root, t3=q["t3"], until=q["until"], choices=choices, **inventory,
                 previous=prior, changes=changes, last=last, gaps=gaps)
     if "rehearsal" in q:
         a = q["rehearsal"]
@@ -251,14 +259,84 @@ def preview(q, stored):
     return plan
 
 
-def next_step(r):
-    if r["intent"]:
-        return "reconcile"
-    if not r.get("ended") and not expired(r["until"]):
-        if r["queue"]:
+def ongoing(r):
+    return {v["entry"]["repo"]: v for v in r["visits"].values()}
+
+
+def targets(c):
+    p = c["pre"]
+    if not p.get("targets"):
+        return set()
+    return {s.casefold() for s in [c["project"], p["destination"], *p["targets"],
+                                    c.get("delivery", {}).get("target", c["project"])] if word(s)}
+
+
+def occupied(r):
+    return sum(1 + len(v["entry"].get("first", ())) for v in r["visits"].values())
+
+
+def capacity(r, q):
+    limit = r["slotLimit"]
+    if "capacity" in q:
+        s = q["capacity"]
+        free, start, end = (s[k] for k in ("available", "observedAt", "expiresAt"))
+        need(all(map(count, (free, start, end))) and start <= now < end and "retryAt" not in s
+             and not any(s.get(k) for k in ("failed", "conflict", "pressure")), "capacity unknown: refresh")
+        limit = minimum(free, limit)
+    return None if limit is None else limit - occupied(r)
+
+
+def demand(p):
+    if p.get("outcome") not in ("start", "probe"):
+        return 0
+    return 1 + (p.get("group", 1) if p["next"] in ("review", "implement", "refine") else 0)
+
+
+def waiting(r, q={}):
+    active = ongoing(r)
+    room = capacity(r, q)
+    quiet, pending = set(), set(r.get("parked", {}))
+    for h in r["history"]:
+        p = h["result"]
+        if p["outcome"] == "quiet":
+            quiet.add(p["repo"])
+        if set(p.get("queued", [])) - h.get("landed", {}).keys():
+            pending.add(p["repo"])
+    busy = [targets(c) for c in r["snapshot"]["choices"] if c["repo"] in active.keys() | pending]
+    waits = {}
+    for c in r["queue"]:
+        repo, writes = c["repo"], targets(c)
+        if repo in active:
+            continue
+        if set(c["pre"].get("after", [])) - (quiet - pending):
+            waits[repo] = "verify prerequisite completion"
+        elif r["snapshot"]["overlap"] and any(not writes or not b or writes & b for b in busy):
+            waits[repo] = "reconcile shared destinations and pending deliveries"
+        elif (active and "capacity" not in q) or (room is not None and demand(c["pre"]) > room):
+            waits[repo] = "capacity: wait for settlement or refresh"
+        else:
+            continue
+        busy.append(writes)
+    return waits
+
+
+def candidate(r, q={}):
+    active = ongoing(r)
+    if any("receipt" not in v or "first" not in v["entry"] or v.get("stop") or v.get("withdrawn")
+           for v in active.values()):
+        return
+    held = active.keys() | waiting(r, q).keys()
+    return next((c for c in r["queue"] if c["repo"] not in held), None)
+
+
+def next_step(r, q={}):
+    if not r.get("ended") and not expired(r["until"]) and r["slotLimit"] != 0:
+        if candidate(r, q):
             return "visit"
-        if r.get("parked") and "rehearsal" in r["snapshot"] and "rehearsal" not in r:
+        if not r["visits"] and r.get("parked") and "rehearsal" in r["snapshot"] and "rehearsal" not in r:
             return "rehearsal"
+    if r["visits"]:
+        return "reconcile"
 
 
 def narrow(r, q):
@@ -266,11 +344,14 @@ def narrow(r, q):
     if "rehearsal" in q:
         need(q["rehearsal"] is False)
         r.setdefault("rehearsal", dict(outcome="withdrawn"))
-    if "until" in q:
-        need(count(q["until"]) and q["until"] == minimum(q["until"], r["until"]))
-        r["until"] = q["until"]
+        if None in ongoing(r):
+            ongoing(r)[None]["withdrawn"] = True
+    for k in ("until", "slotLimit"):
+        if k in q:
+            need(count(q[k]) and q[k] == minimum(q[k], r[k]))
+            r[k] = q[k]
     if "repo" not in q:
-        need("until" in q or "rehearsal" in q)
+        need(q.keys() & {"until", "slotLimit", "rehearsal"})
         return
     c, = [c for c in [*r["queue"], *r.get("parked", {}).values()] if c["repo"] == q["repo"]]
     if "constraints" in q:
@@ -286,14 +367,25 @@ def narrow(r, q):
         c["actions"].remove("merge-dev")
     if "merge-dev" not in c["actions"]:
         c["merges"] = []
-    if r["intent"] and r["intent"]["repo"] == c["repo"] and r["intent"]["merges"] and old != c["merges"]:
-        r.setdefault("priorOrders", []).append(old)
+    v = ongoing(r).get(c["repo"])
+    if v and v["entry"]["merges"] and old != c["merges"]:
+        v.setdefault("orders", []).append(old)
     limits = c["pre"]["limits"]
-    for k, v in q.get("limits", {}).items():
-        need(count(v) and v == minimum(v, limits[k]))
-        limits[k] = v
+    for k, n in q.get("limits", {}).items():
+        need(count(n) and n == minimum(n, limits[k]))
+        limits[k] = n
     if "started" in c:
         c["deadline"] = minimum(c["deadline"], expiry(c["started"], limits["seconds"]))
+    if v:
+        e = v["entry"]
+        e["deadline"] = c["deadline"]
+        e["constraints"] = c.get("constraints", [])
+        if e["kind"] == "supervisor":
+            e["clients"] = list(filter(covered, c["clients"]))
+        if (not c["clients"] or e["turn"] not in c["actions"] or
+                (e["kind"] != "probe" and e["client"] not in c["clients"])
+                or (e["turn"] != "upkeep" and expired(limits["starts"], e["used"]["starts"]))):
+            v["withdrawn"] = True
 
 
 def covered(route):
@@ -304,25 +396,54 @@ def current(r):
     need(not expired(r["until"]) and not r.get("ended"), "authorization ended")
 
 
-def entry(r, q):
+def choice(r, e):
+    c, = [c for c in r["queue"] if c["task"] == e["task"]]
+    return c
+
+
+def entry(r, v, q):
     current(r)
-    e = r["intent"]
-    need(q["supervisor"] == e["supervisor"] and not e.get("stop"))
+    e = v["entry"]
+    room = capacity(r, q)
+    need(not v.get("stop") and (room is None or room >= 0))
     if e["kind"] == "rehearsal":
         need("rehearsal" not in r and coordinator(e["path"]) == e["identity"])
         deadline = minimum(r["until"], e["deadline"])
         need(not expired(deadline))
         return dict(e, deadline=deadline)
-    c = r["queue"][0]
-    e["constraints"] = c.get("constraints", [])
+    c = choice(r, e)
     limits = c["pre"]["limits"]
     deadline = minimum(c["deadline"], r["until"], expiry(e["started"] - e["used"]["seconds"], limits["seconds"]))
     need(not expired(deadline) and c["clients"] and e["turn"] in c["actions"])
     need(e["turn"] == "upkeep" or not expired(limits["starts"], e["used"]["starts"]))
+    clients = list(filter(covered, c["clients"]))
+    if "first" in e:
+        need(not v.get("withdrawn"))
+        ledger = q["ledger"]
+        cost = ledger["used"] - e["used"]["starts"]
+        need(ledger["task"] == e["task"] and count(ledger["used"]) and
+             (cost == 0 or cost == 1 and e["first"] and "receipt" in v))
+        rows = {x["id"]: x for x in ledger["outstanding"]}
+        sid = e["supervisor"]
+        owner = rows[sid]
+        need(owner["stage"] == "aux" and owner["workers"] == [sid] and owner["item"] == "workspace:" + e["task"])
+        if e["first"]:
+            group = rows[e["first"][0]]
+            need(group["visit"] == group["drain"] == sid and group["stage"] == e["turn"]
+                 and group["workers"] == e["first"] and ledger["provisional"] == ([] if cost else [group["id"]])
+                 and (cost or 0 not in (ledger["remaining"], ledger["stages"][e["turn"]]["remaining"])))
+            e["item"] = group["item"]
+        need(len(ledger["outstanding"]) == len(rows) == 1 + bool(e["first"]))
+        need("receipt" in v or not expired(v["expires"]))
+        proof = stamp(rows)
+        need(e.setdefault("reservation", proof) == proof)
+        need(cost or not v.get("transferred"))
+        if cost:
+            v["transferred"] = True
     if e["kind"] == "probe":
         return dict(e, deadline=deadline, limits=limits)
     actions = [a for a in c["actions"] if a in e["actions"]]
-    return dict(e, limits=limits, deadline=deadline, clients=list(filter(covered, c["clients"])),
+    return dict(e, limits=limits, deadline=deadline, clients=clients, constraints=c.get("constraints", []),
                 actions=actions, merges=c["merges"] if "merge-dev" in actions else [])
 
 
@@ -347,21 +468,32 @@ def rehearse(r, q):
     need(coordinator(a["path"]) == a["identity"])
     need(word(q["launcher"]))
     sid = secrets.token_hex(12)
-    r["intent"] = dict(a, repo=None, workspace=r["run"], t3=r["t3"], launcher=q["launcher"],
+    ticket = dict(a, repo=None, workspace=r["run"], t3=r["t3"], launcher=q["launcher"],
                        task=secrets.token_hex(12), supervisor=sid, kind="rehearsal", turn="describe", actions=["describe"], clients=[a["client"]], merges=[],
                        started=now, deadline=minimum(r["until"], now + a["seconds"]),
                        limits=dict(starts=1, seconds=a["seconds"]), used=dict(starts=0, seconds=0))
-    return r["intent"]
+    r["visits"][sid] = dict(entry=ticket)
+    return ticket
 
 
 def begin(r, q):
     current(r)
-    need(not r["intent"], "unresolved launch: reconcile first")
-    c = r["queue"][0]
+    need(r["slotLimit"] != 0, "slot limit reached")
+    c = candidate(r, q)
+    need(c and q["repo"] == c["repo"], "unresolved launch or out of order: check status")
     observed = scan(q["source"])
     need(observed["provider"] == r["provider"], "Forgemap installation or config changed")
+    for a in r["visits"].values():
+        e = a["entry"]
+        peer = choice(r, e)
+        thread = q["live"][e["supervisor"]]
+        owner = assigned(e, a["receipt"], thread)
+        need(thread["activeRunId"] and owner["accepted"] and not any(owner.get(k) for k in ("revoked", "gaveUp", "conflict", "settled"))
+             and not expired(e["deadline"])
+             and any(all(row[k] == peer[k] for k in row) for row in observed["candidates"]),
+             "reconcile peer before dispatch")
     before = p = c["pre"]
-    need(q["reconciled"] is True and q["repo"] == c["repo"])
+    need(q["reconciled"] is True)
 
     prior = c.pop("hold", [])
 
@@ -369,8 +501,8 @@ def begin(r, q):
         decision = dict(repo=c["repo"], task=c["task"], outcome=outcome, reason=why,
                         pre=p, approvals=p["approvals"], used=before["used"])
         r["history"].append(dict(result=decision))
-        r["queue"].pop(0)
-        if outcome in ("blocked","unknown"):
+        r["queue"].remove(c)
+        if outcome in ("blocked","unknown") or (r["snapshot"]["overlap"] and p.get("lock")):
             gaps = blockers or [why]
             need(names(gaps) and set(gaps) != set(prior))
             c["deadline"] = minimum(c.get("deadline"), before.get("deadline"), p.get("deadline"))
@@ -388,7 +520,7 @@ def begin(r, q):
     need(p["repo"] == c["repo"] and count(p["v"]) and p["v"] == 1)
     need(p["used"] == before["used"] and word(p["reason"]) and count(p["approvals"]))
     budget(p)
-    if any(p[k] != before[k] for k in ("binding", "destination", "tracker")):
+    if any(p.get(k) != before.get(k) for k in ("binding", "destination", "tracker", "targets", "after", "group")):
         return park("verify binding and destination again")
     probe = p["outcome"] == "probe"
     seen = c.get("probeResult", {}).get("status")
@@ -439,7 +571,7 @@ def begin(r, q):
     c.update(deadline=deadline, pre=dict(p, limits=limits))
     sid = secrets.token_hex(12)
     ticket = dict(repo=p["repo"], t3=r["t3"], constraints=c.get("constraints", []),
-                  workspace=r["run"], task=c["task"], path=c["path"],
+                  workspace=r["run"], task=c["task"], path=c["path"], common=c["common"],
                   supervisor=sid, kind="supervisor", launcher=q["launcher"],
                   turn=p["next"], trackerDenied=bool(denied),
                   binding=p["binding"], destination=p["destination"], due=p.get("due"), deadline=deadline,
@@ -449,19 +581,34 @@ def begin(r, q):
         ticket.update(actions=[a for a in c["actions"] if a in ("upkeep","upkeep-push")], merges=[], delivery=None)
     if probe:
         ticket.update(kind="probe", turn="probe", clients=[q["client"]], actions=["probe"], merges=[], delivery=None)
-    r.pop("priorOrders", None)
-    r["intent"] = ticket
+    peers = r["visits"]
+    v = dict(entry=ticket)
+    room = capacity(r, q)
+    need(room is None or demand(p) <= room, "capacity: wait for settlement or refresh")
+    if peers or "capacity" in q or "first" in q:
+        need(r["snapshot"]["overlap"] and targets(c)
+             and q["live"].keys() == peers.keys())
+        first = q["first"]
+        need(names(first) and len(first) == demand(p) - 1, "check first worker group")
+        for h in [*peers.values(), *r["history"]]:
+            if "entry" in h:
+                past = h["entry"]
+                need(set(first).isdisjoint([past["supervisor"], *past.get("first", [])]), "attempt already used")
+        ticket["first"] = first
+        v["expires"] = q["capacity"]["expiresAt"]
+    peers[sid] = v
     return ticket
 
 
-def assigned(e, receipt):
+def assigned(e, receipt, t):
     """The guard's own record decides which start this receipt belongs to."""
     need(re.fullmatch("[0-9a-f]{24}", receipt["assignment"]))
-    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    path = base / "tituskirch-worker-guard" / (receipt["assignment"] + ".json")
-    s = path.lstat()
-    need(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid() and s.st_mode & 0o777 == 0o600)
-    a = json.loads(path.read_text())
+    need(all(map(word, receipt.values())) and t["threadId"] == receipt["thread"] != e["launcher"] and
+         t["parentThreadId"] == e["launcher"] and t["relationshipToParent"] == "subagent" and
+         t["projectId"] == e["t3"]["project"])
+    if "first" in e:
+        need(t["latestRunId"] == receipt["run"] and t["activeRunId"] in (None, receipt["run"]))
+    a = read(vault / (receipt["assignment"] + ".json"), guard=True)
     need(a["id"] == receipt["assignment"] and a["receipt"] == {k: receipt[k] for k in ("task", "run", "thread")} and
          [a[k] for k in ("task", "run", "issue", "attempt", "use", "cwd", "parent")] ==
          [e[k] for k in ("workspace", "task", "task", "supervisor", "kind", "path", "launcher")],
@@ -469,23 +616,22 @@ def assigned(e, receipt):
     return a
 
 
-def worker(r, q, first):
+def worker(v, q, first):
     """Match the T3 thread and task with the guard's receipt."""
-    t, e, got = q["thread"], r["intent"], q["receipt"] if first else r["receipt"]
+    t, e, got = q["thread"], v["entry"], q["receipt"] if first else v["receipt"]
     receipt = {k: got[k] for k in ("assignment", "task", "run", "thread")}
-    need(all(map(word, receipt.values())) and t["threadId"] == receipt["thread"] != e["launcher"] and
-         t["parentThreadId"] == e["launcher"] and t["relationshipToParent"] == "subagent" and
-         t["projectId"] == r["t3"]["project"])
+    a = assigned(e, receipt, t)
     if first:
-        need(r.get("receipt", receipt) == receipt)
-        assigned(e, receipt)
-        r["receipt"] = receipt
+        need(v.get("receipt", receipt) == receipt and ("first" not in e or "reservation" in e))
+        v["receipt"] = receipt
         return receipt
     s = q["status"]
     need(q["supervisor"] == e["supervisor"] and t["activeRunId"] is None and
          s["taskId"] == receipt["task"] and s["childThreadId"] == receipt["thread"] and
          s["workState"] == "result_available" and s["hasPendingChildRuns"] is False)
-    a, p = assigned(e, receipt), q["result"]
+    p = q["result"]
+    if "first" in e:
+        need(a["settled"] and not a.get("conflict") and s["latestTerminalRunId"] == receipt["run"])
     # A missing result may settle any end. A reported one needs a completed, accepted run.
     need(p is None or (a["accepted"] and not a["revoked"] and p.pop("assignment") == receipt["assignment"] and
                        s["status"] == s["latestTerminalStatus"] == "completed" and
@@ -494,25 +640,30 @@ def worker(r, q, first):
 
 
 def settled(q):
-    need(q["reconciled"] is True and q["locks"] == q["charges"] == q["workers"] == [],
-         "reconcile supervisor, workers, locks and charges")
+    need(q["reconciled"] is True and q["locks"] == q["charges"] == q["workers"] == q.get("commands", []) == [],
+         "reconcile supervisor, workers, commands, locks and charges")
 
 
-def absent(r, q):
-    e = r["intent"]
-    need(e["supervisor"] == q["supervisor"] and not r.get("receipt"))
+def absent(r, v, q):
+    e = v["entry"]
+    need(not v.get("receipt"))
     settled(q)
     need(q["notStarted"] is True and word(q["absence"]))
+    if os.path.lexists(vault):
+        for name in os.listdir(vault):
+            if re.fullmatch("[0-9a-f]{24}[.]json", name):
+                a = read(vault / name, guard=True)
+                if (a["task"], a["attempt"]) == (e["workspace"], e["supervisor"]):
+                    need(a["settled"] and a["revoked"] and not a["receipt"] and not a.get("conflict")
+                         and a["terminal"][-1] == "noStart", "reconcile the guard assignment")
     p = dict(repo=e["repo"], outcome="skipped", reason="verified no start", evidence=[q["absence"]])
     if e["kind"] == "rehearsal":
-        r.update(intent=None, rehearsal=p)
+        r["rehearsal"] = p
         return p
-    c = r["queue"][0]
+    c = choice(r, e)
     pre = c["pre"]
     active = not r.get("ended") and not expired(minimum(r["until"], c["deadline"]))
-    withdrawn = (e["turn"] not in c["actions"] or not c["clients"] or
-                 (e["kind"] != "probe" and e["client"] not in c["clients"]) or
-                 (e["turn"] != "upkeep" and expired(pre["limits"]["starts"], e["used"]["starts"])))
+    withdrawn = v.get("withdrawn")
     if active and not withdrawn:
         reason = q.get("hold", q["absence"])
         need(word(reason))
@@ -522,29 +673,37 @@ def absent(r, q):
         r.setdefault("parked", {})[c["repo"]] = dict(c, hold=[reason])
     if not (active and withdrawn and e["turn"] != "upkeep" and
             upkeep_check(c, pre, p, "scope narrowed before launch")):
-        r["queue"].pop(0)
+        r["queue"].remove(c)
     r["history"].append(dict(entry=e, result=p))
-    r["intent"] = None
     return p
 
 
-def settle(r, q):
-    e = r["intent"]
-    worker(r, q, False)
+def enqueue(r, c):
+    r["queue"].append(c)
+    order = [x["repo"] for x in r["snapshot"]["choices"]]
+    r["queue"].sort(key=lambda x: (x.get("round", 0), order.index(x["repo"])))
+
+
+def settle(r, v, q):
+    e = v["entry"]
+    worker(v, q, False)
     settled(q)
     # The checked supervisor validates its wire format. Cross-check identity and charges here.
     p = q["result"]
     if e["kind"] == "rehearsal":
         need(p is None or (set(p) == {"evidence"} and word(p["evidence"])))
         r["rehearsal"] = dict(p or {}, outcome="simulated" if p else "unknown",
-                             entry=e, receipt=r.pop("receipt"))
-        r["intent"] = None
+                             entry=e, receipt=v["receipt"])
         return r["rehearsal"]
-    c = r["queue"].pop(0)
+    c = choice(r, e)
+    r["queue"].remove(c)
     if p is None:
-        p = dict(repo=e["repo"], outcome="unknown", reason="recover missing or invalid result")
-        r["history"].append(dict(entry=e, receipt=r.pop("receipt"), result=p))
-        r["intent"] = None
+        p = dict(repo=e["repo"], task=e["task"], outcome="unknown", reason="recover missing or invalid result")
+        if "first" in e:
+            starts = q["ledger"]["used"]
+            need(count(starts) and 0 <= starts - e["used"]["starts"] <= bool(e["first"]))
+            p["used"] = dict(e["used"], starts=starts, seconds=e["used"]["seconds"] + max(0, now - e["started"]))
+        r["history"].append(dict(entry=e, receipt=v["receipt"], result=p))
         return p
     need(all(e[k] == p[k] for k in ("repo", "workspace", "supervisor", "task")))
     if e["kind"] == "probe":
@@ -555,8 +714,7 @@ def settle(r, q):
         p.update(outcome="blocked" if p["status"] == "denied" else "checked", reason=p["evidence"])
         if p["status"] != "denied" or "upkeep" in c["actions"]:
             r["queue"].insert(0, c)
-        r["history"].append(dict(entry=e, receipt=r.pop("receipt"), result=p))
-        r["intent"] = None
+        r["history"].append(dict(entry=e, receipt=v["receipt"], result=p))
         return p
     need(count(p["v"]) and p["v"] == 1 and word(p["reason"]) and count(p["approvals"]))
     for key in ("remaining", "active", "unresolved", "accepted", "queued", "merged", "unpublished", "decisions"):
@@ -568,7 +726,7 @@ def settle(r, q):
              not (p["remaining"] or p["decisions"] or p["queued"]))
     delivered = p["merged"] + p["queued"]
     allowed = [m for m in c["merges"] if m in e["merges"]]
-    orders = r.pop("priorOrders", [])
+    orders = v.get("orders", [])
     prior = q.get("prior")
     if prior is not None:
         ids = prior["issues"]
@@ -601,9 +759,9 @@ def settle(r, q):
         if p["complete"] is True and c.get("probeResult", {}).get("status") != "denied":
             c.pop("probeResult", None)
         c["pre"]["used"] = used
-        r["queue"].append(c)
-    r["history"].append(dict(entry=e, receipt=r.pop("receipt"), result=p, prior=prior, orders=orders))
-    r["intent"] = None
+        c["round"] = c.get("round", 0) + 1
+        enqueue(r, c)
+    r["history"].append(dict(entry=e, receipt=v["receipt"], result=p, prior=prior, orders=orders))
     return p
 
 
@@ -619,7 +777,8 @@ def landed(r, q):
 
 
 def report(r):
-    waiting = {c["repo"] for c in r["queue"]}
+    queued = {c["repo"] for c in r["queue"]}
+    active, waits = ongoing(r), waiting(r)
     results, decisions = [], []
     keys = ("accepted", "merged", "queued", "unpublished")
     for choice in r["snapshot"]["choices"]:
@@ -638,9 +797,11 @@ def report(r):
         if choice["selection"] != "include":
             history = []
             row.update(outcome="skipped", reason=choice.get("reason",choice["selection"]))
-        elif r["intent"] and r["intent"]["repo"] == repo:
+        elif repo in active:
             row.update(outcome="unresolved", reason="reconcile launch, workers and charges")
-        elif repo in waiting:
+        elif repo in waits:
+            row.update(outcome="blocked", reason=waits[repo])
+        elif repo in queued:
             row.update(outcome="unreached" if not history else "unfinished", reason="no further turn")
         else:
             row.update(history[-1])
@@ -665,7 +826,7 @@ def report(r):
         k = row["outcome"]
         totals[k] = 1 + totals.get(k, 0)
     rehearsal = r.get("rehearsal")
-    if r["intent"] and r["intent"]["kind"] == "rehearsal":
+    if None in active:
         rehearsal = dict(outcome="unresolved")
     return dict(decisions=decisions, totals=totals, repositories=results, rehearsal=rehearsal,
                 excluded=r["snapshot"]["excluded"], run=r["run"],
@@ -673,11 +834,12 @@ def report(r):
 
 
 def execute(cmd, q):
-    global lock, now, root
+    global lock, now, root, vault
     root = str(Path.cwd().resolve())
     if cmd == "scan":
         return scan(q["source"])
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    vault = base / "tituskirch-worker-guard"
     home = base / "tituskirch-skills/workspaces"
     need(home.is_absolute() and home.resolve() == home)
     old = "this run began with an earlier version. Finish it with the previous skill set first"
@@ -713,14 +875,14 @@ def execute(cmd, q):
         if os.path.lexists(active):
             held = read(active)
             key = held["run"]
-            need(read(home / (key + ".json"))["v"] == 3, old)
+            need(read(home / (key + ".json"))["v"] == 4, old)
             age = max(0, now - held["since"])
             raise ValueError(f"owner {key}, age {age}s. After reconciliation use workspace.py unlock in original workspace")
         run = secrets.token_hex(12)
         queue = [{**c, "task": secrets.token_hex(12)} for c in plan["choices"]
                  if c["selection"] == "include"]
-        r = dict(v=3, root=root, t3=q["t3"], until=q["until"], run=run,
-                 grant=stamp(q["authority"]), provider=plan["provider"], queue=queue, intent=None,
+        r = dict(v=4, root=root, t3=q["t3"], until=q["until"], slotLimit=plan["slotLimit"], run=run,
+                 grant=stamp(q["authority"]), provider=plan["provider"], queue=queue, visits={},
                  snapshot=plan, history=[])
         save(home / (run + ".json"), r)
         save(active, dict(root=stamp(root), run=run, since=now))
@@ -730,16 +892,19 @@ def execute(cmd, q):
     need(re.fullmatch("[0-9a-f]{24}", q["run"]))
     path = home / (q["run"] + ".json")
     r = read(path)
-    need(r["v"] == 3, old)
+    need(r["v"] == 4, old)
     need(r["root"] == root and r["run"] == q["run"] and
          r["t3"] == q["t3"] and r["grant"] == stamp(q["authority"]), "run changed")
     if cmd == "report":
         return r.get("final") or report(r)
+    if cmd in ("settle", "absent") and q["supervisor"] not in r["visits"]:
+        h, = [h for h in r["history"] if h.get("wake") == stamp([cmd, q])]
+        return h["result"]
     owner = read(active)
     need(owner["root"] == stamp(root) and q["run"] == owner["run"], "foreign run")
     if cmd in ("finish", "unlock"):
         settled(q)
-        need(not r["intent"], "resolve the launch first")
+        need(not r["visits"], "resolve the launch first")
         if cmd == "unlock":
             need(q["operator"] is True)
             r.setdefault("ended", "cancelled")
@@ -751,44 +916,60 @@ def execute(cmd, q):
         active.unlink()
         os.fsync(lock)
         return r["final"]
+    visits = r["visits"]
     if cmd == "status":
-        return dict(r, next=next_step(r))
+        step = next_step(r, q)
+        solo = next(iter(visits.values())) if len(visits) == 1 else {}
+        return dict(r, next=step, waiting=waiting(r, q), ready=candidate(r, q)["repo"] if step == "visit" else None,
+                    intent=solo.get("entry"), receipt=solo.get("receipt"))
+    if cmd in ("entry", "stop", "receipt", "absent", "settle"):
+        sid = q.get("supervisor")
+        if cmd == "receipt" and sid is None and not r["snapshot"]["overlap"]:
+            sid, = visits
+        v = visits[sid]
+        e = v["entry"]
     if cmd == "entry":
-        return entry(r, q)
-    if cmd == "narrow":
+        output = entry(r, v, q)
+    elif cmd == "narrow":
         narrow(r, q)
-        output = {"until": r["until"]}
+        notify = [s for s, a in visits.items() if q.keys() & {"until", "slotLimit"}
+                  or a["entry"]["repo"] == q.get("repo")]
+        output = dict(until=r["until"], notify=notify)
     elif cmd == "cancel":
         need(q["reason"] in ("cancelled", "revoked"))
         output = r.setdefault("ended", q["reason"])
     elif cmd == "stop":
-        e = r["intent"]
-        need(e["supervisor"] == q["supervisor"] and r["receipt"] == worker(r, dict(q, receipt=r["receipt"]), True))
-        need(q["thread"]["activeRunId"] and not e.get("stop"))
-        output = e["stop"] = dict(task=r["receipt"]["task"], observeUntil=now + 300)
+        need(v["receipt"] == worker(v, dict(q, receipt=v["receipt"]), True))
+        need(q["thread"]["activeRunId"] and not v.get("stop"))
+        output = v["stop"] = dict(task=v["receipt"]["task"], observeUntil=now + 300)
     elif cmd == "landed":
         output = landed(r, q)
-    elif cmd == "absent":
-        output = absent(r, q)
+    elif cmd in ("settle", "absent"):
+        wake = stamp([cmd, q])
+        output = (settle if cmd == "settle" else absent)(r, v, q)
+        if "first" in e:
+            ledger = q["ledger"]
+            need("commands" in q and (cmd == "absent" or q["exited"] is True) and ledger["task"] == e["task"]
+                 and ledger["outstanding"] == [] and ledger["used"] == output.get("used", e["used"])["starts"])
+            r["history"][-1]["wake"] = wake
+        del visits[sid]
     elif cmd in ("begin", "recheck"):
         if cmd == "recheck":
             settled(q)
-            need(not r["queue"] and not r["intent"] and word(q["change"]))
+            need((r["snapshot"]["overlap"] or not r["queue"] and not visits) and word(q["change"]))
             c = r["parked"].pop(q["repo"])
             if "pre" in q:
                 need(names(q["pre"]["evidence"]))
             changes = c.setdefault("changes", [])
             need(q["change"] not in changes)
             changes.append(q["change"])
-            r["queue"].append(c)
+            enqueue(r, c)
         output = begin(r, q)
     elif cmd == "rehearse":
         output = rehearse(r, q)
-    elif cmd == "receipt":
-        output = worker(r, q, True)
     else:
-        need(cmd == "settle")
-        output = settle(r, q)
+        need(cmd == "receipt")
+        output = worker(v, q, True)
     save(path, r)
     return output
 

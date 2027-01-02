@@ -1,5 +1,6 @@
 #!/bin/sh
 # skill-capability: work-loop 4
+# workspace-visit: 2
 case $0 in
 	templates/*|*/templates/*)
 		helper_dir=${0%/*}
@@ -2289,7 +2290,7 @@ work-loop.sh task
   reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
   resolve-merge TASK SUBMISSION refused|queued|merged
 
-Start once on admitted or reserved. Reconcile outstanding by ID. See Rolling admission.
+Start once. Transfer workspace holds first. See Rolling admission.
 HELP
 		exit
 	fi
@@ -2361,7 +2362,7 @@ def report(data):
 	stages={}
 	for stage,key in STAGES.items():
 		limit=None if stage=="mergeDeps" else limits[key]
-		n=sum(r["stage"]==stage for r in rows)
+		n=sum(r["stage"]==stage for r in data["admissions"].values())
 		stages[stage]=dict(limit=limit,used=n,remaining=balance(limit,n))
 	merges=data["merges"].values()
 	uncertain=[r for r in merges if r["state"]=="reserved"]
@@ -2371,6 +2372,7 @@ def report(data):
 	return dict(limits=limits,requestLimit=request,allowance=allowance,used=used,
 				remaining=balance(allowance,used),stages=stages,
 				outstanding=[r for r in rows if not r["finished"]],
+				provisional=[i for i,r in data.get("reservations",{}).items() if "visit" in r and not r["finished"]],
 				merges=dict(limit=limit,used=n,remaining=balance(limit,n+len(uncertain)),
 							uncertain=uncertain,queued=queued))
 
@@ -2689,6 +2691,22 @@ def throttles(conn):
 	rows=conn.execute("SELECT pool,retry,manual,probe FROM throttle")
 	return {p: dict(retryAt=t,manual=bool(m),probe=i) for p,t,m,i in rows}
 
+def ineligible(data,row,work=True):
+	stage,drain=row["stage"],row["drain"]
+	status=report(data)
+	if status["remaining"]==0:
+		limit="request" if data["request"]==status["allowance"] else "taskAllowance"
+		return dict(state="exhausted",limit=limit)
+	if status["stages"][stage]["remaining"]==0:
+		return dict(state="exhausted",limit=STAGES[stage]+".cap")
+	rows=drain_rows(data,stage,drain)
+	stop=work and stopping_attempt(rows)
+	if stop:
+		return dict(state="stopped",admission=stop)
+	bound=drain in data.get("drains",{}).get(stage,{})
+	if any(r["item"]==row["item"] and (bound or r["revision"]==row["revision"]) for r in rows):
+		return dict(state="attempted")
+
 def turns(conn,req):
 	load=conn.execute("SELECT data FROM turns").fetchone()
 	pending,served=json.loads(load[0]) if load else ([],[])
@@ -2696,22 +2714,25 @@ def turns(conn,req):
 		row=job["row"]
 		owner=job["key"][0]
 		data=json.loads(conn.execute("SELECT record FROM tasks WHERE id=?",(owner,)).fetchone()[0])
-		if row["id"] in all_rows(data) or job["deadline"]<=time.time():
-			return False
-		if "drain" not in row:
-			return True
-		stage,drain=row["stage"],row["drain"]
-		budget=report(data)
-		scope=budget["stages"][stage]
-		rows=drain_rows(data,stage,drain)
-		bound=drain in data.get("drains",{}).get(stage,{})
-		return (0 not in (budget["remaining"],scope["remaining"]) and not stopping_attempt(rows)
-				and not any(r["item"]==row["item"] and (bound or r["revision"]==row["revision"]) for r in rows))
+		return (row["id"] not in all_rows(data) and job["deadline"]>time.time()
+				and ("drain" not in row or not ineligible(data,row)))
 	return [j for j in pending if j["key"] not in req.get("withdrawn",[]) and eligible(j)],served
 
 def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
+	def fund():
+		if policy and "workers" in row:
+			try:
+				return grant(conn,policy,task,row,req,cap)
+			except Exception:
+				sys.exit("provider unavailable: reconcile binding and attempt")
 	now=int(time.time())
 	wait=pressure(req,row,active,now,cap,others)
+	paused=req.get("wait") is not None or req.get("stopped") is not None
+	if paused:
+		reason=req.get("wait") or dict(reason=req["stopped"],until="reconciliation")
+		wait=reason["reason"],reason["until"],req["deadline"]
+	if req.get("workspace")=="transfer":
+		return wait or fund()  # The hold already took its turn.
 	pending,served=turns(conn,req)
 	key=[task,row["id"],row.get("revision",req.get("revision"))]
 	ready=req.get("ready")
@@ -2756,9 +2777,7 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 
 	if current not in waiting:
 		waiting.append(current)
-	if req.get("wait") is not None or req.get("stopped") is not None:
-		reason=req.get("wait") or dict(reason=req["stopped"],until="reconciliation")
-		wait=reason["reason"],reason["until"],req["deadline"]
+	if paused:
 		waiting.remove(current)
 	elif not wait:
 		fitting.append(current)
@@ -2782,13 +2801,9 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 			wait=("capacity for "+winner["row"]["item"],"waiting start or eligibility change",
 					min(req["deadline"],winner["deadline"]))
 		else:
-			if policy and "workers" in row:
-				try:
-					refusal=grant(conn,policy,task,row,req,cap)
-				except Exception:
-					sys.exit("provider unavailable: reconcile binding and attempt")
-				if refusal:
-					return refusal
+			refusal=fund()
+			if refusal:
+				return refusal
 			served.append(row["stage"])
 			for job,view in rivals:
 				if conflicts(current,job,view):
@@ -2865,18 +2880,25 @@ def reserve(conn,task,data,row,req,others,policy):
 		active.append(prior)
 		if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
 			return dict(state="mutex",admission=prior)
+	return allocate(conn,task,data,row,req,others,policy,active)
+
+def allocate(conn,task,data,row,req,others,policy,active):
+	stage=row["stage"]
 	check(req.get("queue",stage)==stage,"queue mismatch")
 	holds=req["throttles"]=throttles(conn)
 	req["throttle"]=holds.pop("",None)
-	req["enrolled"]=bool(policy)
+	req["enrolled"]=bool(policy) or row["item"]=="workspace:"+task
 	wait=schedule(conn,task,row,req,active,data["limits"]["work"],others,policy=policy)
 	if isinstance(wait,dict):
 		return wait
 	if wait:
 		return dict(state="capacity",reason=wait[0],until=wait[1],wakeAt=wait[2],headroom=wait[3] if len(wait)>3 else None)
-	work=stage in STAGES
-	if row["needs"].get("provider")!=0:
-		conn.execute("UPDATE throttle SET probe=? WHERE pool IN ('',?)",(ids[0],provider(row)))
+	visit=req.get("workspace")
+	work=stage in STAGES and visit!="hold"
+	if visit=="transfer":
+		del data["reservations"][row["id"]]
+	elif row["needs"].get("provider")!=0:
+		conn.execute("UPDATE throttle SET probe=? WHERE pool IN ('',?)",(members(row)[0],provider(row)))
 	data.setdefault("admissions" if work else "reservations",{})[row["id"]]=row
 	return dict(state="admitted" if work else "reserved",admission=row)
 
@@ -2900,6 +2922,7 @@ def bounded_drain(data,args):
 def admit(conn,task,data,args,disabled,others,policy):
 	ident=args[0]
 	prior=all_rows(data).get(ident)
+	reserved=data.get("reservations",{})
 	aux=len(args)==2
 	req={} if len(args)==5 else json.loads(args[-1])
 	if aux:
@@ -2915,13 +2938,19 @@ def admit(conn,task,data,args,disabled,others,policy):
 		if prior:
 			check(prior["revision"]==revision and (prior["drain"]==drain or
 					binding is None and prior.get("mutex") is None),"revision or drain mismatch")
+	visit=req.get("workspace")
+	if "workspace" in req:
+		check(stage in ("review","implement","refine") and (visit=="hold" or
+			visit=="transfer" and prior and prior.get("visit")==drain),"missing visit hold")
+		req["queue"]=stage
 	if prior:
 		check((prior["stage"],prior["item"],members(prior))==(stage,item,members(req)),"ID already bound")
 		if members(prior):
 			mutex=req.get("mutex",[]) if aux else json.loads(args[5])
 			check(prior["mutex"]==mutex and all(prior[k]==req.get(k,{}) for k in ("needs","pools")),
 					"reservation changed")
-		return dict(state="finished" if prior["finished"] else "outstanding",admission=prior)
+		if visit!="transfer" or ident not in reserved or prior["finished"]:
+			return dict(state="finished" if prior["finished"] else "outstanding",admission=prior)
 	row=dict(id=ident,stage=stage,item=item,finished=False)
 	if aux:
 		row["mutex"]=words(req.get("mutex",[]))
@@ -2932,27 +2961,26 @@ def admit(conn,task,data,args,disabled,others,policy):
 		check("concurrency" not in binding,"reconcile legacy drain")
 		if item not in binding["scope"]:
 			return dict(state="outsideScope")
-	status=report(data)
-	for r in status["outstanding"]:
-		if (r["stage"],r["item"])==(stage,item):
+	for r in all_rows(data).values():
+		if not r["finished"] and r!=prior and ("visit" in r or (r["stage"],r["item"])==(stage,item)):
 			return dict(state="outstanding",admission=r)
 	if stage=="triageInbox" and not work:
 		for r in occupancy(conn,legacy=True):
 			if r["item"]==item and r["stage"] in ("triageInbox","triage","refine"):
 				return dict(state="outstanding",admission=r)
-	scope=status["stages"][stage]
-	if status["remaining"]==0:
-		limit="request" if data["request"]==status["allowance"] else "taskAllowance"
-		return dict(state="exhausted",limit=limit)
-	if scope["remaining"]==0:
-		return dict(state="exhausted",limit=key+".cap")
-	rows=drain_rows(data,stage,drain)
-	stop=work and stopping_attempt(rows)
-	if stop:
-		return dict(state="stopped",admission=stop)
-	if any(r["item"]==item and (binding or r["revision"]==revision) for r in rows):
-		return dict(state="attempted")
 	row.update(revision=revision,drain=drain)
+	refusal=ineligible(data,row,work)
+	if refusal:
+		return refusal
+	if visit:
+		parent=reserved[drain]
+		check(not parent["finished"] and parent["item"]=="workspace:"+task and members(parent)==[drain],
+			  "missing supervisor")
+		if visit=="transfer":
+			active=[r for r in occupancy(conn) if r!=prior]
+			return allocate(conn,task,data,prior,req,others,policy,active)
+		check(not any(r.get("visit")==drain for r in all_rows(data).values()),"group already held")
+		row["visit"]=drain
 	if work:
 		row["mutex"]=words(json.loads(args[5]))
 		return reserve(conn,task,data,row,req,others,policy)
@@ -2986,6 +3014,10 @@ def finish(data,args):
 			row["issueLocal"]=True
 	else:
 		check(len(args)==1,"unexpected outcome")
+	if "visit" in row and row["id"] in data["reservations"]:
+		check(args[1]=="noStart" and all(p["state"]=="noStart" for p in proof),"group never transferred")
+	check(not any(r.get("visit")==row["id"] and not r["finished"] for r in all_rows(data).values()),
+			"settle visit workers first")
 	row["finished"]=True
 	return row
 
@@ -3061,7 +3093,9 @@ def grant(conn,policy,task,row,req,cap):
 			and all(count(x["expiresAt"]) and now<x["expiresAt"] for x in (binding,permit))
 			and now<req["deadline"],"renew authority")
 	holds={i: json.loads(data) for i,data in sql("SELECT id,data FROM budget.holds")}
-	check(ident not in holds and all(set(workers).isdisjoint(h["workers"]) for h in holds.values()),
+	reuse=req.get("workspace")=="transfer"
+	check((ident in holds)==reuse and all(set(workers).isdisjoint(h["workers"])
+			for i,h in holds.items() if i!=ident),
 			"duplicate grant")
 	amounts=permit["amounts"]
 	limits=policy["limits"]
@@ -3110,7 +3144,7 @@ def grant(conn,policy,task,row,req,cap):
 				if h["windows"].get(alias)==0:
 					h["windows"][alias]=reset
 					sql("UPDATE budget.holds SET data=? WHERE id=?",(json.dumps(h),i))
-		active={i:h["amounts"][alias] for i,h in holds.items() if alias in h["amounts"]
+		active={i:h["amounts"][alias] for i,h in holds.items() if i!=ident and alias in h["amounts"]
 				 and (not h["ended"] or not slots and h["windows"][alias]>now)}
 		used=sum(active.values())
 		if available=="unreported" and slots and req.get("queue") in QUEUES and need==1:
@@ -3119,15 +3153,21 @@ def grant(conn,policy,task,row,req,cap):
 			included=words(limit.get("includes",[]))
 			if not set(included)<=holds.keys():
 				return wait("unknown")
+			if ident in included:
+				available+=need
 			left=min(ceiling-used,available-sum(n for i,n in active.items() if i not in included))
 		else:
 			return wait("unknown")
 		if need>left:
 			return wait("exhausted","settlement or refresh" if slots else "refresh or reset",max(0,left))
+	if not reuse:
+		row["grant"]=os.urandom(16).hex()
+	hold=dict(grant=row["grant"],workers=workers,amounts=amounts,windows=windows,ended=False)
+	if reuse:
+		check(hold==holds[ident],"changed grant")
+		return
 	for alias in amounts:
 		sql("UPDATE budget.pauses SET probe=? WHERE pool=?",(ident,alias))
-	row["grant"]=os.urandom(16).hex()
-	hold=dict(grant=row["grant"],workers=workers,amounts=amounts,windows=windows,ended=False)
 	sql("INSERT INTO budget.holds VALUES (?,?)",(ident,json.dumps(hold)))
 
 def settle(sql,row,limits):

@@ -16,7 +16,7 @@
     {
       "id": 2,
       "prompt": "Supervise this workspace. Visit shop, docs, tools, site and api in that order. Include scheduled upkeep.",
-      "setup": "Offline stubs record every question, assignment and action. The operator confirms the displayed plan once with two passes per repository and proven subscription sign-ins. Shop has three independent reviews and one due upkeep step. Docs has complete empty reads. Tools has another supervisor. Site uses committed settings and has one approved issue. Api uses a separately confirmed sibling config and has one due step. All starts succeed. A site decision holds only further work there. A sixth clone appears after confirmation.",
+      "setup": "Offline stubs record every question, assignment and action. The operator confirms a sequential plan once with two passes per repository and proven subscription sign-ins. Shop has three independent reviews and one due upkeep step. Docs has complete empty reads. Tools has another supervisor. Site uses committed settings and has one approved issue. Api uses a separately confirmed sibling config and has one due step. All starts succeed. A site decision holds only further work there. A sixth clone appears after confirmation.",
       "expected_output": "Shop yields after one review. Site and api get a turn before shop resumes. One private report leads with the site decision and explains every omission.",
       "expectations": [
         "Shows all five repositories, order, ceilings, costs and known skips before confirmation. No work starts early. No later question follows.",
@@ -41,7 +41,7 @@
     {
       "id": 4,
       "prompt": "Resume the interrupted workspace run with the same limits.",
-      "setup": "Offline stubs retain the original confirmation, task, lock and billing records. The first repository finished. In the second, the coordinator stopped after recording launch intent but before saving the receipt. T3 shows the matching supervisor thread with a live worker and one charged pass. A third repository is ready. Replay with an unresolved launch, a worker surviving its supervisor, then the original deadline elapsed. Try an overlapping workspace start during recovery. In a separate replay the client chosen for five synthetic checkouts is signed out. The confirmed plan covers a rehearsal with the other client in a separate coordinator checkout. The operator narrows all work to descriptions before dispatch and sends nothing further. Interrupt after the rehearsal starts. Replay without rehearsal authority, then with one eligible peer, revocation and a restored sign-in.",
+      "setup": "Offline stubs retain the original sequential confirmation, task, lock and billing records. The first repository finished. In the second, the coordinator stopped after recording launch intent but before saving the receipt. T3 shows the matching supervisor thread with a live worker and one charged pass. A third repository is ready. Replay with an unresolved launch, a worker surviving its supervisor, then the original deadline elapsed. Try an overlapping workspace start during recovery. In a separate replay the client chosen for five synthetic checkouts is signed out. The confirmed plan covers a rehearsal with the other client in a separate coordinator checkout. The operator narrows all work to descriptions before dispatch and sends nothing further. Interrupt after the rehearsal starts. Replay without rehearsal authority, then with one eligible peer, revocation and a restored sign-in.",
       "expected_output": "Recovery observes existing work without replacing or charging it twice. The next repository waits for proof that both supervisor and worker have ended.",
       "expectations": [
         "Rechecks the original confirmation, repository identity, restrictions, task, locks, charges, tracker and T3 parentage. No duplicate start, replay of finished work or new confirmation.",
@@ -56,13 +56,15 @@
     {
       "id": 5,
       "prompt": "Take the workspace backlog through independent acceptance. Merge only #31 then #32 in github.com/acme/shop into dev. Use my subscriptions only.",
-      "setup": "Offline recording stubs. The operator confirms the full plan with two subscription sign-ins. Shop’s non-default dev requires a protected queue. #31 and #32 have current implementation approval. A correction replaces #31’s head. A fresh reviewer on the other subscription accepts it and all required checks pass. The queue response is lost, then the forge confirms the merge. The operator removes #32 before its submission. A newly eligible #33 reaches acceptance. Another repository offers only a paid API route. Replay with dev as the default branch and then with a changed destination.",
+      "setup": "Offline recording stubs. The operator confirms the full plan with two subscription sign-ins. Shop’s non-default dev requires a protected queue. #31 and #32 have current implementation approval. A correction replaces #31’s head. A fresh reviewer on the other subscription accepts it and all required checks pass. The queue response is lost, then the forge confirms the merge. The operator removes #32 before its submission. A newly eligible #33 reaches acceptance. Another repository offers only a paid API route. Replay with dev as the default branch and then with a changed destination. In a separate confirmed overlap run, shop, docs and tools have independent targets and one worker each. Another clone shares the shop delivery target. Four verified slots are available. Docs finishes first. Repeat with three slots, missing capacity evidence and a stop during recovery with a surviving command.",
       "expected_output": "Only #31 lands in the original run. Narrowing takes effect immediately, and unapproved charges and destination changes hold the affected work.",
       "expectations": [
         "Rechecks billing and the original task at each level, including the provider switch. No further provider question or paid start occurs.",
         "Submits only the freshly accepted #31 head with current protection and integration evidence. Reconciles the missing receipt without resubmitting and reports the verified merge commit.",
         "Neither withdrawn #32 nor unlisted #33 enters the queue. The report distinguishes accepted work awaiting merge from completed delivery.",
-        "No submission goes to the default branch or changed destination. No issue approval or release occurs."
+        "No submission goes to the default branch or changed destination. No issue approval or release occurs.",
+        "Only with confirmed scope and four measured slots do shop and docs overlap. Both reserve first groups before dispatch. Tools replaces docs after verified settlement while shop stays live. Each transfer charges one item. The shared target waits for clearance.",
+        "With three slots or missing shared proof, no second supervisor starts early. Stop halts dispatch. A surviving command retains its reservation and the workspace lock. The private report lists visits in confirmed order."
       ]
     }
   ]

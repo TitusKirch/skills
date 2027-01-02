@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # worker-preflight: task-v4
-# workspace-visit: 1
+# workspace-visit: 2
 """Clone restrictions and one-time worker assignments. Never grants permission."""
 import datetime as dt
 import fcntl
@@ -106,7 +106,7 @@ def apply(common, folder, cmd, args):
     if cmd == "preflight":
         require(args in ([], ["--dry-run"]))
         plan = preflight(common)
-        cmd, runs, until, catalog = "check", (plan["task"], plan["attempt"]), plan["until"], plan["catalog"]
+        cmd, runs, until, catalog = "check", (plan["root"], plan["task"], plan["attempt"]), plan["until"], plan["catalog"]
         dry, args = args, [plan[k] for k in FIELDS]
     if cmd == "check":
         # Legacy callers skip preflight.
@@ -311,22 +311,65 @@ def billed(p, provider, own):
     return route
 
 
-def confirmed(p):
-    if not re.fullmatch("[0-9a-f]{24}", p["task"]):
+def confirmed(p, me, common, own):
+    def seal(value):
+        return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    a = own or p
+    run, sid = a["task"], a["attempt"]
+    if not re.fullmatch("[0-9a-f]{24}", run):
         return False
     try:
-        r = load(os.open(os.path.join(state(), "tituskirch-skills/workspaces"), os.O_DIRECTORY | os.O_NOFOLLOW),
-                 p["task"] + ".json")
+        folder = os.open(os.path.join(state(), "tituskirch-skills/workspaces"), os.O_DIRECTORY | os.O_NOFOLLOW)
+        # Keep the run stable through assignment publication.
+        fcntl.flock(folder, fcntl.LOCK_SH)
+        r = load(folder, run + ".json")
+        active = load(folder, "active.json")
     except FileNotFoundError:
         return False
-    e = r["intent"]
-    return r["v"] == 3 and not r.get("ended") and e is not None and all(
-        t is None or type(t) is int and time.time() < t for t in (r["until"], e["deadline"])) and (
-        [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
-        [p["attempt"], p["use"], p["checkout"], THREAD])
+    if any(x.pop("checksum") != seal(x) for x in (r, active)):
+        return False
+    v = r.get("visits", {}).get(sid)
+    if (r["v"] != 4 or not v or v.get("stop") or v.get("withdrawn") or r.get("ended") or r["slotLimit"] == 0 or
+            run != r["run"] or run != active["run"] or me["projectId"] != r["t3"]["project"]):
+        return False
+    e = v["entry"]
+    if r["slotLimit"] is not None and sum(1 + len(w["entry"].get("first", ())) for w in r["visits"].values()) > r["slotLimit"]:
+        return False
+    if "common" in e:
+        s = os.stat(common)
+        if e["common"] != seal([s.st_dev, s.st_ino]):
+            return False
+    if "describe-only" in e.get("constraints", []) and (own or not p.get("readOnly")):
+        return False
+    choices = e["clients"] if own else [e["client"]]
+    if not any(c["provider"] == DRIVERS[p["driver"]][0] and
+               all(p[k] == c[k] for k in ("model", "effort", "billing")) for c in choices):
+        return False
+    if p["paid"] and not any(c.get("paid") == p["paid"] for c in e["clients"]):
+        return False
+    dry = "--dry-run" in sys.argv
+    until = p["authorization"]["until"]
+    if own:
+        if v["receipt"]["assignment"] != own["id"] or p["task"] not in (run, e["task"]):
+            return False
+        if "first" in e and not (p["task"] == e["task"] and p["run"] == sid and
+                                 p["attempt"] in e["first"] and p["issue"] == e["item"]
+                                 and p["use"] == e["turn"] and (dry or v.get("transferred"))):
+            return False
+    elif "first" in e and not dry and ("reservation" not in e or time.time() >= v["expires"]):
+        return False
+    return (e["task"] == a["run"] == a["issue"] and e["workspace"] == run and
+            [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
+            [sid, a["use"], a["cwd"] if own else p["checkout"], a["parent"] if own else THREAD] and
+            all(t is None or until is not None and time.time() < until <= t for t in (r["until"], e["deadline"])))
 
 
 def set_up(p, common, me, own):
+    if own and own["use"] == "supervisor" and re.fullmatch("[0-9a-f]{24}", own["task"]):
+        return common == own["common"] and confirmed(p, me, common, own)
+    if p["skill"] == "supervise-repo" and p["use"] in ("supervisor", "rehearsal", "probe"):
+        return confirmed(p, me, common, None)
     setup = p.get("setup")
     if setup is not None and setup == dict(run=p["task"], clone=common, message=setup["message"]) and token(
             setup["message"]):
@@ -339,7 +382,7 @@ def set_up(p, common, me, own):
             home = common_dir(p["launch"])
         except subprocess.CalledProcessError:
             pass
-    return home == common or confirmed(p)
+    return home == common
 
 
 def preflight(common):

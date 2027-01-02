@@ -1,6 +1,6 @@
 ---
 title: 'Confirm one sequential workspace run'
-description: 'An operator can delegate a list of repositories, give each a turn and resume without starting a second supervisor.'
+description: 'Confirm ordered repository turns once. Overlap requires explicit scope and reserved capacity.'
 status: 'accepted'
 date: '2026-12-22'
 redirectFrom:
@@ -22,6 +22,16 @@ Make one exception to [optional integrations](/adr/0059-use-fixed-optional-integ
 Confirm the ordered list, authority, limits and billing once. Keep the remembered choices and the active run separately in private state. Require the original operator evidence on resume. Follow [task authority](/adr/0067-reuse-task-authority-for-included-worker-starts). Narrow immediately. Require a new confirmation for any expansion.
 
 Use one workspace lock per user and one supervisor lock per clone. Preserve [lock ownership](/adr/0040-never-reclaim-a-lock-and-lock-the-local-store). Start one persistent Herdr supervisor at a time. It parents its own workers. Record intent before dispatch and reconcile uncertain starts before advancing. Give each repository one opportunity before resuming eligible work with the same task and limits.
+
+### Amendment on 2027-01-02
+
+[Issue #1048](https://github.com/TitusKirch/skills/issues/1048) changes only the requirement to finish each visit before starting the next. Sequential remains the default and the baseline for the [supervisor assessment](/adr/0083-phase-out-supervise-repo-and-triage-inbox-in-favor-of-captain). Earlier grants and explicit single-worker ceilings retain their limits across restarts.
+
+A new confirmation may permit overlapping visits in one private run. Require distinct Git common directories, verified disjoint writes and cleared prerequisites. Include tracker and delivery targets, aliases, direct owners and outstanding submissions. Keep conflicts in confirmed order. Refill on settlement or changed capacity.
+
+Reserve each supervisor and its entire first required worker group before launch. The group takes its turn once. Transfer its hold on admission and charge the item then. This prevents a set of supervisors from occupying every slot while waiting for children. Keep unused holds until verified settlement. Unknown independence or missing shared proof allows only a separately feasible sequential turn. Uncertain ownership stops dispatch.
+
+Bind each intent, receipt, restriction and result to its own attempt and task. Reconcile all subtrees and commands before unlock. Retain the shared workspace owner, per-clone lock, [T3 delegation](/adr/0073-delegate-work-through-t3-code), [setup and billing](/adr/0074-accept-t3-setup-and-subscription-sign-ins) and independent review. Drain with matching versions before cutover or rollback.
 
 ## Consequences
 
