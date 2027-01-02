@@ -1,6 +1,6 @@
 # GitHub Actions' version model
 
-Apply [the GitHub rule](../SKILL.md) before resolving workflow or composite action dependencies. Use only `gh`.
+Apply [the GitHub rule](../SKILL.md) before resolving workflow or composite action dependencies.
 
 Resolve `uses: actions/checkout@v5` from repository tags. There is no registry range or lockfile. A SHA pin can also carry a version comment.
 
@@ -28,7 +28,7 @@ For `<owner>/<repo>[/<path>]@<ref>` change only the ref and any trailing `# <ver
 
 ## Resolving and writing, with one resolver and no lockfile
 
-- **Resolve through `gh api`** with `--hostname` and the explicit project path. For a qualified dependency, verify that project via `--forge --provider github --no-remote --target`. For an unqualified reference, use the verified source context only where the ecosystem defines that rule. Read `repos/<owner>/<repo>/tags` through the last page and keep the existing ref and SHA checks.
+- Resolve on the verified host and project. Native reads add `--github FILE` with fresh private authenticated repository JSON. CLI examples use `gh api --hostname "$host"`. For a qualified dependency, verify that project via `--forge --provider github --no-remote --target`. For an unqualified reference, use the verified source context only where the ecosystem defines that rule. Read `repos/<owner>/<repo>/tags` through the last page and keep the existing ref and SHA checks.
 - Use `.commit.sha` from `/tags`. The `git/ref/tags/<tag>` object identifies a commit for lightweight tags and a tag object for annotated ones. Both look like SHAs. Follow `object.type == "tag"` via `gh api --hostname "$host" repos/<owner>/<repo>/git/tags/<sha>` to the commit’s `.object.sha`.
 - Edit `uses:` and its comment in place. No regeneration or install.
 - Report failed resolution as **unread**. Advise installing missing `gh`, authenticating on 401, requesting access on 403 or checking path and visibility on 404. For rate limits (403/429) advise waiting and show reset if known. Network failure leaves state unknown.

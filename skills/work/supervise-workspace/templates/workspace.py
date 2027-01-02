@@ -137,6 +137,24 @@ def count(n):
     return type(n) is int and n >= 0
 
 
+def minimum(*values):
+    return min((v for v in values if v is not None), default=None)
+
+
+def expired(limit, used=None):
+    return limit is not None and (now if used is None else used) >= limit
+
+
+def expiry(start, seconds):
+    return None if seconds is None else start + seconds
+
+
+def budget(p):
+    limits = p["limits"]
+    need(set(limits) == {"starts", "seconds"})
+    need(all(v is None or count(v) for v in (*limits.values(), p.get("deadline"))))
+
+
 def names(items):
     return isinstance(items, list) and all(map(word, items)) and len(items) == len(set(items))
 
@@ -173,8 +191,8 @@ def scope(c):
         client(route)
     p = c["pre"]
     need(count(p["v"]) and p["v"] == 1 and p["repo"] == c["repo"])
-    need(count(p["approvals"]) and count(p.get("deadline", 0)))
-    need(all(count(p["limits"][k]) for k in ("starts", "seconds")))
+    need(count(p["approvals"]))
+    budget(p)
     need(p["used"] == {"starts": 0, "seconds": 0, "upkeep": 0})
 
 
@@ -187,7 +205,7 @@ def coordinator(path):
 def preview(q, stored):
     inventory = scan(q["source"])
     choices, gaps = [], {}
-    need(place(q["t3"]) and count(q["until"]) and q["until"] > now)
+    need(place(q["t3"]) and (q["until"] is None or count(q["until"]) and q["until"] > now))
     pending = {c["path"]: c for c in inventory["candidates"]}
     for item in q["choices"]:
         need(set(item) <= {"path","selection","actions","pre","merges","clients","delivery",
@@ -236,7 +254,7 @@ def preview(q, stored):
 def next_step(r):
     if r["intent"]:
         return "reconcile"
-    if not r.get("ended") and now < r["until"]:
+    if not r.get("ended") and not expired(r["until"]):
         if r["queue"]:
             return "visit"
         if r.get("parked") and "rehearsal" in r["snapshot"] and "rehearsal" not in r:
@@ -249,7 +267,7 @@ def narrow(r, q):
         need(q["rehearsal"] is False)
         r.setdefault("rehearsal", dict(outcome="withdrawn"))
     if "until" in q:
-        need(count(q["until"]) and q["until"] <= r["until"])
+        need(count(q["until"]) and q["until"] == minimum(q["until"], r["until"]))
         r["until"] = q["until"]
     if "repo" not in q:
         need("until" in q or "rehearsal" in q)
@@ -272,10 +290,10 @@ def narrow(r, q):
         r.setdefault("priorOrders", []).append(old)
     limits = c["pre"]["limits"]
     for k, v in q.get("limits", {}).items():
-        need(count(v) and v <= limits[k])
+        need(count(v) and v == minimum(v, limits[k]))
         limits[k] = v
     if "started" in c:
-        c["deadline"] = min(c["deadline"], c["started"] + limits["seconds"])
+        c["deadline"] = minimum(c["deadline"], expiry(c["started"], limits["seconds"]))
 
 
 def covered(route):
@@ -283,7 +301,7 @@ def covered(route):
 
 
 def current(r):
-    need(now < r["until"] and not r.get("ended"), "authorization ended")
+    need(not expired(r["until"]) and not r.get("ended"), "authorization ended")
 
 
 def entry(r, q):
@@ -292,15 +310,15 @@ def entry(r, q):
     need(q["supervisor"] == e["supervisor"] and not e.get("stop"))
     if e["kind"] == "rehearsal":
         need("rehearsal" not in r and coordinator(e["path"]) == e["identity"])
-        deadline = min(r["until"], e["deadline"])
-        need(now < deadline)
+        deadline = minimum(r["until"], e["deadline"])
+        need(not expired(deadline))
         return dict(e, deadline=deadline)
     c = r["queue"][0]
     e["constraints"] = c.get("constraints", [])
     limits = c["pre"]["limits"]
-    deadline = min(c["deadline"], r["until"], e["started"] + limits["seconds"] - e["used"]["seconds"])
-    need(now < deadline and c["clients"] and e["turn"] in c["actions"])
-    need(e["turn"] == "upkeep" or e["used"]["starts"] < limits["starts"])
+    deadline = minimum(c["deadline"], r["until"], expiry(e["started"] - e["used"]["seconds"], limits["seconds"]))
+    need(not expired(deadline) and c["clients"] and e["turn"] in c["actions"])
+    need(e["turn"] == "upkeep" or not expired(limits["starts"], e["used"]["starts"]))
     if e["kind"] == "probe":
         return dict(e, deadline=deadline, limits=limits)
     actions = [a for a in c["actions"] if a in e["actions"]]
@@ -331,7 +349,7 @@ def rehearse(r, q):
     sid = secrets.token_hex(12)
     r["intent"] = dict(a, repo=None, workspace=r["run"], t3=r["t3"], launcher=q["launcher"],
                        task=secrets.token_hex(12), supervisor=sid, kind="rehearsal", turn="describe", actions=["describe"], clients=[a["client"]], merges=[],
-                       started=now, deadline=min(r["until"], now + a["seconds"]),
+                       started=now, deadline=minimum(r["until"], now + a["seconds"]),
                        limits=dict(starts=1, seconds=a["seconds"]), used=dict(starts=0, seconds=0))
     return r["intent"]
 
@@ -355,9 +373,9 @@ def begin(r, q):
         if outcome in ("blocked","unknown"):
             gaps = blockers or [why]
             need(names(gaps) and set(gaps) != set(prior))
-            c["deadline"] = min(c.get("deadline", r["until"]), p.get("deadline", r["until"]))
+            c["deadline"] = minimum(c.get("deadline"), before.get("deadline"), p.get("deadline"))
             for k in ("starts","seconds"):
-                before["limits"][k] = min(before["limits"][k], p["limits"][k])
+                before["limits"][k] = minimum(before["limits"][k], p["limits"][k])
             r.setdefault("parked", {})[c["repo"]] = dict(c, hold=gaps)
         return decision
 
@@ -369,7 +387,7 @@ def begin(r, q):
     p = q["pre"]
     need(p["repo"] == c["repo"] and count(p["v"]) and p["v"] == 1)
     need(p["used"] == before["used"] and word(p["reason"]) and count(p["approvals"]))
-    need(all(count(p["limits"][k]) for k in ("starts","seconds")))
+    budget(p)
     if any(p[k] != before[k] for k in ("binding", "destination", "tracker")):
         return park("verify binding and destination again")
     probe = p["outcome"] == "probe"
@@ -412,12 +430,11 @@ def begin(r, q):
         return park("no confirmed billing coverage")
     need(word(q["launcher"]))
     used = p["used"]
-    limits = {k: min(p["limits"][k], before["limits"][k]) for k in ("starts", "seconds")}
+    limits = {k: minimum(p["limits"][k], before["limits"][k]) for k in ("starts", "seconds")}
     start = c.setdefault("started", now)
-    deadline = min(r["until"], c.get("deadline", r["until"]), before.get("deadline",r["until"]),
-                   p.get("deadline", r["until"]),
-                   start + limits["seconds"], now + limits["seconds"] - used["seconds"])
-    if now >= deadline or (used["starts"] >= limits["starts"] and p["next"] != "upkeep"):
+    deadline = minimum(r["until"], c.get("deadline"), before.get("deadline"), p.get("deadline"),
+                       expiry(min(start, now - used["seconds"]), limits["seconds"]))
+    if expired(deadline) or (expired(limits["starts"], used["starts"]) and p["next"] != "upkeep"):
         return park("time or start allowance", "limit")
     c.update(deadline=deadline, pre=dict(p, limits=limits))
     sid = secrets.token_hex(12)
@@ -492,10 +509,10 @@ def absent(r, q):
         return p
     c = r["queue"][0]
     pre = c["pre"]
-    active = not r.get("ended") and now < min(r["until"], c["deadline"])
+    active = not r.get("ended") and not expired(minimum(r["until"], c["deadline"]))
     withdrawn = (e["turn"] not in c["actions"] or not c["clients"] or
                  (e["kind"] != "probe" and e["client"] not in c["clients"]) or
-                 (e["turn"] != "upkeep" and e["used"]["starts"] >= pre["limits"]["starts"]))
+                 (e["turn"] != "upkeep" and expired(pre["limits"]["starts"], e["used"]["starts"])))
     if active and not withdrawn:
         reason = q.get("hold", q["absence"])
         need(word(reason))
@@ -576,7 +593,7 @@ def settle(r, q):
     other = "starts" if e["turn"] == "upkeep" else "upkeep"
     need(used[other] == old[other])
     cost = sum(used[k] - old[k] for k in ("upkeep", "starts"))
-    need(cost <= 1 and (used["starts"] == old["starts"] or used["starts"] <= e["limits"]["starts"]))
+    need(cost <= 1 and (used["starts"] == old["starts"] or not expired(e["limits"]["starts"], old["starts"])))
     used["seconds"] = max(used["seconds"], old["seconds"] + now - e["started"])
     check_upkeep = state == "limit" and used["starts"] > old["starts"] and "upkeep" in c["actions"]
     if state == "yield" or check_upkeep:
@@ -652,7 +669,7 @@ def report(r):
         rehearsal = dict(outcome="unresolved")
     return dict(decisions=decisions, totals=totals, repositories=results, rehearsal=rehearsal,
                 excluded=r["snapshot"]["excluded"], run=r["run"],
-                reason=r.get("ended") or ("expired" if now >= r["until"] else "active"))
+                reason=r.get("ended") or ("expired" if expired(r["until"]) else "active"))
 
 
 def execute(cmd, q):
@@ -727,7 +744,7 @@ def execute(cmd, q):
             need(q["operator"] is True)
             r.setdefault("ended", "cancelled")
         need(not next_step(r))
-        r.setdefault("ended", "expired" if now >= r["until"] else "complete")
+        r.setdefault("ended", "expired" if expired(r["until"]) else "complete")
         r["final"] = report(r)
         save(path, r)
         need(read(active) == owner)

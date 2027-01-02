@@ -15,6 +15,11 @@ import subprocess
 import sys
 import time
 
+THREAD = os.getenv("T3CODE_THREAD_ID")
+GUARD = os.path.abspath(__file__)
+HERE = os.path.dirname(GUARD)
+SCOPES = "TITUSKIRCH_RUNTIME_SCOPES"
+BINDINGS = "TITUSKIRCH_RUNTIME_BINDINGS"
 FIELDS = ("provider", "model", "issue", "run")
 STORE = "tituskirch-worker-guard"
 FILE = "rules.json"
@@ -147,7 +152,6 @@ def project_env(values):
     require(type(values) is dict and set(values) == set(PROJECT))
     state, binding, tool = (values[k] for k in PROJECT)
     require(re.fullmatch("[0-9a-f]{32}", binding) and tool.endswith("/templates/project-store.py"))
-    # Both ends verify the installed helper and resolve the binding independently.
     owners = (0, os.geteuid())
     for path in (state, tool):
         require(os.path.isabs(path) and path.isprintable() and os.path.realpath(path) == path)
@@ -190,45 +194,64 @@ def common_dir(cwd):
     return git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
-def thread(key, settled=False):
+class ExitConflict(SystemExit):
+    pass
+
+
+def read_thread(key):
     require(token(key), "no T3 Code thread. Start the task in T3 Code")
     try:
         t = json.loads(output("t3", "thread", "show", key, "--json", "--messages", "1"))["thread"]
     except (OSError, ValueError, LookupError, subprocess.SubprocessError):
         sys.exit("Hold: T3 Code cannot show this thread.")
-    require(t["threadId"] == key and token(t["runtimeMode"]))
-    if settled:
-        require(t["activeRunId"] is None and t["status"] == "completed" and not t.get("pendingRequestCount"),
-                "the previous child is no longer idle")
+    require(t["threadId"] == key)
+    return t
+
+
+def idle(t, recovery):
+    ends = ("completed", "cancelled", "interrupted", "failed") if recovery else ("completed",)
+    tasks = t.get("pendingBackgroundTasks", [])
+    status, active = t.get("status"), t.get("activeRunId", "")
+    if (token(active) or token(status) and status not in ends or
+            t.get("pendingRequestCount") or isinstance(tasks, list) and tasks):
+        raise ExitConflict("Hold: the previous child is no longer idle.")
+    return token(status) and isinstance(tasks, list) and active is None
+
+
+def thread(key, settled=False, recovery=False):
+    t = read_thread(key)
+    require(token(t["runtimeMode"]))
+    if settled or (recovery and t["activeRunId"] is None):
+        require(idle(t, recovery))
     else:
         require(token(t["activeRunId"]), "T3 Code shows no active run for this thread")
     return t
 
 
-def project_check(cwd, project, mode):
-    """Resolve the private binding through this installation and compare it."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("TITUSKIRCH_PROJECT_")}
+def project_check(cwd, project, mode, runtime=None):
+    env = {k: v for k, v in os.environ.items() if k != BINDINGS and not k.startswith("TITUSKIRCH_PROJECT_")}
     if project:
         env.update(project_env(project))
-    resolver = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolve-config.sh")
-    if "TITUSKIRCH_RUNTIME_BINDINGS" not in env:
-        try:
-            env["TITUSKIRCH_RUNTIME_BINDINGS"] = output("sh", resolver, "--bind", cwd=cwd, env=env)
-        except subprocess.CalledProcessError:
-            pass  # A standalone resolver has nothing to bind. A broken shared one fails below.
-    found = [json.loads(output("sh", resolver, "--project", cwd=cwd, env=env))]
-    if not project:
-        require(found == [{"mode": "ordinary"}], "the private project binding is missing")
-        return
-    found.append(json.loads(output("python3", "-I", project["tool"], "resolve", cwd=cwd, env=env,
-                                   input='{"worker":true}')))
-    require(mode in ("external", "ordinary") and all(
-        (f.get("mode"), f.get("state"), f.get("id")) == (mode, project["state"], project["binding"])
-        for f in found), "the private project binding differs")
+    env[SCOPES], expected = (os.getenv(SCOPES, ""), None) if runtime is None else runtime
+    try:
+        env[BINDINGS] = output("sh", HERE + "/check-dependencies.sh", os.path.dirname(HERE), cwd=cwd, env=env)
+    except subprocess.CalledProcessError:
+        sys.exit(f"Hold: check tituskirch-skills-core and set {SCOPES} to its registry root.")
+    require(env[BINDINGS] and (expected is None or env[BINDINGS] == expected), "worker provider changed")
+    found = json.loads(output("sh", HERE + "/resolve-config.sh", "--project", cwd=cwd, env=env))
+    if project:
+        store = json.loads(output("python3", "-I", project["tool"], "resolve", cwd=cwd, env=env,
+                                  input='{"worker":true}'))
+        require(mode in ("external", "ordinary") and all(
+            (f.get("mode"), f.get("state"), f.get("id")) == (mode, project["state"], project["binding"])
+            for f in (found, store)), "the private project binding differs")
+    else:
+        require(found == {"mode": "ordinary"}, "the private project binding is missing")
+    return env[SCOPES], env[BINDINGS]
 
 
 def tree(cwd):
-    """HEAD plus state and content of every path that differs from it."""
+    """HEAD and dirty paths with content hashes."""
     dirty = {}
     for row in git(cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0"):
         if row:
@@ -248,7 +271,13 @@ def tree(cwd):
 
 def place(cwd, common):
     """Physical identity. A path alone also fits a replacement."""
-    return [[s.st_dev, s.st_ino] for s in map(os.stat, filter(None, (cwd, common)))]
+    paths = (cwd, common, git(cwd, "rev-parse", "--absolute-git-dir")) if common else (cwd,)
+    return [[s.st_dev, s.st_ino] for s in map(os.stat, paths)]
+
+
+def worktrees(cwd):
+    return [s[9:] for s in git(cwd, "worktree", "list", "--porcelain", "-z").split("\0")
+            if s.startswith("worktree ")]
 
 
 def settled_place(a):
@@ -259,7 +288,7 @@ def settled_place(a):
 
 
 def billed(p, provider, own):
-    """The route this start takes. An approval may also only be carried for nested workers."""
+    """Approval can be for nested workers only."""
     s, paid, route = p["signIn"], p["paid"], p["billing"]
     require(set(s) == {"login", "account", "overrides", "overage"} and token(s["login"]) and token(s["account"]) and
             isinstance(s["overrides"], list) and s["overage"] in ("on", "unseen"))
@@ -283,7 +312,6 @@ def billed(p, provider, own):
 
 
 def confirmed(p):
-    """Whether a confirmed workspace run names this very start right now."""
     if not re.fullmatch("[0-9a-f]{24}", p["task"]):
         return False
     try:
@@ -292,13 +320,13 @@ def confirmed(p):
     except FileNotFoundError:
         return False
     e = r["intent"]
-    return r["v"] == 3 and not r.get("ended") and e is not None and time.time() < min(r["until"], e["deadline"]) and (
+    return r["v"] == 3 and not r.get("ended") and e is not None and all(
+        t is None or type(t) is int and time.time() < t for t in (r["until"], e["deadline"])) and (
         [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
-        [p["attempt"], p["use"], p["checkout"], os.getenv("T3CODE_THREAD_ID")])
+        [p["attempt"], p["use"], p["checkout"], THREAD])
 
 
 def set_up(p, common, me, own):
-    """The operator's own act that opened this clone to the run."""
     setup = p.get("setup")
     if setup is not None and setup == dict(run=p["task"], clone=common, message=setup["message"]) and token(
             setup["message"]):
@@ -315,7 +343,6 @@ def set_up(p, common, me, own):
 
 
 def preflight(common):
-    # Private proof from coordinator.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
     callers = p["callers"]
     require(type(callers) is list and callers)
@@ -337,7 +364,7 @@ def preflight(common):
     if use == "review":
         require(not p.get("follows"), "review needs a fresh worker")
         require(p["fresh"] is True and p["readOnly"] is True and p["independent"] is True)
-        require(p["reviewed"] is None or re.fullmatch("[0-9a-f]{40,64}", p["reviewed"]))
+        require(p["reviewed"] is None or re.fullmatch("[0-9a-f]{40}([0-9a-f]{24})?", p["reviewed"]))
     private = p.get("private", False)
     require(type(private) is bool and (not private or (p["storedOutput"] is True and "prompt" not in p)),
             "T3 Code would store private task text or output")
@@ -349,7 +376,7 @@ def preflight(common):
         require(common_dir(cwd) == common, "the checkout belongs to another clone")
     contained(cwd, scratch)
     require("TITUSKIRCH_SKILLS_PROFILE" not in os.environ)
-    me = thread(os.getenv("T3CODE_THREAD_ID"))
+    me = thread(THREAD)
     signal = os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "0")
     require(signal in ("0", "1"))
     own = None
@@ -357,29 +384,49 @@ def preflight(common):
         require("TITUSKIRCH_SKILLS_UNATTENDED" in os.environ, "attendance is unset")
         own = live(os.getenv("TITUSKIRCH_ASSIGNMENT", ""))
         require(own["nested"], "this worker may not start others")
+        if own["use"] == "watch":
+            require(own["task"] == task and own["common"] == common, "watcher task or clone changed")
     require(provider != "codex" or me["runtimeMode"] != "approval-required",
             "Codex waits for approvals in this permission mode. Start the run in another one")
     billing = billed(p, provider, own)
     require(set_up(p, common, me, own), "T3 Code does not show that the operator set this clone up for the run. "
             "Ask once for the run and pass the answer as setup")
     project = p.get("project")
-    require(not project or private or p.get("projectMode") == "ordinary")
-    project_check(cwd, project, p.get("projectMode", "external"))
+    mode = p.get("projectMode", "external")
+    require(not project or private or mode == "ordinary")
+    runtime = project_check(cwd, project, mode)
     require(re.fullmatch("[a-z][a-z0-9-]*", p["skill"]))
     if not private:
         p["prompt"] = p["prompt"].strip()
         require(token(p["prompt"].replace("\n", " ")), "the prompt is empty or has control characters")
+    writer = use == "implement" or p.get("writes", False)
+    require(type(writer) is bool and not (writer and use == "review"))
+    trees = None
+    head = None if scratch else git(cwd, "rev-parse", "HEAD")
+    if writer:
+        proof = p.get("worktree") or {}
+        source = me.get("worktreePath") or launch
+        require(scratch is None and proof.get("supported") is True and token(me["projectId"]) and
+                proof.get("projectId") == me["projectId"] and common_dir(source) == common,
+                "verify T3 worktree support and project")
+        base = head if p.get("follows") else git(source, "rev-parse", "HEAD")
+        require(proof.get("base") == base, "T3 worktree base differs")
+        if use == "maintenance":
+            require(cwd not in (launch, source) and cwd in worktrees(source) and
+                    re.fullmatch(r"tituskirch-skills/work/maintain-[1-9]\d*(\.major\.\w+)?",
+                                 os.path.relpath(cwd, common)), "verify the maintenance worktree")
+        elif not p.get("follows"):
+            trees, head = worktrees(source), base
     return dict(
-        {k: p.get(k) for k in ("skill", "prompt", "input", "reviewed", "phase", "ref", "follows")},
-        provider=provider, driver=p["driver"], instance=instance, model=model, effort=effort,
-        issue=issue, run=run, task=task, attempt=attempt, use=use, until=a["until"],
-        catalog=p["catalog"], parent=me["threadId"], mode=me["runtimeMode"], launch=launch,
-        common=common, cwd=cwd, scratch=scratch, place=place(cwd, None if scratch else common), private=private, project=project,
-        root=own["root"] if own else task, billing=billing, paid=p["paid"],
-        projectMode=p.get("projectMode", "external"), unattended=signal, nested=p.get("nested") is True,
-        # Someone else may hold a shared tree and change it during the review.
+        {k: p.get(k) for k in ("skill prompt input reviewed phase ref follows driver instance model effort "
+                               "issue run task attempt use catalog launch scratch project paid").split()},
+        provider=provider, until=a["until"], parent=me["threadId"], mode=me["runtimeMode"],
+        common=common, cwd=cwd, place=place(cwd, None if scratch else common), private=private,
+        root=own["root"] if own else task, billing=billing, projectMode=mode, runtime=runtime,
+        unattended=signal, nested=p.get("nested") is True,
         tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
-        head=None if scratch else git(cwd, "rev-parse", "HEAD"))
+        watcher=own["id"] if own and own["use"] == "watch" else None,
+        head=head, trees=trees, writer=writer, projectId=me["projectId"])
 
 
 def contained(cwd, scratch):
@@ -394,12 +441,14 @@ def state():
     return base
 
 
-def vault():
+def vault(lock=None):
     path = os.path.join(state(), STORE)
     os.makedirs(path, 0o700, exist_ok=True)
     folder = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     s = os.fstat(folder)
     require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
+    if lock:
+        fcntl.flock(folder, lock)
     return folder
 
 
@@ -416,21 +465,28 @@ def records(folder):
 
 
 def outstanding(common):
-    found = records(vault())
-    return [{k: a[k] for k in ("id", "issue", "use", "run", "attempt", "created", "receipt", "accepted",
-                               "revoked", "gaveUp")}
-            for a in found if a["common"] == common and not a["settled"]]
+    return [{k: a.get(k) for k in ("id", "task", "parent", "watcher", "projectId", "cwd", "head", "reviewed", "issue",
+                                   "use", "run", "attempt", "created", "receipt", "accepted", "revoked", "gaveUp", "conflict")}
+            for a in records(vault()) if a["common"] == common and not a["settled"]]
+
+
+def exclusive(a, folder):
+    if a["writer"]:
+        require(not any(b["cwd"] == a["cwd"] and b["id"] != a.get("id") and not b["settled"]
+                        and (b["trees"] is None or b["receipt"]) for b in records(folder)),
+                "another assignment owns the worktree")
 
 
 def assign(plan, dry):
-    folder = vault()
-    fcntl.flock(folder, fcntl.LOCK_EX)
-    # A receipt that came after the worker gave up or was revoked settles nothing.
+    folder = vault(fcntl.LOCK_EX)
+    active = outstanding(plan["common"])
     require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
-                    for a in outstanding(plan["common"])), "an earlier launch for this item is unresolved")
+                    for a in active), "an earlier launch for this item is unresolved")
+    if plan["trees"] is None:
+        exclusive(plan, folder)
     key, before = secrets.token_hex(12), None
     if not plan["follows"]:
-        # The attempt names the lock owner, so two workers with one attempt would share the lock.
+        # Attempts name lock owners.
         require(not any(all(a[k] == plan[k] for k in ("common", "issue", "attempt")) for a in records(folder)),
                 "this attempt was already started. A retry needs a fresh attempt ID")
     else:
@@ -438,7 +494,7 @@ def assign(plan, dry):
         require(not any(a["follows"] == plan["follows"] and (a["accepted"] or not a["settled"])
                         for a in records(folder)), "the earlier phase already has a successor")
         same = ("common", "task", "issue", "use", "skill", "private", "project", "place", "cwd",
-                "driver", "instance", "model", "effort", "mode", "parent")
+                "driver", "instance", "model", "effort", "mode", "parent", "writer", "projectId")
         require(before["accepted"] and before["settled"] and not before["revoked"] and
                 all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
         verify_child(before, settled=True)
@@ -455,8 +511,7 @@ def assign(plan, dry):
     a = dict(plan, id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
              settled=None, gaveUp=None, result=None, thread=before and before["receipt"]["thread"])
     save(folder, a, key + ".json")
-    guard = os.path.abspath(__file__)
-    call = "python3 -I " + (shlex.quote(guard) if not a["private"] else
+    call = "python3 -I " + (shlex.quote(GUARD) if not a["private"] else
                             "<templates/worker-guard.py of the installed " + a["skill"] + " or implement-issue skill>")
     text = [
         "The operator authorized this %s work%s." % (a["use"], "" if a["private"] else " on " + a["issue"]),
@@ -483,37 +538,73 @@ def assign(plan, dry):
             "threadId": a["thread"], "mode": "queue", "clientRequestId": "w-" + key, "message": text}}
     return {"assignment": key, "tool": "delegate_task", "arguments": {
         "title": a["use"] + " " + (key[:8] if a["private"] else a["issue"]),
-        "role": ROLES.get(a["use"], "general"), "mode": "async", "isolation": "shared",
+        "role": ROLES.get(a["use"], "general"), "mode": "async", "isolation": "worktree" if a["trees"] is not None else "shared",
         "clientRequestId": "w-" + key, "task": text, "target": {
             "providerInstanceId": a["instance"], "model": a["model"],
             "options": {DRIVERS[a["driver"]][1]: a["effort"]}}}}
 
 
-def live(key):
-    a = recall(vault(), key)
-    settled_place(a)
+def usable(folder, key):
+    a = recall(folder, key)
     require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
-    require(a["accepted"] and a["receipt"]["thread"] == os.getenv("T3CODE_THREAD_ID"),
-            "this thread did not accept the assignment")
     return a
+
+
+def access(a, folder):
+    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+    exclusive(a, folder)
+
+
+def live(key):
+    folder = vault(fcntl.LOCK_SH)
+    a = usable(folder, key)
+    require(a["accepted"] and a["receipt"]["thread"] == THREAD,
+            "this thread did not accept the assignment")
+    access(a, folder)
+    check_context(a, thread(a["receipt"]["thread"]))
+    os.close(folder)
+    return a
+
+
+def check_owner(a, t):
+    owner = {"projectId": a["projectId"], "parentThreadId": a["parent"], "relationshipToParent": "subagent"}
+    if any(token(t.get(k)) and t[k] != v for k, v in owner.items()):
+        raise ExitConflict("Hold: another parent or project.")
+    require(all(token(t.get(k)) for k in owner), "cannot exclude another parent or project")
+
+
+def check_context(a, t):
+    cwd = a["cwd"]
+    isolated = a["writer"] and a["use"] != "maintenance"
+    path = t.get("worktreePath")
+    known = isinstance(path, str) and os.path.isabs(path)
+    if isolated and known and path != cwd:
+        raise ExitConflict("Hold: T3 worktree changed.")
+    check_owner(a, t)
+    settled_place(a)
+    if isolated:
+        require(known, "missing T3 worktree")
+        require(cwd in worktrees(cwd), "T3 worktree changed")
+    elif a["writer"]:
+        require(cwd in worktrees(cwd) and git(cwd, "rev-parse", "HEAD") == a["head"],
+                "maintenance worktree changed")
 
 
 def verify_child(a, settled=False):
     receipt = a["receipt"]
-    t = thread(receipt["thread"] if settled else os.getenv("T3CODE_THREAD_ID"), settled)
+    t = thread(receipt["thread"] if settled else THREAD, settled)
     require(settled or (t["threadId"] == receipt["thread"] and t["activeRunId"] == receipt["run"]),
             "the assignment belongs to another thread or run")
-    require(t["parentThreadId"] == a["parent"] and t["relationshipToParent"] == "subagent",
-            "T3 Code shows another parent")
+    check_context(a, t)
+    require(settled or not a["writer"] or a["use"] == "maintenance" or os.getcwd() == a["cwd"], "wrong T3 worktree")
     chosen = json.loads(output("t3", "thread", "configure", t["threadId"], "--json"))
     options = {o["id"]: o["value"] for o in chosen.get("options", [])}
     require(t["providerInstanceId"] == chosen["instanceId"] == a["instance"] and
             t["model"] == chosen["model"] == a["model"] and
             options.get(DRIVERS[a["driver"]][1]) == a["effort"] and t["runtimeMode"] == a["mode"],
             "provider, model, effort or permission mode differs")
-    settled_place(a)
     require(settled or a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
-    project_check(a["cwd"], a["project"], a["projectMode"])
+    project_check(a["cwd"], a["project"], a["projectMode"], a["runtime"])
 
 
 def accept(key, wait=240):
@@ -523,19 +614,18 @@ def accept(key, wait=240):
         time.sleep(1)
         a = recall(folder, key)
     checked = a["receipt"]
-    if checked:
+    if checked and not a["revoked"] and not a["gaveUp"]:
         verify_child(a)
     fcntl.flock(folder, fcntl.LOCK_EX)
-    a = recall(folder, key)
-    # The lock decides a race with revocation.
-    require(not a["revoked"] and not a["settled"], "this assignment was revoked or is finished")
+    a = usable(folder, key)
     require(not a["accepted"], "this assignment was already accepted")
     require(not a["gaveUp"], "this worker gave up before. Only a fresh start can continue")
     if not checked or checked != a["receipt"]:
-        t = thread(os.getenv("T3CODE_THREAD_ID"))
+        t = thread(THREAD)
         a["gaveUp"] = {"thread": t["threadId"], "run": t["activeRunId"]}
         save(folder, a, key + ".json")
         sys.exit("Hold: no launch receipt arrived.")
+    access(a, folder)
     a["accepted"] = int(time.time())
     save(folder, a, key + ".json")
     return {"accepted": key} if a["private"] else {
@@ -543,28 +633,101 @@ def accept(key, wait=240):
 
 
 def update(key, change):
-    folder = vault()
-    fcntl.flock(folder, fcntl.LOCK_EX)
+    folder = vault(fcntl.LOCK_EX)
     a = recall(folder, key)
-    change(a, folder)
+    try:
+        change(a, folder)
+    except ExitConflict as error:
+        if a["settled"]:
+            conflict(a, folder, str(error))
+        raise
     save(folder, a, key + ".json")
+
+
+def prepared(a, t, cwd):
+    require(git(cwd, "rev-parse", "HEAD") == a["head"] and token(t["branch"]) and
+            git(cwd, "branch", "--show-current") == t["branch"] and
+            not git(cwd, "--no-optional-locks", "status", "--porcelain", "-uall"),
+            "verify the prepared T3 worktree and base")
+    with open(os.path.join(git(cwd, "rev-parse", "--absolute-git-dir"), "gitdir")) as link:
+        require(link.read().rstrip("\n") == os.path.join(cwd, ".git"), "worktree registration differs")
+
+
+def exited(a):
+    r = a["receipt"]
+    t = read_thread(r["thread"])
+    # Missing proof or cleanup cannot mask a known contradiction.
+    run, status = t.get("latestRunId"), t.get("status")
+    old_run, old_status = a["terminal"][1] if a.get("terminal") else (run, status)
+    if (token(run) and (run != old_run or not a["accepted"] and run != r["run"]) or
+            token(status) and status != old_status):
+        raise ExitConflict("Hold: exit differs.")
+    complete = idle(t, recovery=True)
+    check_context(a, t)
+    require(complete and token(t["runtimeMode"]) and token(run))
+    if not a["accepted"] and a["trees"] is not None:
+        prepared(a, t, a["cwd"])
+    return [run, status]
+
+
+def coordinator(a, folder):
+    require(not a.get("conflict"), "unresolved conflict")
+    w = recall(folder, a["watcher"]) if a.get("watcher") else None
+    if not w or not w["revoked"]:
+        require(a["parent"] == THREAD, "only the coordinator parent may record or settle")
+        return
+    require(w["parent"] == THREAD and w["receipt"]["thread"] == a["parent"] and
+            w["task"] == a["task"] and w["common"] == a["common"] == common_dir(".") and
+            w["projectId"] == thread(THREAD)["projectId"] and a["revoked"])
+    w["exit"] = exited(w)
+    return w
+
+
+def conflict(a, folder, report):
+    a.update(settled=None, revoked=a["revoked"] or int(time.time()), conflict=report)
+    save(folder, a, a["id"] + ".json")
+    sys.exit("Hold: conflicting launch or exit evidence. Reconcile this assignment.")
 
 
 def receipt(a, folder):
     r = json.load(sys.stdin, object_pairs_hook=distinct)
     got = {"task": r["taskId"], "run": r["childRunId"] if "childRunId" in r else r["runId"],
            "thread": r["childThreadId"] if "childThreadId" in r else r["threadId"]}
-    require(all(map(token, got.values())) and a["receipt"] in (None, got))
+    require(all(map(token, got.values())))
     require(a["thread"] in (None, got["thread"]) and got["thread"] != a["parent"])
-    require(a["parent"] == os.getenv("T3CODE_THREAD_ID"), "only the coordinator records a receipt")
+    coordinator(a, folder)
+    if a["settled"] and got != a["receipt"]:
+        conflict(a, folder, got)
+    require(a["receipt"] in (None, got))
     require(not any(got[k] == b["receipt"][k] for b in records(folder) if b["id"] != a["id"] and b["receipt"]
                     for k in ("task", "run")), "this receipt belongs to another assignment")
+    late = bool(a["revoked"] or a["gaveUp"])
+    require(not a["gaveUp"] or all(got[k] == v for k, v in a["gaveUp"].items()))
+    if a["writer"] and not a["follows"]:
+        require(got["thread"].endswith("w-" + a["id"]), "the T3 child belongs to another request")
+    # Rebind old late receipts only from the original checkout.
+    if a["trees"] is not None and (not a["receipt"] or a["cwd"] in a["trees"]):
+        settled_place(a)
+        t = thread(got["thread"], recovery=late)
+        cwd = t.get("worktreePath")
+        check_owner(a, t)
+        require((t["activeRunId"] or t["latestRunId"]) == got["run"] and
+                cwd and cwd not in a["trees"] and
+                os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"]) and
+                common_dir(cwd) == a["common"], "verify the prepared T3 worktree")
+        a.update(cwd=cwd, place=place(cwd, a["common"]))
+        exclusive(a, folder)
+        prepared(a, t, cwd)
+    elif not a["receipt"] and not late:
+        exclusive(a, folder)
     a["receipt"] = got
 
 
 def enter(a):
     names = {"TITUSKIRCH_PROJECT_" + k.upper(): None for k in PROJECT}
-    names.update(TITUSKIRCH_ASSIGNMENT=a["id"], TITUSKIRCH_WORKER_GUARD=os.path.abspath(__file__),
+    if "runtime" in a:
+        names[SCOPES], names[BINDINGS] = a["runtime"]
+    names.update(TITUSKIRCH_ASSIGNMENT=a["id"], TITUSKIRCH_WORKER_GUARD=GUARD,
                  TITUSKIRCH_SKILLS_UNATTENDED=a["unattended"])
     if a["project"]:
         names.update(project_env(a["project"]))
@@ -586,10 +749,47 @@ def unchanged(a, head=None):
         then["head"], now["head"], json.dumps(sorted(paths | landed))))
 
 
+def settle(a, folder):
+    w = coordinator(a, folder)
+    evidence = {}
+    if w or not a["receipt"]:
+        evidence = json.load(sys.stdin, object_pairs_hook=distinct)
+        require(evidence.get("watcher") == (w and w["id"]) and evidence["task"] == a["task"] and
+                token(evidence["proof"]))
+        if a["settled"] and any(v is not None and v != a["exitProof"].get(k) for k, v in evidence.items()):
+            conflict(a, folder, evidence)
+        require(evidence["reconciled"] is True and evidence["survivors"] == [])
+        fields = {"watcher", "task", "reconciled", "survivors", "proof"}
+        if not a["receipt"]:
+            require(evidence.keys() <= fields | {"request", "noStart"} and
+                    a["revoked"] and not a["gaveUp"] and not a["accepted"] and
+                    a["common"] == common_dir(".") and
+                    thread(THREAD)["projectId"] == a["projectId"] and
+                    evidence.get("request") == "w-" + a["id"] and
+                    evidence.get("noStart") in ("neverInvoked", "refusedBeforeStart"),
+                    "missing non-start proof or launch receipt")
+        else:
+            require(evidence.keys() <= fields, "receipt proves start")
+    if a["revoked"] or not a["accepted"]:
+        status = [w and w["exit"], exited(a) if a["receipt"] else "noStart"]
+        if a.setdefault("terminal", status) != status:
+            conflict(a, folder, status)
+        a["exitProof"] = evidence
+    a["settled"] = a["settled"] or int(time.time())
+
+
 def assignment(cmd, args):
     key, *rest = args
     if cmd == "accept":
         return accept(key, *rest)
+    if cmd == "verdict":
+        a = live(key)
+        require(a["use"] == "review")
+        if a["reviewed"] is None:
+            require(rest in (["blocked"], ["escalated"]))
+            return dict(unchanged(a), outcome=rest[0])
+        require(rest == [a["reviewed"]], "the reviewed head differs")
+        return unchanged(a)
     if cmd == "tree":
         return unchanged(recall(vault(), key), *rest)
     require(not rest)
@@ -603,15 +803,16 @@ def assignment(cmd, args):
         update(key, lambda a, _: a.update(result=value))
     elif cmd == "receipt":
         update(key, receipt)
+    elif cmd == "settle":
+        update(key, settle)
     else:
-        field = {"revoke-assignment": "revoked", "settle": "settled"}[cmd]
-        update(key, lambda a, _: a.update({field: a[field] or int(time.time())}))
+        update(key, lambda a, _: a.update(revoked=a["revoked"] or int(time.time())))
     return {cmd: key}
 
 
 def main():
     os.umask(0o077)
-    if sys.argv[1] in ("accept", "enter", "input", "paid", "result", "receipt", "tree", "settle", "revoke-assignment"):
+    if sys.argv[1] in ("accept", "enter", "input", "paid", "result", "receipt", "tree", "verdict", "settle", "revoke-assignment"):
         done = assignment(sys.argv[1], sys.argv[2:])
         return done is None or print(json.dumps(done))
     common = common_dir(".")

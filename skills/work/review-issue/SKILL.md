@@ -2,7 +2,7 @@
 name: review-issue
 metadata:
   summary: Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.
-description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Use the verified tracker and any confirmed private store. Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
+description: Reviews a single tracked issue's pushed implementation across GitHub, GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Use the verified tracker and any confirmed private store. Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
 allowed-tools:
   - Bash
   - Read
@@ -16,7 +16,7 @@ Independently review **one** pushed issue. Resume by label, record the verdict a
 
 Report `work: false` and stop before acting.
 
-Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge call. Use only `gh` for GitHub, including linked PRs, CI and landing. Keep Linear tools on Linear records. Pass bindings to workers.
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge call. Include linked PRs, CI and landing. Keep Linear tools on Linear records. Pass bindings to workers.
 
 <skills-outcome>
 
@@ -88,6 +88,8 @@ When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular review
 
 ### 5. Gather the work
 
+On GitHub recheck [plan comments](REFERENCE.md#github-plan-comments) against the handoff, including before marking ready and verdict.
+
 **Requirements** — re-read the issue body and prior feedback on both the issue and the PR, regardless of `work.feedback`.
 
 - Recover the [approved outcome](REFERENCE.md#assessing-the-approved-outcome) and authorized amendments before using the text. Use the last `approved` on a re-review too. Implementing an unauthorized addition is a finding.
@@ -133,7 +135,7 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 **Send back an unrecorded human `Decided` block** for [confirmation](REFERENCE.md#a-decided-block-after-the-push), including on a head that meets it. An exhausted entry ceiling escalates.
 
-**The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there. With `TITUSKIRCH_ASSIGNMENT` set, also run `python3 -I "$TITUSKIRCH_WORKER_GUARD" tree "$TITUSKIRCH_ASSIGNMENT"`. On an unexplained tree change publish nothing and end as `error`.
+Before ready and again before verdict reread the body and `Decided` blocks. Match the live issue SHA to steps 5–6. Delegates run `python3 -I "$TITUSKIRCH_WORKER_GUARD" verdict "$TITUSKIRCH_ASSIGNMENT" "$live_head"`. With `reviewed: null` only, pass `blocked` or `escalated` instead of a SHA and explain why no head was judged. Never mark ready then. On failure publish nothing. Unexplained tree changes mean `error`.
 
 - **Merged or closed**, read after any CI wait and immediately before the first write, hints included → [that act may decide](REFERENCE.md#a-request-no-longer-open) in place of the review.
 - **Moved or unreadable** → keep the draft. Reserve before reviewing a new head or return to `awaitingReview`. [Escalate exhaustion](REFERENCE.md#effort-stop).

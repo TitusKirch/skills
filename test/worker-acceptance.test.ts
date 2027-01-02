@@ -2,15 +2,17 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { cpSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { harness } from './fixtures/t3.ts';
+import { dry, harness } from './fixtures/t3.ts';
 
 describe('the receipt and acceptance', () => {
   it('lets the named child accept once and gives every later shell its checkout and exports', () => {
     using h = harness();
     const w = h.begin();
     const accepted = h.ok(h.accept(w.id, w.child));
-    assert.equal(accepted.cwd, h.clone);
+    assert.equal(accepted.cwd, h.t3.get(w.child).worktreePath);
     assert.equal(accepted.attempt, 'attempt-a');
     h.held(h.accept(w.id, w.child), /already accepted/);
     const shell = spawnSync(
@@ -25,8 +27,48 @@ describe('the receipt and acceptance', () => {
         env: { ...h.env, guard: h.guard, id: w.id, T3CODE_THREAD_ID: w.child }
       }
     );
-    assert.equal(shell.stdout, `${h.clone}\n1 ${w.id}\n`, shell.stderr);
+    assert.equal(shell.stdout, `${accepted.cwd}\n1 ${w.id}\n`, shell.stderr);
     h.held(h.call('main', ['enter', w.id]), /did not accept/);
+  });
+
+  it('restores a linked registry for a fresh child and its later shells', () => {
+    using h = harness('linked');
+    const w = h.begin({}, 'main', {
+      TITUSKIRCH_RUNTIME_SCOPES: h.registry,
+      TITUSKIRCH_RUNTIME_BINDINGS: 'unrelated coordinator bindings'
+    });
+    h.ok(h.accept(w.id, w.child));
+    const shell = spawnSync(
+      'sh',
+      [
+        '-ec',
+        'enter=$(python3 -I "$guard" enter "$id"); eval "$enter"; sh "${guard%/*}/resolve-config.sh" --attended'
+      ],
+      {
+        cwd: h.launch,
+        encoding: 'utf8',
+        env: { ...h.env, guard: h.guard, id: w.id, T3CODE_THREAD_ID: w.child }
+      }
+    );
+    assert.equal(shell.status, 0, shell.stderr);
+    assert.equal(shell.stdout.trim(), 'false');
+  });
+
+  it('names the missing core and scope setting before reserving a linked registry launch', () => {
+    using h = harness('linked');
+    h.held(dry(h), /tituskirch-skills-core.*TITUSKIRCH_RUNTIME_SCOPES/);
+  });
+
+  it('refuses a linked registry provider replaced by an identical copy before acceptance', () => {
+    using h = harness('linked');
+    const w = h.begin({}, 'main', { TITUSKIRCH_RUNTIME_SCOPES: h.registry });
+    const link = join(h.registry, 'tituskirch-skills-core');
+    const replacement = join(h.base, 'replacement');
+    cpSync(realpathSync(link), replacement, { recursive: true });
+    unlinkSync(link);
+    symlinkSync(replacement, link);
+    h.held(h.accept(w.id, w.child), /provider changed/);
+    assert.equal(h.record(w.id).accepted, null);
   });
 
   it('refuses swapped siblings and any difference between the start and the assignment', () => {
@@ -53,7 +95,7 @@ describe('the receipt and acceptance', () => {
     const reply = h.t3.start(c, 'main');
     h.ok(h.call('main', ['receipt', c.assignment], reply));
     h.held(h.accept(c.assignment, reply.childThreadId), /effort/);
-    h.git(h.clone, 'commit', '-q', '--allow-empty', '-m', 'moved');
+    h.git(real.worktreePath!, 'commit', '-q', '--allow-empty', '-m', 'moved');
     h.held(h.accept(a.id, a.child), /checkout changed/);
     assert.equal(h.record(a.id).accepted, null);
   });
@@ -80,6 +122,8 @@ describe('the receipt and acceptance', () => {
       open.map((a: { id: string }) => a.id),
       [lost.assignment]
     );
+    h.held(h.call('main', ['settle', lost.assignment]));
+    h.t3.change(reply.childThreadId, { activeRunId: null });
     h.ok(h.call('main', ['settle', lost.assignment]));
     assert.equal(h.ok(retry()).tool, 'delegate_task');
   });
@@ -108,6 +152,8 @@ describe('the receipt and acceptance', () => {
       // The worker itself reported that it does nothing, so it stays out as well.
       h.held(h.accept(plan.assignment, reply.childThreadId));
       h.held(h.call(reply.childThreadId, ['enter', plan.assignment]));
+      h.held(h.call('main', ['settle', plan.assignment]));
+      h.t3.change(reply.childThreadId, { activeRunId: null });
       h.ok(h.call('main', ['settle', plan.assignment]));
       h.ok(h.call('main', ['preflight', '--dry-run'], retry));
       h.ok(h.call('main', ['preflight'], retry));
@@ -139,7 +185,7 @@ describe('the receipt and acceptance', () => {
       'python3',
       ['-I', h.guard, 'accept', plan.assignment, '20'],
       {
-        cwd: h.launch,
+        cwd: h.t3.get(reply.childThreadId).worktreePath,
         env: { ...h.env, T3CODE_THREAD_ID: reply.childThreadId }
       }
     );
@@ -168,7 +214,7 @@ describe('the receipt and acceptance', () => {
       const race = (thread: string, verb: string) =>
         once(
           spawn('python3', ['-I', h.guard, verb, w.id], {
-            cwd: h.launch,
+            cwd: h.t3.get(w.child).worktreePath,
             env: { ...h.env, T3CODE_THREAD_ID: thread }
           }),
           'close'

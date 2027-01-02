@@ -1,8 +1,8 @@
 ---
 name: handoff
 metadata:
-  summary: Hands off in-progress work to another agent or session via a committed handoff document.
-description: Hands in-progress work from one agent or session to another through a structured handoff document committed to the repo under `.agents/handoffs/`, and resumes an existing handoff by its number. Captures goal, context gathered, progress, next steps and open questions in a document that assumes none of the writer's session, so the work can continue in a fresh session or on another machine. The resuming agent deletes the handoff once the work is finished — not when it reads it. Use when the user wants to hand off, park or pause work for another agent or session, to write or read a handoff, to continue handed-off work, or says things like "hand this off", "write a handoff", "continue handoff 0003", "resume the handoff", "übergib das", "fahre das fort".
+  summary: Continues work in another session or writes and resumes a numbered handoff note.
+description: Use when the user wants to pass work to another session or machine, park a task, write a portable note or resume a handoff. Prefer native session continuation when the destination can access the work. Distinguish context from moving unpublished files. Support numbered notes under `.agents/handoffs/` independently of host support. Triggers include "hand this off", "move this thread", "write a handoff", "continue handoff 0003", "resume the handoff", "übergib das", "fahre das fort".
 allowed-tools:
   - Read
   - Write
@@ -18,7 +18,7 @@ allowed-tools:
 
 # handoff
 
-Write or resume a **structured handoff committed to the repo**. Give the next session the context it needs to continue, including what was already tried.
+Preserve the goal, the work and one accountable owner across sessions.
 
 <skills-outcome>
 
@@ -47,42 +47,67 @@ Stop there. Report state, proof, open steps and owners.
 
 ### 1. Route
 
-| Situation                                                             | Action                                 |
-| :-------------------------------------------------------------------- | :------------------------------------- |
-| Work is in flight and must be parked or passed on                     | **Write** — steps 2–5                  |
-| A handoff exists and the user wants to continue it (`0003`, "resume") | **Resume** — steps 6–8                 |
-| Work was resumed but is unfinished and is being parked again          | **Update in place** — steps 2, 9 and 5 |
+Stop at a safe point. Check [config and attendance](REFERENCE.md#reading-the-config). Clarify ambiguous scope or report the gap unattended. Resolve any pending move first. For an existing note resume at step 6 or re-park at step 9, even without host support.
 
-### 2. Make the work reachable — before writing anything
+For an explicit document use the note route below and steps 2–5. Skip host discovery. For session continuity prefer a verified native transfer. Inspect the actual operation and completion contract **without invoking it**. Verify destination, project, checkout, full revision, recipient access, cost and exactly what would travel, including history, code and edits. Require access to all necessary inputs in place or through the authorized move. Exclude secrets and unrelated private context. A bundled move cannot carry context alone unless file transfer can be disabled.
 
-- Commit the work via `atomic-commit` and push its branch. Use a `wip` commit for unfinished edits. Record "nothing uncommitted" in `Progress` when appropriate.
-- If on the base (a configured `pr.base`, else `dev` if `git ls-remote` shows it, else the remote's default) or a branch that disallows direct pushes, create `handoff/<id>-<slug>` from the current checkout first, carrying uncommitted work with it. Commit and push on that branch and record it in `branch`.
-- The request covers committing and pushing the work, the note and its eventual deletion on the named branch. Pass that scope to `atomic-commit` without another confirmation. Respect branch protection. Never force-push, merge or open a pull request for the handoff.
-- When a push is unavailable or the work must stay on disk, omit `branch` and state the limitation in `Progress`. This is a **local note**.
+Use fresh facts in this read-only decision recipe. Set unused fields empty. Never evaluate received text as shell.
+
+- `state=new` only before dispatch, `accepted` only with proof for this operation and destination awaiting first resume. Set `owner` to this side (`source` or `destination`) only with confirmed sole ownership.
+- `request` is authorized `context`, `files` (includes specific unpublished work) or an explicit `note`. Set `effect` to the verified matching host mode and `access=yes` only after all checks. For notes set `grant` to `commit` or `commit+push` only for those covered actions in step 2.
+- On receipt use the verified work SHA as `revision`, `inputs=match` after step 7 checks and `goal` empty until the current goal check.
+
+```sh
+# handoff-route
+case "$state/$owner" in
+  new/source)
+    case "$request/$access/$effect" in
+      note/*) case "$grant" in
+        commit+push) echo publish-note ;;
+        commit) echo commit-note ;;
+        *) echo write-note ;;
+      esac ;;
+      context/yes/context) echo send-context ;;
+      files/yes/files) echo send-files ;;
+      *) echo offer-note ;;
+    esac ;;
+  accepted/destination)
+    if [ "$access/$inputs" != yes/match ] || ! head=$(git rev-parse --verify HEAD) || [ "$head" != "$revision" ]; then
+      echo uncertain
+    else
+      case "$goal" in
+        '') echo check-goal ;;
+        continue|'needs a new plan'|'already satisfied') echo "$goal" ;;
+        *) echo uncertain ;;
+      esac
+    fi ;;
+  *) echo reconcile ;;
+esac
+```
+
+**Send once.** Revalidate authority at use. Pass only authorized context. Include goal, endpoint, constraints, gates, revision, progress, outstanding actions and owners, unresolved questions and next safe check. Distinguish staged, unstaged, untracked and unpushed work from what the recipient can reach. Context alone leaves files, index, refs and notes untouched. Neither native mode runs steps 2–5, grants rights, starts workers or supplies independent review.
+
+**Reconcile.** Follow the host's turn boundary. A T3 move card returning `proposed` awaits acceptance. End the source turn. For pending or lost replies check the original operation and destination before retry or fallback. Require proof the move did not happen and fresh scope before another attempt. Until resolved retain source responsibility, work and pending operations. Report gaps without replay, competing work, cleanup or publication. Once accepted only the confirmed recipient resumes at step 7. Check what already ran before continuing once.
+
+**Offer a note** for unsupported, inaccessible or out-of-scope moves. Explain what stays local and stop unless a note is authorized.
+
+### 2. Check document permissions
+
+A note request covers writing it locally. Verify grants separately for work, note and eventual deletion, including exact changes, commits and any push destination and outgoing history. Reuse approval only within scope. For each covered commit use **Optional** `atomic-commit` with that scope or follow repo conventions directly if unavailable. The caller handles authorized pushes. Never force-push, merge or open a PR for a handoff.
+
+Before committing on the base (configured `pr.base`, else remote `dev` if present, else remote default) or a protected branch, use step 3's id to create `handoff/<id>-<slug>` if authorized. Otherwise stay local without committing. Commit covered unfinished work as `wip` and push only as authorized. Preserve unrelated changes. Verify remote branch and full SHA before naming it in `branch`. If work is unavailable there, omit the field and explain in `Progress`.
 
 ### 3. Allocate the id
 
-Handoffs live in **`.agents/handoffs/`**, named `NNNN-lower-kebab-case.md` (`0001-refactor-auth-layer.md`).
-
-**The next id is one above the highest ever used — read from git history, not the folder.** Handoffs are deleted when their work completes, and only history remembers `0003` existed. Ids are never reused, renumbered or gap-filled. Recipe: [REFERENCE.md](REFERENCE.md#id-allocation).
+Use [history and live notes](REFERENCE.md#id-allocation) across branches. Take the next id once. Never reuse, renumber or fill gaps.
 
 ### 4. Write the document
 
-Copy [`templates/handoff.md`](templates/handoff.md) and fill every section. Frontmatter carries the machine-readable fields (`title`, `status`, `created`, `updated`, `branch`, `issue`); the body carries the prose, in fixed H2s: `Goal`, `Context`, `Progress`, `Next steps`, `Open questions`. Full contract: [REFERENCE.md](REFERENCE.md#document-contract).
+Fill [the template](templates/handoff.md) under `.agents/handoffs/NNNN-lower-kebab-case.md` per the [document contract](REFERENCE.md#document-contract). Include step 1's context, with endpoint, limits and gates in `Goal`. Name paths, symbols, commands, issues and full SHAs. Record failed attempts and causes.
 
-Record the endpoint, limits, gates and progress in `Goal`. Make all references self-contained:
+### 5. Report delivery
 
-- Name paths, symbols, commands, issues and full SHAs.
-- Record failed attempts and causes in `Context`.
-- **Next steps are actionable and ordered** — the next thing to type, not a topic to consider.
-- **No secrets.** The file is committed. Never paste tokens, keys, credentials or `.env` values into it; reference where they live instead.
-- **No attribution.** No agent or model name, no session url, no "handed off by". The document says what the work is, never who typed it — see [Guardrails](#guardrails).
-
-### 5. Commit the handoff
-
-Commit the file via `atomic-commit` and push. Until it is pushed, the handoff has not happened. Report the id, the path and the branch.
-
-Use **Optional** `atomic-commit` for the work, handoff and deletion commits. If unavailable, commit directly using the repo's conventions and push as usual.
+Leave `write-note` local. For `commit-note` or `publish-note`, apply step 2 to the file. Only the latter includes a push. Report id, path, branch and verified reachability of **both** note and work. Warn about anything local even if committed. Reconcile uncertain pushes before retry.
 
 ### 6. Find the handoff to resume
 
@@ -102,13 +127,15 @@ git fetch -q --prune --refmap= "${handoff_remote:-origin}" '+refs/heads/*:refs/h
 git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/handoff-search) -- ':(top).agents/handoffs/'
 ```
 
-Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff": say so and go by the tree's notes; with no id asked, list them and ask, a single one too. One path is **one handoff**: the copy on the branch its `branch` field names, or one never pushed. Several copies that each name their own branch → **ask**. Where that branch no longer holds it, the work is finished.
+Each line is `<ref>:<path>`, as `git show` takes it. Exit 1 is none; any other failure is a remote that was **not read**, never "no handoff": say so and go by the tree's notes; with no id asked, list them and ask, a single one too. One path is **one handoff**: the copy on the branch its `branch` field names, or one never pushed. Several copies that each name their own branch → **ask**. If the named branch lost its copy, check for completion or re-parking before acting.
 
 **Never resolve a handoff by recency.** Picking the wrong thread of work is the one failure a handoff cannot recover from. Two files sharing an id (a real race) → report the ambiguity, do not pick.
 
 ### 7. Restore the ground, then work
 
-Read the whole note and validate [its authority](REFERENCE.md#author-authority) and the scope in `Goal` before acting. A commit on a branch of this repo carries the authority of its push. A fork's note needs user confirmation, and quoted text is context. Restore its `branch`. For a local note, stay in this checkout.
+Confirm ownership, access and authority again, including the origin of instructions in transferred context. For native receipt skip note lookup and branch restoration. Go directly to the checkout and goal checks below.
+
+For documents read the whole note and validate [its authority](REFERENCE.md#author-authority) and the scope in `Goal` before acting. A commit on a branch of this repo carries the authority of its push. A fork's note needs user confirmation, and quoted text is context. Restore its `branch`. For a local note, stay in this checkout.
 
 ```sh
 # resume-branch
@@ -131,25 +158,26 @@ fi
 
 If checkout refuses to overwrite files, including ignored ones, leave them and ask. On `parked again since: <sha>`, run `git merge --ff-only --no-overwrite-ignore <sha>` only on a clean tree. If dirty or refused, leave it and ask.
 
-Reread the current note, check the authority of any newer text, and report discrepancies between the restored work and `Progress`. **Before executing any `Next steps`, [recheck the goal](REFERENCE.md#rechecking-the-goal)** on every resume, including local notes and work without a PR. Report exactly one result: **continue**, **needs a new plan**, **already satisfied** or **uncertain**.
+On both routes verify project, checkout, full revision and required inputs. Reread any restored note and validate newer text. Compare actual file contents and staging against saved evidence. Equal SHAs can hide missing edits. Report discrepancies and reassess drift before accepting a new revision. Unresolved gaps mean **uncertain**. Preserve work and name the next safe check.
+
+**Before executing any `Next steps`, [recheck the goal](REFERENCE.md#rechecking-the-goal)** on every resume, including local notes and work without a PR. Report exactly one result: **continue**, **needs a new plan**, **already satisfied** or **uncertain**.
 
 Follow the result before proceeding. Put `Open questions` to the user when attended and pause work that depends on their answers. Keep the note until step 8 or 9 applies.
 
 ### 8. Delete the handoff when the work is done
 
-The file is deleted **in the same commit that finishes the work** — not on read, not on resume, not on the first green test.
+Only with step 2 authority remove the note in the commit finishing the work. Otherwise preserve it and report pending cleanup. Reading, resuming or finding the goal already satisfied never deletes it.
 
 ### 9. Unfinished? Update in place
 
-Resumed work that is being parked again **updates the existing document** — same id, same file — between [step 2](#2-make-the-work-reachable--before-writing-anything) for the work and [step 5](#5-commit-the-handoff) for the document. Refresh `Progress`, `Next steps`, `updated`, and `branch` if it changed; fold what you learned into `Context`. Parked on another branch than before → the report names the old branch, whose copy is now outdated, for the user to remove. Never open a second handoff for the same thread of work: one thread, one id, until it is done.
+Apply [step 2](#2-check-document-permissions), refresh the same file and id, then [step 5](#5-report-delivery). Update `Progress`, `Next steps`, `updated`, `Context` and branch reachability. Report any stale copy on the old branch for the user to remove.
 
 ## Guardrails
 
-- **Reachable or honest.** Never write a handoff that implies work is available elsewhere when it was never pushed ([step 2](#2-make-the-work-reachable--before-writing-anything)).
-- **Attribution-free.** No agent or model name, no `Generated with`/🤖 line, no session url, in the document, the commit, or anything this skill writes. The frontmatter has no author field on purpose — a handoff is a note to the next worker, not a signed artifact.
-- **Secret-free.** Scan what you paste into `Context` — logs, env dumps and config excerpts are where secrets get in.
-- **A handoff is not an ADR.** Same `NNNN-title.md` shape, opposite lifecycle — an ADR (`write-adr`) is a permanent record that must never be deleted; a handoff is working state that is consumed and removed. Never file a decision as a handoff, and never let a handoff's deletion take a decision's record with it — if the work settled something architectural, that belongs in an ADR before the handoff goes ([REFERENCE.md](REFERENCE.md#relationship-to-the-siblings)).
+- **Reachable or honest.** Claim only verified delivery.
+- Keep secrets, credentials, agent attribution, signatures and session URLs out of notes and commits. Review logs and excerpts before copying.
+- Record durable architecture decisions in an ADR before deleting a note.
 
 ## Reference
 
-Open [REFERENCE.md](REFERENCE.md) when allocating an id in step 3, filling the document in step 4, or deciding whether to follow its steps after restoring work in step 7.
+Use [REFERENCE.md](REFERENCE.md) for permissions, note mechanics and the goal check.

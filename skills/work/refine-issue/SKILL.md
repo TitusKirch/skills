@@ -36,13 +36,13 @@ Check `work: false` before any action or `.work.*` lookup. If set, report that w
 
 ### 1. Load config & resolve tracker
 
-Even for intake and consensus, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+For each GitHub call prefer authorized native tools, else permitted `gh`. Verify permissions, visibility and pagination per route. Never probe by writing or bypass denial. Hold unsupported steps, including CLI helpers. Linear tools serve Linear only.
 
-Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+Preview login, target and action. Bind host, path, repo and effective account IDs across workers. Honor delegated identity. For native add `--provider github --github FILE` with fresh private authenticated repo JSON. Recheck live before writes or approved batches and after confirmation, wait, retry or handoff. Stop and refresh preview on drift.
 
-At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+Redact errors and credentials. Never switch accounts. Advise installing missing gh, authenticating on 401, requesting access on 403, checking visibility on 404 or waiting for rate reset (403/429, show if known). Network errors leave state unknown.
 
-Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Check exact body, labels and claims. Pass bindings to both consensus workers. Apply **The forge and its host** in `issue` to split reads and filing when delegated. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+Read back each effect as that actor at that destination. Check returned ID first, else exhaust pages including closed items. Check exact body, labels and claims. Pass bindings to both consensus workers. Apply **The forge and its host** in `issue` to split reads and filing when delegated. Report uncertainty and hold dependents. No rollback or batch replay. Retry even across routes only within existing limits after proven absence and fresh identity, permission, approval and revision checks.
 
 Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE.md#config) before intake. Verify authentication and the actual destination. Reuse the `issue` catalog cache.
 
@@ -50,7 +50,7 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 - For private issues follow [Private tracker](trackers/local.md#private-tracker) throughout, including claims, second passes, writes and approval reports. On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
 - A [consensus worker](COORDINATION.md#as-a-consensus-worker) only returns a `Consensus result`. The coordinating pass follows this workflow.
 - Choose [consensus](COORDINATION.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](COORDINATION.md#starting-the-pair), including both members of a pair.
-- **An undecided feature gets one line, nothing more.** In the [autonomous mode](#autonomous-mode) on Linear or local, where `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `update-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
+- In [autonomous mode](#autonomous-mode) on Linear or local, explain missing `work.refine.append` only when it prevents requested publication. Give the safe next step once, via the queue if delegated. Report authority and capability gaps even after a decline. Never reoffer it.
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
 ### 2. Resolve the target issue
@@ -60,7 +60,11 @@ Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE
 
 ### 3. Read the issue, and read its label
 
-Read live body and comments. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
+For routed candidates follow [Routed intake](REFERENCE.md#routed-intake) before ordinary intake, saved work or recovery. Repeat under lock, excluding only proven own effects. Apply the evidence exception first.
+
+Read live body and comments. On GitHub check [plan comments](REFERENCE.md#github-plan-comments) before any body path, including saved proposals. Apply [author authority](REFERENCE.md#author-authority) to both and [refinement trust](REFERENCE.md#config). Recheck under lock. Stop on hold.
+
+**Explicit evidence-only intake.** For an explicit or verified routed `refineEvidence` brief, hold on a selected GitHub plan, drift, missing proof, private storage or mixed scope. Verify the authorized human’s exact brief and grant under current trust policy, including any required manual adoption. Match issue, triage revision, discussion and tested head live. Independently confirm expected and actual results by reproduction or code and tests. Under the shared issue lock check eligibility again. Use only these findings in steps 4–7. Return a separate plan, record verified delivery, unlock and stop. Leave the source unadopted. Never claim, update, save a proposal against or approve it.
 
 **Before any claim**, set `saved` only for explicit publication or recovery of a saved proposal, including direct requests without questions. For saved requests check plans and effort, lock as below and require an open issue with no open child. Run this filter with the configured `refining` label (null if off) and the [publication recipe](REFERENCE.md#publishing-a-saved-proposal) inputs. Follow the returned phase, report, unlock and stop even on failure. Never rebuild or fall through to steps 4–8.
 
@@ -82,8 +86,8 @@ For ordinary passes follow intake below before any lock or claim.
 Read [parent and child plans](REFERENCE.md#parent-and-child-plans) before claiming. Recheck under lock and before any brief or state write and approval handoff, including recovery. [Check effort](REFERENCE.md#task-effort) before the [claim](REFERENCE.md#the-claim-the-record-and-the-way-back). Plan-only skips both lock and claim.
 
 1. Use [`worklock.sh`](templates/worklock.sh) `acquire refine:<ref>`. If held, report and stop.
-2. Under lock recheck labels, hold, discussion and any routed handoff before effects and publication. For a queue hand-off, repeat intake checks: open, untriaged where required, no open sub-issue, and unchanged fingerprint. Except for private issues use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
-3. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. Use only the lock if the label is off or the queue passed proposal scope.
+2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, eligible marker and current route where required, no open sub-issue, and unchanged fingerprint. Except for private issues use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
+3. For `replace BINDING`, verify [drain consent](REFERENCE.md#one-attended-drain) now and before replacing. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. Use only the lock if the label is off or the queue passed proposal scope.
 
 On exit, record step 8 or return the claim, then unlock. Uncertain launches retain claims and locks for reconciliation.
 
@@ -135,6 +139,8 @@ Only what both explicitly state they agree on is written as settled, as **agent-
 
 Build the [implementation plan](REFERENCE.md#implementation-plan) from the current repo and settled choices. Use the existing [dated blocks](REFERENCE.md#writing-the-answers-into-the-body) and preserve author text, answered IDs and later amendments.
 
+For an adopted external GitHub report with explicit comment opt-in use [comment publication](trackers/github.md#plan-publication) instead of all body writes, including saved proposals. Skip the body publication procedure.
+
 Under queue proposal scope, save the assembled brief through the pending-write path and continue at step 8.
 
 - **One approval covers the write.** Attended, the answers give it if [the round said so](REFERENCE.md#attended-rounds). Otherwise preview the whole edited body and write only after confirmation. Respect [autonomous grants](#autonomous-mode) and the [consensus](COORDINATION.md#writing-the-consensus) exception.
@@ -143,7 +149,7 @@ Under queue proposal scope, save the assembled brief through the pending-write p
 
 ### 8. Report readiness — the human applies the label
 
-- **Ready for the label** (autonomous **ready for approval**) requires a complete plan and closed decisions in the body. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
+- **Ready for the label** (autonomous **ready for approval**) requires a complete plan and closed decisions in the body or verified GitHub selection. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
 - **Still open** (autonomous **awaiting answers**) covers deferred or collected decisions, material uncertainty and an unavailable engine. Name the blocking question and its effect. `decide` can present it as a select dialog.
 - **Awaiting the write** means the complete proposal still needs an authorized write. Report it and any pending write.
 - **Not worth working** names what already covers the issue and recommends closure.
@@ -152,7 +158,7 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 
 **Record the state** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). Use the private recipe where applicable. Under queue proposal scope keep the opening state. Otherwise on ordinary trackers apply the following.
 
-- **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
+- **Ready or still open with every proposed block in the body, or ready with the complete verified selection** → `awaitingApproval` in place of the claim, where that state is on. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.
 - **Read back.** A record or way back that did not land ends the run as `error`, with no approved command printed.
 
@@ -164,22 +170,13 @@ Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
 ## Guardrails
 
-- **No label of the implement or review loop**, neither applied nor removed, the approved one least of all. Beyond its own two states this run touches one label: `needsTriage`, removed only in an attended pass's `awaitingApproval` record.
+- **No label of the implement or review loop**, neither applied nor removed, the approved one least of all. On recording `awaitingApproval` remove the routed marker, or `needsTriage` only for attended direct intake.
 - **One issue per run.** Never touch siblings, never close, open, reassign or relabel anything beyond this issue's refinement states.
 - **Claim only after preflight and authority checks.** Preserve uncertain ownership.
 - **Read-only towards the code.** It writes the issue body and its two refinement states: no branch, no PR, and no commit but a `local` tracker's state transition.
