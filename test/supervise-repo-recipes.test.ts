@@ -41,9 +41,11 @@ after(() => {
 });
 
 /** A checkout of `dev` with a bare remote holding the same commit. */
-function checkout(prefix = 'supervise-repo-') {
+function checkout(prefix = 'supervise-repo-', standalone = false) {
   const root = mkdtempSync(join(tmpdir(), prefix));
   dirs.push(root);
+  const skill = standalone ? join(root, 'implement-issue-queue') : SKILL;
+  if (standalone) copyStandalone('work/implement-issue-queue', skill);
   const dir = join(root, 'work');
   const bin = join(root, 'bin');
   mkdirSync(dir);
@@ -100,7 +102,7 @@ function checkout(prefix = 'supervise-repo-') {
     const r = spawnSync('sh', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...env, ...checkoutRuntime(SKILL), skill: SKILL, ...vars }
+      env: { ...env, ...checkoutRuntime(skill), skill, ...vars }
     });
     return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
   };
@@ -108,11 +110,11 @@ function checkout(prefix = 'supervise-repo-') {
   const task = (...args: string[]) => {
     const r = spawnSync(
       'sh',
-      [join(SKILL, 'templates/work-loop.sh'), 'task', ...args],
+      [join(skill, 'templates/work-loop.sh'), 'task', ...args],
       {
         cwd: dir,
         encoding: 'utf8',
-        env: { ...env, ...checkoutRuntime(SKILL) }
+        env: { ...env, ...checkoutRuntime(skill) }
       }
     );
     assert.equal(r.status, 0, r.stderr);
@@ -522,7 +524,13 @@ describe('reviewing a handoff after quiet', () => {
   });
 });
 
-type Stage = 'review' | 'implement' | 'refine' | 'triage' | 'triageInbox';
+type Stage =
+  | 'review'
+  | 'implement'
+  | 'refine'
+  | 'triage'
+  | 'triageInbox'
+  | 'aux';
 type Candidate = {
   ref: string;
   stage: Stage;
@@ -531,11 +539,171 @@ type Candidate = {
 };
 type Attempt = {
   ref: string;
+  stage?: Stage;
   state: 'starting' | 'live' | 'unresolved' | 'ended';
   slots?: 2;
 };
 
 describe('concurrent queue dispatch', () => {
+  for (const caller of ['standalone', 'supervised', 'Captain']) {
+    it(`${caller} refills from the live ledger before the slow writer exits`, () => {
+      const standalone = caller === 'standalone';
+      const world = checkout('refill-', standalone);
+      const task = (op: string, ...args: string[]) =>
+        world.task(op, 't', ...args);
+      const stage = 'implement';
+      const drain = 'd';
+      const ref = (id: string) => 'local:' + id;
+      const scope = ['A', 'B', 'C', 'D', 'E'].map(ref);
+      const watchers = Number(caller === 'Captain');
+      const now = Math.floor(Date.now() / 1000);
+      const signal = {
+        available: 2 + watchers,
+        observedAt: now,
+        expiresAt: now + 90
+      };
+      const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+      const resources = {
+        deadline: now + 90,
+        reconciled: true,
+        telemetry: {
+          cpu: signal,
+          memory: signal,
+          disk: signal,
+          provider: signal
+        }
+      };
+      const command = standalone
+        ? 'printf %s "$admission" | sh "$skill/templates/work-loop.sh" admit'
+        : recipe('coordinate-next');
+      assert.equal(task('begin').limits.work, null);
+      task('drain', stage, drain, JSON.stringify(scope));
+      const observer = watchers
+        ? task(
+            'reserve',
+            'watch',
+            JSON.stringify({
+              ...resources,
+              workers: ['watch'],
+              item: 'queue:implement',
+              needs
+            })
+          ).admission
+        : null;
+      const mutex = (item: string) =>
+        [ref('A'), ref('C')].includes(item) ? ['group:schema'] : [];
+      const preview = (patch = {}, dependent = false) => {
+        const { attempts, remainingItems } = task('drain', stage, drain).drain;
+        if (observer) attempts.unshift({ ...observer, priorDrain: true });
+        const result = world.run(command, {
+          admission: JSON.stringify({
+            ...resources,
+            now,
+            cap: null,
+            scope,
+            queue: standalone ? stage : undefined,
+            attempts: attempts.map(
+              (a: { item: string; finished: boolean }) => ({
+                ...a,
+                ref: a.item,
+                state: a.finished ? 'ended' : 'live'
+              })
+            ),
+            candidates: remainingItems.map((item: string) => ({
+              ref: item,
+              stage,
+              drain,
+              needs,
+              mutex: mutex(item),
+              wait: dependent && item === ref('C') ? dependency.wait : undefined
+            })),
+            ...patch
+          })
+        });
+        assert.equal(result.status, 0, result.err);
+        return JSON.parse(result.out);
+      };
+      const request = (id: string, patch = {}) =>
+        task(
+          'admit',
+          id,
+          stage,
+          ref(id),
+          'rev',
+          drain,
+          JSON.stringify(mutex(ref(id))),
+          JSON.stringify({
+            ...resources,
+            queue: stage,
+            workers: [id],
+            needs,
+            ready: [],
+            ...patch
+          })
+        );
+      const events: string[] = [];
+      const start = (id: string, used: number) => {
+        assert.equal(preview().start, ref(id));
+        const grant = request(id);
+        assert.deepEqual([grant.state, grant.used], ['admitted', used]);
+        events.push('+' + id);
+      };
+      const finish = (id: string) =>
+        task(
+          'finish',
+          id,
+          id === 'watch' ? 'complete' : 'awaitingReview',
+          JSON.stringify([{ id, state: 'ended', proof: 'exit-' + id }])
+        );
+      for (const cpu of [undefined, { ...signal, available: 0 }]) {
+        const patch = { telemetry: { ...resources.telemetry, cpu } };
+        assert.equal(preview(patch).start, null);
+        const held = request('A', patch);
+        assert.deepEqual([held.state, held.used], ['capacity', 0]);
+      }
+      start('A', 1);
+      const narrow = { slotLimit: 1 + watchers };
+      assert.equal(preview(narrow).start, null);
+      assert.equal(request('B', narrow).state, 'capacity');
+      start('B', 2);
+      const full = preview();
+      assert.equal(full.start, null);
+      assert.equal(full.waiting[0].reason, 'mutex with local:A');
+      assert.equal(request('C').state, 'mutex');
+      // Handoff arrived. Only the later exit frees B's place.
+      assert.equal(request('D').state, 'capacity');
+      assert.equal(finish('B').used, 2);
+      events.push('-B');
+      const restart = task('continue');
+      assert.equal(restart.outstanding.length, 1 + watchers);
+      assert.equal(finish('B').used, 2);
+      assert.equal(request('A').state, 'outstanding');
+      assert.equal(
+        preview().waiting[0].until,
+        'that worker releases the mutex'
+      );
+      start('D', 3);
+      assert.equal(finish('A').used, 3);
+      events.push('-A');
+      const blocked = preview({}, true);
+      assert.equal(blocked.waiting[0].until, dependency.wait.until);
+      assert.equal(blocked.start, ref('E'));
+      assert.equal(
+        request('C', { wait: dependency.wait }).reason,
+        dependency.wait.reason
+      );
+      start('C', 4);
+      assert.deepEqual(events, ['+A', '+B', '-B', '+D', '-A', '+C']);
+      finish('D');
+      const stop = { stopped: 'operator stop' };
+      assert.equal(preview(stop).start, null);
+      assert.equal(request('E', stop).reason, stop.stopped);
+      assert.equal(finish('C').used, 4);
+      if (observer) finish('watch');
+      assert.deepEqual(task('continue').outstanding, []);
+    });
+  }
+
   const slow = { ref: 'slow', stage: 'implement' } as const;
   const fast = { ref: 'fast', stage: 'implement' } as const;
   const sibling = { ref: 'sibling', stage: 'implement' } as const;
@@ -708,6 +876,61 @@ describe('concurrent queue dispatch', () => {
     );
   });
 
+  it('offers every fitting queue a turn even with a new review on each refill', () => {
+    const world = checkout();
+    const attempts: Attempt[] = [];
+    const next = () => {
+      const rows = (
+        [refine, slow, { ref: 'review', stage: 'review' }] as const
+      ).map((row) => ({
+        ...row,
+        ref: row.ref + attempts.filter((a) => a.stage === row.stage).length
+      }));
+      const grant = choose(world, rows, attempts, 1);
+      const job = rows.find(({ ref }) => ref === grant.start);
+      assert.ok(job);
+      attempts.push({ ...job, state: 'ended' });
+      return grant.stage;
+    };
+    assert.deepEqual(Array.from({ length: 6 }, next), [
+      'review',
+      'implement',
+      'refine',
+      'review',
+      'implement',
+      'refine'
+    ]);
+    const review = { ref: 'urgent', stage: 'review' } as const;
+    const afterReview = attempts.slice(0, 1);
+    const pair = { ...refine, slots: 2 } as const;
+    assert.equal(
+      choose(world, [dependency, pair, review], afterReview, 1).start,
+      'urgent'
+    );
+    assert.equal(
+      choose(world, [dependency, pair, review], afterReview, 2).start,
+      'brief'
+    );
+  });
+
+  it('offers a waiting Captain queue a turn before the next review', () => {
+    const world = checkout();
+    const watch = { ref: 'queue:implement', stage: 'aux' } as const;
+    const first = { ref: 'queue:review', stage: 'aux' } as const;
+    assert.equal(choose(world, [watch, first, slow], [], 2).start, first.ref);
+    const unrelated = ['ci:job', 'queue:other', 'queue:triageInbox'].map(
+      (ref) => ({ ...watch, ref })
+    );
+    assert.equal(choose(world, unrelated, [], 2).start, null);
+    const review = { ref: 'new', stage: 'review' } as const;
+    const live = { ref: 'old', stage: 'review', state: 'live' } as const;
+    const next = (cpu: number) =>
+      choose(world, [review, watch], [live], cpu, undefined, 9, 'unreported');
+    assert.deepEqual([next(2).start, next(1).start], [watch.ref, null]);
+    const owner = { ...first, state: 'live' } as const;
+    assert.equal(choose(world, [review, slow], [owner], 2).start, slow.ref);
+  });
+
   it('refills intake while an unrelated implementation and a slow brief survive', () => {
     const world = checkout();
     const triage = { ref: 'assessment', stage: 'triage' } as const;
@@ -732,43 +955,32 @@ describe('concurrent queue dispatch', () => {
     assert.equal(choose(world, [triage], active, 3).start, 'assessment');
   });
 
-  it('starts review from an early handoff and measures delivery against serial drains', (t) => {
+  it('reconsiders handoffs after each exit even with one worker', (t) => {
     const world = checkout();
     const duration = { slow: 30, fast: 5, sibling: 7, brief: 8 };
 
     function replay(cpu: number) {
       let now = 0;
-      let drain: Stage | undefined;
       let handoff = -1;
       let firstReview = -1;
       let fastReview = -1;
       let overlap = false;
       let refinementOverlap = false;
       const ready: Candidate[] = [slow, fast, dependency, sibling, refine];
-      const live: { candidate: Candidate; end: number }[] = [];
+      const attempts: (Attempt & { end: number })[] = [];
       const finished: string[] = [];
       const starts: string[] = [];
 
       for (;;) {
-        const serialReady =
-          drain && ready.filter(({ stage }) => stage === drain);
-        const candidates =
-          cpu === 1 && serialReady?.length ? serialReady : ready;
-        const { start } = choose(
-          world,
-          candidates,
-          live.map(({ candidate }) => ({ ref: candidate.ref, state: 'live' })),
-          cpu
-        );
+        const live = attempts.filter(({ state }) => state === 'live');
+        const { start } = choose(world, ready, attempts, cpu);
         if (start) {
           const index = ready.findIndex(({ ref }) => ref === start);
           const [candidate] = ready.splice(index, 1);
           assert.ok(candidate);
-          drain = candidate.stage;
+          const drain = candidate.stage;
           starts.push(`${drain}:${start}`);
-          const slowIsLive = live.some(
-            ({ candidate }) => candidate.ref === slow.ref
-          );
+          const slowIsLive = live.some(({ ref }) => ref === slow.ref);
           if (drain === 'review') {
             if (firstReview === -1) firstReview = now;
             if (start === fast.ref) {
@@ -777,8 +989,9 @@ describe('concurrent queue dispatch', () => {
             }
           }
           if (drain === 'refine') refinementOverlap = slowIsLive;
-          live.push({
-            candidate,
+          attempts.push({
+            ...candidate,
+            state: 'live',
             end:
               now +
               (drain === 'review'
@@ -787,23 +1000,10 @@ describe('concurrent queue dispatch', () => {
           });
           continue;
         }
-        if (live.length === 0) {
-          if (candidates !== ready) {
-            drain = undefined;
-            continue;
-          }
-          break;
-        }
+        if (live.length === 0) break;
         now = Math.min(...live.map(({ end }) => end));
-        for (const { candidate, end } of live.filter(
-          ({ end }) => end === now
-        )) {
-          live.splice(
-            live.findIndex(
-              (entry) => entry.candidate === candidate && entry.end === end
-            ),
-            1
-          );
+        for (const candidate of live.filter(({ end }) => end === now)) {
+          candidate.state = 'ended';
           if (candidate.stage === 'implement') {
             if (candidate.ref === fast.ref) handoff = now;
             ready.push({ ref: candidate.ref, stage: 'review' });
@@ -838,8 +1038,8 @@ describe('concurrent queue dispatch', () => {
       interventions: 0
     });
     assert.deepEqual(serial, {
-      firstReview: 42,
-      handoffDelay: 13,
+      firstReview: 30,
+      handoffDelay: 0,
       total: 68,
       overlap: false,
       refinementOverlap: false,

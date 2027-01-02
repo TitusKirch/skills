@@ -89,42 +89,36 @@ Return checked `python3 -I "$skill/templates/visit.py" result` output beside the
 
 ## Rounds
 
-Name each issue's next deliverable, unmet step, prerequisite and owner. Follow **Integrating contributions** in implement’s COORDINATION. On events and wakes route returns, decisions and findings before optional work or waits. Record each deferral’s owner and clearing event. Refill independent work in priority order.
+Keep one selector per queue. Name each issue’s next deliverable, prerequisite, missing step and owner. Follow **Integrating contributions** in implement’s COORDINATION. Isolate branches even for shared files. Serialize conflicting integration only. After prerequisites land update the base, regenerate and check the combined candidate.
 
-Owners integrate their branches after prerequisites land. Use isolated trees even for shared files. Serialize only conflicting integration under existing mutexes and limits. Later owners update the base and regenerate before checking the combined candidate.
+**Reconcile first.** On startup, resume, events and wakes follow **Rolling admission** in implement’s COORDINATION. Match the original task, drain, issue and attempt to assignments, threads, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Reconcile repeated or missing signals before retry or reclaim.
 
-**Reconcile first.** On startup, resume, events and wakes run `task continue` with the original ID. Match drain `$run`, issue and `$worker_run` to starts, threads, assignments, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Keep uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
+**Delegation.** Require `task-v4`. Follow **Launching a worker** and **Start, accept, wait, read** in checked **Optional** `implement-issue`’s COORDINATION before locks, claims, charges and each launch, including nested work, pairs and resumes. Use `nested: true` for queues. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. In-session work needs no worker.
 
-**Delegation.** Require `task-v4` and apply **Launching a worker** in checked **Optional** `implement-issue`'s COORDINATION before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no worker.
+Privately show the run, backlog including additions or fixed list, purposes, sign-ins and limits. Recheck the operator’s decision through the parent, restrictions, sign-in, revocation and expiry each time. Children cannot widen grants. Ask once per equivalent gap as **Launching a worker** says. Hold affected work and report remedies.
 
-Privately show the run, whole backlog including additions or fixed list, purposes, sign-ins and limits at startup. Re-read the operator's decision through the parent across queues. Children cannot grant or widen it. Recheck sign-in, restrictions, revocation and expiry each time. Ask only as **Launching a worker** says, once for equivalent gaps across queues. Hold only affected work and report the remedy.
+**Eligibility.** Recheck holds, filters, decisions and dependencies. Skip tracking parents. Require landed prerequisites or verified native stack eligibility. Park pending refinement until a relevant change. Relay handoffs promptly to fresh independent reviewers. Route changes to rework and re-review. Escalate persistent or returning blockers. Honor earlier endpoints. Acceptance ends review. Land only with explicit authority.
 
-Follow **Start, accept, wait, read** there. Use one ID per attempt and `nested: true` for queues. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. End the turn for live workers per those wake and fallback rules.
-
-**Eligibility.** Recheck holds, filters, decisions and dependencies. Skip tracking parents. Approved children may start once prerequisites land or qualify for native stacks. Pause refinement awaiting a write or answer until the brief, relevant replies or decision changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
-
-**Priority.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly to fresh, independent read-only reviewers. Escalate persistent or returning blockers immediately.
-
-Preview authorized work per **Rolling admission** in implement’s COORDINATION. Include `stage` and `drain` per row. For finite `scope`, deduplicate ended attempts by ref, stage and drain. Live owners block the ref across stages. Pass null for authorized arrivals. Include checks, waits, stops and explicit `cap` or null. Use one row per active issue, `slots: 2` for requested or justified consensus. Bound waits by deadline or evidence expiry.
+**Priority.** Route returns, decisions and findings first. Even with one slot offer each fitting queue a turn before repeats, starting with review, implementation and refinement. Pass `stage` and `drain` per issue, attempts in grant order, authorized arrivals as `scope: null`, checks, waits, stops and `cap` or null. A live owner blocks its issue across stages. Deduplicate ended finite attempts by ref, stage and drain. Use `slots: 2` for consensus. Captain may include authorized `aux` watcher rows.
 
 ```sh
 # coordinate-next:begin
 ordered=$(printf '%s\n' "$admission" | jq -ce '
   .candidates |= (. as $ready | reduce
-    (("review", "implement", "refine", "triage", "triageInbox") as $stage
-     | $ready[] | select(.stage == $stage)) as $row
-    ({}; .[$row.ref] //= ($row | .queue = .stage)) | map(.))') || exit
+    (("review", "implement", "refine", "triage", "triageInbox", "deliver", "recover-ci") as $role
+     | $ready[] | select(if .stage == "aux"
+       then $role != "triageInbox" and .ref == ("queue:" + $role)
+       else .stage == $role and ($role | IN("deliver","recover-ci") | not) end)) as $row
+    ({}; .[$row.ref] //= $row) | map(.))') || exit
 choice=$(printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit) || exit
 printf '%s\n' "$ordered" "$choice" | jq -sce '
   .[1] as $choice | $choice + {stage: first(.[0].candidates[] | select(.ref == $choice.start) | .stage) // null}'
 # coordinate-next:end
 ```
 
-Start once on atomic `task admit` → `admitted` per item or `task reserve` → `reserved` for checks and auxiliary groups. Keep pairs whole and charge once. Apply the queue exception per stage. Missing metrics hold queues. Refill independent intake alongside delivery after every settlement. Keep ceilings, effort, isolation, locks and gates. Require all proofs for `task finish`. Retry failures only with authority and new material evidence.
+**Refill or stop.** Preview grants nothing. Apply **Rolling admission** to each start and settlement. After every grant, handoff, exit, capacity change or due wake, rescan all eligible queues before waiting. A handoff frees no slot. Report waits, owners and clearing events. Honor `wakeAt` and earlier peer, evidence, silence, check and run deadlines.
 
-**Serial.** With one place or unsafe overlap run review, implement, refine in order. Repeat reachable work after changes or first station visits. Refine in round one, then on `work remaining`.
-
-**Refill or stop.** Reselect on events or `wakeAt`. Even if null, honor the earliest peer refresh, silence, capacity, check and run deadlines. Stop at deadline. Repeat on `work remaining`. Follow `backpressure` to its feeder, otherwise treat as quiet. Never start on quiet, preview or refusal. Report waits and remedies. Exhaustion stops its stage or all for shared limits. On user stop or run failure halt grants, notify queues, retain restart evidence and reconcile before reporting. Otherwise close and run upkeep when no eligible or active work remains.
+Repeat on `work remaining`. Follow `backpressure` to its feeder. Exhaustion stops its stage or all for shared limits. At deadline, user stop or run failure halt grants, notify queues, retain restart evidence and reconcile. Otherwise close and run upkeep only after quiet and settlement.
 
 ### Review after a handoff
 
@@ -151,7 +145,7 @@ End quiet drains. On `eligible` run review under the same checks, task, limits a
 
 ### Pending decisions
 
-Before asking, park only work awaiting the named decision. Keep scheduling independent work in drain order, including imminent handoffs. When attended with work ready, ask asynchronously or post numbered options as a progress update.
+Before asking, park only work awaiting the named decision. Keep scheduling independent work by queue turn, including imminent handoffs. When attended with work ready, ask asynchronously or post numbered options as a progress update.
 
 Carry ID, options, recommendation, prerequisites, items and revisions in the handoff. On reply or restart, recover it for the owner to revalidate and confirm before resuming. At quiet report missing, deferred or stale answers by ID and reason. Unattended, report without asking.
 

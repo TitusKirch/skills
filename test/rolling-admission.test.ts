@@ -13,6 +13,7 @@ import {
 import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
 
 type Candidate = {
+  stage?: string;
   writes?: string[];
   priority?: number;
   target?: string;
@@ -39,6 +40,7 @@ type Signal = {
 };
 
 type Attempt = {
+  stage?: string;
   writes?: string[];
   ref: string;
   mutex?: string[];
@@ -151,6 +153,32 @@ function adaptive(candidates: Candidate[]): Snapshot {
     telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
   };
 }
+
+it('keeps implementation overlap predictions within the queue that won the turn', () => {
+  const active: Attempt = {
+    ref: 'review-a',
+    stage: 'review',
+    writes: ['shared'],
+    state: 'live'
+  };
+  const first = { ref: 'b', stage: 'implement', writes: ['shared'] };
+  const safe = { ...first, ref: 'c', writes: ['other'] };
+  const review = { ref: 'review-d', stage: 'review', writes: [] };
+  const snapshot = {
+    ...adaptive([review, first, safe]),
+    branch: 'worktree',
+    attempts: [active]
+  };
+  for (const queue of [undefined, 'implement']) {
+    const pick = (patch: Partial<Snapshot> = {}) =>
+      admission({ ...snapshot, queue, ...patch }, implement);
+    const next = pick();
+    assert.deepEqual([next.start, next.bypassed], ['c', ['b']]);
+    assert.equal(pick({ bypassed: ['b'] }).start, 'b');
+    assert.equal(pick({ candidates: [review, first] }).start, 'b');
+    assert.equal(pick({ attempts: [] }).start, review.ref);
+  }
+});
 
 it('recomputes write conflicts after each parallel worktree start', () => {
   const a = { ref: 'a', writes: ['helper.sh'] };
@@ -378,6 +406,57 @@ it('refills a shared slot after settlement when healthy usage omits a start coun
     refill.waiting.map((r: { reason: string }) => r.reason),
     ['mutex with b', 'needs a']
   );
+});
+
+it('lets a Captain watcher use verified overlap without extending the exception to other auxiliaries', () => {
+  const watcher = { ref: 'queue:implement', stage: 'aux' };
+  const local = { ...signal, available: 4 };
+  const provider = {
+    ...signal,
+    available: 'unreported' as const,
+    weeklyRemainingPercent: 83,
+    verified,
+    overlap: { ...overlap, slots: 2 }
+  };
+  const snapshot: Snapshot = {
+    ...adaptive([watcher]),
+    cap: null,
+    slotLimit: 3,
+    attempts: [
+      { ref: 'queue:review', state: 'live' },
+      { ref: 'local:review', state: 'live' }
+    ],
+    telemetry: { cpu: local, memory: local, disk: local, provider }
+  };
+  const next = (patch: Partial<Snapshot> = {}) =>
+    admission({ ...snapshot, ...patch }, implement);
+  assert.equal(next().start, watcher.ref);
+  assert.equal(next({ slotLimit: 2 }).start, null);
+  assert.equal(next({ reconciled: false }).start, null);
+  assert.equal(next({ throttle: { retryAt: 1, manual: false } }).start, null);
+  for (const candidate of [
+    { ...watcher, ref: 'queue:other' },
+    { ...watcher, ref: 'ci:job' },
+    { ...watcher, stage: 'check' },
+    { ...watcher, slots: 2, needs }
+  ]) {
+    const result = next({ candidates: [candidate], slotLimit: 4 });
+    assert.equal(result.waiting[0].reason, 'provider capacity unknown');
+  }
+  for (const changed of [
+    { overlap: undefined },
+    { overlap: { ...overlap, expiresAt: 0 } },
+    { failed: true },
+    { available: 0 },
+    { retryAt: 10 }
+  ]) {
+    const telemetry = {
+      ...snapshot.telemetry,
+      provider: { ...provider, ...changed }
+    };
+    assert.equal(next({ telemetry }).start, null);
+  }
+  assert.equal(next({ attempts: [], telemetry: {} }).start, null);
 });
 
 it('keeps the exception narrower than outages, ownership and spending limits', () => {

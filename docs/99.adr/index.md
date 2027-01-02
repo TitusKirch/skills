@@ -87,6 +87,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0080](/adr/0080-keep-published-adr-identifiers-stable)                                | Keep published ADR identifiers stable                                  | accepted   | 2026-12-31 |
 | [ADR-0081](/adr/0081-keep-product-skills-with-the-products-they-describe)                  | Keep product skills with the products they describe                    | accepted   | 2026-12-30 |
 | [ADR-0083](/adr/0083-phase-out-supervise-repo-and-triage-inbox-in-favor-of-captain)        | Phase out supervise-repo and triage-inbox in favor of Captain          | accepted   | 2027-01-01 |
+| [ADR-0084](/adr/0084-share-admission-across-independent-work-queues)                       | Share admission across independent work queues                         | accepted   | 2027-01-02 |
 
 ## Look up an older decision number
 
