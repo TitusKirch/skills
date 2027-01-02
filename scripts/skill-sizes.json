@@ -129,7 +129,7 @@
     },
     "work/captain": {
       "skillMd": 2821,
-      "markdown": 11431
+      "markdown": 11537
     },
     "work/catch-up": {
       "skillMd": 4495,
@@ -140,12 +140,12 @@
       "markdown": 19574
     },
     "work/deliver-issue": {
-      "skillMd": 2012,
-      "markdown": 2070
+      "skillMd": 1986,
+      "markdown": 2044
     },
     "work/deliver-issue-queue": {
-      "skillMd": 2210,
-      "markdown": 9336
+      "skillMd": 2188,
+      "markdown": 9314
     },
     "work/handoff": {
       "skillMd": 11530,
@@ -164,12 +164,12 @@
       "markdown": 54376
     },
     "work/recover-ci": {
-      "skillMd": 6816,
-      "markdown": 7012
+      "skillMd": 6791,
+      "markdown": 6987
     },
     "work/recover-ci-queue": {
-      "skillMd": 8662,
-      "markdown": 8662
+      "skillMd": 8637,
+      "markdown": 8637
     },
     "work/refine-issue": {
       "skillMd": 17128,
@@ -213,7 +213,7 @@
     },
     "work/triage-issue": {
       "skillMd": 3194,
-      "markdown": 14522
+      "markdown": 14768
     },
     "work/triage-issue-queue": {
       "skillMd": 9810,

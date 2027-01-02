@@ -43,6 +43,27 @@ const tools = ['sh', 'git', 'jq', 'cat', 'sed', 'grep'].map(
     ] as const
 );
 
+function commitPolicy(repoDir: string) {
+  execFileSync('git', ['add', '--', '.tituskirch-skills.json'], {
+    cwd: repoDir
+  });
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Tester',
+      '-c',
+      'user.email=test@example.test',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Set tracker policy'
+    ],
+    { cwd: repoDir }
+  );
+}
+
 function fixture(t: TestContext) {
   const box = sandbox(null);
   t.after(box.cleanup);
@@ -510,24 +531,7 @@ echo "$tracker"`
   );
   for (const tracker of ['local', 'linear', 'gitlab']) {
     file('.tituskirch-skills.json', JSON.stringify({ issue: { tracker } }));
-    execFileSync('git', ['add', '--', '.tituskirch-skills.json'], {
-      cwd: box.repo
-    });
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=Tester',
-        '-c',
-        'user.email=test@example.test',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'Pick the issue tracker'
-      ],
-      { cwd: box.repo }
-    );
+    commitPolicy(box.repo);
     const result = resolve(box, { ...env, resolver }, 'select');
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), tracker, result.stderr);
@@ -641,6 +645,29 @@ test('native queue reads require complete catalogs, open issues and nested label
     assert.notEqual(failed.status, 0);
     assert.equal(failed.stdout, '');
   }
+  file('.tituskirch-skills.json', '{"work":{"triage":{"enabled":true}}}');
+  commitPolicy(box.repo);
+  const intake = { ...row, labels: list([{ name: 'needs triage' }]) };
+  const triage = readQueue(
+    {
+      issues: list([
+        intake,
+        { ...row, number: 33, labels: list([{ name: 'ai: triaging' }]) }
+      ])
+    },
+    'candidates',
+    'github',
+    'triage'
+  );
+  assert.equal(triage.status, 0, triage.stderr);
+  assert.deepEqual(JSON.parse(triage.stdout), [
+    {
+      number: 31,
+      title: row.title,
+      createdAt: row.createdAt,
+      labels: ['needs triage']
+    }
+  ]);
   assert.deepEqual(log(), []);
 });
 

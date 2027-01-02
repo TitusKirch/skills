@@ -783,7 +783,7 @@ if [ "$verb" = --github ]; then
   native_file=$2
   shift 2
   verb=${1-}
-  case "$*" in "mappings resolved"|"label github "*|select|"select review github"|"candidates github"|grant|grant\ *) ;; *) usage ;; esac
+  case "$*" in "mappings resolved"|"label github "*|select|"select review github"|"candidates github"|"candidates github triage"|grant|grant\ *) ;; *) usage ;; esac
 fi
 [ $# -eq 0 ] || shift
 case $verb in
