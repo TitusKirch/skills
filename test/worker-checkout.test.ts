@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { harness } from './fixtures/t3.ts';
+import { granted, linked } from './fixtures/placement.ts';
 
 const head = 'a'.repeat(40);
 const review = {
@@ -361,4 +362,132 @@ print(json.dumps({"mode": "external", "state": os.environ["TITUSKIRCH_PROJECT_ST
     assert.deepEqual(h.record(plan.assignment).result, { found: secret });
     assert.ok(!existsSync(join(h.clone, '.tituskirch-skills.json')));
   });
+});
+
+it('dispatches only against a live matching claim, charge and target reservation', () => {
+  using h = linked();
+  const g = granted(h);
+  const evidence = g.refresh();
+  for (const gap of [
+    { eligible: false },
+    { paused: true },
+    { stopped: true },
+    { current: false },
+    { expiresAt: 0 },
+    { task: 'other' },
+    { admission: {} },
+    { grant: {} },
+    { effort: {} },
+    { lease: 'old' },
+    { binding: 'other' },
+    { owner: { run: 'successor', issue: h.source.ref, claim: '702' } }
+  ]) {
+    g.publish(gap, evidence);
+    h.held(g.dispatch());
+  }
+  g.publish();
+  h.held(g.dispatch({ selected: 'other' }));
+  h.held(g.dispatch({ prompt: 'Different scope on the same revision' }));
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+  const launch = h.ok(g.dispatch());
+  assert.equal(launch.tool, 'delegate_task');
+  assert.equal(launch.arguments.target.environmentId, 'west');
+  assert.equal(launch.arguments.target.projectId, 'west-project');
+  assert.equal(launch.arguments.target.providerInstanceId, h.source.instance);
+  assert.equal(launch.arguments.isolation, 'worktree');
+  assert.doesNotMatch(launch.arguments.task, /Take its lock/);
+  const [pending] = h.ok(h.call('main', ['status'])).assignments;
+  assert.equal(pending.placement.binding, g.placement.binding);
+  assert.equal(pending.receipt, null);
+  h.held(g.dispatch(), /unresolved/);
+});
+
+it('accepts only the prepared T3 worktree in the assigned environment and fences lost ownership', () => {
+  using h = linked();
+  const g = granted(h);
+  const w = g.launch();
+  const receipt = () => h.call('main', ['receipt', w.id], w.reply);
+  h.held(h.call(w.child, ['revoke-assignment', w.id]));
+  h.held(h.call('main', ['receipt', w.id], w.reply, {}, h.target));
+  h.t3.change(w.child, { environmentId: 'east' });
+  h.held(receipt());
+  h.t3.change(w.child, { environmentId: 'west' });
+  h.ok(receipt());
+  assert.equal(
+    h.git(w.cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
+    join(h.target, '.git')
+  );
+  const accept = () => h.accept(w.id, w.child);
+  const localRule = (...args: string[]) =>
+    h.ok(h.call('main', [...args, '--operator'], undefined, {}, h.target));
+  const rule = localRule(
+    'restrict',
+    'codex',
+    '-',
+    h.source.issue,
+    h.source.task,
+    '-'
+  );
+  h.held(accept(), /restriction/);
+  localRule('revoke', rule.id);
+  // Let a restriction take effect while the resolver waits for the update.
+  const resolver = join(h.guard, '..', 'resolve-config.sh');
+  const normal = readFileSync(resolver, 'utf8');
+  h.t3.replaceDuring(
+    w.child,
+    'configure',
+    resolver,
+    `python3 -I - <<'INSTALL_RULE' || exit 1
+import subprocess
+subprocess.run(["python3", "-I", ${JSON.stringify(h.guard)}, "restrict", "codex", "-",
+                "${h.source.issue}", "${h.source.task}", "-", "--operator"],
+               check=True, stdout=subprocess.DEVNULL, timeout=4)
+INSTALL_RULE
+${normal}`
+  );
+  h.held(accept(), /operator restriction/);
+  writeFileSync(resolver, normal);
+  const updated = h.ok(h.call('main', ['status'], undefined, {}, h.target));
+  localRule('revoke', updated.rules[0].id);
+  g.publish({ stopped: true });
+  h.held(accept());
+  g.publish();
+  h.git(
+    h.target,
+    'remote',
+    'set-url',
+    'origin',
+    'https://github.com/org/other.git'
+  );
+  h.held(accept());
+  h.git(
+    h.target,
+    'remote',
+    'set-url',
+    'origin',
+    'https://github.com/org/project.git'
+  );
+  assert.equal(h.ok(accept()).cwd, w.cwd);
+  const enter = () => h.call(w.child, ['enter', w.id]);
+  assert.equal(enter().status, 0);
+  h.t3.change(w.child, { environmentId: 'east' });
+  h.held(enter());
+  h.t3.change(w.child, { environmentId: 'west' });
+  renameSync(w.cwd, w.cwd + '.old');
+  mkdirSync(w.cwd);
+  h.seed(w.cwd);
+  h.held(enter());
+  renameSync(w.cwd, w.cwd + '.other');
+  renameSync(w.cwd + '.old', w.cwd);
+  // Pause prevents replacement while this admitted worker may finish.
+  g.publish({ prepared: { cwd: w.cwd, childThreadId: 'other' } });
+  h.held(enter());
+  g.publish({ identity: { ...h.offer.identity, skills: 'changed' } });
+  h.held(enter());
+  g.publish({ paused: true });
+  assert.equal(enter().status, 0);
+  assert.equal(g.lock('release', '1-1-12345678').status, 0);
+  g.publish({}, g.refresh());
+  h.held(enter());
+  assert.equal(h.git(h.clone, 'status', '--porcelain'), '');
 });

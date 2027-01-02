@@ -25,6 +25,13 @@ export interface Thread {
   createdBy: string;
   creationSource: string;
   projectId: string;
+  environmentId?: string;
+  movedTo?: { environmentId: string; threadId: string; label: string } | null;
+  delegatedFrom?: {
+    environmentId: string;
+    threadId: string;
+    title: string;
+  } | null;
   worktreePath?: string;
   branch?: string;
   activeRunId: string | null;
@@ -58,6 +65,9 @@ export function server(bin: string, home: string) {
     `#!/bin/sh
 [ "$1" = thread ] || exit 9
 file="${store}/$(printf %s "$3" | tr -c 'A-Za-z0-9\\n' _)"
+if [ -f "$file.$2.next" ]; then
+  mv "$file.$2.next" "$(cat "$file.$2.path")" || exit 1
+fi
 case $2 in
   show) [ -f "$file" ] || { echo "Thread $3 is no longer available." >&2; exit 1; }; exec cat "$file" ;;
   configure) exec cat "$file.options" ;;
@@ -67,6 +77,17 @@ exit 9
     { mode: 0o700 }
   );
   const file = (id: string) => join(store, id.replaceAll(/[^A-Za-z0-9]/g, '_'));
+  // Change an external input while the next T3 read is in flight, without a timer.
+  function replaceDuring(
+    id: string,
+    command: 'show' | 'configure',
+    path: string,
+    contents: string
+  ) {
+    const key = file(id) + '.' + command;
+    writeFileSync(key + '.path', path);
+    writeFileSync(key + '.next', contents, { mode: 0o600 });
+  }
   const messages = new Map<string, object[]>();
   const threads = new Map<string, Thread>();
   let next = 0;
@@ -126,7 +147,7 @@ exit 9
       []
     );
   /** What delegate_task does with the arguments the guard printed. */
-  function start(launch: Launch, parent: string): Reply {
+  function start(launch: Launch, parent: string, linked?: string): Reply {
     assert.equal(launch.tool, 'delegate_task');
     const { target, clientRequestId, mode, isolation } = launch.arguments;
     assert.equal(mode, 'async');
@@ -134,13 +155,14 @@ exit 9
     assert.ok(!('runtimeMode' in launch.arguments));
     const id = `thread:delegated-task:command%3Amcp%3A${++next}%3A${clientRequestId}`;
     const owner = threads.get(parent)!;
+    const project = linked ?? owner.worktreePath!;
     const branch = 't3/child-' + next;
     const worktreePath = join(home, 'child-' + next);
     const isolated = isolation === 'worktree';
     if (isolated)
       execFileSync('git', [
         '-C',
-        owner.worktreePath!,
+        project,
         'worktree',
         'add',
         '-qb',
@@ -150,6 +172,13 @@ exit 9
     put(
       {
         ...owner,
+        ...(linked
+          ? {
+              projectId: target.projectId,
+              environmentId: target.environmentId,
+              worktreePath: project
+            }
+          : {}),
         ...(isolated ? { branch, worktreePath } : {}),
         threadId: id,
         parentThreadId: parent,
@@ -185,6 +214,14 @@ exit 9
   }
   return {
     change,
+    replaceDuring,
+    changeDuringConfigure: (id: string, patch: Partial<Thread>) =>
+      replaceDuring(
+        id,
+        'configure',
+        file(id),
+        JSON.stringify({ thread: { ...threads.get(id), ...patch } })
+      ),
     get: (id: string) => threads.get(id)!,
     root,
     say,
@@ -268,9 +305,14 @@ export function harness(provider = worker) {
       join(skill, 'COORDINATION.md')
     );
     copyFileSync(guard, join(skill, 'templates/worker-guard.py'));
+    for (const helper of ['work-loop.sh', 'worklock.sh'])
+      copyFileSync(
+        join(ROOT, 'scripts', helper),
+        join(skill, 'templates', helper)
+      );
     writeFileSync(
       join(skill, 'templates/check-dependencies.sh'),
-      'echo bound\n'
+      '[ "$2" = --core-only=4 ] || echo bound\n'
     );
     writeFileSync(
       join(skill, 'templates/resolve-config.sh'),
@@ -286,6 +328,19 @@ export function harness(provider = worker) {
     HOME: home,
     XDG_STATE_HOME: join(home, 'state')
   };
+  // Set just the guard's wall clock, leaving subprocess timeouts and the ledgers live.
+  let clock: string[] = [];
+  function guardTime(now: number) {
+    clock = [
+      '-c',
+      `
+import runpy, sys, time
+sys.argv.pop(0)
+time.time = lambda: ${now}
+runpy.run_path(sys.argv[0], run_name="__main__")
+`
+    ];
+  }
   function call(
     thread: string,
     args: string[],
@@ -293,7 +348,7 @@ export function harness(provider = worker) {
     vars: Record<string, string | undefined> = {},
     cwd = t3.get(thread)?.worktreePath ?? clone
   ) {
-    return spawnSync('python3', ['-I', guard, ...args], {
+    return spawnSync('python3', ['-I', ...clock, guard, ...args], {
       cwd,
       encoding: 'utf8',
       env: {
@@ -385,6 +440,7 @@ export function harness(provider = worker) {
     env,
     git,
     guard,
+    guardTime,
     held,
     launch,
     ok,

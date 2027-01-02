@@ -322,9 +322,9 @@ To return a brief request another pass or remove `awaitingApproval` and restore 
 
 ## The single-flight lock
 
-Run drains, units and reconcile in one clone across linked trees. See [Coordination](COORDINATION.md#coordinating-the-locks) for queues, parallel work, recovery, remote machines and migrations. Under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` use `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses checkout Git metadata. Use tracker number, Linear key or local file ID ([private naming](#local-store-locks)).
+[Coordinate](COORDINATION.md#coordinating-the-locks) across linked trees in one clone. Keep `<loop>.lock` and `<loop>/<ref>.lock` in `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`. Only `tree` uses checkout Git metadata. Use tracker number, Linear key or local file ID ([private naming](#local-store-locks)).
 
-Use only [worklock](templates/worklock.sh) in the repo with `$skill` set to this skill directory. Workers reuse their assigned ID.
+Use only [worklock](templates/worklock.sh) in the repo. Set `$skill` to this skill’s directory. Reuse assigned run IDs.
 
 ```sh
 lock="$skill/templates/worklock.sh"
@@ -335,13 +335,13 @@ sh "$lock" release implement:42 "$run" # 0 released · 12 lost
 sh "$lock" judge implement:42 # 0 free · 10 held · 11 orphaned
 ```
 
-On failure branch by status. `2` means call failure. On ownership loss (`12`) stop and report before tracker writes. Held and orphan reports include path, host, run, issue, refreshed time, age and window.
+Report `2` (call failed) or `12` (lost, stop before writes). For held or orphaned give path, host, run, issue, refresh, age and window.
 
-Acquire in order, explicitly release in reverse on every exit. Command traps release too soon. Heartbeat issue and tree together each step.
+Take in order, explicitly release in reverse on every exit. Traps release early. Heartbeat issue and tree together each step.
 
-1. `tree` for implementers before issue and edits through handoff.
-2. `implement:<ref>`, `review:<ref>` or `refine:<ref>` before lease through handoff, block, verdict or record, even direct or without a lease. Review covers its isolated gate tree.
-3. Reread under lock, then lease if enabled. Server leases lack compare-and-swap. Local leases cannot protect across clones. Neither local store leases reviews.
+1. Implementers hold `tree` before issue and edits through handoff.
+2. Hold `implement:<ref>`, `review:<ref>` or `refine:<ref>` before lease through handoff, block, verdict or record, even direct or unleased. Review covers its isolated gate tree.
+3. Reread, then lease if enabled. Server leases lack compare-and-swap. Local leases cannot protect across clones. Neither local store leases reviews.
 4. [Shared gate](#the-shared-branch-gate-lock) per gate or push.
 5. [Store](#local-store-locks) per local transition.
 
@@ -356,15 +356,15 @@ The 14400-second window must cover the longest step. Malformed stamps stay live.
 
 ### Lease assignee
 
-Units and reconcile preserve assignees except proven lease additions.
+Units and reconciliation change only proven lease assignments.
 
-1. Before claim read assignees. Add missing runner only if preserving others. Confirm label and assignment. Keep both lists and claim write proof.
-2. Ending `implementing` or `reviewing` for any reason, reread claim, assignments and full history under issue lock (also local `store`). Remove only that lease’s surviving addition. Preserve re-adds, leftovers and uncertain cases. Report uncertainty. Login, actor, age and lifecycle alone prove nothing.
+1. Read assignees. Add missing runner, retaining others. Verify label and assignment. Keep both lists and write proof.
+2. Before ending `implementing` or `reviewing` reread claim, assignments and full history under issue lock (also local `store`). Remove only this lease’s surviving addition. Preserve re-adds, leftovers and doubtful cases. Report uncertainty. Login, actor, age and lifecycle alone prove nothing.
 3. Where supported write and verify lifecycle and assignees together. On failure report `error` and last confirmed state. Never reverse or retry assignment alone.
 
-<a id="a-worker-seen-to-end"></a>**Bind the claim under the issue lock.** Confirm by write event ID or complete before/after history showing only expected transitions by the writer. For a multi-event swap join claim ID and final lifecycle event ID with `:`. Use the issue commit in-tree and [the journal](#local-store-locks) for private issues. Missing or ambiguous history proves nothing.
+<a id="a-worker-seen-to-end"></a>**Bind under issue lock.** Require write event ID or complete history proving only expected transitions by the writer. For swaps join claim and last lifecycle event IDs with `:`. Use issue commit in-tree or [journal](#local-store-locks) for private issues.
 
-Stamp `heartbeat <loop>:<ref> <worker run> <ref> <proof>`. Later heartbeats retain `claim=`. Implement and review workers include a confirmed start event ID as optional `usageEvent` in the [unit result](#unit-result).
+Stamp `heartbeat <loop>:<ref> <worker run> <ref> <proof>`. Later heartbeats retain `claim=`. Implement and review include confirmed start ID as optional `usageEvent` in the [unit result](#unit-result).
 
 ### The shared-branch gate lock
 
@@ -846,7 +846,7 @@ lost concurrent edits. A final read only narrows the race. Forges replace the en
 
 ## Unit result
 
-If delegated, explicitly asked or unsure, end each controlled exit (including preview, skip or failure) with one fenced `json` object under `Unit result`, after any report and decision records. Every assignment counts as delegation. Crashes emit nothing.
+When delegated, asked or unsure, end every controlled unit exit (even preview, skip or failure) under `Unit result` with one fenced `json` object after reports and decisions. Crashes emit nothing.
 
 ```json
 {
@@ -864,67 +864,64 @@ If delegated, explicitly asked or unsure, end each controlled exit (including pr
 }
 ```
 
-Emit all eleven keys. Readers default missing `pendingWrite` to null for older v2 results. Delegated workers add their `assignment` ID here and to all step and consensus results. Additions may retain v2. Removing, renaming or redefining keys or values requires a new version.
+Emit all keys. Extend v2 only by addition. Missing `pendingWrite` in older v2 means null. Delegates add `assignment` to unit, phase and consensus results. Linked coordinators verify artifacts and report units.
 
-- `version` is 2. Use station `implement`, `review`, `refine` or `triage` for its `-issue` worker.
-- `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
-- `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
-- `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
-- `round` counts review entries after transition. Count `awaitingReview` label additions, `## AI review — round N` headings on committed `local`, or artifact `changes-requested` verdicts with the label off. Use `null` if unreadable. For `refine`, `branch`, `pr`, `head` and `round` are all `null`.
+- `station` names `implement`, `review`, `refine` or `triage`.
+- Qualify `issue` (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use null only when unresolved.
+- Give branch, PR/MR URL and full pushed, confirmed or judged SHA. On shared branches use the issue’s newest commit even behind tip.
+- Count `awaitingReview` additions after transition, local committed `## AI review — round N` headings or, with label off, artifact `changes-requested` verdicts. Null if unreadable. Refinement leaves `branch`, `pr`, `head` and `round` null.
 
-Version 1 alone uses `reviewRequested`, `ready`, `needsHuman` and `done` for version 2's `awaitingReview`, `approved`, `escalated` and `accepted` respectively. Interpret values only under their stated version.
+Only v1 uses `reviewRequested`, `ready`, `needsHuman` and `done` for `awaitingReview`, `approved`, `escalated` and `accepted` respectively.
 
-**Private local issues** follow **Private project store** in `update-tituskirch-skills`'s REFERENCE when `resolve.issues` is confirmed. Use `local:<number>` within the verified binding. Keep results, decisions, reports and updates in authorized private channels. Record feedback on the private issue only, regardless of routing defaults. Publishing feedback needs separate explicit operator approval. Use completed journal transitions and readback instead of tracker commits or public comments. Count journaled `awaitingReview` entries for `round` and actual journaled review appends for verdict numbering. Hold on missing proof. Never return changed private text to `approved` without fresh approval.
+**Private local issues** with confirmed `resolve.issues` follow **Private project store** in `update-tituskirch-skills`’s REFERENCE. Use the verified binding and `local:<number>`. Keep all reporting private in authorized channels. Record feedback only on the private issue regardless of defaults. Publication needs separate explicit operator approval. Require journal completion and readback. Count journaled `awaitingReview` entries for `round` and journaled review appends for verdict numbers. Hold gaps. Changed text needs fresh approval.
 
 ### Outcomes
 
-Report a handoff or verdict by its config key only after writing and reading back the corresponding state. Use lifecycle labels on GitHub, GitLab and Linear, committed issue `state` for in-tree files, or the configured substitute for a disabled label (bound pull or merge request for `awaitingReview`, comment or Linear state for `blocked`).
+Use config keys after write and readback of labels, committed `state` or configured substitutes (bound request for `awaitingReview`, comment or Linear state for `blocked`).
 
-- `implement` hands off to `awaitingReview`. Only for a changed brief, report the confirmed return to `approved` or `changesRequested` with `head: null`.
-- `review` reports `accepted` or `changesRequested` with the full SHA named in its verdict comment or private feedback.
-- Either can report `blocked` or `escalated`. Include the same SHA for any review verdict. If blocked or escalated before judging a head, give `head: null` and explain why.
+- Implement gives `awaitingReview`. Only a changed brief gives `approved` or `changesRequested` with null head.
+- Review gives `accepted` or `changesRequested` with the exact public or private verdict SHA.
+- For `blocked` or `escalated` match the verdict SHA or explain null before judgment.
+- Otherwise a lease returned to opening state means `skipped`, `error` or `gateUnavailable` (implement or review checks unavailable, no push or judgment).
 
-A lease or its return is never an outcome. On restoring the opening state report `skipped`, `gateUnavailable` or `error`, except for the changed brief return above.
+All units allow `preview` (plan or no request, no writes), `skipped` (ineligible, contradictory, held, locked, moved head or no candidate) and `error` (failed before handoff or verdict). Return applicable leases. Config, migration or required read, write or readback failures including hint routing before `accepted` mean `error`. Reread to establish state.
 
-- `preview` (any) — Plan only or nothing requested. No writes.
-- `skipped` (any) — Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease.
-- `gateUnavailable` (implement or review) — Required checks could not run. No push or judgment. Returned any lease.
-- `error` (any) — Failed before handoff or verdict. Read tracker afresh.
-- `complete` (triage) — Verified assessment only. Triage uses null artifact fields and empty questions. Recheck effects separately.
-- `recommendReady` (refine) — All decisions closed. Recommend approval of a named revision only.
-- `awaitingAnswers` (refine) — Open `questions` hold the issue.
-- `awaitingWrite` (refine) — No questions. Proposed text unwritten, no revision to approve.
-- `notWorthWorking` (refine) — Solved or duplicate. Name what covers it.
+Triage `complete` confirms assessment only. Use null artifact fields and empty questions. Verify effects separately.
 
-Use `error` for config failure (including migration hold), failed required reads, writes or readbacks, including hint-routing intake and writes before `accepted`. Tracker state remains unknown until read.
+Refinement reports one of four outcomes.
+
+- `recommendReady` — All decisions closed. Recommend only the named revision.
+- `awaitingAnswers` — Open `questions` hold the issue.
+- `awaitingWrite` — No questions. Text unwritten, no revision to approve.
+- `notWorthWorking` — Solved or duplicate. Name what covers it.
 
 ### Recorded
 
-Only `refine` with `recommendReady` or `awaitingAnswers` and the brief in the body (or a verified GitHub plan for `recommendReady`) records `awaitingApproval` when enabled. Confirm the write before setting `recorded`. Failed readback means `error`. Otherwise `null` means no entry into the approval inbox, including disabled state or returned claim. Never infer this field from `outcome`.
+Set `recorded` to `awaitingApproval` only on verified inbox entry by `refine` with `recommendReady` or `awaitingAnswers` and the brief in the body (verified GitHub plan also allowed for `recommendReady`). Otherwise use null, even on disabled state or returned claim. Never infer from outcome.
 
 ### Pending write
 
-Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return verified `pending-write` output `{path, hash}` (absolute path and full append Git blob hash, 40 or 64 lowercase hex digits). Otherwise return null, including on failure.
+Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may give verified `pending-write` output `{path, hash}` (absolute path and append blob hash of 40 or 64 lowercase hex digits). Otherwise use null.
 
-Before reuse run read-only `pending-check "$issue" "$fingerprint" "$hash"` against the current revision. Compare both fields. It derives the path and rejects links or changed bytes. Never open supplied paths or infer permission. Recheck authority, hold, edges and revision. Keep drafts on failure and report. Private drafts require the same bound store and path-free private reporting.
+Before reuse compare both to read-only `pending-check "$issue" "$fingerprint" "$hash"` on the current revision. It derives the path and rejects links or changed bytes. Never open supplied paths or infer permission. Recheck authority, hold, edges and revision. Preserve drafts and report failures. Private drafts require the same binding and path-free private reporting.
 
 ### Open questions
 
-Each entry is a version 1 [decision record](#decision-records) identical byte for byte to any copy in `Decision records`. Target the revision holding the question, including the resulting revision after a write. Include `proposal` for a question only in a pending append. Here `answer` is always `null`. Approved answers live in the issue body.
+Use v1 [decision records](#decision-records) byte-identical to any `Decision records` copy. Target the revision containing each question after writes. Include `proposal` only for questions in pending appends. Keep `answer` null. Approved answers belong in the body.
 
 ### A report, never state
 
-Final output only. Never persist or edit a result. Ignore unknown keys. Unsupported versions, missing required keys, malformed or unreadable results and type, station or outcome violations leave work unconfirmed. Recheck live state and any answers. Results grant no authority.
+Results grant no authority. Never persist or edit them. Ignore unknown keys. Hold unsupported, unreadable, malformed, incomplete or mistyped results and wrong stations or outcomes. Recheck live state and answers.
 
-For workers use [`worker-result`](templates/work-loop.sh) and confirm station, issue and outcome against fresh tracker and artifact evidence. For private handoffs and verdicts also recheck [approval](#author-authority) for the exact revision and destination, journal and reconciled private linkage to branch, base, commits, pushed head and request where applicable. Hold gaps or conflicts.
+Match [`worker-result`](templates/work-loop.sh) station, issue and outcome to live tracker and artifact. For private handoffs or verdicts verify [approval](#author-authority) for revision and destination, journal and reconciled linkage to branch, base, commits, pushed head and request as applicable. Hold gaps and conflicts.
 
 ## Progress updates
 
-The outermost run (or direct unit) reports changes promptly before waiting or launching. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
+Before waits or starts the outer run or direct unit promptly reports changes. Lead with blockers. Give issue, placement, owner, outcome, impact, next action, clearing event and proof.
 
-Remember each qualified issue's latest report in session order by tracker and artifact evidence. Compare revision or handoff, checks, outcome, blockers, decisions and next action across observers. Suppress only proven repeats in prose. Report new failures, verdicts and questions even at unchanged heads and labels. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface stalls, gaps and resolutions.
+Track reports per qualified issue in session order. Across observers compare revision or handoff, artifact, checks, outcome, blockers, decisions and next action. Suppress only proven repeats in prose. Report new failures, verdicts and questions even with unchanged heads and labels. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Report stalls, gaps and resolutions.
 
-On restart read afresh. Answer status requests without updating memory using elapsed time and fresh tracker, lock and action evidence. Follow implement-issue’s **Delivery status** where available. Liveness proves no work.
+Reread on restart. For status give elapsed time and fresh tracker, lock and action evidence without updating memory. Use implement-issue’s **Delivery status** where available. Liveness proves no work.
 
 Preserve tracker history, launch and exit IDs, final reports, verdicts, artifact pointers, full proof, verification limits, decisions, ownership, recovery and unit results.
 

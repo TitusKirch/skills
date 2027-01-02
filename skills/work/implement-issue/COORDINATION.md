@@ -47,18 +47,27 @@ Requery eligibility each turn, even after [ordering](REFERENCE.md#dependency-ord
 
 Sweep every implementation and review drain, even empty. Skip previews. Follow [cleanup](REFERENCE.md#cleaning-up-worktrees). Match expected paths against `git worktree list --porcelain -z`. Report and retain unregistered trees. Take registered trees’ locks after worker release. Require a merged or closed unique [bound request](REFERENCE.md#binding-the-pushed-artifact) even for accepted or blocked implementations. For review require the checkout verdict per **Sweeping runner checkouts** in review-issue’s COORDINATION.
 
+## Queue starts
+
+Implementation and review queues apply [launch checks](#launching-a-worker) through parents before locks, claims, charges, starts, retries and resumes. Include task, station and issue.
+
+- Announce `task limits`. Follow [Rolling admission](#rolling-admission) across queues with stage and drain ID for workers and isolated checks. Report fallback at first decision.
+- Check eligibility, approval, head and history. Apply [Task effort](REFERENCE.md#task-effort), [usage](#worker-usage-records) and [launch through settlement](#start-accept-wait-read). Heartbeat drain and tree each iteration.
+- Follow [Progress updates](REFERENCE.md#progress-updates). Reconcile uncertainty per step 2 without relaunch or shorter leases. Stop even on unconfirmed `error` or `gateUnavailable`. Report cause and release reconciled locks.
+- Give the [PR lifecycle report](REFERENCE.md#pr-lifecycle-report) once per handoff or verdict including recovery. Preserve unrelated labels and comments. Never poll, repair, trust or gate on external label sync.
+
 ## Rolling admission
 
-1. **Scope.** `task begin TASK` once per coordinating clone. Turns span the Git common directory. Bind finite drains with `task drain TASK STAGE DRAIN SCOPE_JSON` (ordered qualified refs including dependencies). Resume without scope. Arrivals and returns need continuous authority.
-2. **Preview.** On start, handoff, exit, evidence or wake prioritize failures and late CI. Pipe JSON to `templates/work-loop.sh admit` with `scope` (qualified refs or null for continuous intake), explicit `cap` or null, epoch seconds `now` and finite `deadline`, ordered `candidates` and `attempts`. Rows need `ref`, optional `mutex` and `slots` (one or indivisible pair). Candidates may add `wait: {reason, until, wakeAt?}`. Attempts need `state` (starting, live, unresolved, ended or noStart).
-3. **Pressure.** Sum group `needs`. Use fresh `telemetry` `{available, observedAt, expiresAt, retryAt?}` for `cpu` cores, `memory` and `disk` bytes and `provider` starts net of outside use. The helper deducts reservations. Use verified `pools` IDs (volumes too), never models. Named CPU and memory need `host` and container signals. Zero demand exempts a resource. Omit unknowns. Missing data holds worker queues. Other unenrolled work may start singly from reconciled idle.
-4. **Queue exception.** Pass `queue` or, for mixed previews, `stage` and `drain` per row. Only implement, review, refine, triage and triageInbox on fresh successful count-free reads allow `available: "unreported"`. Percentages give no count. Share `verified` (provider, opaque account, scope, `slots`) and `overlap` (same tuple, concurrent successes in `slots`, observation and expiry times). Allow one trial above fresh overlap within headroom. Invalidate on pressure, throttling or rebinding. On `pressure: true` or mismatch probe once per idle pool. Count unknown pools everywhere. Pass tighter ceilings including `work.cap` as `slotLimit`. Report fallback, load, bound, cause and remedy.
-5. **Turns.** Before dispatch recheck owners, revisions, authority, stops, holds, contradictions, prerequisites, locks, claims, mutexes, retries, effort, spending and isolation. `task status TASK SNAPSHOT_JSON` shows use, holds, headroom and waits. Status and reservations need telemetry, optional pools, verified `ready` keys `[task,id,revision]` (null if absent) even if empty, proven losses in `withdrawn` and `reconciled: true` only after reconciliation. Captain may tighten limits and rank by integer `priority` (lower first). Serve each fitting stage before repeats. If a grant leaves an idle-fit job short of a resource it uses, protect that demand oldest first until served, changed or ineligible. Allow surplus use.
-6. **Account.** Launch and charge once on `admitted` from `task admit TASK ID STAGE ITEM REVISION DRAIN MUTEX_JSON RESERVATION_JSON`. Checks and auxiliary groups need `reserved` from `task reserve TASK ID RESERVATION_JSON` with stable `item`, no item charge. Pass unique `workers` IDs together or one in `checks`, deadline and resources. After verified exit or non-start, readback and cleanup run `task finish TASK ID OUTCOME [issue-local] PROOFS_JSON` with each `{id,state,proof}` (`ended` or `noStart`). Use `error` on failure. Retries need `retry: {id,authorized:true,evidence}` with failed ID and fresh progress.
-7. **Throttling.** Record refusals before settlement via `task throttle TASK [--pool ID] [RETRY_EPOCH]`. Omit unverified pools for global pause. Preview with `throttle` and `throttles`. Missing retry times and failed probes need explicit clearance then `task throttle TASK [--pool ID] clear`. Reconcile and resample after retry. Restore overlap only after one successful probe from the idle affected pool.
-8. **Resume.** Read `task continue TASK` and `task drain` including stops. Match threads, `guard status`, locks and claims. Count survivors once to settlement. Keep checks and launch mutexes, add current relations. Mark survivors from other drains `priorDrain: true`. Pause on doubt, lost authority, launch failure, hard error or unavailable gate. Keep work, charges and ceilings even at old defaults. Pause if provenance or usage is unclear. Refill eligible work. Admit reviews separately. Report survivors, limits, waits and remedies. [End the turn](#start-accept-wait-read) until completion. Timeouts never prove exit. Without workers wait for `wakeAt` or report pending work. Batch-only hosts stop admissions. Keep tasks on yield. Follow [queue state](#queue-state) and unlock between drains.
+1. **Scope.** `task begin TASK` once per coordinating clone. Share turns across Git’s common directory. Bind finite drains with `task drain TASK STAGE DRAIN SCOPE_JSON` (ordered qualified refs including dependencies). Resume without scope. Arrivals and returns need continuous authority.
+2. **Preview.** Prioritize failures and late CI on start, handoff, exit, evidence or wake. Pipe JSON to `templates/work-loop.sh admit` with `scope` (refs or null for continuous intake), explicit `cap` or null, epoch seconds `now`, finite `deadline`, ordered `candidates` and `attempts`. Rows need `ref`, optional `mutex` and `slots` (one or indivisible pair). Candidates may add `wait: {reason, until, wakeAt?}`. Attempts need `state` (starting, live, unresolved, ended or noStart).
+3. **Pressure.** Sum group `needs`. Give fresh `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` for `cpu` cores, `memory` and `disk` bytes and `provider` starts net of outside use. The helper deducts reservations. Use verified `pools` IDs including volumes, never models. Named CPU and memory need `host` and container signals. Zero exempts. Omit unknowns. Missing signals hold queues and linked targets. Other unenrolled work may start singly from reconciled idle.
+4. **Queue exception.** Pass `queue` or for mixed previews per-row `stage` and `drain`. Only implement, review, refine, triage and triageInbox allow `available:"unreported"` on successful fresh count-free reads. Percentages give no count. Share `verified` (provider, opaque account, scope, `slots`) and `overlap` (same tuple, concurrent successes in `slots`, observation and expiry times). Allow one trial above fresh overlap within headroom. Invalidate on pressure, throttling or rebinding. On `pressure:true` or mismatch probe once per idle pool. Count unknown pools everywhere. Pass tighter ceilings including `work.cap` as `slotLimit`. Report fallback, load, bound, cause and remedy.
+5. **Turns.** Recheck owners, revisions, authority, stops, holds, contradictions, prerequisites, locks, claims, mutexes, retries, effort, spending and isolation before dispatch. For `task status TASK SNAPSHOT_JSON` and reservations give telemetry, optional pools, verified `ready` keys `[task,id,revision]` (null if absent) even if empty, proven losses in `withdrawn` and `reconciled:true` only after reconciliation. Captain may tighten limits and rank by integer `priority` (lower first). Serve fitting stages before repeats. When a grant prevents an otherwise fitting job, protect its resource demand oldest first until served, changed or ineligible. Allow surplus use.
+6. **Account.** Charge and launch once on `admitted` from `task admit TASK ID STAGE ITEM REVISION DRAIN MUTEX_JSON RESERVATION_JSON`. Checks and auxiliary groups need `reserved` from `task reserve TASK ID RESERVATION_JSON` with stable `item`, no item charge. Give unique `workers` IDs together or one in `checks`, deadline and resources. After verified exit or non-start, readback and cleanup run `task finish TASK ID OUTCOME [issue-local] PROOFS_JSON` with each `{id,state,proof}` (`ended` or `noStart`). Use `error` on failure. Retries need `retry: {id,authorized:true,evidence}` with failed ID and fresh progress.
+7. **Throttling.** Immediately record refusals before settlement via `task throttle TASK [--pool ID] [RETRY_EPOCH]`. Omit unverified pools for global pause. Preview with `throttle` and `throttles`. Missing retry times and failed probes need explicit clearance then `task throttle TASK [--pool ID] clear`. Reconcile and resample after retry. Restore overlap after one successful idle probe.
+8. **Resume.** Read `task continue TASK` and `task drain` including stops. Match threads, `guard status`, locks and claims. Count survivors once until settlement. Keep checks and launch mutexes, add current relations. Mark survivors from other drains `priorDrain:true`. Pause on uncertainty including provenance or usage, lost authority, launch failure, hard error or unavailable gate. Keep work, charges and ceilings even at old defaults. Refill eligible work. Admit reviews separately. Report survivors, limits, waits and remedies. [Yield](#start-accept-wait-read) until completion. Without workers wait for `wakeAt` or report pending work. Batch-only hosts stop admissions. Keep tasks across yields. Stop starts at deadline. Follow [queue state](#queue-state) and unlock between drains.
 
-Clones share host capacity under one local `XDG_STATE_HOME` (default `~/.local/state`) per OS user. After uncertain writes the owner runs `task continue` before retry. Report aggregate `headroom`, reason and clearing event only. Before upgrade or rollback stop starts, reconcile and drain all clients, then switch readers and writers together. Never discard holds.
+Share capacity per host user under one local `XDG_STATE_HOME` (default `~/.local/state`). After uncertain writes the owner runs `task continue` before retry. Report aggregate `headroom`, reason and clearing event only. For upgrades or rollback stop starts, reconcile and drain all clients, then switch readers and writers together. Preserve holds.
 
 Shared quotas require a designated owner with private `TITUSKIRCH_PROVIDER_OWNER` and verified `TITUSKIRCH_PROVIDER_INSTANCE`. Recheck assignment, scope, cost authority and binding at dispatch. Record refusals via `task throttle TASK pool ALIAS [RETRY_EPOCH|clear]`. Report alias, dimension, headroom or uncertainty and clearing event. Reconcile lost contact or receipts before starts. Settlement frees slots, retaining usage and spend through reset. Never switch accounts or revert to local counters.
 
@@ -85,9 +94,9 @@ Both strategies block peers symmetrically. Separate GitHub/GitLab `mutex: <group
 
 ## Queue state
 
-Recheck cap and queue after exit. Skip withheld, held, deferred, skipped and self-returned items until head or brief changes. Stop on hard errors or `gate unavailable`. Keep task ID. Unlock before reports or waits.
+Recheck cap and queue after exit. Skip withheld, held, deferred, skipped and self-returned items until head or brief changes. Stop on hard errors or `gate unavailable`. Keep task ID. Unlock before reports or waits. Report stale locks and unattended counts.
 
-- `exhausted` — eligible work at shared or stage cap. Stop affected scope.
+- `exhausted` — eligible work at shared or stage cap. Stop affected scope, settle and report totals, outstanding work, binding limit and continuation criteria.
 - `work remaining` — drain eligible work or late CI.
 - `backpressure` — wait for possible input and recheck.
 - `quiescent` — after waiting confirm no current or possible input and stop.
@@ -114,17 +123,15 @@ Check often. Four hours only diagnoses frozen locks. Never auto-reclaim.
 
 ## Launching a worker
 
-Run standalone or under Captain. Captain delegates one watcher per queue in one task (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). Watchers select, admit, reconcile and settle units. Owners check, account and clean up locally.
+Directly or under Captain use one watcher per queue per task (`use: watch`, `issue: queue:ROLE`, `phase: drain`, `nested: true`). Watchers select, admit, reconcile and settle. Owners check, account and clean up locally.
 
-Use T3 delegation only. Hold missing support. Honor requested roles and delegation. Keep consensus pairs across phases with independent first turns. Reuse suitable children. Weigh context and parallel gains against cost. Keep small reads local. When write access ends stop writes and use fresh children or local reads for permitted lookups.
+Require T3 delegation. Honor requested roles. Reuse suitable children and keep consensus pairs across phases with independent first turns. Weigh context and parallel gains against cost. Read small inputs locally. On losing write access stop writes. Use fresh children or local reads for permitted lookups.
 
 Show run, items or backlog including additions, purposes, sign-ins, restrictions, model, effort and dry-run `disclose` once per provider at task start. Never call subscriptions free or included.
 
-Before locks, claims, charges or starts trace privately [operator authority](REFERENCE.md#reusing-a-confirmed-decision) through parents. Recheck [sign-in](#sign-in-and-extra-cost). Respect refusals, expiry, revocation and limits. Extra cost or scope requires explicit approval. Ask once per gap. Honor approved setup, subscription and capacity. Give remedies and continue independent work.
+Before locks, claims, charges or starts trace [authority](REFERENCE.md#reusing-a-confirmed-decision) privately through parents. Recheck [sign-in](#sign-in-and-extra-cost). Respect refusals, expiry, revocation and limits. Extra cost or scope requires explicit approval. Ask once per gap. Honor approved setup, subscription and capacity. Give remedies and continue independent work.
 
-Inherit permissions (omit `runtimeMode`). Hold Codex under `approval-required`. Verify availability, outward grants and separate merge grants.
-
-No isolation setting needed.
+Inherit permissions (omit `runtimeMode`). Hold Codex under `approval-required`. Verify availability, outward grants and separate merge grants. No isolation setting needed.
 
 ```json
 { "issue": { "language": "de" }, "pr": { "base": "dev" } }
@@ -138,6 +145,18 @@ No isolation setting needed.
 - Review fresh, independent and read-only. Verify pinned snapshot and required shared tip separately.
 
 Hold on missing proof and name it. Before rollback stop starts, reconcile and settle.
+
+### Linked workers
+
+Omit `placement` locally. Link one implement, review or refine unit. Honor pins. Defer pairs, nesting, follow-ups and gaps with next check. Captain, index, drains, locks, charges, leases, delivery and reconciliation stay local.
+
+Verify `t3_environment_links` and delegation separately from desktop balancing. Check both hosts’ [prerequisites](#before-any-issue-is-claimed), projects, revision, isolation, permissions, sign-in, spend and provider. Enforce [identity and transfer](#other-machines), serialized private records and live reads of both owners and T3 subtree.
+
+1. Preview both [admissions](#rolling-admission). Set `selection.placement` per [route](templates/worker-guard.py) (contract, revision, allowed IDs, pin or null, fingerprints, ordered offers). Reserve native choices too.
+2. Lock and claim locally. Use one task and attempt across ledgers. Target `task reserve` takes `checks:[ID]`, binding as `item` and `placement`, host demand and zero provider demand. Local `task admit` takes that `reserved` row as `placement`, `workers:[ID]`, overhead and provider demand. Keep shared quotas.
+3. Once `admitted` pass binding as `selected`. Check project and environment before dispatch. Bind receipt to physical checkout. Workers accept and enter for artifacts only. Check live `BINDING.placement` per `ownership` on access and after blocking reads.
+4. Preserve grants, claims, drafts, commits, queue bindings and guard runtime through [recovery](#start-accept-wait-read). Hold moves and identity conflicts. Add `binding` to `settle`. Accepted unrevoked returns need vault `ASSIGNMENT.artifact` SHA-256 as `artifact` and raw `worker-result` input as `completion`. Independently verify owner, bytes, input and gates.
+5. Coordinator confirms one Unit result v2. After verified cleanup or non-start project identical `settlement` to both owners before `task finish` by ID. Report target, owner, wait and clearing event at run intervals or deadlines.
 
 ### Choosing provider and model
 
@@ -158,31 +177,27 @@ Pass on exactly `python3 -I "$guard" paid "$assignment"` or none. Hold on trust 
 
 ### Before any issue is claimed
 
-On preflight failure report assignment, source, check and remedy. Never substitute.
+On failure report assignment, source, check and remedy. Never substitute.
 
-- Require resolver `--check launch` and each affected action check. Keep `TITUSKIRCH_SKILLS_UNATTENDED=0` (1 only by explicit request) through retries and restarts regardless of CI.
-- Before reservations verify matching `task-v4` recipes and installed [guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately in the coordinating clone. Restrictions cover its common Git directory and linked worktrees only. They grant nothing. Only on direct operator instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, T3 model ID, canonical issue, run or attempt ID. Use `-` for any but specify provider or model. Expiry is epoch seconds, `today` (verify operator's local midnight) or `-` until revoked. Read back privately. Never publish. Existing workers continue unless stopped.
-- Verify `callers` chain and original checksums at admission and start. Require absolute paths from origin through this recipe, all `worker-preflight: task-v4`. Use `SKILL.md` for queues, `COORDINATION.md` for issue units including direct review, else `REFERENCE.md`.
-- Use operator’s T3 clone, linked trees or confirmed workspace clones. Otherwise ask once per run. Pass `setup: {run,clone,message}` (task, common Git dir, answer reference). Never write trust entries. Without trust Claude ignores project `permissions.allow`, Codex ignores project `.codex/`.
-- For private work read `sh "$resolver" --project` privately. Pass exactly the verified `state,binding,tool` as `project` with canonical installed `project-store.py` as tool. For recorded refusal add `projectMode:"ordinary"`. Guard and worker independently resolve and hold on differences.
+- Require `--check launch` and affected action checks on both ends. Keep `TITUSKIRCH_SKILLS_UNATTENDED=0` (1 only by explicit request) through retries and restarts regardless of CI.
+- Privately verify the installed [guard](templates/worker-guard.py) and run `python3 -I "$guard" status` per Git common directory before reserving. Only on direct operator instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator`. Use `codex` or `claude`, T3 model ID, canonical issue, run or attempt. `-` matches any. Specify provider or model. Expiry accepts epoch seconds, `today` (verify operator midnight) or `-` until revoked. Read back privately. Restrictions bar starts only.
+- Verify `callers` and original checksums at admission and start. Require absolute paths from origin through this recipe, all `worker-preflight: task-v4`. Use `SKILL.md` for queues, `COORDINATION.md` for issue units including direct review, else `REFERENCE.md`.
+- Use operator’s T3 clone, linked trees or confirmed workspace clones. Else ask once per run and pass `setup: {run,clone,message}` (task, common Git dir, answer reference). Never write trust entries. Without trust Claude ignores project `permissions.allow` and Codex project `.codex/`.
+- For private work pass verified `state,binding,tool` from `sh "$resolver" --project` as `project` with canonical installed `project-store.py`. For recorded refusal add `projectMode:"ordinary"`. Guard and worker independently resolve and hold on differences.
 
-Pipe each private JSON `selection` to `python3 -I "$guard" preflight --dry-run` in the coordinating clone before claims, locks or charges, even on resume. Holds stop both partners.
+Before claims, locks or charges including resume, pipe private `selection` JSON to `python3 -I "$guard" preflight --dry-run` in the coordinating clone. Holds stop both partners.
 
-- `task`, `issue`, `run`, `attempt`, `use`: stable task, canonical item (or scoped key), drain run, fresh worker run and purpose, exactly `review` for review
-- `authorization`: `run` (the task), `issues` (`"backlog"` or exact list), `uses`, `until` (epoch or null) and `current: true` only after rechecking scope and limits
-- `driver`, `instance`, `model`, `effort`, `catalog` (all instance model IDs). Run `search` per restricted name. Missing restricted models hold starts until operator records the restriction again.
-- `capability`, `effortSupported`: `true` once checked
-- `billing`, `signIn`, `paid`: the route above, `{login,account,overrides,overage}` and the approval or null. `login` is `claude.ai`, `chatgpt`, `local` or what the client reports. `account` is a digest of Claude's login method and organization ID or of Codex's config directory
-- `checkout`, `launch`, `callers`: as above, with `launch` as the coordinator's T3 project folder. Outside Git add the owned `scratch` root containing `checkout`
-- `fresh`, `readOnly`, `independent`, `reviewed`: for review only, three times `true` and the full reviewed SHA or null. Add `treeHeld: true` when another run holds that tree's live `tree` lock
-- `skill`, `prompt`, `ref`, `phase`: skill, assignment text, path-safe lock ref and the phase name where no unit result is due
-- `nested`: `true` only if this worker may start its own
-- `follows`: the settled assignment of this worker's previous phase
-- `private`, `input`, `storedOutput`: see below
+- Give stable `task`, qualified `issue` or scoped key, drain `run`, fresh worker `attempt` and `use` (exactly `review` for review).
+- Include `authorization` with `run` (task), `issues` (`"backlog"` or list), `uses`, `until` (epoch or null) and `current:true` only after rechecking scope and limits.
+- Give `driver`, `instance`, `model`, `effort` and `catalog` (all instance model IDs). Run `search` per restricted name. Missing names hold starts until operator records restrictions again. Set `capability` and `effortSupported` true after checks.
+- Pass `billing`, `signIn` (`{login,account,overrides,overage}`) and `paid` (approval or null). Use `claude.ai`, `chatgpt`, `local` or reported login and digest Claude’s login method and organization ID or Codex’s config directory for `account`.
+- Supply `checkout`, `launch` (coordinator’s T3 project folder) and `callers`. Outside Git include owned `scratch` containing `checkout`.
+- For review require `fresh`, `readOnly` and `independent` true and `reviewed` (full SHA or null). Add `treeHeld:true` for another run’s live tree lock.
+- Give `skill`, path-safe lock `ref`, `phase` if no unit result and `follows` for a settled prior phase. Allow `nested:true` only for authorized launches.
 
-Refresh each authorized brief per phase with task, revision, owner, scope, decisions, exclusions, permissions, limits, fresh reads, result format, skill, attendance, queue and notices. Link evidence on demand. Omit discussion. Hold missing decisions.
+Refresh each brief per phase with task, revision, owner, scope, decisions, exclusions, permissions, limits, fresh reads, result format, skill, attendance, queue and notices. Link evidence on demand. Omit discussion. Hold missing decisions.
 
-T3 stores tasks, output and results. Use `prompt` unless private. Require consent (`private: true`, `storedOutput: true`) for private work, omit `prompt`, use `input` and `result`, end with a neutral alias. Exclude secrets and private details from prompts, names, logs and receipts.
+T3 stores tasks, output and results. Use `prompt` unless private. Private work requires consent (`private:true`, `storedOutput:true`). Omit `prompt`, use `input` and `result`, end with a neutral alias. Exclude secrets and private details from prompts, names, logs and receipts.
 
 ### Which worker an issue gets
 
@@ -190,36 +205,36 @@ Verify [approval](REFERENCE.md#which-revision-the-label-approved), edits and qua
 
 ### Start, accept, wait, read
 
-On restart match indexes to live T3 parentage, descendants, wakes, `guard status`, reservations, locks, claims and revisions. Recheck grants and restrictions. Require matching owners. Idle reuse also requires matching settlement, receipt, task, role, checkout and result. Pause blocks starts. Settle under current grants. Report survivors and changes at run intervals or queue deadlines.
+On restart reconcile indexes, T3 parents, descendants, wakes, `guard status`, reservations, locks, claims, revisions, owners, grants and restrictions. For idle reuse match settlement, receipt, task, role, checkout and result. Pause bars starts. Settle under current grants. Report changes and survivors per run interval or queue deadline.
 
 Launch serially with gates and charges per hop.
 
 1. Pipe `selection` to `python3 -I "$guard" preflight`.
-2. Call `delegate_task` or `t3_thread_send` as given.
+2. Invoke `delegate_task` or `t3_thread_send` as given.
 3. Immediately pipe its unchanged reply to `python3 -I "$guard" receipt "$assignment"`.
-4. Child runs `accept` first (receipt, run, parent, provider, model, effort, mode, project, checkout). Start every shell with `enter` (ownership, attendance, bindings, revocation).
+4. Child runs `accept` first (receipt, run, parent, provider, model, effort, mode, project, checkout), then `enter` per shell (ownership, attendance, bindings, revocation).
 
-**Lost reply or uncertain launch.** Freeze and `revoke-assignment` (atomic with acceptance). Keep charges, reservations, locks and work until verified settlement. Search `t3_thread_list` by `clientRequestId` for leads only. Refusal means missing result. One successor per phase. Retry after settlement only with fresh authority and attempt.
+**Uncertain launch or lost reply.** Freeze. Use `revoke-assignment` atomically against `accept`. Keep charges, reservations, locks and work through verified settlement. `t3_thread_list` by `clientRequestId` gives leads only. Refusal means missing result. One successor per phase. Retry after settlement with fresh authority and attempt.
 
-Do ready work, heartbeat and end turn. Completion wakes the parent. Never poll `task_status`. Reconcile before refill.
+Do ready work, heartbeat and end turn for completion wake. Never poll `task_status`.
 
-- For locks held across turns set one `schedule_task` wake (run ID, generation) before expiry. Verify thread, `enabled` and time. Check generation, state, authority, locks and survivors before refresh or rescheduling. Ignore stale wakes. Timers never launch. Disable before final result or drain end.
+- For locks across turns set one `schedule_task` wake (run ID, generation) before expiry. Verify thread, `enabled` and time. Check generation, state, authority, locks and survivors before refreshing or rescheduling. Ignore stale wakes. Timers never launch. Disable before final result or drain end.
 - Scheduling failure bars starts. Wait in turn with bounded heartbeats for workers or provider retries, else report and finish.
 - After interruption, cancellation or Stop await operator permission to start. Before `task_cancel` revoke assignments and disable subtree wakes by `boundThreadId`. Report possible surviving Codex commands. Cancellation proves no exit.
 
-**Recovery.** The parent alone records receipts and settles. After both revocations and verified watcher exit, its parent takes over in the coordinating clone. Late receipts serve settlement only. Verify request, run and worktree. Preserve dirty and foreign trees. Never restore entry.
+**Recovery.** Only authorized parents bind receipts and settle. After both revocations and verified watcher exit its parent takes over in the coordinating clone. Revoke expired workers. Prove exit or non-start. Late receipts never restore entry. Check request, run and worktree. Preserve dirty and foreign trees.
 
-Reconcile commands, descendants and effects. Verify exits and save private proof. For takeover pipe `{"watcher":"<assignment>","task":"<task>","survivors":[],"reconciled":true,"proof":"<locator>"}` to `python3 -I "$guard" settle "$child_assignment"`. Settle watcher last. No lock recovery or restart.
+Verify exits, commands, descendants and effects. Save private proof. For takeover pipe `{"watcher":"<assignment>","task":"<task>","survivors":[],"reconciled":true,"proof":"<locator>"}` to `python3 -I "$guard" settle "$child_assignment"`. Settle watcher last. No lock recovery or restart.
 
-Without a receipt revoke and hold. Add `request` (clientRequestId) and proven `noStart` (`neverInvoked` or explicit T3 `refusedBeforeStart`) to settle. Omit `watcher` for direct settlement. `gaveUp` proves start. Replay identical proof only. Restore holds on contradictions even after checkout cleanup. Report and reconcile before release or retry.
+Without receipt revoke and hold. To settle add `request` (clientRequestId) and proven `noStart` (`neverInvoked` or explicit T3 `refusedBeforeStart`). Omit `watcher` for direct settlement. `gaveUp` proves start. Replay identical proof only. Contradictions restore holds even after cleanup. Report and reconcile before release or retry.
 
-On completion read `task_status` once. Get the whole subtree from `t3_thread_list` with `includeSubagents`, all pages. From the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text to:
+Read `task_status` once on completion and all `t3_thread_list` pages with `includeSubagents`. In the drain checkout pipe `{"task": …, "rows": […]}` unchanged except long text into
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result "$assignment"
 ```
 
-On lock wake pass only `rows`. On `working` end the turn. On `unread` add the completed task. The helper validates the last message's final JSON block and assignment ID, returning `{state,reason?,task,run,result?}`. Report `indeterminate` reasons.
+On lock wake pass only `rows`. End turn on `working`. On `unread` add the completed task. Expect `{state,reason?,task,run,result?}` after final JSON block and assignment ID checks on the last message. Report `indeterminate` reasons.
 
 Confirm `state: result` against fresh [tracker outcomes](REFERENCE.md#outcomes).
 
@@ -228,7 +243,7 @@ Confirm `state: result` against fresh [tracker outcomes](REFERENCE.md#outcomes).
 - `gateUnavailable` requires no lease and opening or [restored state](REFERENCE.md#setting-approved-back).
 - Reconcile `error` without assuming effects.
 
-For review run `python3 -I "$guard" tree "$assignment"`, adding expected HEAD after verified tracker-only commits. Ignore unrelated refs. Unexplained changes mean error. Check `verdict` with live SHA before ready and verdict (null pin allows only `blocked` or `escalated`, never ready). Hold delivery for fresh review after verdict.
+For review run `python3 -I "$guard" tree "$assignment"`. Add expected HEAD after verified tracker-only commits. Ignore unrelated refs. Unexplained changes mean error. Before ready and before posting run `python3 -I "$guard" verdict "$assignment" "$sha"` with live SHA. Null pins allow only `blocked` or `escalated`. For [linked reviews](#linked-workers) the coordinator pipes fresh `settle` proof to both checks before settlement. Hold delivery for fresh review after verdict.
 
 Reconcile gaps first. Stop drains on `gateUnavailable` or `error`. Save evidence before settlement. Count one outcome per admission. Ignore duplicates, hold conflicts. Report thread link, item or phase and disposition. `handoff` resumes no worker.
 
@@ -241,15 +256,15 @@ sh "$skill/templates/work-loop.sh" usage-start "$worker_run" "$station" "$issue"
 sh "$skill/templates/work-loop.sh" usage-end "$worker_run" "$boundary" "$event" "$client" "$log"
 ```
 
-Record before launch. The guard puts `Worker run id: <id>` on its own prompt line. Before settling, use `complete` for a witnessed final turn or launch failure, `partial` for indeterminate.
+Start before launch. The guard marks `Worker run id: <id>` on its own prompt line. End before settlement with `complete` for witnessed final turn or launch failure, else `partial`.
 
-Use the confirmed start event id (before `:` in lock proof) or the authorized verdict id with no review lease. Use `none` for proven absence, `-` for unknown. Bind one unambiguous native stream by first prompt. Pass its JSONL file or `projects` / `sessions` directory. Finished Codex logs in `archived_sessions` are found beside `sessions`. Omit client and log without evidence.
+Give confirmed start event ID (before `:` in lock proof) or authorized verdict ID for unleased review. Use `none` for proven absence, `-` for unknown. Bind one native stream by first prompt. Pass JSONL file or `projects` / `sessions` directory (Codex also checks sibling `archived_sessions`). Omit client and log without evidence.
 
-Keep aggregates in common Git, transcripts private. Report collection gaps.
+Keep aggregates in common Git, transcripts private. Report gaps.
 
 ### What a worker needs
 
-Grant least privilege in client settings. Both roles need repository reads, forge CLI and gate access. Implementers also need network and push.
+Grant least privilege. Verify required reads, forge and gate access. Only the publishing owner needs push access.
 
 For unattended Claude cleanup the operator merges [these settings](templates/claude-worker-settings.json) into `~/.claude/settings.json`. Launch passes none. Project settings support the hook but ignore `autoMode`. Never disable the hook, classifier or permission checks.
 
@@ -310,34 +325,28 @@ For a parser and consumer take each commit promptly, generate the parser and tes
 
 ## Coordinating the locks
 
-These rules extend [the single-flight lock](REFERENCE.md#the-single-flight-lock).
+Queues hold [single-flight](REFERENCE.md#the-single-flight-lock) `implement`, `review` or `refine` first through batch report and reconciliation. If busy report and exit. Exempt direct units. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
 
-Queues lock `implement`, `review` or `refine` first through batch report including reconcile. If held report and exit. Direct units run independently. Mint worker IDs. Heartbeat per issue. When holding `tree` stamp `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`.
+Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under one claim. Supervisors lock for upkeep. Busy trees stop drains before lease. Skip locked issues and, in work loops, refinement states.
 
-Sequential implement drains retain `tree` across workers. Parallel workers lock separate trees. Contributors lock only theirs while owners retain issue locks. Supervisors lock during upkeep. Held tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
-
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks exclude recovery regardless of age or assignment. Report orphaned locks unchanged with issues untouched. Unattended skip those issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs original assignment write proof or complete history linking it to claim.
+Under issue lock reread state and artifact, reconcile and release. Live locks bar recovery. Absence proves only local inactivity. Keep age and [assignee proof](REFERENCE.md#lease-assignee) guards. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned trees or drains.
 
 ### Early recovery
 
-Off by default even on failure, cancellation or completion. Report thread and state for human intervention. Only where a repository decision proves client exit, the launching drain alone may recover once per issue. Require in order revoked assignment, completed `task_cancel`, no active run, children or background tasks and rejected `accept`.
+Default off, even on exit or expiry. Report thread and state. Only the launching drain may recover once per issue with repo-defined proof of client exit.
 
-1. Reap only matching host and worker issue lock. Stop on foreign (12), leaving replacement, or error (2), including failed owner read leaving lock intact.
+1. Revoke assignment, complete `task_cancel`, verify no active run, children or commands and require rejected `accept`.
+2. Run `sh "$skill/templates/worklock.sh" reap implement:42 "$worker"` only for matching host and worker issue lock. Require 0 (free or reaped). Stop on foreign owner (12) or error (2) with locks intact.
+3. Under lock reread issue, claim history and artifact. Waive age and assignee guards only for current reaped `claim=`, never replaced during worker lifetime or followed by any transition. Only proven original runs resume or release private claims. Otherwise hold for operator.
 
-```sh
-sh "$skill/templates/worklock.sh" reap implement:42 "$worker" # 0 reaped or free
-```
-
-2. Reconcile under lock. Reread issue, claim history and artifact. Waive age and assignee guards only for matching current reaped `claim=`, unreplaced during worker lifetime with no later transition. Only proven original runs resume or release private claims. Otherwise hold for operator reconciliation.
-
-On required read, write or verification failure stop that issue without retry this run. Preserve unpublished work. Report evidence, reaped owners and confirmed state per issue, plus failed step, lock disposition and unknown current state on failed readback.
+Stop that issue for this run on required read, write or verification failure. Keep unpublished work. Report proof, reaped owners, lock status, failed step and state per issue (unknown on failed readback).
 
 ### Other machines
 
-No independent clones even locally. Coordinator locks issue and leases first, heartbeats through handoff then releases. Remote workers never lock, lease or reconcile. Stop writes on orphan or release. Private workers verify identical binding and operational state too.
+Apply **Linked workers** in `implement-issue`’s COORDINATION. Verify shared Git common directory or explicit isolated clone exception, reviewed identity and transfer contract, private binding and state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Grants convey no issue authority. Stop writes on ownership loss.
 
 ### Changing versions or labels
 
-Finish all older drains and direct runs before migration. Lock paths and stale handling can differ. Preview mappings in setup and confirm migrations before retiring names. Missing labels can look empty. Enable `reviewing` only once all drains recognize it to avoid competing verdicts and missed orphans.
+Drain all clients before migration. Lock paths and stale handling can differ. Preview mappings in setup and confirm migrations before retiring names. Missing labels can look empty. Enable `reviewing` only when all drains recognize it to avoid competing verdicts and missed orphans.
 
 </skills-worklock-coordination>

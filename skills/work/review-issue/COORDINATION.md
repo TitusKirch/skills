@@ -36,34 +36,28 @@ Missing or conflicting provenance, events or identity stop reuse. Neither the qu
 
 ## Coordinating the locks
 
-These rules extend [the single-flight lock](REFERENCE.md#the-single-flight-lock).
+Queues hold [single-flight](REFERENCE.md#the-single-flight-lock) `implement`, `review` or `refine` first through batch report and reconciliation. If busy report and exit. Exempt direct units. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
 
-Queues lock `implement`, `review` or `refine` first through batch report including reconcile. If held report and exit. Direct units run independently. Mint worker IDs. Heartbeat per issue. When holding `tree` stamp `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`.
+Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under one claim. Supervisors lock for upkeep. Busy trees stop drains before lease. Skip locked issues and, in work loops, refinement states.
 
-Sequential implement drains retain `tree` across workers. Parallel workers lock separate trees. Contributors lock only theirs while owners retain issue locks. Supervisors lock during upkeep. Held tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
-
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks exclude recovery regardless of age or assignment. Report orphaned locks unchanged with issues untouched. Unattended skip those issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs original assignment write proof or complete history linking it to claim.
+Under issue lock reread state and artifact, reconcile and release. Live locks bar recovery. Absence proves only local inactivity. Keep age and [assignee proof](REFERENCE.md#lease-assignee) guards. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned trees or drains.
 
 ### Early recovery
 
-Off by default even on failure, cancellation or completion. Report thread and state for human intervention. Only where a repository decision proves client exit, the launching drain alone may recover once per issue. Require in order revoked assignment, completed `task_cancel`, no active run, children or background tasks and rejected `accept`.
+Default off, even on exit or expiry. Report thread and state. Only the launching drain may recover once per issue with repo-defined proof of client exit.
 
-1. Reap only matching host and worker issue lock. Stop on foreign (12), leaving replacement, or error (2), including failed owner read leaving lock intact.
+1. Revoke assignment, complete `task_cancel`, verify no active run, children or commands and require rejected `accept`.
+2. Run `sh "$skill/templates/worklock.sh" reap implement:42 "$worker"` only for matching host and worker issue lock. Require 0 (free or reaped). Stop on foreign owner (12) or error (2) with locks intact.
+3. Under lock reread issue, claim history and artifact. Waive age and assignee guards only for current reaped `claim=`, never replaced during worker lifetime or followed by any transition. Only proven original runs resume or release private claims. Otherwise hold for operator.
 
-```sh
-sh "$skill/templates/worklock.sh" reap implement:42 "$worker" # 0 reaped or free
-```
-
-2. Reconcile under lock. Reread issue, claim history and artifact. Waive age and assignee guards only for matching current reaped `claim=`, unreplaced during worker lifetime with no later transition. Only proven original runs resume or release private claims. Otherwise hold for operator reconciliation.
-
-On required read, write or verification failure stop that issue without retry this run. Preserve unpublished work. Report evidence, reaped owners and confirmed state per issue, plus failed step, lock disposition and unknown current state on failed readback.
+Stop that issue for this run on required read, write or verification failure. Keep unpublished work. Report proof, reaped owners, lock status, failed step and state per issue (unknown on failed readback).
 
 ### Other machines
 
-No independent clones even locally. Coordinator locks issue and leases first, heartbeats through handoff then releases. Remote workers never lock, lease or reconcile. Stop writes on orphan or release. Private workers verify identical binding and operational state too.
+Apply **Linked workers** in `implement-issue`’s COORDINATION. Verify shared Git common directory or explicit isolated clone exception, reviewed identity and transfer contract, private binding and state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Grants convey no issue authority. Stop writes on ownership loss.
 
 ### Changing versions or labels
 
-Finish all older drains and direct runs before migration. Lock paths and stale handling can differ. Preview mappings in setup and confirm migrations before retiring names. Missing labels can look empty. Enable `reviewing` only once all drains recognize it to avoid competing verdicts and missed orphans.
+Drain all clients before migration. Lock paths and stale handling can differ. Preview mappings in setup and confirm migrations before retiring names. Missing labels can look empty. Enable `reviewing` only when all drains recognize it to avoid competing verdicts and missed orphans.
 
 </skills-worklock-coordination>

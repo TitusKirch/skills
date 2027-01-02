@@ -36,7 +36,7 @@ Scope optional reads to each decision. Apply **Phase evidence** in implement’s
 - Require a refinement request. Generic queue requests, backlog remarks and dry runs only preview without locks or writes.
 - Resolve `refining`, `needsTriage`, hold and `awaitingApproval`. Without the last, report and preview unless explicitly proposal-only. State alone marks processed issues.
 - Before locks, charges, claims or launch require `task-v4`, [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles too. Recheck original task and billing per hop, refill, recovery, retry and resume. Hold affected work only.
-- Run [worklock.sh](templates/worklock.sh) `id` once for `$run`, then `acquire refine "$run"`. On held (10) or orphaned (11) stop and report holder, age, path, reason and human removal command. Workers and direct passes lock per issue. See **The single-flight lock** in the worker’s REFERENCE and **Coordinating the locks** in its COORDINATION.
+- Run [worklock.sh](templates/worklock.sh) `id` once for `$run`, then `acquire refine "$run"`. On held (10) or orphaned (11) stop and report holder, age, path, reason and human removal command. Lock each issue on the coordinator for linked work, otherwise in the unit. See **The single-flight lock** in the worker’s REFERENCE and **Coordinating the locks** in its COORDINATION.
 
 ### Dispatch preflight
 
@@ -178,21 +178,17 @@ Keep private work in the verified operator workflow. Announce order, deferrals, 
 
 ### 5. Drain
 
-Use **Task effort** and **Progress updates** in `refine-issue`'s REFERENCE and **Adaptive refinement admission** in its COORDINATION. Preview `task limits`, announce limits and retain one task ID across drains. Relay confirmed decisions.
-
-Refresh candidates per dispatch, stale claims first. Admit each T3 group once, a fresh worker or requested or justified **Consensus mode** pair. For pairs, give worker 1 both IDs to launch worker 2. For evidence only, request a separate proposal plan without source writes, claims or saved proposals. Pass issue, revision, intake evidence, verified destination, explicit target, dispatch context, effective scope and autonomous instructions. Preserve attendance and require independent preflight each hop. Coordinator repeats intake and worker step 3 under `refine:<ref>`. Held or ineligible returns `skipped` without writes.
-
-Heartbeat each iteration and during waits with `sh "$skill/templates/worklock.sh" heartbeat refine "$run"`. On `12` stop dispatch and report. Follow **Start, accept, wait, read** in implement's COORDINATION. End the turn without polling. Verify results against `awaitingApproval` or unclaimed opening state. Retain all evidence. Missing result uses normal claim window and step 2. Count once and apply step 3’s ledger.
-
-For committed `local` only the coordinator commits in the main tree under store lock (see `trackers/local.md` state keys). Commit authorized append and state together. Without permission report the uncommitted proposal and leave state. With no proposal commit state alone.
-
-Continue after an issue-local `error` such as a confirmed overwritten edit only in a bounded drain after reconciliation and proposal preservation. Tracker, config and unclassified errors stop dispatch.
+Follow **Task effort** and **Progress updates** in refine's REFERENCE and **Adaptive refinement admission** in refine's COORDINATION. Announce `task limits`. Keep one task across drains. Relay confirmed decisions.
 
 #### Rolling admission
 
-Use [work-loop.sh](templates/work-loop.sh). Bind ordered finite scopes with `task drain "$task" refine "$run" "$scope_json"`. Resume with those IDs, omitting scope. Restore ledger attempts and stops, reconcile locks and claims and keep prior occupancy and mutexes. Stop on missing proof or authority.
+Use [work-loop.sh](templates/work-loop.sh) and **Adaptive refinement admission** through settlement. Bind finite ordered scopes with `task drain "$task" refine "$run" "$scope_json"`. Resume without scope. Recover attempts, stops, prior occupancy, locks, claims and mutexes.
 
-On start and wake recheck scope, intake, holds, dependencies, leases, decisions and mutexes. Follow **Adaptive refinement admission** through settlement and proof. Only a confirmed bounded issue-local error can use `error issue-local`. Report failures. No-start or unavailable gates stop dispatch. Settle peers before reporting.
+- Refresh on dispatch or wake, stale claims first. Check scope, intake, holds, dependencies, leases, decisions and conflicts. Admit one fresh worker or a requested or justified **Consensus mode** pair once. Give worker 1 both IDs to launch worker 2. For linked singles retain claims and writes here.
+- Pass issue, revision, intake evidence, verified destination, explicit target, dispatch context, effective scope and autonomous instructions. Preserve attendance and preflight each hop independently. The issue lock owner repeats intake and worker step 3 under `refine:<ref>`. Skip held or ineligible work without writes. Evidence-only work gets a separate plan without source writes, claims or saved proposals.
+- Heartbeat each iteration and during waits with `sh "$skill/templates/worklock.sh" heartbeat refine "$run"`. End turns without polling. Verify `awaitingApproval` or unclaimed opening state. Keep proof. Apply step 2 and normal claim window on missing results. Count once and update step 3’s ledger.
+- On committed local only the coordinator commits in the main tree under store lock per `trackers/local.md`. Commit authorized append and state together or state alone without a proposal. Without permission report the uncommitted proposal and leave state.
+- Stop and report lost locks (12), missing proof or authority, no-start, unavailable gates and errors. Continue only on reconciled `error issue-local` in a bounded drain after preserving the proposal. Settle peers before reporting.
 
 ### 6. Report & release
 
@@ -209,14 +205,7 @@ For related plans show child revisions, readiness, dependencies, parallel work, 
 - **Stale claims** — handoffs, findings, exits, freed records and required human action. Count eligible recoveries first next time.
 - **Held behind** — name candidates beyond the cap, preceding issues and what frees each slot.
 
-Requery before reporting queue state. At a task or stage ceiling with eligible work left,
-report `exhausted`, ledger totals, outstanding work and what permits continuation. End after
-settling admitted work.
-
-Report `work remaining` only if a fresh pass reaches an unvisited eligible issue or stale
-claim, using intake, ledger order and the cap. Run again immediately in that case. Unchanged
-visited work, unresolved claims and deferred items wait for a human or the next interval.
-Otherwise report `quiescent`. This drain has no `backpressure` state.
+Requery in intake and ledger order. At a ceiling with eligible work left settle, report `exhausted`, totals, outstanding work and continuation criteria. If another pass reaches unvisited eligible work or stale claims within cap, report `work remaining` and rerun immediately. Otherwise report `quiescent`. Unchanged visits, unresolved claims and deferrals wait for humans or the next interval. No `backpressure` here.
 
 ## Config
 
@@ -258,4 +247,4 @@ name the scope in one line. Show each actionable item, grouping others by count,
 
 ## Reference
 
-See `refine-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **Author authority**, **Finding the candidates**, **The refinement states**, **Autonomous mode** and **Unit result**.
+See `refine-issue`'s REFERENCE for unit rules and its COORDINATION for **Adaptive refinement admission**.

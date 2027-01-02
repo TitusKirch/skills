@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, it } from 'node:test';
@@ -10,7 +18,18 @@ import {
   before,
   type Wait
 } from './fixtures/supervisor-wait.ts';
-import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
+import {
+  ROOT,
+  bindRuntime,
+  checkoutRuntime,
+  copyStandalone
+} from './helpers.ts';
+import { granted, hash, linked, type Linked } from './fixtures/placement.ts';
+import {
+  completion,
+  review as reviewSelection
+} from './fixtures/worker-result.ts';
+import { dry } from './fixtures/t3.ts';
 
 type Candidate = {
   writes?: string[];
@@ -1123,3 +1142,716 @@ it('carries a provider pool wait through preview while another account proceeds'
   assert.equal(paused.wakeAt, 12);
   assert.equal(paused.action, 'wait');
 });
+
+it('previews delegated placement with a pinned destination and no claims or starts', () => {
+  using h = linked();
+  const west = h.offer;
+  // Machine preferences are ordered. A busy coordinator and a manual-only
+  // machine must not consume the last eligible slot.
+  const ref = h.source.issue;
+  const job = { ref, needs: { ...needs, cpu: 2 } };
+  const host = adaptive([job]);
+  west.start = admission(host, implement).start;
+  host.attempts.push({ ref: 'busy', state: 'live', needs });
+  const busy = {
+    ...west,
+    environmentId: 'local',
+    start: admission(host, implement).start
+  };
+  assert.equal(busy.start, null);
+  host.candidates = [{ ref, needs }];
+  assert.equal(admission(host, implement).start, ref);
+  const manual = { ...west, environmentId: 'manual', manualOnly: true };
+  const plan = h.preview({
+    targets: [busy, manual, west],
+    allowed: ['local', 'manual', 'west']
+  });
+  assert.equal(plan.environmentId, 'west');
+  assert.equal(plan.projectId, 'west-project');
+  assert.equal(plan.method, 'explicit');
+  assert.match(plan.binding, /^[a-f0-9]{64}$/);
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+  assert.equal(
+    h.git(h.clone, 'worktree', 'list', '--porcelain').match(/worktree /g)
+      ?.length,
+    2
+  );
+});
+
+it('uses a verified native selection, otherwise pins explicit delegation or defers', () => {
+  using h = linked();
+  const offer = h.offer;
+  const native = {
+    environmentId: offer.environmentId,
+    projectId: offer.projectId,
+    reservable: true
+  };
+  const shared = { ...offer, common: h.placement.common };
+  assert.equal(
+    h.preview({ targets: [shared], exception: null }).environmentId,
+    'west'
+  );
+  const exact = h.preview({ native });
+  assert.equal(exact.method, 'native');
+  assert.equal(
+    h.preview({ native: { ...native, reservable: false } }).method,
+    'explicit'
+  );
+  assert.equal(
+    h.preview({ native: { ...native, environmentId: 'other' } }).method,
+    'explicit'
+  );
+  assert.notEqual(h.preview({ revision: 'edit-8' }).binding, exact.binding);
+  const defer = (patch: object) =>
+    h.held(
+      dry(h, { placement: { ...h.placement, ...patch } }),
+      /linked target/
+    );
+  defer({ pin: 'east' });
+  for (const [gap, reason] of [
+    [{ manualOnly: true }, /policy/],
+    [{ expiresAt: 0 }, /capacity/],
+    [{ identity: {} }, /compatibility/],
+    [{ available: false }, /provider/]
+  ] as const) {
+    const placement = { ...h.placement, targets: [{ ...offer, ...gap }] };
+    h.held(dry(h, { placement }), reason);
+  }
+  defer({ allowed: [] });
+  defer({ exception: null });
+  defer({ targets: [{ ...offer, common: 'shared' }] });
+  defer({
+    targets: [{ ...offer, explicit: false }],
+    native: { ...native, reservable: 1 }
+  });
+  defer({ review: null });
+  h.held(
+    dry(h, {
+      placement: {
+        ...h.placement,
+        targets: [{ ...offer, manualOnly: undefined }]
+      }
+    }),
+    /[Rr]efresh.*manualOnly/
+  );
+  for (const other of [
+    { phase: 'pair' },
+    { use: 'refine', writes: true },
+    { nested: true }
+  ])
+    h.held(dry(h, { placement: h.placement, ...other }));
+  for (const mismatch of [
+    { manualOnly: true },
+    { linked: false },
+    { authorized: false },
+    { available: false },
+    { anchor: [] },
+    { explicit: false, desktop: true },
+    { isolation: 'shared' },
+    { expiresAt: 1 },
+    { observedAt: offer.expiresAt },
+    { start: null },
+    ...Object.keys(offer.identity).map((field) => ({
+      identity: { ...offer.identity, [field]: 'other' }
+    }))
+  ])
+    defer({ targets: [{ ...offer, ...mismatch }] });
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+});
+
+for (const use of ['review', 'refine']) {
+  it(`fences read-only linked ${use} in the installed guard without a tracker lease`, () => {
+    using temp = mkdtempDisposableSync(join(tmpdir(), 'placement '));
+    const skill = join(temp.path, 'implement-issue');
+    copyStandalone('work/implement-issue', skill);
+    using h = linked(skill);
+    const head = h.source.worktree.base;
+    if (use === 'review') h.sharedCheckout();
+    const checkout = h.offer.checkout;
+    h.offer.isolation = 'shared';
+    const selection = {
+      use,
+      skill: use + '-issue',
+      reviewed: head,
+      fresh: true,
+      readOnly: true,
+      independent: true
+    };
+    const g = granted(h, selection, null);
+    const w = g.launch();
+    assert.equal(w.arguments.isolation, 'shared');
+    h.ok(h.call('main', ['receipt', w.id], w.reply));
+    h.ok(h.accept(w.id, w.child));
+    const enter = () => h.call(w.child, ['enter', w.id]);
+    assert.equal(enter().status, 0);
+    h.t3.change(w.child, { worktreePath: h.launch });
+    h.held(enter());
+    h.t3.change(w.child, { worktreePath: checkout });
+    if (use === 'review') {
+      assert.equal(
+        h.ok(h.call(w.child, ['verdict', w.id, head])).tree,
+        'unchanged'
+      );
+      h.held(h.call(w.child, ['verdict', w.id, 'b'.repeat(40)]));
+    }
+    const check = () => h.call('main', ['tree', w.id]);
+    assert.equal(h.ok(check()).tree, 'unchanged');
+    g.duringShow('main', { current: false });
+    h.held(check());
+    g.publish();
+    const changed = {
+      prepared: { ...g.refresh().prepared, tree: { head: hash('wrong') } }
+    };
+    g.publish(changed);
+    h.held(check());
+    h.held(enter());
+    g.publish();
+    writeFileSync(join(checkout, 'file.txt'), 'unexpected edit');
+    h.held(enter());
+    writeFileSync(join(checkout, 'file.txt'), 'one\n');
+    h.t3.replaceDuring(
+      w.child,
+      'configure',
+      join(checkout, 'file.txt'),
+      'late edit'
+    );
+    h.held(enter());
+    writeFileSync(join(checkout, 'file.txt'), 'one\n');
+    assert.equal(enter().status, 0);
+    const s = completion(h, w);
+    const artifact = hash('findings');
+    const binding = g.placement.binding;
+    writeFileSync(join(g.vault, w.id + '.artifact'), 'findings', {
+      mode: 0o600
+    });
+    s.say({ placement: binding, artifact });
+    const proof = {
+      task: h.source.task,
+      binding,
+      reconciled: true,
+      survivors: [],
+      proof: 'verified subtree',
+      completion: { task: s.done, rows: [s.idle] },
+      artifact
+    };
+    const verdict = (sha = head, change = {}) =>
+      h.call('main', ['verdict', w.id, sha], { ...proof, ...change });
+    h.held(verdict());
+    h.t3.change(w.child, {
+      activeRunId: null,
+      status: 'completed',
+      pendingBackgroundTasks: []
+    });
+    if (use === 'review') {
+      h.held(h.call(w.child, ['verdict', w.id, head]));
+      const before = h.record(w.id);
+      assert.equal(h.ok(verdict()).tree, 'unchanged');
+      h.held(verdict('b'.repeat(40)));
+      h.held(verdict(head, { artifact: hash('other') }));
+      h.held(verdict(head, { completion: { task: s.done, rows: [] } }));
+      h.held(
+        verdict(head, {
+          completion: {
+            task: s.done,
+            rows: [{ ...s.idle, parentThreadId: 'other' }]
+          }
+        })
+      );
+      h.held(h.call('main', ['verdict', w.id, head]));
+      g.publish({ current: false });
+      g.duringShow(w.child, { current: true });
+      h.held(verdict());
+      g.publish({
+        prepared: {
+          ...g.refresh().prepared,
+          tree: { head, dirty: { file: 'changed' } }
+        }
+      });
+      h.held(verdict());
+      g.publish();
+      g.duringShow(w.child, changed);
+      h.held(verdict());
+      g.publish();
+      assert.equal(h.ok(verdict()).tree, 'unchanged');
+      assert.deepEqual(h.record(w.id), before);
+      assert.equal(h.ok(h.call('main', ['status'])).assignments[0].id, w.id);
+    } else h.held(verdict());
+    h.ok(h.call('main', ['settle', w.id], proof));
+    h.held(verdict());
+  });
+}
+
+function linkedWatcher(h: Linked, use: string) {
+  const skill = use + '-issue';
+  const queue = skill + '-queue';
+  for (const name of [queue, ...(use === 'implement' ? [] : [skill])])
+    cpSync(join(ROOT, 'skills/work', name), join(h.registry, name), {
+      recursive: true
+    });
+  const installed = join(h.registry, queue);
+  const runtime = bindRuntime(installed, [h.registry]);
+  const watcher = h.begin(
+    {
+      use: 'watch',
+      attempt: 'watcher',
+      issue: 'queue:' + use,
+      skill: queue,
+      phase: 'drain',
+      nested: true,
+      authorization: { ...h.source.authorization, uses: ['watch'] }
+    },
+    'main',
+    runtime
+  );
+  h.ok(h.accept(watcher.id, watcher.child));
+  return {
+    ...watcher,
+    vars: { ...runtime, TITUSKIRCH_ASSIGNMENT: watcher.id }
+  };
+}
+
+// The two guards use real locks. Pause the preview after its watcher check,
+// then return the child's configuration as the preview requests the vault.
+const concurrentGuards = `
+import fcntl, os, runpy, sys
+sys.argv.pop(0)
+def meet(name, mode):
+    with open(os.path.join(os.environ["HOME"], name), mode):
+        pass
+def schedule(event, args):
+    if sys.argv[1] == "preflight":
+        if event == "subprocess.Popen" and args[1][3:5] == ["worktree", "list"]:
+            meet("preview", "w")
+            meet("configure", "r")
+        if event == "fcntl.flock" and args[1] == fcntl.LOCK_EX and os.path.samefile(
+                args[0], os.path.join(os.environ["XDG_STATE_HOME"], "tituskirch-worker-guard")):
+            meet("assign", "w")
+    elif event == "subprocess.Popen" and args[1][:3] == ["t3", "thread", "configure"]:
+        meet("configure", "w")
+        meet("assign", "r")
+if sys.argv[1] == "accept":
+    meet("preview", "r")
+sys.addaudithook(schedule)
+runpy.run_path(sys.argv[0], run_name="__main__")
+`;
+
+for (const source of ['coordinator', 'watcher']) {
+  it(`allows a ${source} preview during linked acceptance in the same clone`, async () => {
+    using h = linked('linked');
+    h.sharedCheckout();
+    h.offer.isolation = 'shared';
+    const reviewer = linkedWatcher(h, 'review');
+    const preview =
+      source === 'watcher'
+        ? linkedWatcher(h, 'implement')
+        : { child: 'main', vars: { TITUSKIRCH_RUNTIME_SCOPES: h.registry } };
+    const head = h.source.worktree.base;
+    const until = h.offer.observedAt + 60;
+    const g = granted(
+      h,
+      {
+        ...reviewSelection,
+        reviewed: head,
+        authorization: { ...h.source.authorization, until }
+      },
+      null,
+      reviewer
+    );
+    const w = g.launch();
+    h.ok(h.call(reviewer.child, ['receipt', w.id], w.reply, reviewer.vars));
+    execFileSync('mkfifo', ['preview', 'configure', 'assign'], {
+      cwd: h.env.HOME
+    });
+    const run = async (
+      id: string,
+      args: string[],
+      vars = {},
+      data?: object
+    ) => {
+      const proc = spawn(
+        'python3',
+        ['-I', '-c', concurrentGuards, h.guard, ...args],
+        {
+          cwd: h.t3.get(id).worktreePath,
+          env: {
+            ...h.env,
+            T3CODE_THREAD_ID: id,
+            TITUSKIRCH_SKILLS_UNATTENDED: '1',
+            ...vars
+          },
+          timeout: 8000,
+          killSignal: 'SIGKILL'
+        }
+      );
+      let out = '',
+        err = '';
+      proc.stdout.on('data', (chunk) => {
+        out += chunk;
+      });
+      proc.stderr.on('data', (chunk) => {
+        err += chunk;
+      });
+      proc.stdin.end(JSON.stringify(data));
+      const [code, signal] = await once(proc, 'close');
+      return { code, signal, out, err };
+    };
+    const [plan, acceptance] = await Promise.all([
+      run(
+        preview.child,
+        ['preflight', '--dry-run'],
+        preview.vars,
+        h.selection({
+          issue: 'github:org/project#826',
+          ref: '826',
+          attempt: 'other'
+        })
+      ),
+      run(w.child, ['accept', w.id, '0'])
+    ]);
+    assert.deepEqual(
+      [plan.code, acceptance.code],
+      [0, 0],
+      JSON.stringify({ plan, acceptance })
+    );
+    assert.equal(JSON.parse(plan.out).restricted, false);
+    assert.equal(JSON.parse(acceptance.out).accepted, w.id);
+    const worker = (cmd: string, ...args: string[]) =>
+      h.call(w.child, [cmd, w.id, ...args], {});
+    const owner = (cmd: string, data?: object, ...args: string[]) =>
+      h.call(reviewer.child, [cmd, w.id, ...args], data, reviewer.vars);
+    assert.equal(worker('enter').status, 0);
+    assert.equal(h.ok(worker('verdict', head)).tree, 'unchanged');
+
+    // Expiry still bars worker access and use of an accepted return.
+    const s = completion(h, w);
+    const artifact = hash('findings');
+    const binding = g.placement.binding;
+    writeFileSync(join(g.vault, w.id + '.artifact'), 'findings', {
+      mode: 0o600
+    });
+    s.say({ placement: binding, artifact });
+    const exit = {
+      task: h.source.task,
+      binding,
+      reconciled: true,
+      survivors: [],
+      proof: 'verified exit'
+    };
+    const delivered = {
+      ...exit,
+      artifact,
+      completion: {
+        task: s.done,
+        rows: [{ ...s.idle, parentThreadId: reviewer.child }]
+      }
+    };
+    h.guardTime(until);
+    for (const cmd of ['enter', 'input', 'paid', 'result'])
+      h.held(worker(cmd), /expired/);
+    h.held(worker('verdict', head), /expired/);
+    h.t3.change(w.child, { activeRunId: null, pendingBackgroundTasks: [] });
+    h.held(owner('tree'), /expired/);
+    h.held(owner('verdict', delivered, head), /expired/);
+    h.held(owner('settle', delivered), /expired/);
+    h.ok(owner('revoke-assignment'));
+    h.held(owner('settle', delivered));
+    h.ok(owner('settle', exit));
+  });
+}
+
+for (const outcome of ['noStart', 'cancelled']) {
+  it(`reconciles a revoked linked worker after its deadline with proof of ${outcome}`, () => {
+    using h = linked('linked');
+    const watcher = linkedWatcher(h, 'implement');
+    const until = h.offer.observedAt + 60;
+    const g = granted(
+      h,
+      {
+        authorization: { ...h.source.authorization, until }
+      },
+      '701',
+      watcher
+    );
+    g.publish();
+    const launch = outcome === 'cancelled' ? g.launch() : null;
+    const id = launch?.id ?? h.ok(g.dispatch()).assignment;
+    const owner = (command: string, data?: object) =>
+      h.call(watcher.child, [command, id], data, watcher.vars);
+    h.ok(owner('revoke-assignment'));
+    h.guardTime(until);
+    g.publish({}, g.refresh());
+    assert.equal(h.call(watcher.child, ['enter', watcher.id]).status, 0);
+    const proof = {
+      task: h.source.task,
+      binding: g.placement.binding,
+      reconciled: true,
+      survivors: [],
+      proof: 'request, commands and descendants verified'
+    };
+    const refusal = { noStart: 'refusedBeforeStart', request: 'w-' + id };
+    const settle = (extra = {}) => owner('settle', { ...proof, ...extra });
+    const preview = () =>
+      dry(
+        h,
+        { attempt: 'retry', placement: h.placement },
+        watcher.child,
+        watcher.vars
+      );
+    h.held(settle());
+    h.held(preview(), /unresolved/);
+    if (launch) {
+      const receipt = () => owner('receipt', launch.reply);
+      h.held(settle(refusal));
+      g.publish({ grant: {} });
+      h.held(receipt());
+      g.publish();
+      h.ok(receipt());
+      h.ok(receipt());
+      h.held(h.accept(id, launch.child), /revoked/);
+      h.held(settle());
+      h.t3.change(launch.child, {
+        activeRunId: null,
+        status: 'cancelled',
+        pendingBackgroundTasks: ['command']
+      });
+      h.held(settle());
+      h.t3.change(launch.child, { pendingBackgroundTasks: [] });
+    } else {
+      h.held(settle({ ...refusal, request: 'other' }));
+    }
+    const evidence = launch ? {} : refusal;
+    for (const change of [
+      { current: false },
+      { expiresAt: until },
+      { admission: {} },
+      { lease: 'old' }
+    ]) {
+      g.publish(change);
+      h.held(settle(evidence));
+    }
+    for (const dir of [h.clone, h.target])
+      assert.equal(g.loop(dir, 'continue').outstanding[0].id, g.attempt);
+    g.publish({}, g.refresh());
+    h.ok(settle(evidence));
+    const settlement = {
+      id: g.attempt,
+      state: launch ? 'ended' : 'noStart',
+      proof: id
+    };
+    g.publish({ settlement });
+    for (const dir of [h.clone, h.target]) {
+      g.loop(
+        dir,
+        'finish',
+        g.attempt,
+        launch ? 'error' : 'noStart',
+        JSON.stringify([settlement])
+      );
+      assert.deepEqual(g.loop(dir, 'continue').outstanding, []);
+    }
+    h.ok(settle(evidence));
+    h.ok(preview());
+    h.held(settle({ ...evidence, proof: 'different exit' }), /conflict/);
+    h.held(preview(), /unresolved/);
+  });
+}
+
+for (const use of ['implement', 'review', 'refine']) {
+  it(`settles a linked return under the shared ${use} queue's own bindings`, () => {
+    using h = linked('linked');
+    const skill = use + '-issue';
+    const installed = join(h.registry, skill + '-queue');
+    const watcher = linkedWatcher(h, use);
+    const { vars } = watcher;
+    const call = (args: string[], input: object) =>
+      h.call(watcher.child, args, input, vars);
+    if (use !== 'implement') h.offer.isolation = 'shared';
+    const g = granted(
+      h,
+      {
+        use,
+        skill,
+        reviewed: h.source.worktree.base,
+        fresh: true,
+        readOnly: use !== 'implement',
+        independent: true
+      },
+      null,
+      watcher
+    );
+    const w = g.launch();
+    const receipt = () => call(['receipt', w.id], w.reply);
+    g.duringShow(w.child, { effort: {} });
+    h.held(receipt());
+    g.publish();
+    h.ok(receipt());
+    g.publish({ admission: {} });
+    h.held(receipt());
+    g.publish();
+    h.ok(receipt());
+    g.duringShow(w.child, { current: false });
+    h.held(h.accept(w.id, w.child));
+    g.duringShow(w.child, { current: true });
+    h.held(h.accept(w.id, w.child));
+    g.publish();
+    h.ok(h.accept(w.id, w.child));
+    const enter = () => h.call(w.child, ['enter', w.id]);
+    g.duringShow(w.child, { current: false });
+    h.held(enter());
+    // Both samples must authorize the action, but a legitimate refresh may differ.
+    g.duringShow(w.child, { expiresAt: h.offer.expiresAt + 1 });
+    h.held(enter());
+    g.publish();
+    assert.equal(enter().status, 0);
+    for (const change of [
+      { worktreePath: h.launch },
+      { activeRunId: 'other' },
+      { runtimeMode: 'approval-required' }
+    ]) {
+      h.t3.changeDuringConfigure(w.child, change);
+      h.held(enter());
+      h.t3.change(w.child, {});
+    }
+    h.t3.changeDuringConfigure(w.child, {
+      updatedAt: new Date().toISOString()
+    });
+    assert.equal(enter().status, 0);
+    h.t3.change(w.child, { worktreePath: w.cwd });
+    const s = completion(h, w);
+    const artifact = hash('work');
+    const binding = g.placement.binding;
+    writeFileSync(join(g.vault, w.id + '.artifact'), 'work', { mode: 0o600 });
+    s.say({ placement: binding, artifact });
+    h.t3.change(w.child, { activeRunId: null, pendingBackgroundTasks: [] });
+    const returned = {
+      task: s.done,
+      rows: [{ ...s.idle, parentThreadId: watcher.child }]
+    };
+    const read = spawnSync(
+      'sh',
+      [join(installed, 'templates/work-loop.sh'), 'worker-result', w.id],
+      {
+        cwd: h.clone,
+        env: { ...h.env, ...vars },
+        encoding: 'utf8',
+        input: JSON.stringify(returned)
+      }
+    );
+    assert.equal(h.ok(read).state, 'result');
+    const proof = {
+      task: h.source.task,
+      binding,
+      artifact,
+      reconciled: true,
+      survivors: [],
+      proof: 'verified subtree',
+      completion: returned
+    };
+    h.held(call(['settle', w.id], { ...proof, artifact: hash('other') }));
+    const args = ['verdict', w.id, h.source.worktree.base];
+    h.held(h.call('main', args, proof));
+    if (use === 'review')
+      assert.equal(h.ok(call(args, proof)).tree, 'unchanged');
+    else h.held(call(args, proof));
+    for (const change of [{ expiresAt: 0 }, { grant: {} }]) {
+      g.duringShow(w.child, change);
+      h.held(call(['settle', w.id], proof));
+      assert.equal(h.record(w.id).settled, null);
+      g.publish();
+    }
+    h.ok(call(['settle', w.id], proof));
+    assert.deepEqual(
+      h
+        .ok(h.call('main', ['status']))
+        .assignments.map((a: { id: string }) => a.id),
+      [watcher.id]
+    );
+  });
+}
+
+it('defers when the coordinator lock changed hands after the last adapter read', () => {
+  using h = linked();
+  const g = granted(h);
+  g.publish();
+  assert.equal(g.lock('release', g.attempt).status, 0);
+  assert.equal(g.lock('acquire', '2-2-00000001', h.source.ref).status, 0);
+  h.held(g.dispatch());
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+  assert.match(g.lock('judge').stdout, /run=2-2-00000001/);
+});
+
+for (const valid of [true, false]) {
+  it(
+    `checks linked private binding and ` +
+      (valid ? 'confirms the stored result' : 'rejects another assignment'),
+    async () => {
+      using h = linked();
+      const state = join(h.base, 'private');
+      mkdirSync(state, { mode: 0o700 });
+      mkdirSync(join(h.base, 'templates'), { mode: 0o700 });
+      const tool = join(h.base, 'templates', 'project-store.py');
+      const binding = 'ab'.repeat(16);
+      const resolved = JSON.stringify({ mode: 'external', state, id: binding });
+      writeFileSync(tool, `print('${resolved}')`, { mode: 0o600 });
+      Object.assign(h.env, { resolved });
+      h.offer.start = 'local:7';
+      h.placement.state = h.offer.identity.state = hash(
+        'private operational state'
+      );
+      const request = {
+        issue: h.offer.start,
+        ref: '7',
+        project: { state, binding, tool },
+        private: true,
+        storedOutput: true,
+        prompt: undefined,
+        input: { brief: 'private details' }
+      };
+      const g = granted(h, request, null);
+      const w = g.launch();
+      const text = JSON.stringify(w.arguments);
+      for (const hidden of [request.issue, state, binding, request.input.brief])
+        assert.ok(!text.includes(hidden), hidden);
+      h.ok(h.call('main', ['receipt', w.id], w.reply));
+      h.held(
+        h.call(w.child, ['accept', w.id, '0'], undefined, {
+          resolved: '{"mode":"ordinary"}'
+        })
+      );
+      h.ok(h.accept(w.id, w.child));
+      g.publish({ identity: { ...h.offer.identity, state: hash('changed') } });
+      h.held(h.call(w.child, ['input', w.id]));
+      g.publish();
+      assert.deepEqual(h.ok(h.call(w.child, ['input', w.id])), request.input);
+      const s = completion(h, w);
+      const result = {
+        placement: g.placement.binding,
+        artifact: hash('private patch')
+      };
+      writeFileSync(join(g.vault, w.id + '.artifact'), 'private patch', {
+        mode: 0o600
+      });
+      const assignment = valid ? w.id : 'another-assignment';
+      if (valid) {
+        const writer = spawn('python3', ['-I', h.guard, 'result', w.id], {
+          cwd: w.cwd,
+          env: { ...h.env, T3CODE_THREAD_ID: w.child }
+        });
+        const closed = once(writer, 'close');
+        // Fill the pipe so the guard has to start reading before we withdraw the grant.
+        assert.equal(writer.stdin.write(' '.repeat(2 ** 22)), false);
+        await once(writer.stdin, 'drain');
+        g.publish({ grant: {} });
+        writer.stdin.end(JSON.stringify({ assignment, ...result }));
+        assert.equal((await closed)[0], 1);
+        assert.equal(h.record(w.id).result, null);
+        g.publish();
+      }
+      h.ok(h.call(w.child, ['result', w.id], { assignment, ...result }));
+      s.say({});
+      if (valid)
+        assert.deepEqual(s.read().result, { assignment: w.id, ...result });
+      else assert.equal(s.read().state, 'indeterminate');
+    }
+  );
+}
