@@ -681,7 +681,7 @@ describe('the generated config block is self-contained', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,
     // refine-issue, which locks the issue it refines, the queue that drains refinement, and
-    // supervise-repo for upkeep and its push, and sync-manifest-links for manifest writes.
+    // advisory triage sharing the writer, supervision for upkeep and sync-manifest-links.
     const named = skillsWithTag('templates/worklock.sh').toSorted();
     assert.deepEqual(named, [
       'repo/sync-manifest-links',
@@ -695,6 +695,7 @@ describe('the generated config block is self-contained', () => {
       'work/review-issue',
       'work/review-issue-queue',
       'work/supervise-repo',
+      'work/triage-inbox',
       'work/triage-issue'
     ]);
     const canonical = readFileSync(

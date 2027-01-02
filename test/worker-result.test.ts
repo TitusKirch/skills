@@ -6,10 +6,42 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { authorization } from './fixtures/t3.ts';
 import { verdict, review, block, started } from './fixtures/worker-result.ts';
 import { ROOT, checkoutRuntime } from './helpers.ts';
 
 describe('when a worker counts as finished', () => {
+  it('rejects a stale station or publication verdict from an assessment', () => {
+    const station = 'triage';
+    using s = started({
+      use: station,
+      skill: 'triage-issue',
+      authorization: { ...authorization, uses: [station] }
+    });
+    const result = {
+      ...verdict,
+      station,
+      outcome: 'complete',
+      head: null,
+      branch: null,
+      pr: null,
+      round: null
+    };
+    s.say(result);
+    assert.equal(s.read().state, 'result');
+    let turn = 1;
+    for (const change of [
+      { station: 'refine' },
+      { outcome: 'accepted' },
+      { head: verdict.head },
+      { recorded: 'awaitingApproval' }
+    ]) {
+      const latestTerminalRunId = 'run:triage:ordinal:' + ++turn;
+      s.say({ ...result, ...change }, latestTerminalRunId);
+      assert.equal(s.read({ latestTerminalRunId }).reason, 'malformed-result');
+    }
+  });
+
   it('returns the result only once the run, its children and its commands have all ended', () => {
     using s = started();
     s.say(verdict);

@@ -223,7 +223,21 @@ it('keeps the exception narrower than outages, ownership and spending limits', (
       start({ telemetry: { ...snapshot.telemetry, ...telemetry } }),
       null
     );
-  assert.equal(start({ queue: 'refine' }, refine), null);
+  for (const [queue, skill] of [
+    ['refine', refine],
+    ['triageInbox', 'triage-inbox']
+  ] as const) {
+    assert.equal(start({ queue }, skill), 'b');
+    assert.equal(start({ queue, slotLimit: 1 }, skill), null);
+    assert.equal(
+      start({ queue, candidates: [{ ref: 'b', slots: 2 }] }, skill),
+      null
+    );
+    assert.equal(
+      start({ queue, throttle: { retryAt: 10, manual: false } }, skill),
+      null
+    );
+  }
   assert.equal(start({ queue: undefined }), null);
   assert.equal(start({ slotLimit: 0, attempts: [] }), null);
 });

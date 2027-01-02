@@ -1,6 +1,6 @@
 #!/bin/sh
 usage() {
-  sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
 }
 

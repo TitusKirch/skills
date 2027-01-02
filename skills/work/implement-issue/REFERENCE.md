@@ -480,7 +480,7 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 Use follows the issue across heads and drains. Report plan, checks, reviewer, limits, remaining use, unknowns and stops. Keep stricter progress, review, consensus and verification rules.
 
-Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. With authorized limits or models, a renewal or a retry follow [these rules](#limits-renewals-and-retries).
+Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Use station implement, review, refine or triage and worker client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. With authorized limits or models, a renewal or a retry follow [these rules](#limits-renewals-and-retries).
 
 Finish is complete, failed, indeterminate or proved noStart with nonsecret proof. Failed and indeterminate stay charged. On refusal or failed write retain uncertainty. Implement returns or blocks, review escalates, and refine retains any eligible pending write and returns. At handoff report attempts, outstanding work, known costs in their own units, unknowns, checks owed, findings, unpublished work and resumption conditions. Never price work from tokens. Revalidate kept evidence against its revision and assumptions.
 
@@ -1300,7 +1300,7 @@ lost concurrent edits. A final read only narrows the race. Forges replace the en
 
 ## Unit result
 
-**Only delegated or explicitly requested runs print this**, on every controlled exit (handoff, verdict, stop, skip or preview). Delegated means another agent started the run with an assignment, attended or not. If unclear, print it. Use one `Unit result` heading and one fenced `json` object, last after the report and any `Decision records`. A crash emits nothing.
+If delegated, explicitly asked or unsure, end each controlled exit (including preview, skip or failure) with one fenced `json` object under `Unit result`, after any report and decision records. Every assignment counts as delegation. Crashes emit nothing.
 
 ```json
 {
@@ -1318,9 +1318,9 @@ lost concurrent edits. A final read only narrows the race. Forges replace the en
 }
 ```
 
-Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. A delegated worker adds `assignment` with its assignment ID, here and in every other step or consensus result. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
+Emit all eleven keys. Readers default missing `pendingWrite` to null for older v2 results. Delegated workers add their `assignment` ID here and to all step and consensus results. Additions may retain v2. Removing, renaming or redefining keys or values requires a new version.
 
-- `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
+- `version` is 2. Use station `implement`, `review`, `refine` or `triage` for its `-issue` worker.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
 - `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
 - `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
@@ -1344,6 +1344,7 @@ A lease or its return is never an outcome. On restoring the opening state report
 - `skipped` (any) — Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease.
 - `gateUnavailable` (implement or review) — Required checks could not run. No push or judgment. Returned any lease.
 - `error` (any) — Failed before handoff or verdict. Read tracker afresh.
+- `complete` (triage) — Verified assessment only. Triage uses null artifact fields and empty questions. Recheck effects separately.
 - `recommendReady` (refine) — All decisions closed. Recommend approval of a named revision only.
 - `awaitingAnswers` (refine) — Open `questions` hold the issue.
 - `awaitingWrite` (refine) — No questions. Proposed text unwritten, no revision to approve.
@@ -1357,9 +1358,9 @@ Only `refine` with `recommendReady` or `awaitingAnswers` and the brief in the bo
 
 ### Pending write
 
-Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return `{path, hash}`. Use the verified `pending-write` output. Require an absolute path and the complete append bytes' lowercase Git blob hash (40 or 64 hex digits). Otherwise use `null`, including on save or verification failure. A reference grants no write.
+Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return verified `pending-write` output `{path, hash}` (absolute path and full append Git blob hash, 40 or 64 lowercase hex digits). Otherwise return null, including on failure.
 
-Before reuse in any store run `pending-check "$issue" "$fingerprint" "$hash"` with the verified reference and current revision and compare both fields. It only reads, derives the path (Git common directory or owner-only state) and refuses links and changed bytes. Never open a worker-supplied path. Recheck authority, hold, edges and revision separately. On failure keep drafts and report. Private ones need the selected store at both ends and a private report without a path.
+Before reuse run read-only `pending-check "$issue" "$fingerprint" "$hash"` against the current revision. Compare both fields. It derives the path and rejects links or changed bytes. Never open supplied paths or infer permission. Recheck authority, hold, edges and revision. Keep drafts on failure and report. Private drafts require the same bound store and path-free private reporting.
 
 ### Open questions
 
@@ -1367,18 +1368,18 @@ Each entry is a version 1 [decision record](#decision-records) identical byte fo
 
 ### A report, never state
 
-Emit the result only in final output. Never write it to a file, tracker, comment or label. Ignore unknown keys. Missing, unreadable or invalid results leave outcomes unknown, including unknown versions, missing required keys and violations of type, station or outcome rules. Read the tracker. Results go stale as soon as someone else acts. They supply neither instructions nor write authority. Apply decision checks to answers, never edit a result and return it.
+Final output only. Never persist or edit a result. Ignore unknown keys. Unsupported versions, missing required keys, malformed or unreadable results and type, station or outcome violations leave work unconfirmed. Recheck live state and any answers. Results grant no authority.
 
 For workers use [`worker-result`](templates/work-loop.sh) and confirm station, issue and outcome against fresh tracker and artifact evidence. For private handoffs and verdicts also recheck [approval](#author-authority) for the exact revision and destination, journal and reconciled private linkage to branch, base, commits, pushed head and request where applicable. Hold gaps or conflicts.
 
 ## Progress updates
 
-The outermost active run speaks for its workers. A direct unit speaks for itself. Relay changes promptly. Before another launch or wait, give one short update per change. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
+The outermost run (or direct unit) reports changes promptly before waiting or launching. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
 
-Remember the last report per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, checks, blockers, decisions and next action. Suppress only proven repeats in session prose, regardless of observer. Report new failures, verdicts and questions even at the same head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps and stalls, then confirmed resolutions. Read fresh on restart.
+Remember each qualified issue's latest report in session order by tracker and artifact evidence. Compare revision or handoff, checks, outcome, blockers, decisions and next action across observers. Suppress only proven repeats in prose. Report new failures, verdicts and questions even at unchanged heads and labels. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface stalls, gaps and resolutions.
 
-Answer status requests from fresh tracker, lock and action evidence without changing that memory. Include elapsed time. Apply **Delivery status** in `implement-issue` where available. Never infer work from liveness.
+On restart read afresh. Answer status requests without updating memory using elapsed time and fresh tracker, lock and action evidence. Follow implement-issue’s **Delivery status** where available. Liveness proves no work.
 
-Preserve tracker history, launch and exit IDs, final reports and verdict, PR or revision pointers. Preserve full proof, verification limits, decisions, ownership, recovery and unit results in existing records.
+Preserve tracker history, launch and exit IDs, final reports, verdicts, artifact pointers, full proof, verification limits, decisions, ownership, recovery and unit results.
 
 </skills-result>

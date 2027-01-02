@@ -6543,7 +6543,8 @@ trap 'sh "$skill/templates/worklock.sh" release supervisor "$supervisor" >/dev/n
 `
             : '';
           const triage = filled.includes('# triage admission')
-            ? `task=t attempt=assessment item=$issue revision=$read drain=walk
+            ? `task=t attempt=assessment item=$issue revision=$read drain=walk mutex='[]'
+reservation='{"queue":"triageInbox","workers":["assessment"],"reconciled":true,"deadline":4102444800}'
 sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
 `
             : '';

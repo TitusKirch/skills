@@ -55,6 +55,8 @@ Read title, body, comments, authors and editors live. Bind the [revision](REFERE
 
 In live batches, admit at `triageInbox` after selection and before assessment, including report-only work. On exhaustion report what remains. Apply [author authority](REFERENCE.md#author-authority) and the [hold rule](REFERENCE.md#holding-an-issue). A hold found during assessment keeps the charge.
 
+For every live assessment, including named issues, use [worklock](templates/worklock.sh) to `acquire triage:<ref> <run>` with the refinement ref and assigned run or fresh `id`. This shares refinement's writer even without a claim. Skip contention. Heartbeat throughout. Under lock repeat eligibility, revision, authority, decisions and discussion checks before effects. Reconcile uncertain comments by ID and content before retry. Release only after verified completion. Keep advisory intake separate from routing.
+
 ### 4. Assess it against the repo as it stands
 
 Use the configured language. Summarize in one or two original sentences. Give a proposed [classification](REFERENCE.md#the-classification) and reason, [duplicate and solved checks](REFERENCE.md#already-solved--duplicate) and [trust route](REFERENCE.md#the-trust-policy). Independently verify references. Suggest closures or redirects to a person.

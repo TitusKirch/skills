@@ -34,6 +34,20 @@ $1=="shared"&&$2==key&&!seen[$3]++{print $3;n++}
 END{if(n!=1) exit 1}
  ')||unavailable 'missing shared runtime binding'
  sh "$0" "$root" --recheck "$bindings" >/dev/null|| case $helper/${1-} in
+  worklock/heartbeat | worklock/release)
+   # Cleanup requires both original providers.
+   originals=$(bound '
+    $1 == "shared"&&(($2 == "worklock"&&$6 == 4)||($2 == "resolve-config"&&$6 == 4))&&
+     !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
+    END { if (count != 2) exit 1 }
+   ')||exit 1
+   while IFS="$tab" read -r path checksum; do
+    [ "$(real "$path")" = "$path" ]&&
+     [ "$(cksum < "$path")" = "$checksum" ]||exit 1
+   done << EOF
+$originals
+EOF
+   ;;
   *) unavailable 'runtime recheck failed';;
  esac
  case $helper in
@@ -80,7 +94,7 @@ reject() { fail "$chain" "$1"; }
 abs() { cd -P "$1" 2>/dev/null&&pwd -P; }
 
 fmt='
-function skill(s){return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
+function ok(s){return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
 function file(s){return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
 '
 
@@ -90,10 +104,10 @@ NR==1{if($0!="---") exit 1;next}
 /^---$/{closed=1;exit}
 sub(/^name:[[:space:]]+/,""){
 sub(/[[:space:]]+$/,"")
-name=/^".*"$/||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
+id=/^".*"$/||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
 n++
 }
-END{if(!closed||n!=1||!skill(name)) exit 1;print name}
+END{if(!closed||n!=1||!ok(id)) exit 1;print id}
  ' "$dir/SKILL.md" 2>/dev/null
 }
 
@@ -102,17 +116,15 @@ skill() {
   reject 'SKILL.md is missing, malformed or misnamed'
 }
 
-provider_file() (
- file=$1/$2
+payload() (
+ file=$dir/$1
  [ -f "$file" ]&&[ -r "$file" ]||exit 1
  if [ -L "$file" ]||[ "$(abs "${file%/*}")" != "${file%/*}" ]; then
-  source=$(real "$1/${3:-SKILL.md}")&&file=$(real "$file")&&
-   [ "$file" = "${source%/*}/$2" ]||exit 1
+  source=$(real "$dir/${2:-SKILL.md}")&&file=$(real "$file")&&
+   [ "$file" = "${source%/*}/$1" ]||exit 1
  fi
  lines "$file"
 )
-
-payload() { provider_file "$dir" "$@"; }
 
 record() {
  full||return 0
@@ -127,8 +139,8 @@ meta() {
 NR==1{if($0!="skill" FS name) exit 1;print;next}
 seen[$1 FS $2]++{exit 1}
 $1=="file"&&NF==2&&file($2)||
-$1=="core"&&NF==5&&skill($2)&&$3~/^[1-9][0-9]*$/&&
-($4=="standalone"&&file($5)||$4=="shared"&&skill($5)){print;next}
+$1=="core"&&NF==5&&ok($2)&&$3~/^[1-9][0-9]*$/&&
+($4=="standalone"&&file($5)||$4=="shared"&&ok($5)){print;next}
 {exit 1}
 END{if(!NR) exit 1}
  ' "$dir/dependencies.tsv" 2>/dev/null
