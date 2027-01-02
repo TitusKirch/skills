@@ -2,7 +2,7 @@
 name: implement-issue
 metadata:
   summary: Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
-description: Implements a single tracked issue across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from approved, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate review-issue skill does that. Tracker, label lifecycle and branch strategy come from resolved project config. Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
+description: Implements a single tracked issue across GitHub, GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from approved, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate review-issue skill does that. Tracker, label lifecycle and branch strategy come from resolved project config. Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
 allowed-tools:
   - Bash
   - Read
@@ -18,7 +18,7 @@ Push **one** issue for independent review. Resume by label. See [Progress update
 
 Report `work: false` and stop before actions or `.work.*` reads. Absent means defaults.
 
-Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge call. Use only `gh` for GitHub, including PRs and CI with other trackers. Pass bindings to all workers.
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) with its subsections before any forge call. Include PRs and CI across trackers. Pass bindings to all workers.
 
 <skills-outcome>
 
@@ -154,7 +154,7 @@ Keep `implementing` through push. **Private delivery uses [publication proof](tr
 5. **Under `branch:<name>` publish only this issue's commits and committed in-tree store transitions.** Otherwise take the way back without pushing ([commit guard](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
-   - **`worktree`** — use **Optional** `pull-request` with `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). If unavailable, use the forge CLI for ordinary PRs and defer native linkage. Report the base set and keep existing bases. Open new PRs as drafts. Preserve draft state on re-work ([the draft gate](REFERENCE.md#the-draft-gate)). For one resolved GitHub issue, pass `Closes #N` explicitly to either route. Before editing an existing body apply the [declaration check](trackers/github.md#closing-declaration). Preserve the line through handoff and all edits. For Linear use the exact key in the branch.
+   - **`worktree`** — use **Optional** `pull-request` with `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). Pass the originating thread for authorized association. Without the skill use a permitted CLI for ordinary PRs, verify and link their URLs where required, and defer stack membership. Report the base set and keep existing bases. Open new PRs as drafts. Preserve draft state on re-work ([the draft gate](REFERENCE.md#the-draft-gate)). For one resolved GitHub issue, pass `Closes #N` explicitly to either route. Before editing an existing body apply the [declaration check](trackers/github.md#closing-declaration). Preserve the line through handoff and all edits. For Linear use the exact key in the branch.
 7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`, see [GitHub shared-branch handoff](trackers/github.md#shared-branch-handoff)), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#after-the-push-or-on-a-confirmation).
 8. **Before `awaitingReview`**, verify stack membership and the live [GitHub closing declaration](trackers/github.md#closing-declaration) where applicable, including on rework or confirmation. Hand off with [lease cleanup](REFERENCE.md#lease-assignee). After readback include the [PR lifecycle report](REFERENCE.md#pr-lifecycle-report). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 

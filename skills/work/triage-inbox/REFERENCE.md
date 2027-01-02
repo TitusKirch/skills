@@ -217,12 +217,14 @@ Reuse the issue catalog for about three days or until `--refresh`. Require the c
 
 Preview only reads limits and eligibility. For a live batch use `task begin "$task"` once. On resume use `task continue "$task"` and reconcile outstanding work. Assign one stable `drain` ID to this walk and keep it across interruptions. Pass it directly to each admission with a unique assessment ID, qualified item and revision. Use the smallest remaining request, `triageInbox.cap` or `taskAllowance`. Pass `null` for no ceiling. Reuse IDs after restart. Rescan only authorized arrivals.
 
+Match `admit` preview to reservation. Pass qualified item, revision, mutex JSON, `queue: "triageInbox"`, one `workers` ID, epoch `deadline`, tighter `slotLimit` and task throttle. Supply `needs` and fresh `telemetry` ({available, observedAt, expiresAt}, by `pools` where applicable) for cpu cores, memory and disk bytes and provider starts. Only successful provider reads lacking counts use `unreported`. Set `reconciled: true` only after verifying ownership and shared occupancy. Missing metrics hold. Share one probe per idle pool or one above verified fresh overlap across queues.
+
 ```sh
 # triage admission
-sh "$skill/templates/work-loop.sh" task admit "$task" "$attempt" triageInbox "$item" "$revision" "$drain"
+sh "$skill/templates/work-loop.sh" task admit "$task" "$attempt" triageInbox "$item" "$revision" "$drain" "$mutex" "$reservation"
 ```
 
-Start only on `admitted`. Reconcile a replay without starting twice. After the assessment settle with `task finish "$task" "$attempt"`.
+Only `admitted` starts once. Reconcile replays. After verified effects and cleanup use `task finish "$task" "$attempt" "$outcome" "$proofs"` with `complete` or failure and member exit evidence. On completion, handoff or capacity change revisit conflicts in order. Report occupancy, limit, wait and clearing event.
 
 Walk from the saved page to the last page, then wrap. A live walk stopped by the cap saves its page. Preview preserves the cursor. At zero, exit 4 on the first eligible item without emitting it. Report eligible work left and incomplete inventory.
 

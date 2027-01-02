@@ -1,6 +1,6 @@
 #!/bin/sh
 usage() {
-  sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -18,7 +18,7 @@ proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
 # Tracker commands bind origin. Requests may use a matching remote.
 forge_context() {
   forge_resolver=$(dirname "$0")/resolve-config.sh
-  capability=$1
+  capability=${1:-${native_file:+github}}
   request_target=${2-}
   forge_remote=${3-origin}
   target_arg=${requested_target:-$request_target}
@@ -36,7 +36,7 @@ forge_context() {
 }
 
 forge_resolve() {
-  sh "$forge_resolver" --forge ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
+  sh "$forge_resolver" --forge ${native_file:+--github "$native_file"} ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
@@ -48,6 +48,14 @@ requested_target=
   shift 2
   verb=$1
 }
+native_file=
+if [ "$verb" = --github ]; then
+  [ -n "${2-}" ] || usage
+  native_file=$2
+  shift 2
+  verb=${1-}
+  case "$*" in "mappings resolved"|"label github "*|select|"select review github"|"candidates github"|"candidates github triage"|grant|grant\ *) ;; *) usage ;; esac
+fi
 [ $# -eq 0 ] || shift
 case $verb in
 landing)

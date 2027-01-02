@@ -1,1 +1,3 @@
 skill	explore-behavior
+file	templates/check-dependencies.sh
+optional	issue	issue	sibling

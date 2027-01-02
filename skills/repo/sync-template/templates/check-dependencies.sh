@@ -16,9 +16,9 @@ fail() {
 
 lines() { printf '%s\n' "$@"; }
 real() { command -p readlink -f "$1"; }
-scopes=${root%/*}
-[ "$scopes" != "$root" ]||scopes=.
-scopes="$scopes
+dirs=${root%/*}
+[ "$dirs" != "$root" ]||dirs=.
+dirs="$dirs
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
 only= opt= prior=
 while [ "$#" -gt 0 ]; do
@@ -29,7 +29,7 @@ while [ "$#" -gt 0 ]; do
  esac
  [ "$#" -ge 2 ]||usage
  case $1 in
-  --scope) scopes="$scopes
+  --scope) dirs="$dirs
 $2";;
   --optional) opt=$2;;
   --recheck) prior=$2;;
@@ -39,44 +39,42 @@ $2";;
 done
 
 full() { [ -z "$only" ]; }
-present() { [ -e "$1" ]||[ -L "$1" ]; }
+seen() { [ -e "$1" ]||[ -L "$1" ]; }
 reject() { fail "$chain" "$1"; }
-abspath() { cd -P "$1" 2>/dev/null&&pwd -P; }
+abs() { cd -P "$1" 2>/dev/null&&pwd -P; }
 
-schema='
-function skill(s){return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
+fmt='
+function ok(s){return s~/^[a-z0-9]+(-[a-z0-9]+)*$/}
 function file(s){return s~/^[a-zA-Z0-9_-][a-zA-Z0-9._\/-]*$/ &&s!~/(^|\/)(\.|\.\.)(\/|$)|\/\//}
 '
 
-name_of() {
- awk "$schema"'
+title() {
+ awk "$fmt"'
 NR==1{if($0!="---") exit 1;next}
 /^---$/{closed=1;exit}
 sub(/^name:[[:space:]]+/,""){
 sub(/[[:space:]]+$/,"")
-name=/^".*"$/||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
-count++
+id=/^".*"$/||/^\047.*\047$/ ?substr($0,2,length($0)-2) :$0
+n++
 }
-END{if(!closed||count!=1||!skill(name)) exit 1;print name}
+END{if(!closed||n!=1||!ok(id)) exit 1;print id}
  ' "$dir/SKILL.md" 2>/dev/null
 }
 
 skill() {
- skill_file=$(payload SKILL.md)&&[ "$(name_of)" = "$1" ] ||
+ skill_file=$(payload SKILL.md)&&[ "$(title)" = "$1" ]||
   reject 'SKILL.md is missing, malformed or misnamed'
 }
 
-provider_file() (
- file=$1/$2
+payload() (
+ file=$dir/$1
  [ -f "$file" ]&&[ -r "$file" ]||exit 1
- if [ -L "$file" ]||[ "$(abspath "${file%/*}")" != "${file%/*}" ]; then
-  source=$(real "$1/${3:-SKILL.md}")&&file=$(real "$file") &&
-   [ "$file" = "${source%/*}/$2" ]||exit 1
+ if [ -L "$file" ]||[ "$(abs "${file%/*}")" != "${file%/*}" ]; then
+  source=$(real "$dir/${2:-SKILL.md}")&&file=$(real "$file")&&
+   [ "$file" = "${source%/*}/$1" ]||exit 1
  fi
  lines "$file"
 )
-
-payload() { provider_file "$dir" "$@"; }
 
 record() {
  full||return 0
@@ -86,13 +84,13 @@ record() {
  lines "$1$tab$2$tab$3$tab$sum$tab$4$tab${5--}"||exit
 }
 
-manifest() {
- awk -F '\t' -v name="$1" "$schema"'
+meta() {
+ awk -F '\t' -v name="$1" "$fmt"'
 NR==1{if($0!="skill" FS name) exit 1;print;next}
 seen[$1 FS $2]++{exit 1}
 $1=="file"&&NF==2&&file($2)||
-$1=="core"&&NF==5&&skill($2)&&$3~/^[1-9][0-9]*$/&&
-($4=="standalone"&&file($5)||$4=="shared"&&skill($5)){print;next}
+$1=="core"&&NF==5&&ok($2)&&$3~/^[1-9][0-9]*$/&&
+($4=="standalone"&&file($5)||$4=="shared"&&ok($5)){print;next}
 {exit 1}
 END{if(!NR) exit 1}
  ' "$dir/dependencies.tsv" 2>/dev/null
@@ -101,10 +99,10 @@ END{if(!NR) exit 1}
 capability() (
  idx=
  chain="$1 -> $key"
- wanted="requires $key interface $ver"
- mismatch() { reject "$wanted, $1"; }
- file=$(payload "$entry" "${idx:+capabilities.tsv}")||mismatch "capability entry is missing"
- offered=$(awk -v name="$key" '
+ want="requires $key interface $ver"
+ bad() { reject "$want, $1"; }
+ file=$(payload "$entry" "${idx:+capabilities.tsv}")||bad "capability entry is missing"
+ apis=$(awk -v name="$key" '
 $1=="#"&&$2=="skill-capability:"&&$3==name{
 n++
 if(NF<4) exit 1
@@ -114,11 +112,11 @@ printf " %s",$i
 }
 }
 END{if(n!=1) exit 1}
- ' "$file" 2>/dev/null)||mismatch "invalid version evidence"
- case "$offered " in *" $ver "*);; *) mismatch "observed$offered";; esac
- [ "$ver" = "$api" ]||mismatch "incompatible runtime"
+ ' "$file" 2>/dev/null)||bad "invalid version evidence"
+ case "$apis " in *" $ver "*);; *) bad "observed$apis";; esac
+ [ "$ver" = "$api" ]||bad "incompatible runtime"
  case $key/$ver in resolve-config/[34])
-  command -p grep -Fqs " --core-only=$ver)" "$checker" ||
+  command -p grep -Fqs " --core-only=$ver)" "$checker"||
    fail "$1" 'incompatible dependency checker';;
  esac
  record "$mode" "$key" "$file" "$chain" "$ver"
@@ -128,39 +126,39 @@ END{if(n!=1) exit 1}
 visit() (
  dir=$1 chain=$3
  skill "$2"
- spec=$(payload dependencies.tsv) &&
-  rows=$(manifest "$2")||reject 'dependency declaration is missing or malformed'
- entries=$(lines "$rows"|awk -F '\t' '
+ spec=$(payload dependencies.tsv)&&
+  rows=$(meta "$2")||reject 'dependency declaration is missing or malformed'
+ keys=$(lines "$rows"|awk -F '\t' '
 $4=="shared"{src[$2]=$5}
 $4=="standalone"{own[$2]=$5}
 $1=="file"{file[$2]=1}
 END{
 split("resolve-config work-loop worklock verify-run",k," ")
 main=src[k[1]]
-shared=src[k[2]] src[k[3]] src[k[4]]||main&&"templates/resolve-config.sh" in file
+link=src[k[2]] src[k[3]] src[k[4]]||main&&"templates/resolve-config.sh" in file
 for(i=1;i<=4;i++){
 h=k[i]
 if(src[h]&&src[h]!=main) exit 1
 p="templates/" h ".sh"
-print h,p,(p in file),(src[h]&&shared),(!shared&&own[h]==p)
+print h,p,(p in file),(src[h]&&link),(!link&&own[h]==p)
 }
 }')||fail "$chain -> resolve-config" 'mixed helper providers'
  checker=$dir/templates/check-dependencies.sh
- invalid() { fail "$chain -> $key" "$1 is missing or incompatible"; }
- dispatch() {
+ deny() { fail "$chain -> $key" "$1 is missing or incompatible"; }
+ stub() {
   command -p grep -Fxqs 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$entry"
  }
  while IFS=' ' read -r key path row bound own; do
   entry=$dir/$path
   if [ "$bound" = 1 ]; then
-   [ "$row" = 1 ]&&dispatch||invalid 'shared helper entry'
-   [ "$key" != resolve-config ]||grep -Fxqs 'if [ "${1-}" = --shared-helper ]; then' "$checker" ||
+   [ "$row" = 1 ]&&stub||deny 'shared helper entry'
+   [ "$key" != resolve-config ]||grep -Fxqs 'if [ "${1-}" = --shared-helper ]; then' "$checker"||
     reject 'incompatible shared dependency checker'
-  elif present "$entry"||[ "$row" = 1 ]; then
-   [ "$own" = 1 ]&&! dispatch||invalid 'helper binding'
+  elif seen "$entry"||[ "$row" = 1 ]; then
+   [ "$own" = 1 ]&&! stub||deny 'helper binding'
   fi
  done << EOF
-$entries
+$keys
 EOF
   record skill "$2" "$skill_file" "$chain"
  record file "$2" "$spec" "$chain"
@@ -174,8 +172,8 @@ EOF
     verify-run) api=1;;
     *) full||continue; api=$ver;;
    esac
-   full||[ "$mode/$entry" = "standalone/templates/$key.sh" ] ||
-    invalid 'bundled capability binding'
+   full||[ "$mode/$entry" = "standalone/templates/$key.sh" ]||
+    deny 'bundled capability binding'
    capability "$chain"||exit;;
   file/)
    file=$(payload "$key")||reject "incomplete installation, $key is missing"
@@ -188,11 +186,11 @@ EOF
 )
 
 
-dir=$(abspath "$root")||fail consumer 'incomplete installation'
-name=$(name_of)||fail consumer 'SKILL.md is missing or malformed'
+dir=$(abs "$root")||fail consumer 'incomplete installation'
+name=$(title)||fail consumer 'SKILL.md is missing or malformed'
 plan=$(visit "$dir" "$name" "$name" '|')||exit
 full||exit 0
 [ -z "$opt" ]||fail "$name" 'optional binding is undeclared'
-[ -z "$prior" ]||[ "$prior" = "$plan" ] ||
+[ -z "$prior" ]||[ "$prior" = "$plan" ]||
  fail "$name" 'a validated provider changed during the run'
 lines "$plan"

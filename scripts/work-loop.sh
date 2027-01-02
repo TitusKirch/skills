@@ -7,60 +7,61 @@ case $0 in
 			sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=4 || exit 15
 		fi ;;
 esac
-# Run from the tracked repository. See the skill's REFERENCE for inputs and recovery.
+lines() { printf '%s\n' "$@"; }
+argc() { [ "$1" = "$2" ] || usage; }
+put() { printf '%s' "$@"; }
+# Run in the tracked repo. See REFERENCE.
 #
-# Usage: sh work-loop.sh <command> [arguments]
-#   skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
+# Usage: sh work-loop.sh COMMAND [ARGS]
+#   skill resolving-merge-conflicts|diagnosing-bugs|grilling
 #   feedback
-#   approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
-#   select
+#   approved FORGE ISSUE approved|changesRequested|rerun|review
+#   select [review FORGE]
 #   scratch-preview
-#   select review <github | gitlab>
 #   partition
-#   stack-check <start | bind | landing>
-#   landing <preview | submit | reconcile | proof>
+#   stack-check start|bind|landing
+#   landing preview|submit|reconcile|proof
 #   admit
 #   task help
-#   worker-result <assignment>        evidence on stdin: {"task": task_status, "rows": [t3_thread_list rows]}
-#   usage-start <run> <implement|review> <issue>
-#   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
+#   worker-result ASSIGNMENT  (stdin: task_status as task, thread list as rows)
+#   usage-start RUN implement|review ISSUE
+#   usage-end RUN complete|partial EVENT_ID|none|- [codex|claude LOG_OR_DIR]
 #   usage-records
 #   usage-report [--drill-down]
-#   effort help | <reserve | finish | check | status> <issue>
-#   issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
-#   keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
-#   keep-pending <path-safe ref> <run>
-#   restore-pending <path-safe ref>
-#   worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
-#   rounds <github | gitlab> <issue>
-#   notes <issue>
+#   effort help|reserve|finish|check|status [ISSUE]
+#   issue-range BRANCH TRACKER REF [SINCE] [STORE]
+#   keep-work <branch> SAFE_REF TRACKER REF [STORE]
+#   keep-pending SAFE_REF RUN
+#   restore-pending SAFE_REF
+#   worktree-remove implement|review SAFE_REF RUN HEAD REMOTE_REF
+#   rounds FORGE ISSUE
+#   notes ISSUE
 #   open-issues
-#   tier <base rev> <head sha> [--ci]
-#   ci-proof <pr> <host/owner/repo> <base branch> <head sha>
-#   ready <pr> <host/owner/repo> <reviewed sha>
-#   ci <pr> <host/owner/repo> [<expected workflow>…]
-#   hint-route <hardening | style>
-#   hint-issue <hint id> <source issue> <reviewed sha> <title>
-#   hint-collect <collection> <hint id> <source issue> <reviewed sha>
-#   label <github | gitlab | local> <marker or optional state key>
+#   tier BASE HEAD [--ci]
+#   ci-proof PR HOST/OWNER/REPO BASE HEAD
+#   ready PR HOST/OWNER/REPO REVIEWED_SHA
+#   ci PR HOST/OWNER/REPO [WORKFLOW…]
+#   hint-route hardening|style
+#   hint-issue ID ISSUE SHA TITLE
+#   hint-collect COLLECTION ID ISSUE SHA
+#   label FORGE|local KEY
 #   mappings [resolved]
-#   candidates <github | gitlab> [triage]
+#   candidates FORGE [triage]
 #   grant [replace] [--proof [queue]]
-#   pending-write <issue> <revision fingerprint>
-#   pending-check <issue> <revision fingerprint> <proposal hash>
+#   pending-write ISSUE FINGERPRINT
+#   pending-check ISSUE FINGERPRINT HASH
 #   store-branch
-#   local-hold <main tree> <snapshot>
-#   local-revision <main tree> <issue file> <commit as read> <hash as read>
-#   append <issue file> <its hash as read> [<commit as read>]
-#   unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
-#   unclaim <main tree> <issue file> <its hash after the append> <commit message>
-#   stale-brief <main tree> <issue file>
-#
-# Failed reads return no verdict. Exit 2 means invalid usage.
+#   local-hold TREE SNAPSHOT
+#   local-revision TREE FILE COMMIT HASH
+#   append FILE HASH [COMMIT]
+#   unedited TREE FILE [APPEND_HASH [BEFORE]]
+#   unclaim TREE FILE APPEND_HASH MESSAGE
+#   stale-brief TREE FILE
+# FORGE=github|gitlab. Failed reads give no verdict. Exit 2: invalid usage.
 
 # landing:begin
 usage() {
-  sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -102,7 +103,7 @@ work_rules='
 '
 
 label() {
-	printf '%s' "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
+	put "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
 }
 
 # Committed local tracker. Resolve literal paths without Git's display quoting.
@@ -130,7 +131,7 @@ ordinary_store() {
 		config --repo "$tree" --project
 		project=$resolved
 		config --repo "$tree" --check write "$@"
-		dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
+		dir=$(lines "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
 			select(.work!=false)|(.work.local?.dir? // .issue.local?.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
 		ordinary_path "$dir" || exit 1
 		[ "$tree" -ef "$main" ] && break
@@ -236,8 +237,8 @@ hold_edit() (
 		store_git cat-file blob "$rev:$rel" > "$tmp/hold-file" &&
 			local_labels "$tmp/hold-file" > "$tmp/hold-labels" || exit 1
 		IFS=' ' read -r offset size count < "$tmp/hold-labels" || exit 1
-		printf '%s\n' "${entry%% *}" > "$tmp/$side.mode" &&
-			printf '%s\n' "$count" > "$tmp/$side.hold" &&
+		lines "${entry%% *}" > "$tmp/$side.mode" &&
+			lines "$count" > "$tmp/$side.hold" &&
 			tail -n +2 "$tmp/hold-labels" > "$tmp/$side.labels" &&
 			{ head -c "$offset" "$tmp/hold-file" &&
 				tail -c "+$((offset + size + 1))" "$tmp/hold-file"; } > "$tmp/$side.text" || exit 1
@@ -285,30 +286,32 @@ local_revision() (
 	else
 		[ "$current" = "$2" ] || exit 1
 	fi
-	printf '%s\n' "$current"
+	lines "$current"
 )
 
 # No local catalog or GitLab hold.
 optional_label() {
-	case $1:$2 in gitlab:hold|local:reviewing) return 0 ;; esac
-	default=$(label "$2") || return 1
-	[ -n "$default" ] || return 0
-	case $1 in github|gitlab)
-		[ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
-	esac
-	case $1 in
-	local) printf '%s' "$default"; return ;;
-	github) names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}') ;;
-	gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
-	*) return 2 ;;
-	esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
-	found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
-		any(.[].name; same($d; $tracker))') || return 1
-	if [ "$found" = true ]; then
-		printf '%s\n' "$default"
-	else
-		echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
-	fi
+  case $1:$2 in gitlab:hold|local:reviewing) return 0 ;; esac
+  default=$(label "$2") || return 1
+  [ -n "$default" ] || return 0
+  case $1 in github|gitlab)
+    [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
+  esac
+  case $1 in
+  local) put "$default"; return ;;
+  github)
+    if [ -n "$native_file" ]; then names=$(connection labels)
+    else names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}'); fi ;;
+  gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(put "$names" | jq -c '.[] | {name}') ;;
+  *) return 2 ;;
+  esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
+  found=$(lines "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
+    any(.[].name; same($d; $tracker))') || return 1
+  if [ "$found" = true ]; then
+    lines "$default"
+  else
+    echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
+  fi
 }
 
 # landing:begin
@@ -317,7 +320,7 @@ proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
 # Tracker commands bind origin. Requests may use a matching remote.
 forge_context() {
   forge_resolver=$(dirname "$0")/resolve-config.sh
-  capability=$1
+  capability=${1:-${native_file:+github}}
   request_target=${2-}
   forge_remote=${3-origin}
   target_arg=${requested_target:-$request_target}
@@ -335,22 +338,22 @@ forge_context() {
 }
 
 forge_resolve() {
-  sh "$forge_resolver" --forge ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
+  sh "$forge_resolver" --forge ${native_file:+--github "$native_file"} ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
 # landing:end
 active_tracker() {
-	printf '%s\n' "$resolved" | jq -r '
+	lines "$resolved" | jq -r '
 		(.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
 }
 
 select_tracker() {
 	tracker=$(active_tracker) || return 1
 	[ -z "$tracker" ] || return 0
-	printf '%s' "$resolved" | jq -e '.issue != false' >/dev/null || return 0
+	put "$resolved" | jq -e '.issue != false' >/dev/null || return 0
 	selected=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || return 1
-	printf '%s' "$selected" | jq -e '.issues == null' >/dev/null || return 0
+	put "$selected" | jq -e '.issues == null' >/dev/null || return 0
 	if forge_context ''; then tracker=$forge
 	else echo "work-loop: no tracker is configured or verified from origin" >&2; fi
 }
@@ -369,7 +372,7 @@ forge_write() {
 	implicit=--implicit-write
 	[ -z "$requested_target" ] || implicit=
 	forge_resolve --expect "$target_proof" $implicit >/dev/null || return 1
-	printf '%s\n' "$target_proof" | jq -r --arg resource "$1" '
+	lines "$target_proof" | jq -r --arg resource "$1" '
 		"Destination: \(.provider) \(.qualified) (\(.remote)\(if .fork then ", fork" else "" end)) \($resource)"' >&2
 }
 
@@ -391,7 +394,7 @@ origin_heads() {
 }
 
 on_published_branch() {
-	for oid in $(printf '%s\n' "$heads" | cut -f1); do
+	for oid in $(lines "$heads" | cut -f1); do
 		git --no-replace-objects merge-base --is-ancestor "$1" "$oid" 2>/dev/null && return 0
 	done
 	return 1
@@ -413,29 +416,51 @@ gitlab_rows() {
 }
 # gitlab-rows:end
 
-# Search truncates at 1,000.
+# --github FILE before the verb (after --forge-target). Use a fresh, private
+# authenticated GitHub repository object as in --forge. Add hasIssuesEnabled,
+# labels and all OPEN issues {state,number,title,createdAt,labels} as needed.
+# Join pages into {nodes,totalCount,pageInfo} with final pageInfo at each
+# connection, including nested labels {name}. Verify scope and cursor continuity first.
+connection() {
+  jq -c --argjson d "$target_proof" --arg k "$1" --arg l "${2-}" "$work_rules"'
+    def rows:
+      if .pageInfo.hasNextPage==false and (.nodes|type=="array") and .totalCount==(.nodes|length)
+      then .nodes else error("incomplete connection") end;
+    def names: rows | if all(.name|enabled) and length==(unique_by(.name)|length)
+      then map({name}) else error("invalid labels") end;
+    if .id!=$d.id or .html_url!=$d.webUrl then error("wrong repository")
+    elif $k=="labels" then .labels|names[]
+    elif .hasIssuesEnabled==true then .issues | rows
+      | if length!=(unique_by(.number)|length) or any(.state!="OPEN" or (.number|type!="number" or .<=0 or .!=floor) or (.title|type!="string") or (.createdAt|enabled|not))
+        then error("invalid issues") else . end
+      | map({number,title,createdAt,labels:(.labels|names)}|select($l=="" or has([$l];"github")))
+    else error("issues unavailable") end' <"$native_file"
+}
+
+# GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
 github_issue_pages() {
-	if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
-	pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
-		query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
-			repository(owner: $o, name: $r) {
-				hasIssuesEnabled
-				issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
-					nodes { number title createdAt labels(first: 100) { totalCount nodes { name } } }
-					pageInfo { hasNextPage endCursor }
-				}
-			}
-		}') || return 1
-	printf '%s\n' "$pages" | jq -sc '
-		if length == 0 then error("no issue pages")
-		elif .[-1].data.repository.issues.pageInfo.hasNextPage then error("issue list truncated: more pages reported")
-		else .[] end
-		| .data.repository
-		| if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
-		| map(with_entries(select(.key | IN("number", "title", "createdAt", "labels"))) | .labels |= (
-				if .totalCount != null and .totalCount != (.nodes | length)
-				then error("issue labels truncated: \(.nodes | length) of \(.totalCount)")
-				else .nodes | map({name}) end))'
+  if [ -n "$native_file" ]; then connection issues "$1"; return; fi
+  if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
+  pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
+    query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
+      repository(owner: $o, name: $r) {
+        hasIssuesEnabled
+        issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
+          nodes { number title createdAt labels(first: 100) { totalCount nodes { name } } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }') || return 1
+  lines "$pages" | jq -sc '
+    if length == 0 then error("no issue pages")
+    elif .[-1].data.repository.issues.pageInfo.hasNextPage then error("issue list truncated: more pages reported")
+    else .[] end
+    | .data.repository
+    | if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
+    | map(with_entries(select(.key | IN("number", "title", "createdAt", "labels"))) | .labels |= (
+        if .totalCount != null and .totalCount != (.nodes | length)
+        then error("issue labels truncated: \(.nodes | length) of \(.totalCount)")
+        else .nodes | map({name}) end))'
 }
 
 # Merge pages. Fold case only on GitHub.
@@ -474,7 +499,7 @@ inputs() {
 	hold=$(optional_label "$1" hold) || exit 1
 	theirs=
 	[ -n "$ready" ] || theirs=$(
-		printf '%s\n' "$refining" "$awaiting" && label awaitingReview &&
+		lines "$refining" "$awaiting" && label awaitingReview &&
 			label reviewing && label escalated && label accepted
 	) || exit 1
 }
@@ -500,7 +525,7 @@ reference() {
 # Match only final trailers. Exit 2 on unreadable input.
 bound() {
 	msg=$(git show -s --format=%B "$1") || return 2
-	printf '%s\n' "$msg" | ref=$line alt=$alt awk '
+	lines "$msg" | ref=$line alt=$alt awk '
 		{ sub(/[[:space:]]+$/, "") }
 		$0 == "" { k = 0; next }
 		k == 0 { paras++ }
@@ -528,7 +553,7 @@ merge_request() {
 }
 
 hint_input() {
-	[ -n "$id" ] && [ -n "$n" ] && printf '%s\n' "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
+	[ -n "$id" ] && [ -n "$n" ] && lines "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
 	text=$(cat)
 	[ -n "$text" ] || usage
 }
@@ -564,10 +589,13 @@ unit_result='
 			(["preview","skipped","error"] + ({
 				implement: ["awaitingReview","changesRequested","approved","blocked","escalated","gateUnavailable"],
 				review: ["accepted","changesRequested","blocked","escalated","gateUnavailable"],
+				triage: ["complete"],
 				refine: ["recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking"]
 			}[.station])) | index($outcome) != null;
 		def station_fields:
-			if .station == "refine" then
+			if .station == "triage" then
+				all((.branch,.pr,.head,.round,.recorded,.usageEvent); . == null) and .questions == []
+			elif .station == "refine" then
 				.branch == null and .pr == null and .head == null and .round == null
 				and (.recorded == null or (.recorded == "awaitingApproval" and
 					(.outcome == "recommendReady" or .outcome == "awaitingAnswers")))
@@ -753,6 +781,14 @@ requested_target=
   shift 2
   verb=$1
 }
+native_file=
+if [ "$verb" = --github ]; then
+  [ -n "${2-}" ] || usage
+  native_file=$2
+  shift 2
+  verb=${1-}
+  case "$*" in "mappings resolved"|"label github "*|select|"select review github"|"candidates github"|"candidates github triage"|grant|grant\ *) ;; *) usage ;; esac
+fi
 [ $# -eq 0 ] || shift
 case $verb in
 # landing:end
@@ -766,17 +802,17 @@ Launch only on reserved. The launcher settles queued starts.
 EFFORT_HELP
 		exit 0
 	fi
-	[ "$#" -eq 2 ] || usage
+	argc 2 $#
 	case $1 in reserve | finish | check | status) ;; *) usage ;; esac
 	jq -en --arg issue "$2" '$issue | test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$")' >/dev/null || usage
 	issue=$2
-	case $issue in github:* | gitlab:*) issue=$(printf '%s' "$issue" | LC_ALL=C tr 'A-Z' 'a-z') ;; esac
+	case $issue in github:* | gitlab:*) issue=$(put "$issue" | LC_ALL=C tr 'A-Z' 'a-z') ;; esac
 	if [ "$1" = status ]; then
 		request='{}'
 	else
 		request=$(jq -sec 'if length == 1 and (.[0] | type) == "object" then .[0] else error("invalid effort request") end') || exit 1
 	fi
-	key=$(printf '%s\n' "$issue" | git hash-object --stdin) || exit 1
+	key=$(lines "$issue" | git hash-object --stdin) || exit 1
 	ref=refs/tituskirch-skills/effort/$key
 	previous=$(git rev-parse --verify --quiet "$ref") || previous=
 	if [ -n "$previous" ]; then
@@ -785,12 +821,12 @@ EFFORT_HELP
 		record=null
 	fi
 	if [ "$1" = status ] && [ "$record" = null ]; then
-		printf '%s\n' '{"decision":"unrecorded"}'
+		lines '{"decision":"unrecorded"}'
 		exit 0
 	fi
 	parent_live=false
 	if [ "$1" = reserve ]; then
-		parent_owner=$(printf '%s\n' "$record" | jq -r --argjson request "$request" '
+		parent_owner=$(lines "$record" | jq -r --argjson request "$request" '
 			.entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine", "triage")))
 			| [.station, .id] | join(":")') || exit 1
 		if [ -n "$parent_owner" ]; then
@@ -800,13 +836,13 @@ EFFORT_HELP
 			esac
 			owner=$(sh "$(dirname "$0")/worklock.sh" judge "${parent_owner%%:*}:$lock_ref")
 			if [ "$?" -eq 10 ] &&
-				printf '%s\n' "$owner" | grep -Fxq "run=${parent_owner#*:}" &&
-				printf '%s\n' "$owner" | grep -Fxq "host=$(uname -n)"; then
+				lines "$owner" | grep -Fxq "run=${parent_owner#*:}" &&
+				lines "$owner" | grep -Fxq "host=$(uname -n)"; then
 				parent_live=true
 			fi
 		fi
 	fi
-	result=$(printf '%s\n' "$record" | jq -sec --arg issue "$issue" --arg operation "$1" \
+	result=$(lines "$record" | jq -sec --arg issue "$issue" --arg operation "$1" \
 		--argjson request "$request" --argjson parent_live "$parent_live" '
 		def word: type == "string" and length > 0;
 		def words: type == "array" and all(.[]; word);
@@ -950,21 +986,21 @@ EFFORT_HELP
 |if .record then .record as $record|. + ($record|{issue,openedAt,entries,prior,evidence,models,limits,rounds,
 	 remaining:remaining,unknown:([units[],(.limits|keys[])]|unique
 	 |map(select(. as $unit|($record|used($unit))==null)))}) else . end') || exit 1
-	updated=$(printf '%s\n' "$result" | jq -c --arg operation "$1" \
+	updated=$(lines "$result" | jq -c --arg operation "$1" \
 		'select($operation == "reserve" or ($operation == "finish" and .decision == "recorded")) | .record // empty') || exit 1
 	if [ -n "$updated" ]; then
 		# The ref compare-and-swap is shared by all stations and linked worktrees.
-		object=$(printf '%s\n' "$updated" | git hash-object -w --stdin) || exit 1
+		object=$(lines "$updated" | git hash-object -w --stdin) || exit 1
 		if ! git update-ref "$ref" "$object" "$previous"; then
 			echo 'work-loop: effort history changed or could not be saved; stop before acting' >&2
 			exit 1
 		fi
 	fi
-	printf '%s\n' "$result" | jq -c 'del(.record)'
+	lines "$result" | jq -c 'del(.record)'
 	;;
 
 usage-start)
-	[ "$#" -eq 3 ] || usage
+	argc 3 $#
 	case $2 in implement | review) ;; *) usage ;; esac
 	usage_key "$1"
 	umask 077
@@ -1008,7 +1044,7 @@ usage-end)
 		mv -f -- "$draft" "$usage_file" ;;
 
 usage-records)
-	[ "$#" -eq 0 ] || usage
+	argc 0 $#
 	usage_store
 	usage_index | jq -sc '{records: map(objects), unreadable: map(nulls) | length}' ;;
 
@@ -1164,7 +1200,7 @@ usage-report)
 	' ;;
 
 scratch-preview)
-	[ "$#" -eq 0 ] || usage
+	argc 0 $#
 	command -v python3 >/dev/null 2>&1 || { echo 'scratch preview unavailable: Python 3 is required' >&2; exit 3; }
 	exec python3 - "$(dirname "$0")/resolve-config.sh" <<'PY'
 import collections
@@ -1179,44 +1215,44 @@ import subprocess
 import sys
 
 
-def git(*args, extra_env=None, pass_fds=()):
-	env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0",
-			   GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0")
-	return subprocess.check_output(["git", "-c", "core.fsmonitor=false", *args],
-								   env=dict(env, **(extra_env or {})), pass_fds=pass_fds,
+def git(*args,extra_env=None,pass_fds=()):
+	env=dict(os.environ,GIT_NO_LAZY_FETCH="1",GIT_OPTIONAL_LOCKS="0",
+			   GIT_NO_REPLACE_OBJECTS="1",GIT_TERMINAL_PROMPT="0")
+	return subprocess.check_output(["git","-c","core.fsmonitor=false",*args],
+								   env=dict(env,**(extra_env or {})),pass_fds=pass_fds,
 								   stderr=subprocess.DEVNULL)
 
 
-observed = datetime.datetime.now(datetime.timezone.utc)
-report = {
-	"scope": None, "observedAt": observed.isoformat(), "advisory": True,
-	"coverage": "complete", "observedAllocatedBytes": 0,
+observed=datetime.datetime.now(datetime.timezone.utc)
+report={
+	"scope": None,"observedAt": observed.isoformat(),"advisory": True,
+	"coverage": "complete","observedAllocatedBytes": 0,
 	"estimatedReclaimableBytes": 0,
 	"limits": ("Group sizes can overlap. Totals deduplicate device and inode. Allocations can "
 			   "include copy-on-write sharing and do not predict freed space. Other mounts are excluded."),
 	"groups": [],
 }
-if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
-	report.update(coverage="unavailable", observedAllocatedBytes=None, estimatedReclaimableBytes=None)
+if not hasattr(os,"O_DIRECTORY") or not hasattr(os,"O_NOFOLLOW"):
+	report.update(coverage="unavailable",observedAllocatedBytes=None,estimatedReclaimableBytes=None)
 	report["limits"] += " This platform cannot open directories without following symlinks."
-	print(json.dumps(report, indent=2))
+	print(json.dumps(report,indent=2))
 	sys.exit(3)
 
-directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+directory=os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def open_scope():
-	common = os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-common-dir")[:-1])
-	report["scope"] = os.path.join(common, "tituskirch-skills", "work")
+	common=os.fsdecode(git("rev-parse","--path-format=absolute","--git-common-dir")[:-1])
+	report["scope"]=os.path.join(common,"tituskirch-skills","work")
 	try:
-		with_fd = os.open(common, directory)
+		with_fd=os.open(common,directory)
 	except FileNotFoundError as error:
 		raise ValueError("unreadable Git common directory") from error
 	try:
-		for name in ("tituskirch-skills", "work"):
-			child = os.open(name, directory, dir_fd=with_fd)
+		for name in ("tituskirch-skills","work"):
+			child=os.open(name,directory,dir_fd=with_fd)
 			os.close(with_fd)
-			with_fd = child
+			with_fd=child
 		os.listdir(with_fd)
 	except BaseException:
 		os.close(with_fd)
@@ -1224,584 +1260,584 @@ def open_scope():
 	return with_fd
 
 
-RUN = r"[0-9]{10}-[0-9]+-[0-9a-f]{8}"
-RUN_DIRECTORY = re.compile(rf"(?:(impl|implement|review-scratch|refine-scratch)-)?({RUN})")
-RUNNER_DIRECTORY = re.compile(r"verify-run\.[A-Za-z0-9]{6}")
-LOCK_BUCKETS = {"implement", "review", "refine", "gate", "push"}
-OID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
-VERDICT = re.compile(rf"AI review — (accepted|changes requested|blocked|escalated)"
+RUN=r"[0-9]{10}-[0-9]+-[0-9a-f]{8}"
+RUN_DIRECTORY=re.compile(rf"(?:(impl|implement|review-scratch|refine-scratch)-)?({RUN})")
+RUNNER_DIRECTORY=re.compile(r"verify-run\.[A-Za-z0-9]{6}")
+LOCK_BUCKETS={"implement","review","refine","gate","push"}
+OID=r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
+VERDICT=re.compile(rf"AI review — (accepted|changes requested|blocked|escalated)"
 					 rf" \((?:[^)]+, )?(?:head|commit) ({OID})\)")
-ISSUE_URL = re.compile(r"(https?://[^\s]+/repos/[^/]+/[^/]+/issues/)([1-9][0-9]*)")
-DEFAULT_LABELS = {
-	"approved": "approved", "implementing": "implementing", "awaitingReview": "awaiting review",
-	"reviewing": "reviewing", "changesRequested": "changes requested", "escalated": "escalated",
-	"accepted": "accepted", "blocked": "blocked", "refining": "refining",
-	"awaitingApproval": "awaiting approval", "hold": "hold",
+ISSUE_URL=re.compile(r"(https?://[^\s]+/repos/[^/]+/[^/]+/issues/)([1-9][0-9]*)")
+DEFAULT_LABELS={
+	"approved": "approved","implementing": "implementing","awaitingReview": "awaiting review",
+	"reviewing": "reviewing","changesRequested": "changes requested","escalated": "escalated",
+	"accepted": "accepted","blocked": "blocked","refining": "refining",
+	"awaitingApproval": "awaiting approval","hold": "hold",
 }
 
 
 def load_config():
-	raw = subprocess.check_output(["sh", sys.argv[1]])
-	work = json.loads(raw or "{}").get("work") or {}
-	configured = work.get("labels") or {}
-	labels = {}
-	for key, default in DEFAULT_LABELS.items():
-		value = configured.get(key)
+	raw=subprocess.check_output(["sh",sys.argv[1]])
+	work=json.loads(raw or "{}").get("work") or {}
+	configured=work.get("labels") or {}
+	labels={}
+	for key,default in DEFAULT_LABELS.items():
+		value=configured.get(key)
 		if value is not False:
 			if value is not None:
 				raise ValueError("unreconciled lifecycle mapping")
-			labels[key] = "ai: " + default
-	window = os.environ.get("WORKLOCK_STALE_AFTER", "")
-	return labels, int(window) if re.fullmatch(r"[0-9]+", str(window)) else 14400
+			labels[key]="ai: "+default
+	window=os.environ.get("WORKLOCK_STALE_AFTER","")
+	return labels,int(window) if re.fullmatch(r"[0-9]+",str(window)) else 14400
 
 
 def mount(fd):
 	# Bind mounts can share st_dev.
 	try:
-		with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as info:
+		with open(f"/proc/self/fdinfo/{fd}",encoding="ascii") as info:
 			return next(line for line in info if line.startswith("mnt_id:")).strip()
-	except (OSError, StopIteration):
+	except (OSError,StopIteration):
 		return None
 
 
 def identity(st):
-	return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_nlink, st.st_size,
-			st.st_blocks, st.st_mtime_ns, st.st_ctime_ns)
+	return (st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_nlink,st.st_size,
+			st.st_blocks,st.st_mtime_ns,st.st_ctime_ns)
 
 
 def fields(data):
-	result = {}
+	result={}
 	for line in data.splitlines():
-		key, sep, value = line.partition("=")
+		key,sep,value=line.partition("=")
 		if sep:
 			if key in result:
 				raise ValueError("duplicate field")
-			result[key] = value
+			result[key]=value
 	return result
 
 
-def read_file(parent, name, device, mount_id, limit, probe=False):
-	fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-	with os.fdopen(fd, "rb") as stream:
-		st = os.fstat(fd)
-		if (not stat.S_ISREG(st.st_mode) or st.st_dev != device or mount(fd) != mount_id
-				or st.st_size > limit):
+def read_file(parent,name,device,mount_id,limit,probe=False):
+	fd=os.open(name,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,dir_fd=parent)
+	with os.fdopen(fd,"rb") as stream:
+		st=os.fstat(fd)
+		if (not stat.S_ISREG(st.st_mode) or st.st_dev!=device or mount(fd)!=mount_id
+				or st.st_size>limit):
 			raise ValueError("unreadable record")
 		if probe:
-			if not stream.read(64).lstrip().startswith((b"{", b"[", b"held\n", b"orphaned\n", b"reaped\n")):
+			if not stream.read(64).lstrip().startswith((b"{",b"[",b"held\n",b"orphaned\n",b"reaped\n")):
 				return b""
 			stream.seek(0)
-		data = stream.read(limit + 1)
-		if len(data) > limit or identity(st) != identity(os.fstat(fd)):
+		data=stream.read(limit+1)
+		if len(data)>limit or identity(st)!=identity(os.fstat(fd)):
 			raise ValueError("changing record")
 		return data
 
 
 class Inventory:
-	def __init__(self, root, common, trees):
-		self.root = root
-		self.common = common
-		self.device = os.fstat(root).st_dev
-		self.mount = mount(root)
-		self.trees = trees
-		self.groups = {}
-		self.locks = {}
-		self.unknown_lock = False
-		self.scope_identity = identity(os.fstat(root))[:2]
+	def __init__(self,root,common,trees):
+		self.root=root
+		self.common=common
+		self.device=os.fstat(root).st_dev
+		self.mount=mount(root)
+		self.trees=trees
+		self.groups={}
+		self.locks={}
+		self.unknown_lock=False
+		self.scope_identity=identity(os.fstat(root))[:2]
 
-	def error(self, group, reason):
+	def error(self,group,reason):
 		group["errors"].add(reason)
 
-	def opened(self, parent, name, expected):
-		fd = os.open(name, directory, dir_fd=parent)
-		if identity(os.fstat(fd)) != identity(expected) or mount(fd) != self.mount:
+	def opened(self,parent,name,expected):
+		fd=os.open(name,directory,dir_fd=parent)
+		if identity(os.fstat(fd))!=identity(expected) or mount(fd)!=self.mount:
 			os.close(fd)
 			raise ValueError("changed directory or mounted filesystem")
 		return fd
 
-	def group(self, parent, name, path, kind, run=None, skip=()):
-		group = {"kind": kind, "run": run, "files": {}, "errors": set()}
-		self.groups[path] = group
-		self.walk(parent, name, path, group, skip)
+	def group(self,parent,name,path,kind,run=None,skip=()):
+		group={"kind": kind,"run": run,"files": {},"errors": set()}
+		self.groups[path]=group
+		self.walk(parent,name,path,group,skip)
 		return group
 
-	def walk(self, parent, name, path, group, skip=()):
-		if path in self.trees and group["kind"] != "registered worktree":
-			self.group(parent, name, path, "registered worktree")
+	def walk(self,parent,name,path,group,skip=()):
+		if path in self.trees and group["kind"]!="registered worktree":
+			self.group(parent,name,path,"registered worktree")
 			return
 		try:
-			st = os.stat(name, dir_fd=parent, follow_symlinks=False)
-			if st.st_dev != self.device:
-				self.error(group, "other filesystem")
-				if group["kind"] == "lock records":
-					self.unknown_lock = True
+			st=os.stat(name,dir_fd=parent,follow_symlinks=False)
+			if st.st_dev!=self.device:
+				self.error(group,"other filesystem")
+				if group["kind"]=="lock records":
+					self.unknown_lock=True
 				return
 			if stat.S_ISDIR(st.st_mode):
-				fd = self.opened(parent, name, st)
+				fd=self.opened(parent,name,st)
 				try:
-					if name.endswith(".lock") and group["kind"] == "lock records":
-						self.lock_owner(fd, path)
+					if name.endswith(".lock") and group["kind"]=="lock records":
+						self.lock_owner(fd,path)
 					for child in sorted(os.listdir(fd)):
 						if child not in skip:
-							self.walk(fd, child, f"{path}/{child}", group)
-					if identity(st) != identity(os.fstat(fd)):
-						self.error(group, "directory changed during observation")
+							self.walk(fd,child,f"{path}/{child}",group)
+					if identity(st)!=identity(os.fstat(fd)):
+						self.error(group,"directory changed during observation")
 				finally:
 					os.close(fd)
-			elif group["kind"] == "lock records" and name.endswith(".lock"):
-				self.unknown_lock = True
-				self.locks[path] = ("", "uncertain activity", ())
+			elif group["kind"]=="lock records" and name.endswith(".lock"):
+				self.unknown_lock=True
+				self.locks[path]=("","uncertain activity",())
 			elif stat.S_ISREG(st.st_mode) and self.mount is not None:
 				# A file itself can also be a mount point.
-				fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+				fd=os.open(name,os.O_PATH | os.O_NOFOLLOW,dir_fd=parent)
 				try:
-					if mount(fd) != self.mount or identity(st) != identity(os.fstat(fd)):
-						self.error(group, "changed file or mounted filesystem")
+					if mount(fd)!=self.mount or identity(st)!=identity(os.fstat(fd)):
+						self.error(group,"changed file or mounted filesystem")
 						return
 				finally:
 					os.close(fd)
-			group["files"][path] = identity(st)
-		except (OSError, ValueError, RecursionError):
-			self.error(group, "unreadable, changed or mounted path")
-			if group["kind"] == "lock records" and not any(
-					path == lock or path.startswith(lock + "/") for lock in self.locks):
-				self.unknown_lock = True
+			group["files"][path]=identity(st)
+		except (OSError,ValueError,RecursionError):
+			self.error(group,"unreadable, changed or mounted path")
+			if group["kind"]=="lock records" and not any(
+					path==lock or path.startswith(lock+"/") for lock in self.locks):
+				self.unknown_lock=True
 
-	def lock_owner(self, fd, path):
-		run = ""
-		owner = {}
+	def lock_owner(self,fd,path):
+		run=""
+		owner={}
 		try:
-			lst = os.fstat(fd)
-			data = read_file(fd, "owner", lst.st_dev, mount(fd), 16384)
-			owner = fields(data.decode("utf-8"))
-			if re.fullmatch(RUN, owner.get("run", "")):
-				run = owner["run"]
+			lst=os.fstat(fd)
+			data=read_file(fd,"owner",lst.st_dev,mount(fd),16384)
+			owner=fields(data.decode("utf-8"))
+			if re.fullmatch(RUN,owner.get("run","")):
+				run=owner["run"]
 			if not run or not owner.get("host") or not owner["refreshed"].isdigit():
 				raise ValueError("malformed owner")
-			refreshed = int(owner["refreshed"])
-			age = int(observed.timestamp()) - refreshed
-			activity = "probably orphaned" if age > stale_after else "held"
-		except (OSError, ValueError, KeyError):
-			activity = "uncertain activity"
+			refreshed=int(owner["refreshed"])
+			age=int(observed.timestamp())-refreshed
+			activity="probably orphaned" if age>stale_after else "held"
+		except (OSError,ValueError,KeyError):
+			activity="uncertain activity"
 			self.unknown_lock |= not run
-		self.locks[path] = (run, activity, tuple(sorted((k, v) for k, v in owner.items() if k != "refreshed")))
+		self.locks[path]=(run,activity,tuple(sorted((k,v) for k,v in owner.items() if k!="refreshed")))
 
 	def tree_locks(self):
-		for where in (self.common, *self.admin_dirs()):
-			fd = os.open(where, directory)
+		for where in (self.common,*self.admin_dirs()):
+			fd=os.open(where,directory)
 			try:
-				for name in ("tituskirch-skills", "work", "tree.lock"):
-					nxt = os.open(name, directory, dir_fd=fd)
+				for name in ("tituskirch-skills","work","tree.lock"):
+					nxt=os.open(name,directory,dir_fd=fd)
 					os.close(fd)
-					fd = nxt
-				self.lock_owner(fd, os.path.join(where, "tituskirch-skills/work/tree.lock"))
+					fd=nxt
+				self.lock_owner(fd,os.path.join(where,"tituskirch-skills/work/tree.lock"))
 			except FileNotFoundError:
 				pass
 			finally:
 				os.close(fd)
 
 	def admin_dirs(self):
-		path = os.path.join(self.common, "worktrees")
+		path=os.path.join(self.common,"worktrees")
 		try:
-			fd = os.open(path, directory)
+			fd=os.open(path,directory)
 		except FileNotFoundError:
 			return []
 		try:
-			return [os.path.join(path, name) for name in sorted(os.listdir(fd))]
+			return [os.path.join(path,name) for name in sorted(os.listdir(fd))]
 		finally:
 			os.close(fd)
 
 	def scan(self):
 		for name in sorted(os.listdir(self.root)):
-			match = RUN_DIRECTORY.fullmatch(name)
+			match=RUN_DIRECTORY.fullmatch(name)
 			if name in self.trees:
-				self.group(self.root, name, name, "registered worktree")
-			elif name == "refine-proposals":
-				self.group(self.root, name, name, "pending proposals")
+				self.group(self.root,name,name,"registered worktree")
+			elif name=="refine-proposals":
+				self.group(self.root,name,name,"pending proposals")
 			elif name in LOCK_BUCKETS or name.endswith(".lock"):
-				self.group(self.root, name, name, "lock records")
+				self.group(self.root,name,name,"lock records")
 			elif match:
-				self.scan_run(name, match)
+				self.scan_run(name,match)
 			else:
-				self.group(self.root, name, name, storage_class(name))
+				self.group(self.root,name,name,storage_class(name))
 		try:
 			self.tree_locks()
-		except (OSError, ValueError):
-			self.unknown_lock = True
+		except (OSError,ValueError):
+			self.unknown_lock=True
 		return self
 
-	def scan_run(self, name, match):
-		run = {"name": name, "id": match[2], "completion": "unknown completion",
-			   "age": max(0, int(observed.timestamp()) - int(match[2].split("-")[0])),
-			   "problem": None, "revision": None}
+	def scan_run(self,name,match):
+		run={"name": name,"id": match[2],"completion": "unknown completion",
+			   "age": max(0,int(observed.timestamp())-int(match[2].split("-")[0])),
+			   "problem": None,"revision": None}
 		try:
-			st = os.stat(name, dir_fd=self.root, follow_symlinks=False)
-			if st.st_dev != self.device:
+			st=os.stat(name,dir_fd=self.root,follow_symlinks=False)
+			if st.st_dev!=self.device:
 				raise ValueError("other filesystem")
-			fd = self.opened(self.root, name, st)
-		except (OSError, ValueError):
-			self.group(self.root, name, name, "unknown scratch", run)
-			self.error(self.groups[name], "unreadable run directory")
+			fd=self.opened(self.root,name,st)
+		except (OSError,ValueError):
+			self.group(self.root,name,name,"unknown scratch",run)
+			self.error(self.groups[name],"unreadable run directory")
 			return
 		try:
-			children = sorted(os.listdir(fd))
-			run["identity"] = identity(st)
-			self.group(self.root, name, name, "run directory", run, children)
+			children=sorted(os.listdir(fd))
+			run["identity"]=identity(st)
+			self.group(self.root,name,name,"run directory",run,children)
 			for child in children:
-				path = f"{name}/{child}"
+				path=f"{name}/{child}"
 				if RUNNER_DIRECTORY.fullmatch(child) and path not in self.trees:
-					self.scan_runner(fd, child, path, run)
+					self.scan_runner(fd,child,path,run)
 				else:
-					self.group(fd, child, path, storage_class(child), run)
+					self.group(fd,child,path,storage_class(child),run)
 			try:
-				self.run_evidence(fd, children, run, match[1])
-			except (OSError, ValueError, KeyError, TypeError, AttributeError):
-				run["problem"] = "malformed or conflicting run evidence"
-			if identity(os.fstat(fd)) != identity(st):
-				run["problem"] = "run changed during observation"
+				self.run_evidence(fd,children,run,match[1])
+			except (OSError,ValueError,KeyError,TypeError,AttributeError):
+				run["problem"]="malformed or conflicting run evidence"
+			if identity(os.fstat(fd))!=identity(st):
+				run["problem"]="run changed during observation"
 		except OSError:
-			self.error(self.groups.setdefault(name, {"kind": "unknown scratch", "run": run,
-													 "files": {}, "errors": set()}),
+			self.error(self.groups.setdefault(name,{"kind": "unknown scratch","run": run,
+													 "files": {},"errors": set()}),
 					   "unreadable run directory")
 		finally:
 			os.close(fd)
 
-	def scan_runner(self, parent, name, path, run):
+	def scan_runner(self,parent,name,path,run):
 		try:
-			st = os.stat(name, dir_fd=parent, follow_symlinks=False)
-			if st.st_dev != self.device:
+			st=os.stat(name,dir_fd=parent,follow_symlinks=False)
+			if st.st_dev!=self.device:
 				raise ValueError("other filesystem")
-			fd = self.opened(parent, name, st)
-		except (OSError, ValueError):
-			self.group(parent, name, path, "unknown scratch", run)
+			fd=self.opened(parent,name,st)
+		except (OSError,ValueError):
+			self.group(parent,name,path,"unknown scratch",run)
 			return
 		try:
-			evidence = self.group(parent, name, path, "verification evidence", run, ("src",))
+			evidence=self.group(parent,name,path,"verification evidence",run,("src",))
 			if "src" in os.listdir(fd):
-				candidate = self.group(fd, "src", f"{path}/src", "source snapshot", run)
-				candidate["privateRunner"] = stat.S_IMODE(st.st_mode) == 0o700
-				candidate["indexIdentity"] = evidence["files"].get(f"{path}/index")
+				candidate=self.group(fd,"src",f"{path}/src","source snapshot",run)
+				candidate["privateRunner"]=stat.S_IMODE(st.st_mode)==0o700
+				candidate["indexIdentity"]=evidence["files"].get(f"{path}/index")
 		except OSError:
-			self.error(self.groups[path], "unreadable runner")
+			self.error(self.groups[path],"unreadable runner")
 		finally:
 			os.close(fd)
 
-	def run_evidence(self, fd, children, run, prefix):
-		limit = 8 * 1024 * 1024
-		identities = run["evidenceIdentity"] = {}
-		claims = set()
-		issues, histories, reviews, requests = [], [], [], []
-		revisions, bound_revisions = set(), set()
-		interrupted = False
-		station = {"impl": "implement", "implement": "implement", "review-scratch": "review"}.get(prefix)
-		own_path = re.escape(os.path.join(report["scope"], run["name"]))
+	def run_evidence(self,fd,children,run,prefix):
+		limit=8 * 1024 * 1024
+		identities=run["evidenceIdentity"]={}
+		claims=set()
+		issues,histories,reviews,requests=[],[],[],[]
+		revisions,bound_revisions=set(),set()
+		interrupted=False
+		station={"impl": "implement","implement": "implement","review-scratch": "review"}.get(prefix)
+		own_path=re.escape(os.path.join(report["scope"],run["name"]))
 		for name in children:
-			path = f'{run["name"]}/{name}'
-			group = self.groups[path]
-			info = group["files"].get(path)
-			if not info or not stat.S_ISREG(info[2]) or info[5] > limit:
+			path=f'{run["name"]}/{name}'
+			group=self.groups[path]
+			info=group["files"].get(path)
+			if not info or not stat.S_ISREG(info[2]) or info[5]>limit:
 				continue
-			data = read_file(fd, name, self.device, self.mount, limit, probe=True)
+			data=read_file(fd,name,self.device,self.mount,limit,probe=True)
 			if not data:
 				continue
 			try:
-				record = json.loads(data)
-			except (ValueError, UnicodeError):
-				headline = data.split(b"\n", 1)[0].decode("ascii", errors="ignore")
-				if station is None or headline not in {"held", "orphaned", "reaped"}:
+				record=json.loads(data)
+			except (ValueError,UnicodeError):
+				headline=data.split(b"\n",1)[0].decode("ascii",errors="ignore")
+				if station is None or headline not in {"held","orphaned","reaped"}:
 					continue
-				stamp = fields(data.decode("utf-8"))
-				issue = stamp.get("issue", "")
-				if (stamp.get("run") != run["id"] or not re.fullmatch(r"[1-9][0-9]*", issue)
-						or not stamp.get("host") or not stamp.get("refreshed", "").isdigit()
-						or stamp.get("path") != os.path.join(report["scope"], station, f"{issue}.lock")):
+				stamp=fields(data.decode("utf-8"))
+				issue=stamp.get("issue","")
+				if (stamp.get("run")!=run["id"] or not re.fullmatch(r"[1-9][0-9]*",issue)
+						or not stamp.get("host") or not stamp.get("refreshed","").isdigit()
+						or stamp.get("path")!=os.path.join(report["scope"],station,f"{issue}.lock")):
 					raise ValueError("unbound claim")
-				interrupted |= headline == "reaped"
+				interrupted |= headline=="reaped"
 				if "claim" in stamp:
-					first, _, last = stamp["claim"].partition(":")
-					claims.add((int(issue), int(first), int(last or first)))
+					first,_,last=stamp["claim"].partition(":")
+					claims.add((int(issue),int(first),int(last or first)))
 			else:
-				if isinstance(record, list):
-					events = [event for page in record for event in page] if record and all(
-						isinstance(page, list) for page in record) else record
-					if not events or not all(isinstance(event, dict) and "event" in event for event in events):
+				if isinstance(record,list):
+					events=[event for page in record for event in page] if record and all(
+						isinstance(page,list) for page in record) else record
+					if not events or not all(isinstance(event,dict) and "event" in event for event in events):
 						continue
 					histories.append(events)
-				elif not isinstance(record, dict):
+				elif not isinstance(record,dict):
 					continue
-				elif record.get("runner") == "verify-run.sh":
-					commit = record["source"].get("commit")
+				elif record.get("runner")=="verify-run.sh":
+					commit=record["source"].get("commit")
 					if commit is not None:
-						if not re.fullmatch(OID, commit):
+						if not re.fullmatch(OID,commit):
 							raise ValueError("invalid source revision")
 						revisions.add(commit)
-						if re.search(rf'''(?:^|[\s'"]){own_path}(?=/|[\s'"]|$)''', record.get("command", "")):
+						if re.search(rf'''(?:^|[\s'"]){own_path}(?=/|[\s'"]|$)''',record.get("command","")):
 							bound_revisions.add(commit)
 				elif "head" in record and "issue_url" in record:
 					requests.append(record)
 				elif "number" in record and "labels" in record and "state" in record:
 					issues.append(record)
-				elif isinstance(record.get("body"), str) and VERDICT.match(record["body"]) and "id" in record:
+				elif isinstance(record.get("body"),str) and VERDICT.match(record["body"]) and "id" in record:
 					reviews.append(record)
 				else:
 					continue
-			identities[name] = info
-			group["kind"] = "verification evidence"
+			identities[name]=info
+			group["kind"]="verification evidence"
 
-		if len(claims) > 1:
+		if len(claims)>1:
 			raise ValueError("conflicting claims")
-		completed = False
+		completed=False
 		if claims:
-			issue, claim, last = next(iter(claims))
-			transitions = [{event["id"] for event in history if "id" in event} for history in histories]
-			latest = max((max(events) for events in transitions if last in events), default=None)
+			issue,claim,last=next(iter(claims))
+			transitions=[{event["id"] for event in history if "id" in event} for history in histories]
+			latest=max((max(events) for events in transitions if last in events),default=None)
 			if latest is not None and station in LEASES:
-				outcomes = {final_event(history, station, claim, last)
-							for history, events in zip(histories, transitions) if latest in events}
-				if len(outcomes) != 1:
+				outcomes={final_event(history,station,claim,last)
+							for history,events in zip(histories,transitions) if latest in events}
+				if len(outcomes)!=1:
 					raise ValueError("conflicting final transitions")
-				outcome = next(iter(outcomes))
-				completed = outcome in EXITS[station] and final_issue(
-					[record for record in issues if record["number"] == issue], outcome)
-		if station == "review" and bound_revisions:
-			completed = review_finished(reviews, requests, issues, bound_revisions) or completed
+				outcome=next(iter(outcomes))
+				completed=outcome in EXITS[station] and final_issue(
+					[record for record in issues if record["number"]==issue],outcome)
+		if station=="review" and bound_revisions:
+			completed=review_finished(reviews,requests,issues,bound_revisions) or completed
 		if interrupted and completed:
 			raise ValueError("conflicting completion evidence")
-		run["completion"] = "completed" if completed else "interrupted" if interrupted else "unknown completion"
-		revisions = bound_revisions or revisions
-		if len(revisions) > 1:
+		run["completion"]="completed" if completed else "interrupted" if interrupted else "unknown completion"
+		revisions=bound_revisions or revisions
+		if len(revisions)>1:
 			raise ValueError("conflicting source revisions")
 		if revisions:
-			run["revision"] = next(iter(revisions))
+			run["revision"]=next(iter(revisions))
 
 
-def final_issue(issues, outcome, since=""):
-	candidates = [record for record in issues if record.get("updated_at", "") >= since]
-	latest = max((record.get("updated_at", "") for record in candidates), default=None)
+def final_issue(issues,outcome,since=""):
+	candidates=[record for record in issues if record.get("updated_at","")>=since]
+	latest=max((record.get("updated_at","") for record in candidates),default=None)
 	if latest is None:
 		return False
-	labels = {
+	labels={
 		frozenset(label["name"].lower() for label in record["labels"]) & LIFECYCLE
-		for record in candidates if record.get("updated_at", "") == latest and record["state"] == "open"
+		for record in candidates if record.get("updated_at","")==latest and record["state"]=="open"
 	}
-	if labels != {frozenset({outcome})}:
+	if labels!={frozenset({outcome})}:
 		raise ValueError("conflicting final issue labels")
-	return all(record["state"] == "open" for record in candidates if record.get("updated_at", "") == latest)
+	return all(record["state"]=="open" for record in candidates if record.get("updated_at","")==latest)
 
 
-def review_finished(reviews, requests, issues, revisions):
-	verdicts = {(record["id"], record["issue_url"], record["created_at"], *VERDICT.match(record["body"]).groups())
-				for record in reviews if ISSUE_URL.fullmatch(record.get("issue_url", ""))}
+def review_finished(reviews,requests,issues,revisions):
+	verdicts={(record["id"],record["issue_url"],record["created_at"],*VERDICT.match(record["body"]).groups())
+				for record in reviews if ISSUE_URL.fullmatch(record.get("issue_url",""))}
 	if not any(row[-1] in revisions for row in verdicts):
 		return False
-	if len(verdicts) != 1:
+	if len(verdicts)!=1:
 		raise ValueError("conflicting review verdicts")
-	_, url, created, outcome, revision = next(iter(verdicts))
-	prefix, number = ISSUE_URL.fullmatch(url).groups()
-	linked = {int(number)}
+	_,url,created,outcome,revision=next(iter(verdicts))
+	prefix,number=ISSUE_URL.fullmatch(url).groups()
+	linked={int(number)}
 	for request in requests:
-		if request["issue_url"] == url and request["head"].get("sha") == revision:
-			targets = re.findall(r"^(?:Closes|Fixes|Resolves) #([1-9][0-9]*)\s*$",
-								 request.get("body") or "", re.MULTILINE | re.IGNORECASE)
-			linked.update(map(int, targets))
-	snapshots = [record for record in issues
-				 if record["number"] in linked and record.get("url") == f'{prefix}{record["number"]}']
-	if len({record["number"] for record in snapshots}) > 1:
+		if request["issue_url"]==url and request["head"].get("sha")==revision:
+			targets=re.findall(r"^(?:Closes|Fixes|Resolves) #([1-9][0-9]*)\s*$",
+								 request.get("body") or "",re.MULTILINE | re.IGNORECASE)
+			linked.update(map(int,targets))
+	snapshots=[record for record in issues
+				 if record["number"] in linked and record.get("url")==f'{prefix}{record["number"]}']
+	if len({record["number"] for record in snapshots})>1:
 		raise ValueError("conflicting review issue links")
-	label = LABELS.get("changesRequested" if outcome == "changes requested" else outcome)
-	return label is not None and final_issue(snapshots, label, created)
+	label=LABELS.get("changesRequested" if outcome=="changes requested" else outcome)
+	return label is not None and final_issue(snapshots,label,created)
 
 
-def final_event(history, station, claim, last):
-	events = [event for event in history if event.get("event") in {"labeled", "unlabeled"}
+def final_event(history,station,claim,last):
+	events=[event for event in history if event.get("event") in {"labeled","unlabeled"}
 			  and event["label"]["name"].lower() in LIFECYCLE]
-	original = [event for event in events if event["id"] == claim]
-	if (len(original) != 1 or original[0]["event"] != "labeled"
-			or original[0]["label"]["name"].lower() != LEASES[station]
-			or last < claim or last not in {event["id"] for event in events}):
+	original=[event for event in events if event["id"]==claim]
+	if (len(original)!=1 or original[0]["event"]!="labeled"
+			or original[0]["label"]["name"].lower()!=LEASES[station]
+			or last<claim or last not in {event["id"] for event in events}):
 		raise ValueError("missing claim")
-	actor = original[0]["actor"]["id"]
-	subsequent = [event for event in events if event["id"] > last]
+	actor=original[0]["actor"]["id"]
+	subsequent=[event for event in events if event["id"]>last]
 	if not subsequent:
 		return LEASES[station]
-	if len(subsequent) != 2 or any(event["actor"]["id"] != actor for event in subsequent):
+	if len(subsequent)!=2 or any(event["actor"]["id"]!=actor for event in subsequent):
 		raise ValueError("ambiguous transition")
-	removal = {event["label"]["name"].lower() for event in subsequent if event["event"] == "unlabeled"}
-	addition = {event["label"]["name"].lower() for event in subsequent if event["event"] == "labeled"}
-	if removal != {LEASES[station]} or len(addition) != 1:
+	removal={event["label"]["name"].lower() for event in subsequent if event["event"]=="unlabeled"}
+	addition={event["label"]["name"].lower() for event in subsequent if event["event"]=="labeled"}
+	if removal!={LEASES[station]} or len(addition)!=1:
 		raise ValueError("ambiguous transition")
 	return next(iter(addition))
 
 
 def storage_class(name):
-	if re.search(r"(^|[-_.])(journal|transcript)([-_.]|$)", name):
+	if re.search(r"(^|[-_.])(journal|transcript)([-_.]|$)",name):
 		return "journal"
-	if re.search(r"(^|[-_.])(store|cache|caches|node_modules)([-_.]|$)", name):
+	if re.search(r"(^|[-_.])(store|cache|caches|node_modules)([-_.]|$)",name):
 		return "cache or install"
-	if re.search(r"(^|[-_.])(verify|gate|probe|verdict|claim|transition|events)([-_.]|$)", name):
+	if re.search(r"(^|[-_.])(verify|gate|probe|verdict|claim|transition|events)([-_.]|$)",name):
 		return "verification evidence"
 	return "unknown scratch"
 
 
 def registered_trees(scope):
-	prefix = os.fsencode(scope + "/")
-	output = git("worktree", "list", "--porcelain", "-z")
-	return {os.fsdecode(row[9 + len(prefix):]) for row in output.split(b"\0")
-			if row.startswith(b"worktree " + prefix)}
+	prefix=os.fsencode(scope+"/")
+	output=git("worktree","list","--porcelain","-z")
+	return {os.fsdecode(row[9+len(prefix):]) for row in output.split(b"\0")
+			if row.startswith(b"worktree "+prefix)}
 
 
 def external_links(files):
-	counts = collections.Counter(info[:2] for info in files.values() if not stat.S_ISDIR(info[2]))
-	return any(counts[info[:2]] != info[4] for info in files.values() if not stat.S_ISDIR(info[2]))
+	counts=collections.Counter(info[:2] for info in files.values() if not stat.S_ISDIR(info[2]))
+	return any(counts[info[:2]]!=info[4] for info in files.values() if not stat.S_ISDIR(info[2]))
 
 
 def locally_reachable(revision):
-	return bool(git("for-each-ref", "--count=1", "--format=%(refname)", f"--contains={revision}"))
+	return bool(git("for-each-ref","--count=1","--format=%(refname)",f"--contains={revision}"))
 
 
-def source_matches(inv, path, group):
+def source_matches(inv,path,group):
 	# Verify the entire staged snapshot before counting bytes.
-	revision = group["run"]["revision"]
+	revision=group["run"]["revision"]
 	if not revision or not group.get("privateRunner") or inv.mount is None:
 		return False
 	if not locally_reachable(revision):
 		return False
-	expected = {}
-	for row in git("ls-tree", "-r", "-z", revision).split(b"\0")[:-1]:
-		info, name = row.split(b"\t", 1)
-		mode, kind, oid = info.split()
-		if kind != b"blob":
+	expected={}
+	for row in git("ls-tree","-r","-z",revision).split(b"\0")[:-1]:
+		info,name=row.split(b"\t",1)
+		mode,kind,oid=info.split()
+		if kind!=b"blob":
 			return False
-		expected[os.fsdecode(name)] = (mode, oid)
-	run_name, runner_name, _ = path.split("/")
+		expected[os.fsdecode(name)]=(mode,oid)
+	run_name,runner_name,_=path.split("/")
 	with contextlib.ExitStack() as stack:
-		def opened(parent, name, path_name):
-			info = inv.groups[path_name]["files"][path_name]
-			st = os.stat(name, dir_fd=parent, follow_symlinks=False)
-			if info != identity(st):
+		def opened(parent,name,path_name):
+			info=inv.groups[path_name]["files"][path_name]
+			st=os.stat(name,dir_fd=parent,follow_symlinks=False)
+			if info!=identity(st):
 				raise ValueError("source group changed")
-			fd = inv.opened(parent, name, st)
-			stack.callback(os.close, fd)
+			fd=inv.opened(parent,name,st)
+			stack.callback(os.close,fd)
 			return fd
-		run = opened(inv.root, run_name, run_name)
-		runner_path = f"{run_name}/{runner_name}"
-		runner = opened(run, runner_name, runner_path)
-		source = opened(runner, "src", path)
-		index_identity = group["indexIdentity"]
+		run=opened(inv.root,run_name,run_name)
+		runner_path=f"{run_name}/{runner_name}"
+		runner=opened(run,runner_name,runner_path)
+		source=opened(runner,"src",path)
+		index_identity=group["indexIdentity"]
 		if index_identity is None:
 			return False
-		index = os.open("index", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=runner)
-		stack.callback(os.close, index)
-		index_st = os.fstat(index)
-		if (not stat.S_ISREG(index_st.st_mode) or identity(index_st) != index_identity
-				or mount(index) != inv.mount
-				or index_st.st_nlink != 1):
+		index=os.open("index",os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,dir_fd=runner)
+		stack.callback(os.close,index)
+		index_st=os.fstat(index)
+		if (not stat.S_ISREG(index_st.st_mode) or identity(index_st)!=index_identity
+				or mount(index)!=inv.mount
+				or index_st.st_nlink!=1):
 			return False
-		recorded = {}
-		for row in git("ls-files", "--stage", "-z", pass_fds=(index,),
+		recorded={}
+		for row in git("ls-files","--stage","-z",pass_fds=(index,),
 					   extra_env={"GIT_INDEX_FILE": f"/proc/self/fd/{index}"}).split(b"\0")[:-1]:
-			info, name = row.split(b"\t", 1)
-			mode, oid, stage = info.split()
-			if stage != b"0":
+			info,name=row.split(b"\t",1)
+			mode,oid,stage=info.split()
+			if stage!=b"0":
 				return False
-			recorded[os.fsdecode(name)] = (mode, oid)
-		if expected != recorded:
+			recorded[os.fsdecode(name)]=(mode,oid)
+		if expected!=recorded:
 			return False
-		files = group["files"]
-		file_paths = {name[len(path) + 1:] for name, info in files.items() if not stat.S_ISDIR(info[2])}
-		dirs = {os.path.dirname(name) for name in expected}
+		files=group["files"]
+		file_paths={name[len(path)+1:] for name,info in files.items() if not stat.S_ISDIR(info[2])}
+		dirs={os.path.dirname(name) for name in expected}
 		for parent in tuple(dirs):
 			while parent:
-				parent = os.path.dirname(parent)
+				parent=os.path.dirname(parent)
 				dirs.add(parent)
-		tree_paths = {name[len(path) + 1:] for name, info in files.items() if stat.S_ISDIR(info[2])}
-		if file_paths != expected.keys() or tree_paths - dirs:
+		tree_paths={name[len(path)+1:] for name,info in files.items() if stat.S_ISDIR(info[2])}
+		if file_paths!=expected.keys() or tree_paths-dirs:
 			return False
-		return match_snapshot(inv, source, path, files, expected, len(revision))
+		return match_snapshot(inv,source,path,files,expected,len(revision))
 
 
-def match_snapshot(inv, fd, path, files, expected, width, relative=""):
+def match_snapshot(inv,fd,path,files,expected,width,relative=""):
 	for name in os.listdir(fd):
-		rel = os.path.join(relative, name)
-		st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-		if files.get(f"{path}/{rel}") != identity(st):
+		rel=os.path.join(relative,name)
+		st=os.stat(name,dir_fd=fd,follow_symlinks=False)
+		if files.get(f"{path}/{rel}")!=identity(st):
 			return False
 		if stat.S_ISDIR(st.st_mode):
-			child = inv.opened(fd, name, st)
+			child=inv.opened(fd,name,st)
 			try:
-				if not match_snapshot(inv, child, path, files, expected, width, rel):
+				if not match_snapshot(inv,child,path,files,expected,width,rel):
 					return False
 			finally:
 				os.close(child)
 			continue
-		mode, oid = expected[rel]
-		digest = hashlib.new("sha1" if width == 40 else "sha256", usedforsecurity=False)
+		mode,oid=expected[rel]
+		digest=hashlib.new("sha1" if width==40 else "sha256",usedforsecurity=False)
 		digest.update(f"blob {st.st_size}\0".encode())
-		if stat.S_ISLNK(st.st_mode) and mode == b"120000":
-			digest.update(os.readlink(os.fsencode(name), dir_fd=fd))
-		elif stat.S_ISREG(st.st_mode) and mode == (b"100755" if st.st_mode & stat.S_IXUSR else b"100644"):
-			child = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-			with os.fdopen(child, "rb") as stream:
-				if mount(child) != inv.mount or identity(st) != identity(os.fstat(child)):
+		if stat.S_ISLNK(st.st_mode) and mode==b"120000":
+			digest.update(os.readlink(os.fsencode(name),dir_fd=fd))
+		elif stat.S_ISREG(st.st_mode) and mode==(b"100755" if st.st_mode & stat.S_IXUSR else b"100644"):
+			child=os.open(name,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,dir_fd=fd)
+			with os.fdopen(child,"rb") as stream:
+				if mount(child)!=inv.mount or identity(st)!=identity(os.fstat(child)):
 					return False
-				for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+				for chunk in iter(lambda: stream.read(1024 * 1024),b""):
 					digest.update(chunk)
-				if identity(st) != identity(os.fstat(child)):
+				if identity(st)!=identity(os.fstat(child)):
 					return False
 		else:
 			return False
-		if digest.hexdigest().encode() != oid:
+		if digest.hexdigest().encode()!=oid:
 			return False
 	return True
 
 
-def changed_owners(first, second):
-	runs = set()
+def changed_owners(first,second):
+	runs=set()
 	for path in first.locks.keys() | second.locks.keys():
-		old, new = first.locks.get(path), second.locks.get(path)
-		if old != new:
-			runs.update(row[0] for row in (old, new) if row)
+		old,new=first.locks.get(path),second.locks.get(path)
+		if old!=new:
+			runs.update(row[0] for row in (old,new) if row)
 	return runs
 
 
-def describe_groups(first, second, activity_unknown, verified_sources, source_errors):
-	observed_inodes = {}
-	estimated_inodes = {}
-	changed = changed_owners(first, second)
-	run_inodes = collections.defaultdict(dict)
-	unmeasured = collections.defaultdict(list)
+def describe_groups(first,second,activity_unknown,verified_sources,source_errors):
+	observed_inodes={}
+	estimated_inodes={}
+	changed=changed_owners(first,second)
+	run_inodes=collections.defaultdict(dict)
+	unmeasured=collections.defaultdict(list)
 	for path in sorted(first.groups.keys() | second.groups.keys()):
-		group = first.groups.get(path) or second.groups[path]
-		run = group["run"]
-		kind = group["kind"]
-		files = group["files"]
-		errors = set(group["errors"])
-		if first.groups.get(path) != second.groups.get(path):
+		group=first.groups.get(path) or second.groups[path]
+		run=group["run"]
+		kind=group["kind"]
+		files=group["files"]
+		errors=set(group["errors"])
+		if first.groups.get(path)!=second.groups.get(path):
 			errors.add("group changed between observations")
-		measurable = not errors
-		activity = "unknown"
-		completion = "unknown completion"
-		if kind == "lock records":
-			statuses = sorted({row[1] for lock, row in first.locks.items()
-							   if lock == path or lock.startswith(path + "/")})
-			activity = ", ".join(statuses) or "no live claim"
+		measurable=not errors
+		activity="unknown"
+		completion="unknown completion"
+		if kind=="lock records":
+			statuses=sorted({row[1] for lock,row in first.locks.items()
+							   if lock==path or lock.startswith(path+"/")})
+			activity=", ".join(statuses) or "no live claim"
 			if "uncertain activity" in statuses:
 				errors.add("malformed or unreadable lock record")
 		if run:
-			statuses = sorted({row[1] for row in first.locks.values() if row[0] == run["id"]})
-			activity = ", ".join(statuses) or "no live claim"
+			statuses=sorted({row[1] for row in first.locks.values() if row[0]==run["id"]})
+			activity=", ".join(statuses) or "no live claim"
 			if activity_unknown or run["id"] in changed:
-				activity = "uncertain activity"
-			completion = run["completion"]
+				activity="uncertain activity"
+			completion=run["completion"]
 			if run["problem"]:
 				errors.add(run["problem"])
-				completion = "unknown completion"
+				completion="unknown completion"
 		if path in source_errors:
 			errors.add("snapshot provenance could not be read")
-		root_stat = files.get(path)
-		age = None if root_stat is None else max(0, int(observed.timestamp()) - root_stat[7] // 10**9)
-		inodes = {info[:2]: info[6] * 512 for info in files.values()}
-		reason = {
+		root_stat=files.get(path)
+		age=None if root_stat is None else max(0,int(observed.timestamp())-root_stat[7] // 10**9)
+		inodes={info[:2]: info[6] * 512 for info in files.values()}
+		reason={
 			"registered worktree": "registered with Git; worktree cleanup owns this path",
 			"pending proposals": "retained for later refinement passes",
 			"lock records": "coordination records are protected",
@@ -1813,17 +1849,17 @@ def describe_groups(first, second, activity_unknown, verified_sources, source_er
 			"source snapshot": "snapshot provenance or content could not be established",
 		}[kind]
 		if errors:
-			reason = "; ".join(sorted(errors))
-			report["coverage"] = "incomplete"
-		elif kind == "source snapshot":
-			if activity != "no live claim":
-				reason = "activity protects the snapshot"
-			elif completion != "completed":
-				reason = completion
+			reason="; ".join(sorted(errors))
+			report["coverage"]="incomplete"
+		elif kind=="source snapshot":
+			if activity!="no live claim":
+				reason="activity protects the snapshot"
+			elif completion!="completed":
+				reason=completion
 			elif external_links(files):
-				reason = "hard link outside the snapshot"
+				reason="hard link outside the snapshot"
 			elif path in verified_sources:
-				kind, reason = "disposable source copy", None
+				kind,reason="disposable source copy",None
 				estimated_inodes.update(inodes)
 		if measurable:
 			observed_inodes.update(inodes)
@@ -1833,101 +1869,101 @@ def describe_groups(first, second, activity_unknown, verified_sources, source_er
 			else:
 				unmeasured[run["name"]].append(path)
 		report["groups"].append({
-			"path": path, "run": run["id"] if run else None,
+			"path": path,"run": run["id"] if run else None,
 			"ownership": "attributed by name" if run else "unattributed",
 			"ageSeconds": run["age"] if run else age,
 			"ageSource": "run name timestamp" if run else ("mtime" if age is not None else "unknown"),
-			"activity": activity, "completion": completion, "storageClass": kind,
-			"allocatedBytes": sum(inodes.values()) if measurable else None, "reason": reason,
+			"activity": activity,"completion": completion,"storageClass": kind,
+			"allocatedBytes": sum(inodes.values()) if measurable else None,"reason": reason,
 		})
 	for row in report["groups"]:
-		name = row["path"]
+		name=row["path"]
 		if row["run"] and "/" not in name:
-			measured = run_inodes[name]
-			row["allocatedBytes"] = sum(measured.values()) if measured else None
-			row["unmeasuredGroups"] = unmeasured[name]
-	report["observedAllocatedBytes"] = sum(observed_inodes.values())
-	report["estimatedReclaimableBytes"] = sum(estimated_inodes.values())
+			measured=run_inodes[name]
+			row["allocatedBytes"]=sum(measured.values()) if measured else None
+			row["unmeasuredGroups"]=unmeasured[name]
+	report["observedAllocatedBytes"]=sum(observed_inodes.values())
+	report["estimatedReclaimableBytes"]=sum(estimated_inodes.values())
 
 
 def main():
-	verified_sources = set()
-	source_errors = set()
+	verified_sources=set()
+	source_errors=set()
 	try:
-		root = open_scope()
+		root=open_scope()
 	except FileNotFoundError:
 		return 0
-	except (OSError, ValueError, subprocess.SubprocessError):
-		report.update(coverage="unavailable", observedAllocatedBytes=None,
+	except (OSError,ValueError,subprocess.SubprocessError):
+		report.update(coverage="unavailable",observedAllocatedBytes=None,
 					  estimatedReclaimableBytes=None)
 		return 3
 	with contextlib.ExitStack() as stack:
-		stack.callback(os.close, root)
-		common = os.path.dirname(os.path.dirname(report["scope"]))
+		stack.callback(os.close,root)
+		common=os.path.dirname(os.path.dirname(report["scope"]))
 		try:
-			first = Inventory(root, common, registered_trees(report["scope"])).scan()
-		except (OSError, subprocess.SubprocessError):
-			report.update(coverage="unavailable", observedAllocatedBytes=None,
+			first=Inventory(root,common,registered_trees(report["scope"])).scan()
+		except (OSError,subprocess.SubprocessError):
+			report.update(coverage="unavailable",observedAllocatedBytes=None,
 						  estimatedReclaimableBytes=None)
 			return 3
-		for path, group in first.groups.items():
-			run = group["run"]
-			if (group["kind"] != "source snapshot" or group["errors"] or run["problem"]
-					or run["completion"] != "completed" or first.unknown_lock
+		for path,group in first.groups.items():
+			run=group["run"]
+			if (group["kind"]!="source snapshot" or group["errors"] or run["problem"]
+					or run["completion"]!="completed" or first.unknown_lock
 					or external_links(group["files"])
-					or any(row[0] == run["id"] for row in first.locks.values())):
+					or any(row[0]==run["id"] for row in first.locks.values())):
 				continue
 			try:
-				if source_matches(first, path, group):
+				if source_matches(first,path,group):
 					verified_sources.add(path)
-			except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+			except (OSError,ValueError,KeyError,subprocess.SubprocessError):
 				source_errors.add(path)
-		activity_unknown = True
+		activity_unknown=True
 		try:
-			final_root = open_scope()
-			stack.callback(os.close, final_root)
-			second = Inventory(final_root, common, registered_trees(report["scope"])).scan()
-			activity_unknown = (first.unknown_lock or second.unknown_lock
-								or first.scope_identity != second.scope_identity)
-		except (OSError, ValueError, subprocess.SubprocessError):
-			second = Inventory(root, common, first.trees)
+			final_root=open_scope()
+			stack.callback(os.close,final_root)
+			second=Inventory(final_root,common,registered_trees(report["scope"])).scan()
+			activity_unknown=(first.unknown_lock or second.unknown_lock
+								or first.scope_identity!=second.scope_identity)
+		except (OSError,ValueError,subprocess.SubprocessError):
+			second=Inventory(root,common,first.trees)
 		if activity_unknown:
-			report["coverage"] = "incomplete"
+			report["coverage"]="incomplete"
 			report["limits"] += " Activity or inventory changed, or a lock could not be read."
 		for path in tuple(verified_sources):
 			try:
-				still_reachable = locally_reachable(first.groups[path]["run"]["revision"])
+				still_reachable=locally_reachable(first.groups[path]["run"]["revision"])
 			except subprocess.SubprocessError:
-				still_reachable = False
+				still_reachable=False
 			if not still_reachable:
 				verified_sources.remove(path)
 				source_errors.add(path)
-		describe_groups(first, second, activity_unknown, verified_sources, source_errors)
+		describe_groups(first,second,activity_unknown,verified_sources,source_errors)
 	return 0
 
 
 try:
-	LABELS, stale_after = load_config()
-except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
-	report.update(coverage="unavailable", observedAllocatedBytes=None, estimatedReclaimableBytes=None)
+	LABELS,stale_after=load_config()
+except (OSError,ValueError,AttributeError,subprocess.SubprocessError):
+	report.update(coverage="unavailable",observedAllocatedBytes=None,estimatedReclaimableBytes=None)
 	report["limits"] += " The local work config could not be resolved."
-	status = 3
+	status=3
 else:
-	LIFECYCLE = set(LABELS.values())
-	LEASES = {station: LABELS[key] for station, key in
-			  (("implement", "implementing"), ("review", "reviewing")) if key in LABELS}
-	EXITS = {
-		"implement": {LABELS[key] for key in ("awaitingReview", "blocked", "escalated") if key in LABELS},
-		"review": {LABELS[key] for key in ("accepted", "changesRequested", "blocked", "escalated") if key in LABELS},
+	LIFECYCLE=set(LABELS.values())
+	LEASES={station: LABELS[key] for station,key in
+			  (("implement","implementing"),("review","reviewing")) if key in LABELS}
+	EXITS={
+		"implement": {LABELS[key] for key in ("awaitingReview","blocked","escalated") if key in LABELS},
+		"review": {LABELS[key] for key in ("accepted","changesRequested","blocked","escalated") if key in LABELS},
 	}
-	status = main()
-print(json.dumps(report, indent=2))
+	status=main()
+print(json.dumps(report,indent=2))
 sys.exit(status)
 PY
 	;;
 worker-result)
-	[ "$#" -eq 1 ] || usage
-	printf '%s\n' "$1" | grep -Eqx '[0-9a-f]{24}' || usage
+	argc 1 $#
+	lines "$1" | grep -Eqx '[0-9a-f]{24}' || usage
 	# Keep private records out of argv.
 	record=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-worker-guard/$1.json
 	jq -e --arg id "$1" '.id == $id and .receipt != null' "$record" >/dev/null ||
@@ -1944,7 +1980,7 @@ worker-result)
 		| select(.rows | length == (unique_by(.threadId) | length))') || usage
 	show() {
 		reply=$(t3 thread show "$1" --json --messages "$2") || return 1
-		printf '%s\n' "$reply" | jq -sce --arg id "$1" '
+		lines "$reply" | jq -sce --arg id "$1" '
 			select(length == 1) | first | select(.error == null and .thread.threadId == $id)'
 	}
 	shown=$(show "$child" 200) || exit 1
@@ -1953,30 +1989,30 @@ worker-result)
 		def ended: .status | IN("completed","idle","failed","interrupted","cancelled","rolled_back");
 		def inactive: ended and .activeRunId == null and (.pendingBackgroundTasks == null or .pendingBackgroundTasks == []);
 		def waiting: .waitingForInput == true or .pendingRequestCount > 0;'
-	ids=$(printf '%s\n' "$evidence" "$shown" | jq -sr "$activity"'
+	ids=$(lines "$evidence" "$shown" | jq -sr "$activity"'
 		.[0] as $e | $e.task as $t
 		| select(($t == null or $t == {} or ($t.status == "completed" and $t.latestTerminalStatus == "completed"
 				and $t.workState == "result_available" and $t.hasPendingChildRuns == false
 				and $t.hasPendingQuestion == false and $t.pendingApproval == null))
 				and all($e.rows[], .[1].thread; inactive and (waiting | not)))
 		| $e.rows[1:][] | select(.pendingBackgroundTasks == null or .waitingForInput == null) | .threadId') || exit 1
-	details=$(printf '%s\n' "$ids" | while IFS= read -r id; do
+	details=$(lines "$ids" | while IFS= read -r id; do
 		[ -z "$id" ] || show "$id" 0 || exit 1
 	done) || exit 1
 	# Only a lock this worker still refreshes counts as its activity.
 	refreshed=0
 	lock_ref=$(jq -r '.ref // empty' "$record")
-	case $station:$lock_ref in implement:?* | review:?* | refine:?*)
+	case $station:$lock_ref in implement:?* | review:?* | refine:?* | triage:?*)
 		lock_status=0
 		lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
 		case $lock_status in 0 | 10 | 11) ;; *) exit "$lock_status" ;; esac
-		if [ "$(printf '%s\n' "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
-			refreshed=$(printf '%s\n' "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
+		if [ "$(lines "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
+			refreshed=$(lines "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
 		fi ;;
 	esac
 	window=${WORKLOCK_STALE_AFTER:-14400}
 	case $window in *[!0-9]*) window=14400 ;; esac
-	printf '%s\n' "$evidence" "$shown" "$details" | jq -sce --slurpfile record "$record" \
+	lines "$evidence" "$shown" "$details" | jq -sce --slurpfile record "$record" \
 		--argjson lock "${refreshed:-0}" --argjson window "$window" "$activity$unit_result"'
 		def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
 		# An unclosed fence consumes the rest.
@@ -1998,7 +2034,7 @@ worker-result)
 					elif $v.assignment != $a.id or $a.accepted == null or $a.revoked != null then stop("missing-result")
 					else (if $a.private then $a.result else $v end)
 					| if type != "object" then stop("missing-result")
-						elif $a.phase == null and ($a.use | IN("implement","review","refine")) and problem($a) != ""
+						elif $a.phase == null and ($a.use | IN("implement","review","refine","triage")) and problem($a) != ""
 						then stop("malformed-result")
 						else {state:"result",result:.} end end end;
 		def quiet($d):
@@ -2031,7 +2067,7 @@ worker-result)
 	;;
 
 skill)
-	[ "$#" -eq 1 ] || usage
+	argc 1 $#
 	case ${1-} in
 	resolving-merge-conflicts) key=work.resolveConflicts ;;
 	diagnosing-bugs) key=work.diagnosingBugs ;;
@@ -2041,19 +2077,19 @@ skill)
 	action=work
 	[ "$key" != grilling ] || action=refine
 	enabled=$(sh "$(dirname "$0")/resolve-config.sh" --check "$action" --get "$key" --default true) || exit "$?"
-	[ "$enabled" = false ] || printf '%s\n' "$1"
+	[ "$enabled" = false ] || lines "$1"
 	;;
 
 feedback)
 	config
 	[ "$resolved" != '{}' ] || { echo pr; exit 0; }
-	printf '%s' "$resolved" | jq -r '
+	put "$resolved" | jq -r '
 		(if (.work | type) == "object" then .work else {} end)
 		| .feedback // (if (.branch // "worktree") == "worktree" then "pr" else "issue" end)'
 	;;
 
 worktree-remove)
-	[ "$#" -eq 5 ] || usage
+	argc 5 $#
 	loop=$1 ref=$2 run=$3 expected=$4 remote_ref=$5
 	case $loop in implement | review) ;; *) usage ;; esac
 	case $ref in '' | . | .. | *[!A-Za-z0-9._-]*) usage ;; esac
@@ -2076,7 +2112,7 @@ worktree-remove)
 	sh "$script_dir/worklock.sh" heartbeat "$loop:$ref" "$run" "$ref" >&2 || keep 'issue lock not owned'
 
 	entries=$(git -C "$tree" ls-files -v) || keep 'cannot read the index'
-	if printf '%s\n' "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
+	if lines "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
 	changes=$(git -C "$tree" status --porcelain --untracked-files=all --ignore-submodules=none) || keep 'cannot read worktree status'
 	[ -z "$changes" ] || keep 'worktree has uncommitted changes'
 	# Only FETCH_HEAD is worktree-local.
@@ -2210,15 +2246,15 @@ select)
 			while
 				rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json --repo "$web_url") || exit 1
 				issues="$issues $rows"
-				count=$(printf '%s' "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
+				count=$(put "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
 				[ "$count" = 100 ]
 			do page=$((page + 1)); done
 		fi
-		split=$(printf '%s' "$issues" | partition "$2") || exit 1
-		printf '%s' "$split" | jq -c 'del(.withheld) + {truncated: false}'
+		split=$(put "$issues" | partition "$2") || exit 1
+		put "$split" | jq -c 'del(.withheld) + {truncated: false}'
 		exit
 	fi
-	[ $# -eq 0 ] || usage
+	argc 0 $#
 	config --check labels
 	tracker_context github || exit 1
 	inputs github
@@ -2228,8 +2264,8 @@ select)
 		issues="$issues
 $changes"
 	fi
-	split=$(printf '%s' "$issues" | partition github) || exit 1
-	printf '%s' "$split" | jq -c '{truncated: false} + .'
+	split=$(put "$issues" | partition github) || exit 1
+	put "$split" | jq -c '{truncated: false} + .'
 	;;
 
 partition)
@@ -2258,12 +2294,12 @@ HELP
 		exit
 	fi
 	if [ "$verb" = admit ]; then
-		[ "$#" -eq 0 ] || usage
+		argc 0 $#
 		common=
 		set -- preview
 	elif [ "${1-}" = limits ] && [ "$#" -eq 1 ]; then
 		config --task-limits
-		printf '%s\n' "$resolved"
+		lines "$resolved"
 		exit
 	else
 		target=null
@@ -2293,7 +2329,7 @@ HELP
 		umask 077
 	fi
 	python3 - "${common-}" "${resolved-}" "${target-}" "$@" 3<&0 <<'PY'
-import fcntl, hashlib, json, os, re, sqlite3, stat, sys, tempfile, time
+import fcntl,hashlib,json,os,re,sqlite3,stat,sys,tempfile,time
 from pathlib import Path
 
 STAGES={
@@ -2301,7 +2337,7 @@ STAGES={
 	"triageInbox": "triageInbox","mergeDeps": "mergeDeps",
 }
 STOPS={"noStart","error","gateUnavailable"}
-QUEUES=("implement","review")
+QUEUES=("implement","review","refine","triage","triageInbox")
 
 def check(valid,message):
 	if not valid:
@@ -2311,7 +2347,7 @@ def minimum(*values):
 	return min((v for v in values if v is not None),default=None)
 
 def balance(limit,used):
-	return None if limit is None else max(0,limit - used)
+	return None if limit is None else max(0,limit-used)
 
 def all_rows(data):
 	return {**data["admissions"],**data.get("reservations",{})}
@@ -2324,22 +2360,22 @@ def report(data):
 	allowance=minimum(limits["taskAllowance"],request)
 	stages={}
 	for stage,key in STAGES.items():
-		limit=None if stage == "mergeDeps" else limits[key]
-		n=sum(r["stage"] == stage for r in rows)
+		limit=None if stage=="mergeDeps" else limits[key]
+		n=sum(r["stage"]==stage for r in rows)
 		stages[stage]=dict(limit=limit,used=n,remaining=balance(limit,n))
 	merges=data["merges"].values()
-	uncertain=[r for r in merges if r["state"] == "reserved"]
-	queued=[r for r in merges if r["state"] == "queued"]
-	n=len(queued) + sum(r["state"] == "merged" for r in merges)
+	uncertain=[r for r in merges if r["state"]=="reserved"]
+	queued=[r for r in merges if r["state"]=="queued"]
+	n=len(queued)+sum(r["state"]=="merged" for r in merges)
 	limit=limits["mergeDeps"]
 	return dict(limits=limits,requestLimit=request,allowance=allowance,used=used,
 				remaining=balance(allowance,used),stages=stages,
 				outstanding=[r for r in rows if not r["finished"]],
-				merges=dict(limit=limit,used=n,remaining=balance(limit,n + len(uncertain)),
+				merges=dict(limit=limit,used=n,remaining=balance(limit,n+len(uncertain)),
 							uncertain=uncertain,queued=queued))
 
 def drain_rows(data,stage,drain):
-	return [r for r in data["admissions"].values() if (r["stage"],r["drain"]) == (stage,drain)]
+	return [r for r in data["admissions"].values() if (r["stage"],r["drain"])==(stage,drain)]
 
 def stopping_attempt(rows):
 	return next((r for r in rows if r.get("outcome") in STOPS and not r.get("issueLocal")),None)
@@ -2352,10 +2388,10 @@ def words(values):
 	return values
 
 def count(v):
-	return type(v) is int and 0 <= v <= 9007199254740991
+	return type(v) is int and 0<=v<=9007199254740991
 
 def amount(v):
-	return count(v) or type(v) is float and 0 <= v < float("inf")
+	return count(v) or type(v) is float and 0<=v<float("inf")
 
 def group(row):
 	return len(row.get("workers",[])) or row.get("slots",1)
@@ -2387,7 +2423,7 @@ def capacity(conn,folder,read):
 	path.mkdir(exist_ok=True,mode=0o700)
 	fd=os.open(path,os.O_DIRECTORY | os.O_NOFOLLOW)
 	st=os.fstat(fd)
-	check(st.st_uid == uid and stat.S_IMODE(st.st_mode) == 0o700,HOLD)
+	check(st.st_uid==uid and stat.S_IMODE(st.st_mode)==0o700,HOLD)
 	fcntl.flock(fd,fcntl.LOCK_EX)
 	file=path / "holds"
 
@@ -2404,11 +2440,11 @@ def capacity(conn,folder,read):
 		(path / "initialized").touch(exist_ok=False)
 		save()
 	st=file.lstat()
-	check(stat.S_ISREG(st.st_mode) and st.st_uid == uid and st.st_nlink == 1
-			and stat.S_IMODE(st.st_mode) == 0o600,HOLD)
+	check(stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1
+			and stat.S_IMODE(st.st_mode)==0o600,HOLD)
 	data,checksum=json.loads(file.read_bytes())
 	version,store,holds=data
-	check(version == 1 and checksum == digest(data),HOLD)
+	check(version==1 and checksum==digest(data),HOLD)
 	if read:
 		conn.execute("BEGIN")
 		if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='capacity'").fetchone():
@@ -2423,7 +2459,7 @@ def capacity(conn,folder,read):
 		conn.execute("INSERT INTO capacity VALUES (?,?)",owner)
 		conn.commit()
 		conn.execute("BEGIN IMMEDIATE")
-	check(owner[0] == store,HOLD)
+	check(owner[0]==store,HOLD)
 	key=digest([owner,folder.stat().st_ino])
 	local={}
 	for task,raw in conn.execute("SELECT id,record FROM tasks"):
@@ -2433,13 +2469,13 @@ def capacity(conn,folder,read):
 			if members(row) and not row["finished"]:
 				local[digest([key,task,row])]=footprint(row)
 	old=holds.pop(key,{})
-	check(local.items() <= old.items(),HOLD)
+	check(local.items()<=old.items(),HOLD)
 	others=[r for group in holds.values() for r in group.values()]
 
 	def publish():
 		if local:
 			holds[key]=local
-		if local != old:
+		if local!=old:
 			save()
 
 	return others,local,key,publish
@@ -2470,14 +2506,14 @@ def window(signal,now):
 	n=h.get("slots")
 	if (isinstance(key,list) and len(key)==4 and all(map(word,key))
 		and key[-1]=="slots" and h.get("verified")==key and count(n) and fresh(h,now)
-		and h["observedAt"] <= signal["observedAt"] and not h.get("failed") and "retryAt" not in h):
+		and h["observedAt"]<=signal["observedAt"] and not h.get("failed") and "retryAt" not in h):
 		return n+1
 	return 1
 
 def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 	wake=run["deadline"]
 	check(count(wake) and count(now),"invalid deadline")
-	if now >= wake:
+	if now>=wake:
 		return "deadline reached","reconcile before a new drain",None
 	if run.get("reconciled") is not True:
 		return "occupancy unconfirmed","reconcile starts and leases",wake
@@ -2486,7 +2522,7 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 	slots=group(row)
 	holds=run.get("throttles",{})
 	pauses=list(filter(None,(run.get("throttle"),holds.get(pool))))
-	if row.get("needs",{}).get("provider") == 0 and not queue:
+	if row.get("needs",{}).get("provider")==0 and not queue:
 		pauses=[]
 	elif holds and not pool:
 		return "provider uncertain","reconcile provider pools",wake
@@ -2494,18 +2530,18 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 	if pauses:
 		if any(p["manual"] for p in pauses):
 			return "provider throttled","explicit clearance",wake
-		if now < since:
+		if now<since:
 			return "provider throttled","retry time",min(wake,since)
-		if (any(p.get("probe") for p in pauses) or slots != 1 or "checks" in row or
+		if (any(p.get("probe") for p in pauses) or slots!=1 or "checks" in row or
 			any(run.get("throttle") or provider(r) in ("",pool)
-				for r in active if r.get("needs",{}).get("provider") != 0)):
+				for r in active if r.get("needs",{}).get("provider")!=0)):
 			return "provider recovery","successful probe from idle",wake
 	workers=[r for r in active if "checks" not in r]
 	occupied=sum(map(group,workers))
 	if "checks" not in row and "slotLimit" in run:
 		limit=run["slotLimit"]
 		check(count(limit),"invalid slot limit")
-		if occupied + slots > limit:
+		if occupied+slots>limit:
 			if blocked is None:
 				return f"slot limit {occupied}/{limit}","free slot or new limit",wake
 			blocked.append("slots")
@@ -2520,37 +2556,62 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 		if not required and valid and need==0:
 			continue
 		fallback=required and free=="unreported"
-		if signal.get("failed") or not (fresh(signal,now) and since <= start and (amount(free) or fallback)):
+		if signal.get("failed") or not (fresh(signal,now) and since<=start and (amount(free) or fallback)):
 			unknown.append(label)
 			continue
 		wake=min(wake,end)
 		complete=all(map(amount,peers))
 		if fallback:
-			if "retryAt" in signal or any(r.get("state") == "unresolved" for r in active):
+			if "retryAt" in signal or any(r.get("state")=="unresolved" for r in active):
 				return "provider or ownership uncertain","reconcile",wake
-			if cap is not None and occupied + slots > cap:
+			if cap is not None and occupied+slots>cap:
 				blocked.append("slots")
 			limit=window(signal,now)
 			used=sum(group(r) for r in workers if not pool or provider(r) in ("",pool))
-			if used + slots > limit:
+			if used+slots>limit:
 				blocked.append(key)
 				return f"provider fallback {used}/{limit}","worker settlement",wake
-			if not (valid and need == 1 and complete):
+			if not (valid and need==1 and complete):
 				unknown.append(label)
 			continue
 		known=sum(filter(amount,peers))
-		if known >= free or valid and known + need > free:
+		if known>=free or valid and known+need>free:
 			blocked.append(label)
 			headroom[label]=balance(free,known) if complete else None
 			retry=signal.get("retryAt")
-			if count(retry) and retry > now:
+			if count(retry) and retry>now:
 				wake=min(wake,retry)
 		elif not valid or not complete:
 			unknown.append(label)
 	if blocked:
-		return "insufficient " + ", ".join(blocked),"capacity release, refresh or reset",wake,headroom
-	if unknown and (queue or active or others or slots > 1 or pauses or run.get("enrolled")):
-		return ", ".join(unknown) + " capacity unknown","fresh evidence or idle",wake
+		return "insufficient "+", ".join(blocked),"capacity release, refresh or reset",wake,headroom
+	if unknown and (queue or active or others or slots>1 or pauses or run.get("enrolled")):
+		return ", ".join(unknown)+" capacity unknown","fresh evidence or idle",wake
+
+def choose(run,ready,active,result):
+	first=ready[0]
+	peers=active+[p for p in run.get("pulls",[]) if p.get("target") and
+					  any(r.get("target")==p["target"] for r in ready)]
+	result["unknown"]=[r["ref"] for r in ready+peers if "writes" not in r or r.get("partial")]
+	skipped=[]
+	for row in ready:
+		if row.get("priority")!=first.get("priority"):
+			break
+		paths=set(row.get("writes",[]))
+		hit=next((f"likely overlap with {p['ref']} on {path}" for p in peers
+					if p.get("owner")!=row["ref"] and p.get("target")==row.get("target")
+					for path in p.get("writes",[]) if path in paths),None)
+		if not hit:
+			if row["ref"] in result["unknown"]:
+				break
+			result["bypassed"]=[s["ref"] for s in skipped]
+			result["waiting"].extend(skipped)
+			return row
+		if row["ref"] in run.get("bypassed",[]):
+			break
+		skipped.append(dict(ref=row["ref"],reason=hit,until="next refill"))
+	return first
+
 
 def preview(run):
 	candidates,attempts,scope=run["candidates"],run["attempts"],run["scope"]
@@ -2563,17 +2624,17 @@ def preview(run):
 	if finite:
 		words(scope)
 	for rows in active,candidates:
-		check(len({r["ref"] for r in rows}) == len(rows),"duplicate ref")
-	for r in attempts + candidates:
+		check(len({r["ref"] for r in rows})==len(rows),"duplicate ref")
+	for r in attempts+candidates:
 		check(word(r["ref"]) and count(group(r)) and group(r) in (1,2),"invalid worker")
 		r["mutex"]=set(words(r.get("mutex",[])))
 	for r in attempts:
 		check((r in active or r["state"] in ("ended","noStart")) and
 				("priorDrain" not in r or r["priorDrain"] is True and r in active),"invalid attempt")
 	reserved=sum(not r.get("priorDrain") for r in attempts)
-	stop=run.get("stopped",next(("launch failed for " + r["ref"] for r in attempts if r["state"] == "noStart"),None))
+	stop=run.get("stopped",next(("launch failed for "+r["ref"] for r in attempts if r["state"]=="noStart"),None))
 	check(stop is None or word(stop),"invalid stop")
-	start=slots=None
+	ready=[]
 	waiting=[]
 	wakes=[]
 	for row in candidates:
@@ -2581,38 +2642,41 @@ def preview(run):
 		mutex=next((r["ref"] for r in active if r["mutex"] & row["mutex"]),None)
 		if finite and ref not in scope:
 			reason,until="outside this drain","a new authorized drain"
-		elif any(r["ref"] == ref for r in active):
-			reason,until="worker already owns " + ref,"worker completion and retry checks"
+		elif any(r["ref"]==ref for r in active):
+			reason,until="worker already owns "+ref,"worker completion and retry checks"
 		elif wait is not None:
 			reason,until=wait["reason"],wait["until"]
 			check(word(reason) and word(until),"invalid wait")
 			retry=wait.get("wakeAt")
-			if count(retry) and retry > now:
+			if count(retry) and retry>now:
 				wakes.append(min(retry,run["deadline"]))
 		elif finite and any(
-			r["state"] == "ended" and all(r[k] == row[k]
+			r["state"]=="ended" and all(r[k]==row[k]
 				for k in {"ref","stage","drain"} & r.keys() & row.keys()) for r in attempts):
 			reason,until="already attempted in this drain","a new authorized drain"
 		elif stop:
 			reason,until=stop,"reconciliation and a new drain"
-		elif cap is not None and reserved >= cap:
+		elif cap is not None and reserved>=cap:
 			reason,until="launch cap","a new drain"
 		elif mutex:
-			reason,until="mutex with " + mutex,"that worker releases the mutex"
+			reason,until="mutex with "+mutex,"that worker releases the mutex"
 		else:
 			wait=pressure(dict(run,queue=row.get("stage",run.get("queue"))),row,active,now)
 			if not wait:
-				if not start:
-					start,slots=ref,group(row)
+				ready.append(row)
 				continue
 			reason,until,wake=wait[:3]
 			if wake:
 				wakes.append(wake)
 		waiting.append(dict(ref=ref,reason=reason,until=until))
 	alarm=run.get("wakeAt")
-	if wakes and count(alarm) and alarm > now:
+	if wakes and count(alarm) and alarm>now:
 		wakes.append(alarm)
-	return dict(start=start,slots=slots,waiting=waiting,wakeAt=minimum(*wakes),
+	result=dict(waiting=waiting,wakeAt=minimum(*wakes))
+	start=ready[0] if ready else None
+	if start and run.get("queue")=="implement" and run.get("branch")=="worktree" and run.get("slotLimit")!=1:
+		start=choose(run,ready,active,result)
+	return dict(result,start=start and start["ref"],slots=start and group(start),
 				action="start" if start else "wait" if wakes or active else "finish")
 
 def members(row):
@@ -2632,7 +2696,7 @@ def turns(conn,req):
 		row=job["row"]
 		owner=job["key"][0]
 		data=json.loads(conn.execute("SELECT record FROM tasks WHERE id=?",(owner,)).fetchone()[0])
-		if row["id"] in all_rows(data) or job["deadline"] <= time.time():
+		if row["id"] in all_rows(data) or job["deadline"]<=time.time():
 			return False
 		if "drain" not in row:
 			return True
@@ -2642,7 +2706,7 @@ def turns(conn,req):
 		rows=drain_rows(data,stage,drain)
 		bound=drain in data.get("drains",{}).get(stage,{})
 		return (0 not in (budget["remaining"],scope["remaining"]) and not stopping_attempt(rows)
-				and not any(r["item"] == row["item"] and (bound or r["revision"] == row["revision"]) for r in rows))
+				and not any(r["item"]==row["item"] and (bound or r["revision"]==row["revision"]) for r in rows))
 	return [j for j in pending if j["key"] not in req.get("withdrawn",[]) and eligible(j)],served
 
 def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
@@ -2659,12 +2723,12 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 	waiting,fitting,rivals=[],[],[]
 	for job in pending:
 		other=job["row"]
-		if ready is not None and job["key"][:2] == key[:2]:
-			if job["key"] == key and other == row:
+		if ready is not None and job["key"][:2]==key[:2]:
+			if job["key"]==key and other==row:
 				current["passed"]=job.get("passed",False)
 				waiting.append(current)
 			continue
-		if any(other["item"] == r["item"] or set(other["mutex"]).intersection(r["mutex"]) for r in active):
+		if any(other["item"]==r["item"] or set(other["mutex"]).intersection(r["mutex"]) for r in active):
 			continue
 		if not ready or job["key"] not in ready:
 			return "pending requests","recheck eligible owners",job["deadline"]
@@ -2685,9 +2749,9 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 	def conflicts(candidate,job,view):
 		r=candidate["row"]
 		keys=[]
-		pressure(view,job["row"],active + [r],now,job["cap"],others,keys)
+		pressure(view,job["row"],active+[r],now,job["cap"],others,keys)
 		pools=job["row"]["pools"]
-		return any(("checks" not in r if k == "slots" else r["needs"].get(k.removeprefix("host ")) != 0
+		return any(("checks" not in r if k=="slots" else r["needs"].get(k.removeprefix("host "))!=0
 					and (not pools.get(k) or r["pools"].get(k) in (None,pools[k]))) for k in keys)
 
 	if current not in waiting:
@@ -2712,10 +2776,10 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 				if job.get("passed"):
 					return (0,)
 				stage=job["row"]["stage"]
-				return (1,stage in served,job.get("priority",1 if stage == "review" else 2))
+				return (1,stage in served,job.get("priority",1 if stage=="review" else 2))
 			winner=min((j for j in waiting if j in fitting),key=rank)
-		if winner != current:
-			wait=("capacity for " + winner["row"]["item"],"waiting start or eligibility change",
+		if winner!=current:
+			wait=("capacity for "+winner["row"]["item"],"waiting start or eligibility change",
 					min(req["deadline"],winner["deadline"]))
 		else:
 			if policy and "workers" in row:
@@ -2730,18 +2794,18 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 				if conflicts(current,job,view):
 					job["passed"]=True
 			waiting.remove(current)
-	if write and ready is not None and req.get("reconciled") is True and now < req["deadline"]:
+	if write and ready is not None and req.get("reconciled") is True and now<req["deadline"]:
 		conn.execute("DELETE FROM turns")
 		conn.execute("INSERT INTO turns VALUES (?)",(json.dumps([waiting,served]),))
 	return wait
 
-def occupancy(conn,ids=()):
+def occupancy(conn,ids=(),legacy=False):
 	for raw,in conn.execute("SELECT record FROM tasks"):
 		peer=json.loads(raw)
 		check(peer["version"] in (1,2),"unknown task version")
 		for r in all_rows(peer).values():
 			check(set(ids).isdisjoint(members(r)),"member ID already reserved")
-			if not r["finished"] and r["stage"] not in ("triageInbox","mergeDeps"):
+			if not r["finished"] and r["stage"]!="mergeDeps" and (legacy or r["stage"]!="triageInbox" or members(r)):
 				yield r
 
 def status(conn,req,others):
@@ -2749,7 +2813,7 @@ def status(conn,req,others):
 	now=int(time.time())
 	resources,waiting={},[]
 	for key,label,signal,peers,free,start,end in samples(req,req,active,others):
-		if not (count(start) and count(end) and start <= now < end and amount(free) and not signal.get("failed")):
+		if not (count(start) and count(end) and start<=now<end and amount(free) and not signal.get("failed")):
 			free=None
 		used=sum(peers) if all(map(amount,peers)) else None
 		resources[label if key in req.get("pools",{}) else key]=dict(available=free,reserved=used,
@@ -2769,34 +2833,39 @@ def status(conn,req,others):
 
 def reserve(conn,task,data,row,req,others,policy):
 	stage=row["stage"]
-	kind="checks" if stage == "check" else "workers"
+	kind="checks" if stage=="check" else "workers"
 	ids=row[kind]=words(req[kind])
-	extra={"slots","mode","concurrency","workers","checks"} - {kind}
-	check(1 <= len(ids) <= (2 if stage in ("refine","aux") else 1)
-			and len(ids) == len(set(ids)) and extra.isdisjoint(req),
+	if stage=="implement" and req.get("bypassed"):
+		row["bypassed"]=words(req["bypassed"])
+	extra={"slots","mode","concurrency","workers","checks"}-{kind}
+	check(1<=len(ids)<=(2 if stage in ("refine","aux") else 1)
+			and len(ids)==len(set(ids)) and extra.isdisjoint(req),
 			"invalid reservation")
 	for key in "needs","pools":
 		row[key]=req.get(key,{})
 		check(isinstance(row[key],dict),"invalid resource data")
 	check(all(map(word,row["pools"].values())) and all(map(amount,row["needs"].values())),"invalid resource data")
-	past=[r for r in all_rows(data).values() if (r["stage"],r["item"]) == (stage,row["item"])]
+	past=[r for r in all_rows(data).values() if (r["stage"],r["item"])==(stage,row["item"])]
 	if past and past[-1].get("outcome") in STOPS:
 		retry=req.get("retry",{})
 		proof=retry.get("evidence")
-		if (retry.get("id") != past[-1]["id"] or retry.get("authorized") is not True or not word(proof)
-			or any(r.get("progress") == proof or any(p["proof"] == proof for p in r.get("settlements",[]))
+		if (retry.get("id")!=past[-1]["id"] or retry.get("authorized") is not True or not word(proof)
+			or any(r.get("progress")==proof or any(p["proof"]==proof for p in r.get("settlements",[]))
 				   for r in past)):
 			return dict(state="retryDenied")
 		row["progress"]=proof
 	elif "retry" in req:
 		return dict(state="retryDenied")
-	active=list(occupancy(conn,ids))
-	for prior in active:
-		if row["item"] == prior["item"]:
+	active=[]
+	for prior in occupancy(conn,ids,True):
+		if row["item"]==prior["item"]:
 			return dict(state="outstanding",admission=prior)
+		if prior["stage"]=="triageInbox" and not members(prior):
+			continue
+		active.append(prior)
 		if "mutex" not in prior or set(row["mutex"]).intersection(prior["mutex"]):
 			return dict(state="mutex",admission=prior)
-	check(req.get("queue",stage) == stage,"queue mismatch")
+	check(req.get("queue",stage)==stage,"queue mismatch")
 	holds=req["throttles"]=throttles(conn)
 	req["throttle"]=holds.pop("",None)
 	req["enrolled"]=bool(policy)
@@ -2806,23 +2875,23 @@ def reserve(conn,task,data,row,req,others,policy):
 	if wait:
 		return dict(state="capacity",reason=wait[0],until=wait[1],wakeAt=wait[2],headroom=wait[3] if len(wait)>3 else None)
 	work=stage in STAGES
-	if row["needs"].get("provider") != 0:
+	if row["needs"].get("provider")!=0:
 		conn.execute("UPDATE throttle SET probe=? WHERE pool IN ('',?)",(ids[0],provider(row)))
 	data.setdefault("admissions" if work else "reservations",{})[row["id"]]=row
 	return dict(state="admitted" if work else "reserved",admission=row)
 
 def bounded_drain(data,args):
 	stage,drain=args[:2]
-	check(STAGES[stage] == "work","not a work drain")
+	check(stage in QUEUES,"not a work drain")
 	drains=data.setdefault("drains",{}).setdefault(stage,{})
 	rows=drain_rows(data,stage,drain)
-	if len(args) == 3:
+	if len(args)==3:
 		scope=words(json.loads(args[2]))
-		check(len(scope) == len(set(scope)) and all(re.fullmatch(r"[^:\s]+:\S+",i) for i in scope),
+		check(len(scope)==len(set(scope)) and all(re.fullmatch(r"[^:\s]+:\S+",i) for i in scope),
 				"bounded drain requires unique qualified items")
 		if not rows:
 			drains.setdefault(drain,dict(scope=scope))
-		check(drains.get(drain) == dict(scope=scope),"cannot rebind a drain")
+		check(drains.get(drain)==dict(scope=scope),"cannot rebind a drain")
 	binding=drains[drain]
 	attempted={r["item"] for r in rows}
 	return dict(binding,stage=stage,id=drain,attempts=rows,stopped=stopping_attempt(rows),
@@ -2831,8 +2900,8 @@ def bounded_drain(data,args):
 def admit(conn,task,data,args,disabled,others,policy):
 	ident=args[0]
 	prior=all_rows(data).get(ident)
-	aux=len(args) == 2
-	req={} if len(args) == 5 else json.loads(args[-1])
+	aux=len(args)==2
+	req={} if len(args)==5 else json.loads(args[-1])
 	if aux:
 		item=req["item"]
 		check(word(item),"missing operation key")
@@ -2840,17 +2909,17 @@ def admit(conn,task,data,args,disabled,others,policy):
 	else:
 		stage,item,revision,drain=args[1:5]
 		key=STAGES[stage]
-		work=key == "work"
-		check(len(args) == (7 if work else 5),"wrong admission arguments")
+		work=key=="work" or (stage=="triageInbox" and len(args)==7)
+		check(len(args)==(7 if work else 5),"wrong admission arguments")
 		binding=data.get("drains",{}).get(stage,{}).get(drain)
 		if prior:
-			check(prior["revision"] == revision and (prior["drain"] == drain or
+			check(prior["revision"]==revision and (prior["drain"]==drain or
 					binding is None and prior.get("mutex") is None),"revision or drain mismatch")
 	if prior:
-		check((prior["stage"],prior["item"],members(prior)) == (stage,item,members(req)),"ID already bound")
+		check((prior["stage"],prior["item"],members(prior))==(stage,item,members(req)),"ID already bound")
 		if members(prior):
 			mutex=req.get("mutex",[]) if aux else json.loads(args[5])
-			check(prior["mutex"] == mutex and all(prior[k] == req.get(k,{}) for k in ("needs","pools")),
+			check(prior["mutex"]==mutex and all(prior[k]==req.get(k,{}) for k in ("needs","pools")),
 					"reservation changed")
 		return dict(state="finished" if prior["finished"] else "outstanding",admission=prior)
 	row=dict(id=ident,stage=stage,item=item,finished=False)
@@ -2865,19 +2934,23 @@ def admit(conn,task,data,args,disabled,others,policy):
 			return dict(state="outsideScope")
 	status=report(data)
 	for r in status["outstanding"]:
-		if (r["stage"],r["item"]) == (stage,item):
+		if (r["stage"],r["item"])==(stage,item):
 			return dict(state="outstanding",admission=r)
+	if stage=="triageInbox" and not work:
+		for r in occupancy(conn,legacy=True):
+			if r["item"]==item and r["stage"] in ("triageInbox","triage","refine"):
+				return dict(state="outstanding",admission=r)
 	scope=status["stages"][stage]
-	if status["remaining"] == 0:
-		limit="request" if data["request"] == status["allowance"] else "taskAllowance"
+	if status["remaining"]==0:
+		limit="request" if data["request"]==status["allowance"] else "taskAllowance"
 		return dict(state="exhausted",limit=limit)
-	if scope["remaining"] == 0:
-		return dict(state="exhausted",limit=key + ".cap")
+	if scope["remaining"]==0:
+		return dict(state="exhausted",limit=key+".cap")
 	rows=drain_rows(data,stage,drain)
 	stop=work and stopping_attempt(rows)
 	if stop:
 		return dict(state="stopped",admission=stop)
-	if any(r["item"] == item and (binding or r["revision"] == revision) for r in rows):
+	if any(r["item"]==item and (binding or r["revision"]==revision) for r in rows):
 		return dict(state="attempted")
 	row.update(revision=revision,drain=drain)
 	if work:
@@ -2891,28 +2964,28 @@ def finish(data,args):
 	stage=row["stage"]
 	bound=row.get("drain") in data.get("drains",{}).get(stage,{})
 	ids=members(row)
-	proof=json.loads(args.pop()) if ids and len(args) > 1 else []
+	proof=json.loads(args.pop()) if ids and len(args)>1 else []
 	if ids:
-		check(isinstance(proof,list) and len(proof) == len(ids) and {p["id"] for p in proof} == set(ids)
+		check(isinstance(proof,list) and len(proof)==len(ids) and {p["id"] for p in proof}==set(ids)
 				and all(p["state"] in ("ended","noStart") and word(p["proof"]) for p in proof),
 				"incomplete worker proofs")
-		check(row.setdefault("settlements",proof) == proof,"member evidence changed")
+		check(row.setdefault("settlements",proof)==proof,"member evidence changed")
 	if bound or "needs" in row:
 		outcomes=STOPS | {"complete","skipped","preview","awaitingReview","changesRequested",
 			"approved","blocked","escalated","accepted","recommendReady","awaitingAnswers",
 			"awaitingWrite","notWorthWorking"}
 		check(len(args) in (2,3) and args[1] in outcomes and
-				(args[1] in STOPS or all(p["state"] == "ended" for p in proof)),"invalid outcome")
-		local=len(args) == 3
-		check(not local or bound and stage == "refine" and args[1:] == ["error","issue-local"],
+				(args[1] in STOPS or all(p["state"]=="ended" for p in proof)),"invalid outcome")
+		local=len(args)==3
+		check(not local or bound and stage=="refine" and args[1:]==["error","issue-local"],
 				"invalid issue-local error")
-		check(not row["finished"] or (row["outcome"],row.get("issueLocal",False)) == (args[1],local),
+		check(not row["finished"] or (row["outcome"],row.get("issueLocal",False))==(args[1],local),
 				"result changed")
 		row["outcome"]=args[1]
 		if local:
 			row["issueLocal"]=True
 	else:
-		check(len(args) == 1,"unexpected outcome")
+		check(len(args)==1,"unexpected outcome")
 	row["finished"]=True
 	return row
 
@@ -2921,20 +2994,20 @@ def reserve_merge(data,status,args,disabled):
 	admissions=data["admissions"]
 	merges=data["merges"]
 	admission=admissions.get(ident)
-	if not admission or admission["stage"] != "mergeDeps":
+	if not admission or admission["stage"]!="mergeDeps":
 		raise ValueError("merge submission needs its assessment admission")
 	prior=merges.get(submission)
 	if prior:
-		if prior["admission"] != ident:
+		if prior["admission"]!=ident:
 			raise ValueError("submission ID has a different binding")
-		return {"state": "pending" if prior["state"] == "reserved" else prior["state"]}
+		return {"state": "pending" if prior["state"]=="reserved" else prior["state"]}
 	if "mergeDeps" in disabled or admission["finished"]:
 		raise ValueError("merge submission needs an active assessment")
 	for row in merges.values():
-		if row["item"] == admission["item"] and row["state"] != "refused":
-			return {"state": "pending" if row["state"] == "reserved" else row["state"],
+		if row["item"]==admission["item"] and row["state"]!="refused":
+			return {"state": "pending" if row["state"]=="reserved" else row["state"],
 					"submission": row}
-	if status["merges"]["remaining"] == 0:
+	if status["merges"]["remaining"]==0:
 		return {"state": "exhausted","limit": "mergeDeps.cap"}
 	merges[submission]={"id": submission,"admission": ident,"item": admission["item"],
 						  "revision": admission["revision"],"state": "reserved"}
@@ -2944,10 +3017,10 @@ def resolve_merge(data,args):
 	submission,verdict=args
 	row=data["merges"][submission]
 	current=row["state"]
-	if current == verdict:
+	if current==verdict:
 		return
-	if (current == "reserved" and verdict in ("refused","queued","merged")) or (
-		current == "queued" and verdict == "merged"
+	if (current=="reserved" and verdict in ("refused","queued","merged")) or (
+		current=="queued" and verdict=="merged"
 	):
 		row["state"]=verdict
 	else:
@@ -2955,11 +3028,11 @@ def resolve_merge(data,args):
 
 def provider_owner(sql,path):
 	file=Path(path)
-	check(file.is_absolute() and file.parent.stat().st_uid == os.getuid()
-			and not file.parent.stat().st_mode & 0o077 and file.resolve() == file,"private owner required")
+	check(file.is_absolute() and file.parent.stat().st_uid==os.getuid()
+			and not file.parent.stat().st_mode & 0o077 and file.resolve()==file,"private owner required")
 	sql("ATTACH ? AS budget",(file.as_uri()+"?mode=rw",))
 	for db in "main","budget":
-		check(sql(f"PRAGMA {db}.journal_mode").fetchone()[0] == "delete","rollback journal required")
+		check(sql(f"PRAGMA {db}.journal_mode").fetchone()[0]=="delete","rollback journal required")
 	sql("BEGIN IMMEDIATE")
 	(data,),=sql("SELECT data FROM budget.policy")
 	policy=json.loads(data)
@@ -2973,7 +3046,7 @@ def pause_for(sql,alias):
 
 def fresh(limit,now):
 	start,end=map(limit.get,("observedAt","expiresAt"))
-	return not limit.get("conflict") and count(start) and count(end) and start <= now < end
+	return not limit.get("conflict") and count(start) and count(end) and start<=now<end
 
 def grant(conn,policy,task,row,req,cap):
 	sql=conn.execute
@@ -2982,11 +3055,11 @@ def grant(conn,policy,task,row,req,cap):
 	workers=members(row)
 	permit=policy["permits"][ident]
 	binding=policy["instances"][permit["instance"]]
-	check(permit["instance"] == os.getenv("TITUSKIRCH_PROVIDER_INSTANCE")
-			and permit["target"] == [task,row["stage"],row["item"],row.get("revision"),workers]
-			and word(binding["epoch"]) and binding["epoch"] == permit["epoch"]
-			and all(count(x["expiresAt"]) and now < x["expiresAt"] for x in (binding,permit))
-			and now < req["deadline"],"renew authority")
+	check(permit["instance"]==os.getenv("TITUSKIRCH_PROVIDER_INSTANCE")
+			and permit["target"]==[task,row["stage"],row["item"],row.get("revision"),workers]
+			and word(binding["epoch"]) and binding["epoch"]==permit["epoch"]
+			and all(count(x["expiresAt"]) and now<x["expiresAt"] for x in (binding,permit))
+			and now<req["deadline"],"renew authority")
 	holds={i: json.loads(data) for i,data in sql("SELECT id,data FROM budget.holds")}
 	check(ident not in holds and all(set(workers).isdisjoint(h["workers"]) for h in holds.values()),
 			"duplicate grant")
@@ -2994,17 +3067,17 @@ def grant(conn,policy,task,row,req,cap):
 	limits=policy["limits"]
 	covered=set(words(binding["pools"]))
 	for key in binding.get("verified",[]):
-		check(len(words(key)) == 4,"incomplete scope")
-		alias,=[a for a,l in limits.items() if l.get("verified") == key and l["dimension"] == key[-1]]
+		check(len(words(key))==4,"incomplete scope")
+		alias,=[a for a,l in limits.items() if l.get("verified")==key and l["dimension"]==key[-1]]
 		covered.add(alias)
-	check(amounts and set(amounts) == covered,"coverage")
+	check(amounts and set(amounts)==covered,"coverage")
 	windows={}
 	for alias,need in amounts.items():
 		limit=limits[alias]
 		dim=limit["dimension"]
-		slots=dim == "slots"
+		slots=dim=="slots"
 		check(re.fullmatch("[a-z][a-z0-9-]{0,23}",alias) and dim in ("usage","spend","slots")
-				and count(need) and need >= (len(workers) if slots else 1),"invalid limit")
+				and count(need) and need>=(len(workers) if slots else 1),"invalid limit")
 		reset=windows[alias]=None if slots else limit.get("resetAt")
 		wake=req["deadline"]
 		def wait(reason,until="fresh evidence",left=None):
@@ -3017,39 +3090,39 @@ def grant(conn,policy,task,row,req,cap):
 			retry=pause["retryAt"]
 			if pause["manual"]:
 				return wait("throttled","explicit clearance")
-			if retry > now:
+			if retry>now:
 				wake=min(wake,retry)
 				return wait("throttled","retry time")
-			if pause["probe"] or len(workers) != 1 or any(
+			if pause["probe"] or len(workers)!=1 or any(
 					alias in h["amounts"] and not h["ended"] for h in holds.values()):
 				return wait("recovery","successful probe from idle")
-			if not count(observed) or observed < retry:
+			if not count(observed) or observed<retry:
 				return wait("unknown")
 		if limit.get("failed") or "retryAt" in limit:
 			return wait("unavailable")
 		if not (fresh(limit,now) and count(ceiling)
-				and (slots or count(reset) and now < reset)):
+				and (slots or count(reset) and now<reset)):
 			return wait("unknown")
 		wake=min(wake,end,reset or end)
 		if reset:
 			# Zero awaits the first trustworthy reset after settlement.
 			for i,h in holds.items():
-				if h["windows"].get(alias) == 0:
+				if h["windows"].get(alias)==0:
 					h["windows"][alias]=reset
 					sql("UPDATE budget.holds SET data=? WHERE id=?",(json.dumps(h),i))
 		active={i:h["amounts"][alias] for i,h in holds.items() if alias in h["amounts"]
-				 and (not h["ended"] or not slots and h["windows"][alias] > now)}
+				 and (not h["ended"] or not slots and h["windows"][alias]>now)}
 		used=sum(active.values())
-		if available == "unreported" and slots and req.get("queue") in QUEUES and need == 1:
-			left=minimum(window(limit,now),ceiling,cap,req.get("slotLimit")) - used
+		if available=="unreported" and slots and req.get("queue") in QUEUES and need==1:
+			left=minimum(window(limit,now),ceiling,cap,req.get("slotLimit"))-used
 		elif count(available):
 			included=words(limit.get("includes",[]))
-			if not set(included) <= holds.keys():
+			if not set(included)<=holds.keys():
 				return wait("unknown")
 			left=min(ceiling-used,available-sum(n for i,n in active.items() if i not in included))
 		else:
 			return wait("unknown")
-		if need > left:
+		if need>left:
 			return wait("exhausted","settlement or refresh" if slots else "refresh or reset",max(0,left))
 	for alias in amounts:
 		sql("UPDATE budget.pauses SET probe=? WHERE pool=?",(ident,alias))
@@ -3060,19 +3133,19 @@ def grant(conn,policy,task,row,req,cap):
 def settle(sql,row,limits):
 	ident=row["id"]
 	hold=json.loads(sql("SELECT data FROM budget.holds WHERE id=?",(ident,)).fetchone()[0])
-	check(row["grant"] == hold["grant"] and members(row) == hold["workers"],"wrong receipt")
+	check(row["grant"]==hold["grant"] and members(row)==hold["workers"],"wrong receipt")
 	if hold["ended"]:
 		return
-	if all(p["state"] == "noStart" for p in row["settlements"]):
+	if all(p["state"]=="noStart" for p in row["settlements"]):
 		hold["amounts"]={}
 	else:
 		now=int(time.time())
 		for alias,reset in hold["windows"].items():
-			if reset and reset <= now:
+			if reset and reset<=now:
 				limit=limits.get(alias,{})
 				end=limit.get("resetAt")
 				valid=fresh(limit,now) and not limit.get("failed") and "retryAt" not in limit
-				hold["windows"][alias]=end if valid and count(end) and now < end else 0
+				hold["windows"][alias]=end if valid and count(end) and now<end else 0
 	hold["ended"]=True
 	sql("UPDATE budget.holds SET data=? WHERE id=?",(json.dumps(hold),ident))
 
@@ -3087,14 +3160,14 @@ def run(directory,cfg,target,action,task,args):
 		request=int(args[0])
 	disabled=cfg.pop("disabled")
 	folder=Path(directory) / "tituskirch-skills" / "work"
-	if action == "begin":
+	if action=="begin":
 		folder.mkdir(parents=True,exist_ok=True)
 	mode={"begin":"rwc","status":"ro"}.get(action,"rw")
 	db=(folder / "task-allowance.sqlite3").as_uri()
 	with sqlite3.connect(f"{db}?mode={mode}",uri=True) as conn:
 		execute=conn.execute
-		read=action == "status"
-		shared=action in ("status","reserve","continue","finish") or action == "admit" and len(args) == 7
+		read=action=="status"
+		shared=action in ("status","reserve","continue","finish") or action=="admit" and len(args)==7
 		def load():
 			row=execute("SELECT record FROM tasks WHERE id=?",(task,)).fetchone()
 			check(row,"unknown task")
@@ -3112,7 +3185,7 @@ def run(directory,cfg,target,action,task,args):
 		path=os.getenv("TITUSKIRCH_PROVIDER_OWNER")
 		def enrolled():
 			return execute("SELECT 1 FROM sqlite_master WHERE name='enrollment'").fetchone()
-		if writing and action != "begin" and (path is not None or enrolled()):
+		if writing and action!="begin" and (path is not None or enrolled()):
 			# Persist minima before contacting the owner.
 			execute("BEGIN IMMEDIATE")
 			save(load())
@@ -3133,9 +3206,9 @@ def run(directory,cfg,target,action,task,args):
 				try:
 					policy=provider_owner(execute,path)
 					execute("CREATE TABLE IF NOT EXISTS enrollment(id TEXT)")
-					if action == "begin" and not execute("SELECT * FROM enrollment").fetchone():
+					if action=="begin" and not execute("SELECT * FROM enrollment").fetchone():
 						execute("INSERT INTO enrollment VALUES (?)",(policy["owner"],))
-					check(list(execute("SELECT * FROM enrollment")) == [(policy["owner"],)],"owner mismatch")
+					check(list(execute("SELECT * FROM enrollment"))==[(policy["owner"],)],"owner mismatch")
 				except Exception:
 					sys.exit("provider unavailable: reconcile owner")
 			else:
@@ -3143,10 +3216,10 @@ def run(directory,cfg,target,action,task,args):
 		if not read:
 			execute("CREATE TABLE IF NOT EXISTS turns(data TEXT)")
 			execute("CREATE TABLE IF NOT EXISTS throttle(retry INTEGER, manual INTEGER, probe TEXT, pool TEXT PRIMARY KEY)")
-			if len(execute("PRAGMA table_info(throttle)").fetchall()) == 3:
+			if len(execute("PRAGMA table_info(throttle)").fetchall())==3:
 				execute("ALTER TABLE throttle ADD COLUMN pool TEXT NOT NULL DEFAULT ''")
 				execute("CREATE UNIQUE INDEX pool_id ON throttle(pool)")
-		if action == "begin":
+		if action=="begin":
 			execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
 			data=dict(version=1,limits=cfg,request=request,admissions={},merges={})
 			execute("INSERT INTO tasks VALUES (?,?)",(task,json.dumps(data)))
@@ -3154,20 +3227,25 @@ def run(directory,cfg,target,action,task,args):
 			data=load()
 
 		result={}
-		if action == "status":
+		if action=="continue":
+			for r in data["admissions"].values():
+				if r.get("bypassed") and not any(p["state"]=="noStart" for p in r.get("settlements",[])):
+					result.setdefault("bypassed",{}).setdefault(r["drain"],[]).extend(r["bypassed"])
+		elif action=="status":
 			result=status(conn,json.loads(args[0]),others)
-		elif action == "drain":
+		elif action=="drain":
 			result={"drain": bounded_drain(data,args)}
 		elif action in ("admit","reserve"):
 			result=admit(conn,task,data,args,disabled,others,policy)
 			if shared and result["state"] in ("admitted","reserved"):
 				row=result["admission"]
 				local[digest([owner,task,row])]=footprint(row)
-		elif action == "finish":
+		elif action=="finish":
 			token=digest([owner,task,all_rows(data)[args[0]]])
 			done=finish(data,args)
 			local.pop(token,None)
-			success=done.get("outcome") in ("complete","awaitingReview","accepted","changesRequested")
+			success=done.get("outcome") in ("complete","awaitingReview","accepted","changesRequested",
+				"recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking")
 			if "grant" in done:
 				try:
 					settle(execute,done,policy["limits"])
@@ -3175,45 +3253,45 @@ def run(directory,cfg,target,action,task,args):
 					execute(sql+" WHERE probe=?",(done["id"],))
 				except Exception:
 					sys.exit("provider unavailable: reconcile receipt")
-			if len(done.get("workers",[])) == 1:
+			if len(done.get("workers",[]))==1:
 				sql="DELETE FROM throttle" if success else "UPDATE throttle SET manual=1, probe=NULL"
-				execute(sql + " WHERE probe=?",members(done))
-		elif action == "throttle":
+				execute(sql+" WHERE probe=?",members(done))
+		elif action=="throttle":
 			pool=""
 			flag="--pool"
-			if len(args) > 1:
+			if len(args)>1:
 				flag,pool,*args=args
-				check(word(pool) and (flag == "--pool" or flag == "pool" and policy and pool in policy["limits"]),"invalid pool")
-			shared_pool=flag == "pool"
+				check(word(pool) and (flag=="--pool" or flag=="pool" and policy and pool in policy["limits"]),"invalid pool")
+			shared_pool=flag=="pool"
 			prior=(pause_for(execute,pool) if shared_pool else throttles(conn).get(pool)) or dict(retryAt=0,manual=False)
-			clear=args == ["clear"]
+			clear=args==["clear"]
 			retry=int(time.time()) if clear or not args else int(args[0])
 			check(count(retry) and (not clear or prior["manual"]),"invalid throttle update")
 			table="budget.pauses" if shared_pool else "throttle"
 			execute(f"INSERT OR REPLACE INTO {table}(pool,retry,manual,probe) VALUES (?,?,?,NULL)",
 					(pool,max(retry,prior["retryAt"]),not args or prior["manual"] and not clear))
-		elif action == "reserve-merge":
+		elif action=="reserve-merge":
 			if "mergeDeps" in target["disabled"]:
 				raise ValueError("merge submissions are disabled on the governing target")
 			data["limits"]["mergeDeps"]=minimum(data["limits"]["mergeDeps"],target["mergeDeps"])
 			result=reserve_merge(data,report(data),args,disabled)
-		elif action == "resolve-merge":
+		elif action=="resolve-merge":
 			resolve_merge(data,args)
 		holds=throttles(conn)
 		result=dict(report(data),task=task,throttle=holds.pop("",None),throttles=holds,**result)
-		if action != "status":
+		if action!="status":
 			data["version"]=2
 			save(data)
 			if shared:
 				# Publish before charging, release after commit. Recover under lock.
-				if action == "finish":
+				if action=="finish":
 					conn.commit()
 				publish()
 	print(json.dumps(result))
 
 
 try:
-	if sys.argv[4:] == ["preview"] and not sys.argv[1]:
+	if sys.argv[4:]==["preview"] and not sys.argv[1]:
 		print(json.dumps(preview(json.load(open(3)))))
 		sys.exit()
 	_,path,cfg,target,action,task,*args=sys.argv
@@ -3241,7 +3319,7 @@ PY
 # #711 plan, actor, ownership, prefix, strict ancestry and unique draft.
 # Reconcile partial writes live without retargeting or rewriting.
 stack-check)
-	[ "$#" -eq 1 ] || usage
+	argc 1 $#
 	case $1 in start | bind | landing) ;; *) usage ;; esac
  jq -sec --arg mode "$1" '
 	def positive:type=="number" and .>0 and floor==.;
@@ -3660,7 +3738,7 @@ keep-pending | restore-pending)
 	git stash push --include-untracked --message "$message" || exit 1
 	# Linked trees share the stash stack.
 	stashes=$(git stash list --format='%H%x09%gs') || exit 1
-	pending=$(printf '%s\n' "$stashes" | awk -F '\t' -v suffix=": $message" '
+	pending=$(lines "$stashes" | awk -F '\t' -v suffix=": $message" '
 		substr($2, length($2) - length(suffix) + 1) == suffix { print $1; exit }')
 	[ -n "$pending" ] || { echo "stop: cannot find stash for $message" >&2; exit 1; }
 	printf 'create %s %s\n' "$pending_ref" "$pending" | git update-ref --stdin || {
@@ -3734,12 +3812,12 @@ rounds)
 	else
 		events=$(gitlab_rows "$api/issues/$2/resource_label_events?per_page=100" "$host") || exit 1
 	fi
-	count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
+	count=$(put "$events" | jq -s --arg l "$review" --arg on "$1" '
 		if length == 0 or any(type != "array") then error("no event list") else add end
 		| map(select(if $on == "github"
 				then .event == "labeled" and (.label.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i"))
 				else .action == "add" and .label.name == $l end)) | length') || exit 1
-	printf '%s\n' "$count"
+	lines "$count"
 	;;
 
 notes)
@@ -3748,17 +3826,17 @@ notes)
 	tracker_context gitlab || exit 1
 	notes=$(gitlab_rows "$api/issues/$1/notes?per_page=100" "$host") ||
 		{ echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
+	lines "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
 		author: (.author | if . == null then null else {id, username} end)})'
 	;;
 
 open-issues)
-	[ $# -eq 0 ] || usage
+	argc 0 $#
 	config
 	tracker_context gitlab || exit 1
 	issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") ||
 		{ echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$issues" | jq -c 'map({id, iid, title, description, web_url})'
+	lines "$issues" | jq -c 'map({id, iid, title, description, web_url})'
 	;;
 
 tier)
@@ -3769,7 +3847,7 @@ tier)
 	case ${3-} in
 	--ci)
 		trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev" --committed-only --check verify) || exit 0
-		ci=$(printf '%s' "$trusted" | jq -ce --argjson live "$resolved" '
+		ci=$(put "$trusted" | jq -ce --argjson live "$resolved" '
 			select(.work != false)
 			| select(.verify | type == "string" and test("\\S"))
 			| select([.verify, .verifyTiers, .verifyCi] == [$live.verify, $live.verifyTiers, $live.verifyCi])
@@ -3777,14 +3855,14 @@ tier)
 				and (.workflow | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]*\\.ya?ml\\z"))
 				and (.jobs | type == "array" and length > 0 and length == (unique | length)
 					and all(.[]; type == "string" and test("\\S"))))' 2>/dev/null) || exit 0
-		workflow=$(printf '%s' "$ci" | jq -r '.workflow')
+		workflow=$(put "$ci" | jq -r '.workflow')
 		git cat-file -e "$base_rev:.github/workflows/$workflow" 2>/dev/null || exit 0
 		;;
 	'') ;;
 	*) usage ;;
 	esac
 	# Any failure prints nothing: an unsized gate is the full gate.
-	printf '%s' "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
+	put "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
 		and ((.verifyTiers // []) | length > 0)' >/dev/null 2>&1 || exit 0
 	if [ "$ci" = null ]; then base=$(git merge-base "$base_rev" "$head") || exit 0
 	else
@@ -3806,23 +3884,23 @@ tier)
 	changed "$@" >"$tmp/policy" || exit 0
 	[ ! -s "$tmp/policy" ] || exit 0
 	sort -zu "$tmp/all" >"$tmp/want" || exit 0
-	n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
+	n=$(put "$resolved" | jq -e '.verifyTiers | length') || exit 0
 	i=0
 	while [ "$i" -lt "$n" ]; do
-		tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
+		tier=$(put "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
 		if [ "$ci" != null ]; then
-			printf '%s' "$tier" | jq -e '(.name | type == "string" and test("\\S"))
+			put "$tier" | jq -e '(.name | type == "string" and test("\\S"))
 				and (.verify | type == "string" and test("\\S"))' >/dev/null 2>&1 || exit 0
 		fi
-		specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
+		specs=$(put "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
 		eval "set -- $specs"
 		[ "$#" -gt 0 ] || exit 0
 		changed "$@" >"$tmp/hit" || exit 0
 		sort -zu "$tmp/hit" >"$tmp/got" || exit 0
 		# Compare distinct paths byte for byte.
 		if cmp -s "$tmp/want" "$tmp/got"; then
-			if [ "$ci" = null ]; then printf '%s\n' "$tier"
-			else printf '%s' "$tier" | jq -c --argjson ci "$ci" '. + {ci: $ci}'
+			if [ "$ci" = null ]; then lines "$tier"
+			else put "$tier" | jq -c --argjson ci "$ci" '. + {ci: $ci}'
 			fi
 			exit 0
 		fi
@@ -3847,21 +3925,21 @@ ci-proof)
 	base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
 	tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
 	[ -n "$tier" ] || answer ineligible tier
-	workflow=$(printf '%s' "$tier" | jq -er '.ci.workflow') || answer unreadable
-	want=$(printf '%s' "$tier" | jq -ce '.ci.jobs') || answer unreadable
+	workflow=$(put "$tier" | jq -er '.ci.workflow') || answer unreadable
+	want=$(put "$tier" | jq -ce '.ci.jobs') || answer unreadable
 	api() { gh api "$@" --hostname "$host"; }
 	request() {
 		row=$(api "repos/$repo/pulls/$pr") || return 1
-		printf '%s' "$row" | jq -ce --argjson pr "$pr" --arg repo "$repo" '
+		put "$row" | jq -ce --argjson pr "$pr" --arg repo "$repo" '
 			select(.number == $pr and (.head.repo.full_name | ascii_downcase) == ($repo | ascii_downcase)
 				and (.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase))
 			| {state, draft, head: .head.sha, branch: .head.ref, base: .base.sha, target: .base.ref, repo: .base.repo.id}'
 	}
 	request_before=$(request) || answer unreadable request
-	printf '%s' "$request_before" | jq -e --arg head "$reviewed" --arg base "$base" --arg target "$base_branch" '
+	put "$request_before" | jq -e --arg head "$reviewed" --arg base "$base" --arg target "$base_branch" '
 		.state == "open" and .head == $head and .base == $base and .target == $target
 		and (.branch | type == "string" and length > 0) and (.repo | type == "number")' >/dev/null || answer moved
-	printf '%s' "$request_before" | jq -e '.draft == false' >/dev/null || answer pending
+	put "$request_before" | jq -e '.draft == false' >/dev/null || answer pending
 
 	runs_endpoint="repos/$repo/actions/workflows/$workflow/runs?event=pull_request&head_sha=$reviewed&per_page=100"
 	# The workflow path and PR context bind a run before its result is considered.
@@ -3880,7 +3958,7 @@ ci-proof)
 	}
 	newest() {
 		pages=$(api "$runs_endpoint" --paginate --slurp) || return 1
-		printf '%s' "$pages" | run_filter '
+		put "$pages" | run_filter '
 			select(type == "array" and length > 0 and all(.[]; (.workflow_runs | type == "array")))
 			| [.[].workflow_runs[]] as $rows
 			| select(all(.[]; .total_count == ($rows | length)) and ($rows | length) < 1000)
@@ -3889,25 +3967,25 @@ ci-proof)
 	}
 	listed=$(newest) || answer unreadable workflow-runs
 	[ "$listed" != '{}' ] || answer missing
-	run_id=$(printf '%s' "$listed" | jq -er .id) || answer unreadable
+	run_id=$(put "$listed" | jq -er .id) || answer unreadable
 	run_endpoint="repos/$repo/actions/runs/$run_id"
 	current() {
 		row=$(api "$run_endpoint") || return 1
-		printf '%s' "$row" | run_filter 'select(matching and identity)
+		put "$row" | run_filter 'select(matching and identity)
 			| {id, run_number, run_attempt, status, conclusion}'
 	}
 	run=$(current) || answer unreadable workflow-run
-	expected_run=$(printf '%s' "$listed" | jq -c '{id, run_number, run_attempt, status, conclusion}')
+	expected_run=$(put "$listed" | jq -c '{id, run_number, run_attempt, status, conclusion}')
 	[ "$run" = "$expected_run" ] || answer pending
-	status=$(printf '%s' "$run" | jq -r '[.status,.conclusion] | join("/")')
+	status=$(put "$run" | jq -r '[.status,.conclusion] | join("/")')
 	case $status in
 		completed/success | completed/failure) ;;
 		completed/cancelled | queued/* | in_progress/* | waiting/* | pending/* | requested/*) answer pending ;;
 		*) answer invalid workflow-result ;;
 	esac
-	attempt=$(printf '%s' "$run" | jq -er .run_attempt) || answer unreadable
+	attempt=$(put "$run" | jq -er .run_attempt) || answer unreadable
 	pages=$(api "$run_endpoint/attempts/$attempt/jobs?per_page=100" --paginate --slurp) || answer unreadable attempt-jobs
-	jobs=$(printf '%s' "$pages" | jq -ce --argjson run "$run_id" --argjson attempt "$attempt" --arg head "$reviewed" '
+	jobs=$(put "$pages" | jq -ce --argjson run "$run_id" --argjson attempt "$attempt" --arg head "$reviewed" '
 		select(type == "array" and length > 0 and all(.[]; (.jobs | type == "array")))
 		| [.[].jobs[]] as $jobs
 		| select(all(.[]; .total_count == ($jobs | length))
@@ -3922,14 +4000,14 @@ ci-proof)
 	[ "$request_after" = "$request_before" ] || answer moved
 	url="https://$pr_repo/actions/runs/$run_id/attempts/$attempt"
 	if [ "$status" = completed/failure ]; then
-		failures=$(printf '%s' "$jobs" | jq -ce --arg workflow "$workflow" \
+		failures=$(put "$jobs" | jq -ce --arg workflow "$workflow" \
 			--arg url "https://$pr_repo/actions/runs/$run_id/job/" '
 			[.[] | select(.status == "completed" and .conclusion == "failure")
 				| {workflow: $workflow, name, link: ($url + (.id | tostring))}] | select(length > 0)') || answer invalid failed-jobs
 		jq -nc --arg head "$reviewed" --argjson failures "$failures" '{ci: "red", head: $head, failures: $failures}'
 		exit
 	fi
-	printf '%s' "$jobs" | jq -e --argjson want "$want" '
+	put "$jobs" | jq -e --argjson want "$want" '
 		([.[].name] | sort) == ($want | sort)
 		and all(.[]; .status == "completed" and .conclusion == "success"
 			and ([.steps[] | select(.name == "Verify exact head") | [.status, .conclusion]] == [["completed","success"]]))' \
@@ -3947,7 +4025,7 @@ ready)
 	# The flip says "this is finished" about the reviewed head and no other.
 	if [ "$forge" = gitlab ]; then
 		merge_request
-		now=$(printf '%s' "$mr" | jq -r '"\(.state) \(.sha // "")"') || now=
+		now=$(put "$mr" | jq -r '"\(.state) \(.sha // "")"') || now=
 	else
 		now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
 	fi
@@ -3955,7 +4033,7 @@ ready)
 	now=${now#* }
 	[ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
 	if [ "$forge" = gitlab ]; then
-		draft=$(printf '%s' "$mr" | jq -r .draft) || draft=
+		draft=$(put "$mr" | jq -r .draft) || draft=
 		flip() { glab mr update "$pr" --repo "$web_url" --ready --yes; }
 	else
 		draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
@@ -3974,12 +4052,12 @@ ci)
 	pr=${1-} pr_repo=${2-}
 	[ -n "$pr" ] && [ -n "$pr_repo" ] || usage
 	shift 2
-	expected=$(printf '%s\n' "$@")
+	expected=$(lines "$@")
 	config --check review
 	pushed=
 	sha= evidence= failures=null details='{}'
 	answer() {
-		since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
+		since=$(lines "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
 		jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" \
 			--arg sha "$sha" --arg evidence "$evidence" --argjson failures "$failures" \
 			--argjson details "$details" '
@@ -3998,16 +4076,16 @@ ci)
 		utc='def utc: capture("^(?<t>.{19})(\\.[0-9]+)?(?<z>Z|[+-][0-9:]+)$") | (.z | gsub("[^0-9]"; "")) as $z
 			| (.t + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else ($z[0:2] | tonumber) * 3600 + ($z[2:4] | tonumber) * 60 end
 					* (if .z[0:1] == "-" then -1 else 1 end)) | todateiso8601;'
-		sha=$(printf '%s' "$mr" | jq -r '.sha // empty') || sha=
+		sha=$(put "$mr" | jq -r '.sha // empty') || sha=
 		ready=$(gitlab_rows "$api/merge_requests/$pr/notes?per_page=100" "$host") &&
-			ready=$(printf '%s' "$ready" | jq -r "$utc"'[.[] | select(.system and (.body | gsub("<[^>]*>"; "")
+			ready=$(put "$ready" | jq -r "$utc"'[.[] | select(.system and (.body | gsub("<[^>]*>"; "")
 				| test("^\\s*marked this merge request as \\**ready"))) | .created_at | utc] | max // empty') || ready=unreadable
 		head=
 		[ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
-			head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
+			head=$(put "$head" | jq -r "$utc"'.committed_date | utc') || head=
 		# Exclude branch, schedule and merged-result pipelines.
 		ci=
-		[ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
+		[ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(put "$mr" | jq -r --arg expected "$expected" '
 			(if $expected == "" then "none" else "missing" end) as $silent
 			| .sha as $head | if has("head_pipeline") then .head_pipeline else {source: "merge_request_event", sha: $head} end
 			| if .source != "merge_request_event" then $silent
@@ -4018,8 +4096,8 @@ ci)
 				elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
 				else "unreadable" end') || ci=
 		# Ready may reuse the draft pipeline.
-		created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
-		pipeline_sha=$(printf '%s' "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
+		created=$(put "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
+		pipeline_sha=$(put "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
 		if [ -n "$pipeline_sha" ] && [ "$pipeline_sha" = "$sha" ]; then
 			pushed=$created
 		elif [ -n "$pipeline_sha" ] && [ -n "$created" ]; then
@@ -4030,16 +4108,16 @@ ci)
 		elif [ "${ci:-unreadable}" = unreadable ] && [ -z "$evidence" ]; then evidence=pipeline-unreadable
 		fi
 		if [ "$ci" = red ]; then
-			failures=$(printf '%s' "$mr" | jq -c '[.head_pipeline | {id, link: .web_url}]') || exit 1
+			failures=$(put "$mr" | jq -c '[.head_pipeline | {id, link: .web_url}]') || exit 1
 		fi
 		row=$(answer) || exit 1
-		printf '%s' "$row" | jq -c --arg created "$created" '. + {created: $created}'
+		put "$row" | jq -c --arg created "$created" '. + {created: $created}'
 		exit
 	fi
 	host=${pr_repo%%/*} repo=${pr_repo#*/}
 	ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
 		--jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
-	[ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
+	[ "$ready" = unreadable ] || ready=$(lines "$ready" | grep '^[0-9]' | sort | tail -n 1)
 	pr_head() { gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid; }
 	sha=$(pr_head) || sha=
 	head=
@@ -4051,7 +4129,7 @@ ci)
 	case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
 	[ -n "$checks" ] || sh "$forge_resolver" --gh-error <"$log" >&2
 	rm -f "$log"
-	rows=$(printf '%s' "$checks" | jq -sc '
+	rows=$(put "$checks" | jq -sc '
 		if length != 1 or (.[0] | type) != "array" or any(.[0][];
 			 type != "object" or (.bucket | IN("pass", "fail", "pending", "skipping", "cancel") | not))
 		then error("no complete checks list") else .[0] end | map(
@@ -4067,19 +4145,19 @@ ci)
 		fi
 	fi
 	[ -z "$evidence" ] || { answer; exit; }
-	ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
+	ci=$(put "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
 	if [ "$ci" = red ]; then
 		evidence=runs-unchecked
-		failures=$(printf '%s' "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
+		failures=$(put "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
 	else
 		# Jobs start late. Date reruns by creation. Pending dependencies may lack rows.
 		runs='{}'
-		for id in $(printf '%s' "$rows" | jq -r '[.[].id | values] | unique[]'); do
+		for id in $(put "$rows" | jq -r '[.[].id | values] | unique[]'); do
 			run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
-				run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
+				run=$(put "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
 		done
 		# Go zero time precedes check start.
-		pushed=$(printf '%s' "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
+		pushed=$(put "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
 			| strings | select(. > "0002")] | max // empty') || exit 1
 		poll=$(
 # review-ci:begin
@@ -4110,8 +4188,8 @@ printf '%s' "$rows" | jq -c --arg flip "$ready" --arg expected "$expected" --arg
 		else {ci: "green"} end'
 # review-ci:end
 		) || exit 1
-		ci=$(printf '%s\n' "$poll" | jq -r .ci) || exit 1
-		details=$(printf '%s\n' "$poll" | jq -c 'del(.ci)') || exit 1
+		ci=$(lines "$poll" | jq -r .ci) || exit 1
+		details=$(lines "$poll" | jq -c 'del(.ci)') || exit 1
 		if [ "$ci" = unreadable ]; then evidence=runs-unreadable; fi
 	fi
 	answer
@@ -4215,7 +4293,7 @@ echo "created #$mine"
 hint-collect)
 	c=${1-} id=${2-} n=${3-} sha=${4-}
 	hint_input
-	[ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
+	[ "$(lines "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
@@ -4299,7 +4377,7 @@ label)
 	case ${2-} in needsTriage | triaging | needsRefinement | awaitingDecision | needsInformation | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
 	config --check labels
 	name=$(optional_label "$1" "$2") || exit 1
-	printf '%s\n' "${name:-false}"
+	lines "${name:-false}"
 	;;
 
 mappings)
@@ -4309,7 +4387,7 @@ mappings)
 			config --check labels
 			target_proof=
 			select_tracker || exit 1
-			printf '%s' "$resolved" | jq -c --arg t "$tracker" --argjson origin "${target_proof:-null}" "$work_rules"'
+			put "$resolved" | jq -c --arg t "$tracker" --argjson origin "${target_proof:-null}" "$work_rules"'
 				. as $c | ($t | if . == "" then null else . end) as $tracker
 				| {tracker: $tracker, labels: ((states + markers + (if settings.triage.enabled then routes else {} end)) | with_entries(.key as $k
 					| .value = (if $tracker == "local" and $k == "reviewing" then false else ($c | mapping($k)) end))), priority: ladder}
@@ -4327,20 +4405,22 @@ candidates)
 	config --check labels
 	tracker_context "$1" || exit 1
 	case ${2-} in triage|"") ;; *) usage ;; esac
-	lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
+	lifecycle=$(put "$resolved" | jq -c "$work_rules"'
 		{exclude:[(states | keys[]) as $k | mapping($k) | select(enabled)],
 		 routed:(settings.triage.enabled == true), release:mapping("needsRefinement")}') || exit 1
-	if [ "$1" = github ]; then
+	if [ -n "$native_file" ]; then
+    rows=$(connection issues) && issues=$(put "$rows" | jq -c '.[] | .labels |= map(.name)') || exit 1
+  elif [ "$1" = github ]; then
 		# GitHub includes PRs here.
 		issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
 			--jq '.[] | select(.pull_request == null)
 						| {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
 	else
 		issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") &&
-			issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
+			issues=$(put "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
 	fi
 	[ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --arg mode "${2-}" --argjson l "$lifecycle" "$work_rules"'
+	lines "$issues" | jq -sc --arg tracker "$1" --arg mode "${2-}" --argjson l "$lifecycle" "$work_rules"'
 		map(select(has($l.exclude; $tracker) | not) | select(
 			if $l.routed then
 				([routes[],markers.needsTriage]) as $all |
@@ -4356,7 +4436,7 @@ grant)
 	if [ "${1-}" = --proof ]; then proof=1; shift; fi
 	source=repo queue= base= target_proof=
 	if [ "$key:$proof:${1-}" = replaceBody:1:queue ]; then queue=--committed-only; shift; fi
-	[ "$#" -eq 0 ] || usage
+	argc 0 $#
 	append_note() {
 		[ -z "$no_append" ] ||
 			echo "work-loop: work.refine.append has no effect on $tracker (the tracker takes no append); work.refine.replaceBody is $1" >&2
@@ -4422,14 +4502,14 @@ grant)
 			printf %s "$want" | jq -e '.workspace | strings | length>0' >/dev/null || refuse "no Linear workspace" ;;
 		local)
 			trees=$(git worktree list --porcelain) || unread "worktrees"
-			gov=$(printf '%s\n' "$trees" | sed -n '1s/^worktree //p')
-			[ "$(printf '%s\n' "$trees" | sed -n 2p)" != bare ] || refuse "bare repository"
+			gov=$(lines "$trees" | sed -n '1s/^worktree //p')
+			[ "$(lines "$trees" | sed -n 2p)" != bare ] || refuse "bare repository"
 			[ -n "$gov" ] || unread "main tree"
 			store_path=$(CDPATH= cd -- "$gov/$(printf %s "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
 			scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", $store}') || unread "the store" ;;
 	esac
 	head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
-	store=$(printf '%s' "$want" | jq -r '.dir // empty')
+	store=$(put "$want" | jq -r '.dir // empty')
 	store=${store#./}; store=${store%/}
 	pushed() {
 		if [ -n "$native$queue" ]; then on_published_branch "$1"; return; fi
@@ -4448,7 +4528,7 @@ grant)
 	revs=$head
 	add_tip() {
 		if [ -n "$native$queue" ]; then
-			tip=$(printf '%s\n' "$heads" | awk -v ref="$2" '$2 == ref { print $1 }')
+			tip=$(lines "$heads" | awk -v ref="$2" '$2 == ref { print $1 }')
 			[ -n "$tip" ] && git cat-file -e "$tip^{commit}" 2>/dev/null || refuse "fetch or publish $1"
 		else
 			tip=$(git -C "$gov" rev-parse -q --verify "$1^{commit}") || refuse "cannot read $1"
@@ -4497,10 +4577,10 @@ grant)
 				source=unset ;;
 			*) refuse "work.refine.$key is not true at $rev (the repository refuses it)" ;;
 		esac
-		printf '%s' "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
+		put "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
 			refuse "the config at $rev names another destination"
 		if [ "$tracker" = local ]; then
-			printf '%s' "$evidence" | jq -e --arg base "$base" '.committed.pr.base? == $base' >/dev/null ||
+			put "$evidence" | jq -e --arg base "$base" '.committed.pr.base? == $base' >/dev/null ||
 				refuse "pr.base at $rev is not $base"
 		fi
 	done
@@ -4512,8 +4592,8 @@ grant)
 	else append_note unset; fi
 	if [ -n "$asked_append" ]; then echo false; exit 0; fi
 	if [ -n "$proof" ]; then
-		artifact=$(printf '%s\n' "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
-		binding=$(printf '%s\n' "$key" "$source" "$want" "$scope_target" "$artifact" "${base-}" |
+		artifact=$(lines "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
+		binding=$(lines "$key" "$source" "$want" "$scope_target" "$artifact" "${base-}" |
 			git hash-object --stdin) || unread "the grant binding"
 		jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
 	else
@@ -4529,12 +4609,12 @@ pending-write|pending-check)
 		case ${#hash} in 40 | 64) ;; *) usage ;; esac
 	done
 	refuse() { printf 'work-loop: %s: %s\n' "$verb" "$1" >&2; exit 1; }
-	issue=$(printf '%s' "$1" | git hash-object --stdin) || refuse 'cannot hash the issue reference'
+	issue=$(put "$1" | git hash-object --stdin) || refuse 'cannot hash the issue reference'
 	umask 077
 	case $1 in local:*)
 		# Missing or changed bindings never imply ordinary delivery.
 		project=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || exit 1
-		route=$(printf '%s\n' "$project" | jq -ers 'select(length == 1) | .[0] |
+		route=$(lines "$project" | jq -ers 'select(length == 1) | .[0] |
 			if . == {mode:"ordinary"} and env.TITUSKIRCH_PROJECT_BINDING == null then .mode
 			elif ((.mode == "external" and (.issues | strings | startswith("/"))) or
 						(.mode == "ordinary" and .issues == null and .config == null))
@@ -4572,12 +4652,12 @@ pending-write|pending-check)
 	;;
 
 store-branch)
-	[ $# -eq 0 ] || usage
+	argc 0 $#
 	config
-	shared=$(printf '%s' "$resolved" | jq -r '
+	shared=$(put "$resolved" | jq -r '
 		select((.work.tracker? // .issue.tracker?) == "local") | .work.branch? // empty') || exit 1
 	case $shared in branch:*) shared=${shared#branch:} ;; *) exit 0 ;; esac
-	base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
+	base=$(put "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
 	[ -n "$base" ] || base=$(detected_base .)
 	[ -n "$base" ] && [ "$base" != "$shared" ] || exit 0
 	echo "work-loop: the tracker is local and its issue files are kept on pr.base, but work.branch is branch:$shared and pr.base is $base: set work.branch to branch:$base or worktree, or pr.base to $shared" >&2
@@ -4604,7 +4684,7 @@ local-revision)
 	status=$?
 	rm -rf "$tmp"
 	[ "$status" -eq 0 ] || { printf 'work-loop: cannot verify the committed revision: %s\n' "$f" >&2; exit 1; }
-	printf '%s\n' "$revision"
+	lines "$revision"
 	;;
 
 append)
@@ -4639,7 +4719,7 @@ append)
 	1) stop 3 "text landed beside the block, or the block is not whole: report it" ;;
 	*) stop 3 "the append could not be read back: report it" ;;
 	esac
-	printf '%s\n' "$after"
+	lines "$after"
 	;;
 
 unedited)
@@ -4722,7 +4802,7 @@ unclaim)
 	[ -z "$new" ] || rm -f "$new"
 	rm -rf "$tmp"
 	[ -n "$unclaimed" ] || exit 1
-	printf '%s\n' "$unclaimed"
+	lines "$unclaimed"
 	;;
 
 stale-brief)
@@ -4735,7 +4815,7 @@ stale-brief)
 	}
 	answer() {
 		rm -rf "$tmp"
-		printf '%s\n' "$1"
+		lines "$1"
 		exit 0
 	}
 	holds() {

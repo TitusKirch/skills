@@ -20,7 +20,7 @@ Coordinate a bounded set of failures in one repository. Run independently of Cap
 
 Before config or locks run `sh "$skill/templates/check-dependencies.sh" "$skill"` from the coordinating clone with the installed queue directory and `--scope DIR` per extra registry. Keep the plan. Repeat with identical flags and `--recheck "$plan"` before dispatch or effects. Verify each provider's runtime in its own context.
 
-- **Required** `recover-ci` for one diagnosis per assignment. Follow **Reading the config**, **Attended or not** and **The forge and its host** in `recover-ci`'s REFERENCE. Use only `gh` on GitHub.
+- **Required** `recover-ci` for one diagnosis per assignment. Follow **Reading the config**, **Attended or not** and **The forge and its host** in `recover-ci`'s REFERENCE.
 - **Required** `implement-issue` for its COORDINATION and guard procedures only. Use its bound helpers for **Rolling admission**, **Launching a worker** and **Phase evidence**. Bind this queue’s own helpers separately following **Reading the config**.
 - **Required** `review-issue` for **GitHub evidence** in its REFERENCE only. Stop on any missing requirement.
 

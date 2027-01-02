@@ -101,7 +101,7 @@ Privately show the run, whole backlog including additions or fixed list, purpose
 
 Follow **Start, accept, wait, read** there. Use one ID per attempt and `nested: true` for queues. Report thread link, assignment and status at start, resume and finish. On mismatch pause that item without cleanup or duplication. End the turn for live workers per those wake and fallback rules.
 
-**Eligibility.** Recheck holds, filters, decisions and dependencies. Skip tracking parents. Approved children may start once prerequisites land or qualify for native stacks. Pause refinement awaiting a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
+**Eligibility.** Recheck holds, filters, decisions and dependencies. Skip tracking parents. Approved children may start once prerequisites land or qualify for native stacks. Pause refinement awaiting a write or answer until the brief, relevant replies or decision changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 
 **Priority.** One owner per queue controls selection, caps, claims, trees and gates. Relay handoffs promptly to fresh, independent read-only reviewers. Escalate persistent or returning blockers immediately.
 
@@ -110,13 +110,17 @@ Preview authorized work per **Rolling admission** in implement’s COORDINATION.
 ```sh
 # coordinate-next:begin
 ordered=$(printf '%s\n' "$admission" | jq -ce '
-  .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
-    | $ready[] | select(.stage == $stage)]') || exit
-printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
+  .candidates |= (. as $ready | reduce
+    (("review", "implement", "refine", "triage", "triageInbox") as $stage
+     | $ready[] | select(.stage == $stage)) as $row
+    ({}; .[$row.ref] //= ($row | .queue = .stage)) | map(.))') || exit
+choice=$(printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit) || exit
+printf '%s\n' "$ordered" "$choice" | jq -sce '
+  .[1] as $choice | $choice + {stage: first(.[0].candidates[] | select(.ref == $choice.start) | .stage) // null}'
 # coordinate-next:end
 ```
 
-Start once on atomic `task admit` → `admitted` per item or `task reserve` → `reserved` for checks and auxiliary groups. Keep pairs whole and charge once. Apply the queue exception per stage. Unknown metrics allow only single unenrolled refinement from reconciled idle. Keep ceilings, effort, isolation, locks and gates. Require all proofs for `task finish`. Retry failures only with authority and new material evidence.
+Start once on atomic `task admit` → `admitted` per item or `task reserve` → `reserved` for checks and auxiliary groups. Keep pairs whole and charge once. Apply the queue exception per stage. Missing metrics hold queues. Refill independent intake alongside delivery after every settlement. Keep ceilings, effort, isolation, locks and gates. Require all proofs for `task finish`. Retry failures only with authority and new material evidence.
 
 **Serial.** With one place or unsafe overlap run review, implement, refine in order. Repeat reachable work after changes or first station visits. Refine in round one, then on `work remaining`.
 

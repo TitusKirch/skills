@@ -14,7 +14,7 @@ allowed-tools:
 
 ### 1. Identify one open request
 
-Resolve [config](REFERENCE.md#config) and operator. Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use only `gh` for GitHub.
+Resolve [config](REFERENCE.md#config) and operator. Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads.
 
 Accept one named number, IID or URL here. Without one, list open candidates with author and head SHA and stop. Include drafts and forks of any age. Stop on closed or merged targets. No handoff needed.
 

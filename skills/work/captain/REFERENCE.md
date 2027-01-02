@@ -4,7 +4,7 @@
 
 ## Preflight
 
-Identify clone with `git rev-parse --path-format=absolute --git-common-dir`. From installed Captain run `sh "$skill/templates/check-dependencies.sh" "$skill"`, with `--scope DIR` per extra registry and `--optional NAME` per selected queue. Repeat with same flags plus `--recheck "$plan"` before use. Verify runtimes and apply supervise-repo's Reading the config, Attended or not, Private coordination and Installation freshness. Check queue preflights, opt-outs, pushed policy, mappings, forge, account, work, launch, labels and grants. GitHub only via gh. Require human approval support for refinement.
+Identify clone with `git rev-parse --path-format=absolute --git-common-dir`. From installed Captain run `sh "$skill/templates/check-dependencies.sh" "$skill"`, with `--scope DIR` per extra registry and `--optional NAME` per selected queue. Repeat with same flags plus `--recheck "$plan"` before use. Verify runtimes and apply supervise-repo's Reading the config, Attended or not, Private coordination and Installation freshness. Check queue preflights, opt-outs, pushed policy, mappings, forge, account, work, launch, labels and grants. Prefer authorized native GitHub operations, permitted gh only for gaps. Verify each route and all pages. Never bypass denial. Require human approval support for refinement.
 
 Report task, scope, endpoint, owners, limits, costs, unknowns and checks. Verify T3 project, environment, parent, checkout, guard versions, authorization, effort, modes and subscriptions across hops. Prove launch, required nesting, receipts, continuation, descendant inspection, completion and wake ownership live or by authorized simulation. Hold gaps.
 

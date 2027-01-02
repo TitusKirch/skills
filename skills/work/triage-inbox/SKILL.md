@@ -28,13 +28,13 @@ Stop and report if `triageInbox: false`. By default, report only.
 
 ### 1. Load config & resolve tracker
 
-Even for linked work, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+For each GitHub call prefer authorized native tools, else permitted `gh`. Verify permissions, visibility and pagination per route. Never probe by writing or bypass denial. Hold unsupported steps, including CLI helpers. Linear tools serve Linear only.
 
-Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+Preview login, target and action. Bind host, path, repo and effective account IDs across workers. Honor delegated identity. For native add `--provider github --github FILE` with fresh private authenticated repo JSON. Recheck live before writes or approved batches and after confirmation, wait, retry or handoff. Stop and refresh preview on drift.
 
-At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+Redact errors and credentials. Never switch accounts. Advise installing missing gh, authenticating on 401, requesting access on 403, checking visibility on 404 or waiting for rate reset (403/429, show if known). Network errors leave state unknown.
 
-Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Match assessments by issue, author and marker or exact content. Reuse one verified result. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+Read back each effect as that actor at that destination. Check returned ID first, else exhaust pages including closed items. Match assessments by issue, author and marker or exact content. Reuse one verified result. Report uncertainty and hold dependents. No rollback or batch replay. Retry even across routes only within existing limits after proven absence and fresh identity, permission, approval and revision checks.
 
 Follow [config and tracker selection](REFERENCE.md#config). Check the [posting approval](REFERENCE.md#posting-approval), batch limits, [trust policy](REFERENCE.md#the-trust-policy), `trustedBots` and invocation attendance.
 
@@ -54,6 +54,8 @@ Only one directly named issue is exempt. For batches, announce limits using `sh 
 Read title, body, comments, authors and editors live. Bind the [revision](REFERENCE.md#the-revision-an-assessment-is-bound-to) including the latest title or body edit. Apply its adoption rule for an unknown anchor.
 
 In live batches, admit at `triageInbox` after selection and before assessment, including report-only work. On exhaustion report what remains. Apply [author authority](REFERENCE.md#author-authority) and the [hold rule](REFERENCE.md#holding-an-issue). A hold found during assessment keeps the charge.
+
+For every live assessment, including named issues, use [worklock](templates/worklock.sh) to `acquire triage:<ref> <run>` with the refinement ref and assigned run or fresh `id`. This shares refinement's writer even without a claim. Skip contention. Heartbeat throughout. Under lock repeat eligibility, revision, authority, decisions and discussion checks before effects. Reconcile uncertain comments by ID and content before retry. Release only after verified completion. Keep advisory intake separate from routing.
 
 ### 4. Assess it against the repo as it stands
 

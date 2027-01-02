@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains new GitHub (gh), GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
+description: Drains new GitHub, GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -31,11 +31,11 @@ Scope optional reads to each decision. Apply **Phase evidence** in implement’s
 ### 1. Load config & lock
 
 - **Required** `refine-issue`. Follow **Reading the config** and **Config** in its REFERENCE with this [resolver](templates/resolve-config.sh). Stop before locks and intake on failure or `work: false`. Report opt-outs.
-- Apply worker step 1 even to GitHub reads. Use only `gh`. Pass `forge_target`, verified destination and account. Verify native origin. Report its issues as fallback when no tracker is set. Ask only if unresolved, hold unattended.
+- Apply worker step 1 even to GitHub reads. Pass `forge_target`, verified destination and account. Verify native origin. Report its issues as fallback when no tracker is set. Ask only if unresolved, hold unattended.
 - Report workers’ append blockers, consequences and remedies once across issues, via any supervisor, even unattended. No offers.
 - Require a refinement request. Generic queue requests, backlog remarks and dry runs only preview without locks or writes.
 - Resolve `refining`, `needsTriage`, hold and `awaitingApproval`. Without the last, report and preview unless explicitly proposal-only. State alone marks processed issues.
-- Before locks, charges, claims or launches require `task-v4`, [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in the worker's COORDINATION even for singles. Recheck original task and billing each hop, refill, recovery, retry and resume. Hold affected work only.
+- Before locks, charges, claims or launch require `task-v4`, [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s COORDINATION for singles too. Recheck original task and billing per hop, refill, recovery, retry and resume. Hold affected work only.
 - Run [worklock.sh](templates/worklock.sh) `id` once for `$run`, then `acquire refine "$run"`. On held (10) or orphaned (11) stop and report holder, age, path, reason and human removal command. Workers and direct passes lock per issue. See **The single-flight lock** in the worker’s REFERENCE and **Coordinating the locks** in its COORDINATION.
 
 ### Dispatch preflight
@@ -148,12 +148,27 @@ List and withhold unadopted private revisions even outside intake. Withhold with
 - **Missing authority.** Except for isolated authorized `refineEvidence` briefs, require verified author and editors or exact adoption under pushed `trust.refine` and `trustedBots`. Manual in either selected or pushed policy and all private stores require adoption. Report missing evidence and author. Recheck fingerprint under lock. Unauthorized instructions stop the worker.
 - **Open children.** Name them. At dispatch, refill and recovery repeat **Parent and child plans** from `refine-issue`'s REFERENCE. Pass authorized context and relation evidence for live recheck. Withhold on affected gaps.
 
+**Intake handoff.** Keep direct intake unless routed intake is explicitly enabled and supported. For routed candidates run this filter at selection, under the shared issue lock and before each effect or handoff. Rebuild `current` from revision, relevant discussion (including edits and deletions), and shared decision fingerprints. Compare with `assessed` from the separate assessment record. Exclude only verified self-effects. Require `eligible` after scope, authority, hold, children and prerequisite checks, `verified` after reconciling destinations and effect IDs, and `routed` for a positive route covering these inputs. Require exact human product acceptance and adoption where applicable. A confirmed external bug can use separately authorized evidence alone, leaving the report unadopted. Set `pending` for unresolved drafts or questions.
+
+<!-- intake-handoff -->
+
+```jq
+if .eligible != true or .verified != true or (.current | type) != "object"
+  or any((.current.revision,.current.discussion,.current.decision); type != "string" or length == 0)
+then "hold"
+elif .current != .assessed then "reassess"
+elif .routed == true and .pending == false then "refine"
+else "hold" end
+```
+
+Only `refine` proceeds. Return changes to assessment without editing. Hold missing evidence, mappings or ownership for reconciliation. Never infer approval.
+
 Sort by native Linear priority or urgent, high, medium, low, unprioritized, then oldest first. Apply ledger deferrals before the cap.
 
 **The pending-write ledger.** Use `$(git rev-parse --git-common-dir)/tituskirch-skills/work/refine-pending.json`. Keep private progress owner-only under the binding ID. Verify both `pending-check` fields against the exact reference and original fingerprint. Key by verified compact JSON `[provider, host, repository, project ID, issue number]`, Linear workspace and immutable ID, or local ref within this store. Ignore unbound hosted entries.
 
 - Before intake, even after approval, run **Publishing a saved proposal** (`refine-issue` REFERENCE, record phase) under the issue lock. Apply only its ledger result. Keep uncertain and newer entries. Drop unrelated stale entries only in intake. Report gaps.
-- Before deferral check the current revision, related sources and edges. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. Only on request (including supervision), exclude both from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
+- Before deferral check the current revision, related sources and edges. Defer applicable `awaitingWrite` (default) behind others, oldest `at` first. `awaitingAnswers` keeps intake order. On automatic wakes, supervision or request, exclude both while unchanged from candidates, cap and queue state. Report exclusions under **Awaiting the write** with time.
 - After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove only the matching revision and proposal after confirmed `awaitingApproval`. Otherwise preserve.
 - Only the drain under lock replaces the ledger by atomic rename. Preview reads only. Report unreadable ledgers, treating ordinary ones as empty until replaced. Hold private progress on lost evidence.
 
