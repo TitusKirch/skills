@@ -41,7 +41,7 @@ Read the repo's own files, never a guess ([the baseline](REFERENCE.md#the-baseli
 - **The stack** — `package.json` and `pnpm-lock.yaml` at the root. Any other ecosystem file the gate would need (`composer.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, a `package-lock.json` / `yarn.lock` / `bun.lock`) → **unsupported**: name it, say the baseline is Node/pnpm, stop.
 - **The Node pin** — `.node-version`, `.nvmrc`, `.tool-versions` (`nodejs`), then `engines.node`, the first that answers. It has to be **exact** (`26.11.1`); `26`, `lts/*` or `>=24` is a range, and a range is a **missing pin** — reported, never resolved to whatever is newest.
 - **The pnpm pin** — `packageManager` in `package.json`, `pnpm@<exact>`. Absent or not exact → missing pin, same stop.
-- Verify the code repository with `--forge`. For GitHub, including the CLI release, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Verify the CLI release repository separately with `--forge --provider github --no-remote --target github.com/cli/cli`. For GitLab use `glab`. Report missing evidence before proposing a CLI.
+- Verify the code repository with `--forge`. For GitHub, including the CLI release, prefer authorized native reads (fresh repo JSON via `--provider github --github FILE`), else permitted `gh`. Match host, repo and effective account IDs, including delegated identity. Require permission and complete pages. On denial, drift or gaps report and skip. Verify the CLI release repository separately with `--forge --provider github --no-remote --target github.com/cli/cli`. For GitLab use `glab`. Report missing evidence before proposing a CLI.
 
 Any stop here writes nothing and names what would let the run go on — the pin to add, the stack the baseline lacks.
 
@@ -110,16 +110,7 @@ The report is written in the repo's output language ([Config](REFERENCE.md#confi
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
@@ -127,17 +118,9 @@ findings report) is read **once, in a terminal**, so **every part of it renders 
 
 ## Leading the report
 
-Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
-all other headings. Give these facts in a few lines so readers can act on the lead alone.
-
-- Give the total and counts by group using the same names as below.
-- Name what the run acted on or proposes to act on, even if nothing.
-- State the decision requested or **no decision needed**.
-- Say what remains unknown, including skipped checks and unreadable inputs.
-
-Show every actionable item in full below. Other groups may be summarized with a count,
-reason and command to list them. If nothing was found, say so in one line naming the scope searched.
-The `tldr` skill uses the same opening for summaries on request.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.
 
 </skills-tldr>
 

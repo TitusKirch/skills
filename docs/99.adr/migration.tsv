@@ -1,6 +1,4 @@
-# ADR migration protocol, written by prune-adrs' rewrite-adr-refs.sh: every old id and what
-# replaced it. Keep it until every reviewer has signed the migration off, then delete it in
-# its own commit.
+# Permanent ADR migration history. Keep committed, including after sign-off.
 # batch	base	id	action	target	label
 batch-01	3b9610c2f15a	0001	trim		
 batch-01	3b9610c2f15a	0002	keep		

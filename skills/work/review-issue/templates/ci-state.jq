@@ -5,7 +5,7 @@ def recorded($file): first(.[]? | select(.file == $file)) // null;
 | if $p.previous and ($p.previous.binding != $p.binding or $p.previous.anchor != $p.anchor)
   then {ci: "unreadable", next: "revalidate"}
   else
-    ([$p.anchor + ($p.timeout // 600), ($p.deadline, $p.previous.deadline | numbers)] | min) as $deadline
+    ([($p.timeout | numbers | . + $p.anchor), $p.deadline, $p.previous.deadline] | map(numbers) | min) as $deadline
     | [.workflows[] | . as $row | ($p.previous.workflows | recorded($row.file)) as $old
       | if $old.run and .run and [$old.run, $old.attempt] > [.run, .attempt]
         then $old + {state: "unreadable", progress: null}
@@ -23,5 +23,5 @@ def recorded($file): first(.[]? | select(.file == $file)) // null;
           elif ($states | length) == 0 then "none"
           elif all($states[]; . == "green") then "green" else "unreadable" end)) as $ci
     | {ci: $ci, binding: $p.binding, anchor: $p.anchor, deadline: $deadline, workflows: $rows,
-       left: ([$deadline - $p.now, 0] | max)}
+       left: (if $deadline then [$deadline - $p.now, 0] | max else null end)}
   end

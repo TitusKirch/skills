@@ -4,11 +4,13 @@ core	work-loop	4	shared	tituskirch-skills-core
 core	worklock	4	shared	tituskirch-skills-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+file	templates/explore.py
 file	templates/fetch-base.sh
 file	templates/resolve-config.sh
 file	templates/visit.py
 file	templates/work-loop.sh
 file	templates/worklock.sh
+optional	explore-behavior	explore-behavior	sibling
 optional	implement-issue	implement-issue	sibling
 optional	implement-issue-queue	implement-issue-queue	sibling
 optional	maintain-repo	maintain-repo	sibling

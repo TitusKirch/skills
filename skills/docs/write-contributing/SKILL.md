@@ -20,7 +20,7 @@ allowed-tools:
 
 Build `CONTRIBUTING.md` from the repository’s branch, check, commit and intake rules. Use [REFERENCE.md](REFERENCE.md) and [the skeleton](templates/CONTRIBUTING.template.md).
 
-Scaffold a missing guide or reconcile an existing one. For **every GitHub read** (branch, private reporting, required PR checks and other settings), use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. Recheck after a wait or hand-off. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts.
+Scaffold a missing guide or reconcile an existing one. For **every GitHub read** (branch, private reporting, required PR checks and other settings), prefer authorized native reads (fresh repo JSON via `--provider github --github FILE`), else permitted `gh`. Match host, repo and effective account IDs, including delegated identity. Require permission and complete pages. Recheck after waits and handoffs. On denial, drift or gaps report and skip.
 
 ## Derived, not retyped
 
@@ -116,16 +116,7 @@ Desired-state and idempotent — a `--fix` linter over one file. Running it twic
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
