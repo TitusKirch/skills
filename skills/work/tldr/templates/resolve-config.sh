@@ -11,7 +11,7 @@ usage() {
  lines 'usage: sh resolve-config.sh [MODE] [--check ACTION] [--repo DIR] [--revision REV] [--committed-only]
  --get KEY [--default VALUE]|--detect|--explain|--with-provenance|--task-limits|--grant-evidence|--attended|--project
  --document|--comment-lines [--format FORMAT] [FILE]
- --forge [--remote NAME] [--target REPO] [--role ROLE] [--provider NAME] [--single-url] [--no-remote] [--expect JSON]' >&2
+ --forge [--remote NAME] [--target REPO] [--role ROLE] [--provider NAME] [--github FILE] [--single-url] [--no-remote] [--expect JSON]' >&2
  exit 2
 }
 
@@ -48,8 +48,8 @@ if [ "$#" = 1 ] && [ "$1" = --gh-error ]; then
  exit
 fi
 
-mode=config key= default= has_def= repo= format= revision= checks= explicit=false
-remote= target= role= provider= single=false detached=false expect= implicit=false
+mode=config key= default= has_def= repo= format= revision= checks= pinned=false
+github= remote= target= role= provider= single=false detached=false expect= implicit=false
 nl='
 '
 only() {
@@ -60,14 +60,14 @@ while :; do
  case ${1:-} in
  --project|--detect|--explain|--with-provenance|--grant-evidence|--task-limits|--document|--comment-lines|--attended|--forge)
   only "${1#--}"; shift;;
- --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
+ --get|--repo|--revision|--remote|--target|--role|--provider|--github|--expect)
   [ -n "${2:-}" ] || usage "$1 needs a value"
   if [ "$1" = --get ]; then only get; key=$2; else eval "${1#--}=\$2"; fi
   shift 2;;
  --single-url) single=true; shift;;
  --no-remote) detached=true; shift;;
  --implicit-write) implicit=true; shift;;
- --committed-only) explicit=true; shift;;
+ --committed-only) pinned=true; shift;;
  --default)
   [ $# -ge 2 ] || usage "$1 needs a value"
   default=$2 has_def=1
@@ -98,12 +98,12 @@ esac
 if [ "$mode" = forge ]; then
  role=${role:-fetch}
  case $role in fetch|push);; *) usage "unknown forge role";; esac
- case $provider in ''|github|gitlab);; *) usage "unsupported forge provider";; esac
+ case $provider:${github:+1} in :|github:1|github:|gitlab:);; *) usage "unsupported forge provider";; esac
  if [ "$detached" = true ]; then
   [ -z "$remote" ] && [ -n "$target" ] && [ "$role" = fetch ] ||
    usage "--no-remote needs --target without --remote or push"
  fi
-elif [ -n "$remote$target$role$provider$expect" ] || [ "$single:$detached:$implicit" != false:false:false ]; then
+elif [ -n "$remote$target$role$provider$expect$github" ] || [ "$single:$detached:$implicit" != false:false:false ]; then
  usage "forge options require --forge"
 fi
 
@@ -111,10 +111,10 @@ fi
 
 decoding() { [ "$mode" = document ] || [ "$mode" = comment-lines ]; }
 if [ "$mode" = project ]; then
- [ -z "$revision$checks$*" ] && [ "$explicit" = false ] || usage "use --project with --repo only"
+ [ -z "$revision$checks$*" ] && [ "$pinned" = false ] || usage "use --project with --repo only"
 fi
 if decoding; then
- [ "$#" -le 1 ] && [ -z "$checks" ] && [ "$explicit" = false ] || usage "decode one document only"
+ [ "$#" -le 1 ] && [ -z "$checks" ] && [ "$pinned" = false ] || usage "decode one document only"
 else
  [ "$#" -eq 0 ] || usage "only --document or --comment-lines accepts a path"
 fi
@@ -157,18 +157,18 @@ discover() {
 
 export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
 dir=${repo:-.}
-repo_git() { git -C "$dir" -c core.fsmonitor=false "$@"; }
+gitc() { git -C "$dir" -c core.fsmonitor=false "$@"; }
 config= commit=
 if decoding && [ -z "$revision" ]; then
  if [ "$#" -ne 0 ]; then
   config=$1
   [ -f "$config" ] || unreadable
  else
-  root=${repo:-$(repo_git rev-parse --show-toplevel 2>/dev/null || pwd)}
+  root=${repo:-$(gitc rev-parse --show-toplevel 2>/dev/null || pwd)}
   config=$(discover "$root/$STEM")
  fi
-elif commit=$(repo_git rev-parse --verify -q --end-of-options "${revision:-HEAD}^{commit}" 2>/dev/null); then
- paths=$(repo_git ls-tree --full-tree "$commit" -- "$STEM.json" "$STEM.yaml" "$STEM.yml") ||
+elif commit=$(gitc rev-parse --verify -q --end-of-options "${revision:-HEAD}^{commit}" 2>/dev/null); then
+ paths=$(gitc ls-tree --full-tree "$commit" -- "$STEM.json" "$STEM.yaml" "$STEM.yml") ||
   bad_rev "cannot list config"
  case $paths in
   '');;
@@ -178,10 +178,10 @@ elif commit=$(repo_git rev-parse --verify -q --end-of-options "${revision:-HEAD}
  esac
 elif [ -n "$revision" ]; then
  bad_rev "cannot resolve repo config revision $revision"
-elif repo_git rev-parse --git-dir >/dev/null 2>&1; then
- ref=$(repo_git symbolic-ref -q HEAD) || bad_rev "invalid HEAD"
+elif gitc rev-parse --git-dir >/dev/null 2>&1; then
+ ref=$(gitc symbolic-ref -q HEAD) || bad_rev "invalid HEAD"
  status=0
- repo_git show-ref --verify --quiet "$ref" || status=$?
+ gitc show-ref --verify --quiet "$ref" || status=$?
  [ "$status" = 1 ] || bad_rev "unreadable HEAD"
 elif [ -n "$repo" ] || [ -e .git ]; then
  bad_rev "not a readable repository"
@@ -299,52 +299,52 @@ def sequence:test("^-(?:[ \t]|$)");
 def compact($at;$text):
  $at+{indent:($at.indent+($at.text|length) - ($text|length)),text:$text};
 
-def mapping($line;$seen):
- ($line.text|entry)
- |if .==null then bad($line;"expected mapping entry; complex keys and multi-line scalars are unsupported")
-  elif key_comment then bad($line;"comment before mapping colon")
-  elif (.key|uncomment)=="<<" then bad($line;"merge key")
-  else .key|=atom($line)
-  |if (.key|type)!="string" then bad($line;"non-string key")
-   elif .key as $key|$seen|has($key) then bad($line;"duplicate key")
+def mapping($ln;$seen):
+ ($ln.text|entry)
+ |if .==null then bad($ln;"expected mapping entry; complex keys and multi-line scalars are unsupported")
+  elif key_comment then bad($ln;"comment before mapping colon")
+  elif (.key|uncomment)=="<<" then bad($ln;"merge key")
+  else .key|=atom($ln)
+  |if (.key|type)!="string" then bad($ln;"non-string key")
+   elif .key as $key|$seen|has($key) then bad($ln;"duplicate key")
    else . end
   end;
 
-def block($lines;$start):
- $lines[$start] as $at
+def block($ls;$pos):
+ $ls[$pos] as $at
  |$at.indent as $base
  |($at.text|sequence) as $seq
- |def take($idx;$text):
-   $lines[$idx] as $line
-   |($idx+1) as $next
-   |$lines[$next] as $child
-   |$text|space|compact($line;.) as $token
+ |def take($i;$txt):
+   $ls[$i] as $ln
+   |($i+1) as $n
+   |$ls[$n] as $sub
+   |$txt|space|compact($ln;.) as $tok
    |if .=="" or startswith("#") then
-     mark($line;.)
-     |if $child.indent>$base
-       or (($seq|not) and $child.indent==$base and ($child.text|sequence))
-      then block($lines;$next)
-      else bad($line;"implicit empty value") end
+     mark($ln;.)
+     |if $sub.indent>$base
+       or (($seq|not) and $sub.indent==$base and ($sub.text|sequence))
+      then block($ls;$n)
+      else bad($ln;"implicit empty value") end
     elif $seq and (sequence or ((test("^[\\[{]")|not)
        and (entry|.!=null and (key_comment|not)))) then
-     block(($lines|.[$idx]=$token);$idx)
-    else value($token) as $scalar
-     |if $child.indent>$base then bad($child;"multi-line scalar or unexpected indentation")
-      else {next:$next,value:$scalar} end
+     block(($ls|.[$i]=$tok);$i)
+    else value($tok) as $val
+     |if $sub.indent>$base then bad($sub;"multi-line scalar or unexpected indentation")
+      else {next:$n,value:$val} end
     end;
-  def siblings($idx;$value):
-   $lines[$idx] as $line
-   |if $line.indent>$base then bad($line;"unexpected indentation")
-    elif $line.indent!=$base or ($line.text|sequence)!=$seq then {next:$idx,value:$value}
+  def siblings($i;$v):
+   $ls[$i] as $ln
+   |if $ln.indent>$base then bad($ln;"unexpected indentation")
+    elif $ln.indent!=$base or ($ln.text|sequence)!=$seq then {next:$i,value:$v}
     else
-     (if $seq then {key:($value|length),tail:$line.text[1:]}
-     else mapping($line;$value) end) as $pair
-     |take($idx;$pair.tail) as $item
-     |siblings($item.next;$value|.[$pair.key]=$item.value)
+     (if $seq then {key:($v|length),tail:$ln.text[1:]}
+     else mapping($ln;$v) end) as $pair
+     |take($i;$pair.tail) as $item
+     |siblings($item.next;$v|.[$pair.key]=$item.value)
     end;
   if $at.text|test("^(?:\\[\\]|\\{\\})"+trailing) then
-   {next:($start+1),value:($at.text|value($at))}
-  else siblings($start;if $seq then [] else {} end) end;
+   {next:($pos+1),value:($at.text|value($at))}
+  else siblings($pos;if $seq then [] else {} end) end;
 
 def marker($name):.indent==0 and (.text|uncomment)==$name;
 def document:
@@ -389,8 +389,8 @@ input=$config data=
 project() (
  tool=${TITUSKIRCH_PROJECT_TOOL-}
  if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
-  common=$(repo_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-  main=$(repo_git worktree list --porcelain -z|jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
+  common=$(gitc rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  main=$(gitc worktree list --porcelain -z|jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
   root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
   case $root in /*);; *) return 1;; esac
   d=$root
@@ -417,7 +417,7 @@ for f in k,k+".selected",f"{s.st_dev}-{s.st_ino}.binding":
  python3 -I "$tool" settings "$mode" "$checks" </dev/null
 )
 layer=repo
-if ! decoding && [ "$mode" != forge ] && [ "$explicit" = false ]; then
+if ! decoding && [ "$mode" != forge ] && [ "$pinned" = false ]; then
  selected=$(project) || stop 15 "unverified private selection. Run update-tituskirch-skills."
  if [ "$mode" = project ]; then
   [ -n "$selected" ] || selected='{"mode":"ordinary"}'
@@ -434,13 +434,13 @@ if [ -n "$config" ]; then
     input=$(mktemp) || bad_rev "cannot stage a private snapshot"
     trap 'rm -f "$input"' EXIT
     trap 'exit 1' HUP INT TERM
-    repo_git cat-file blob "$commit:${config##*:}" >"$input" || bad_rev "cannot read $config"
+    gitc cat-file blob "$commit:${config##*:}" >"$input" || bad_rev "cannot read $config"
    fi
    data=$(read_yaml);;
   *)
    json() {
     if [ -n "$commit" ]; then
-     repo_git cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
+     gitc cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
     else cat -- "$input" || printf '\nfalse\n'; fi
    }
    # The closing event detects repeated containers.
@@ -461,22 +461,22 @@ fi
 detect() (
  files=
  if [ -n "$commit" ]; then
-  files=$(repo_git ls-tree --full-tree "$commit" -- package.json composer.json \
+  files=$(gitc ls-tree --full-tree "$commit" -- package.json composer.json \
    pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb Makefile \
    Cargo.toml Cargo.lock mkdocs.yml mkdocs.yaml pyproject.toml) || bad_rev "cannot list project files"
  fi
- origin=$(repo_git remote 2>/dev/null) || origin=
+ origin=$(gitc remote 2>/dev/null) || origin=
  url= base=
  case $origin in
   ''|*"$nl"*);;
   *)
-   url=$(repo_git remote get-url --all -- "$origin" 2>/dev/null) || url=
+   url=$(gitc remote get-url --all -- "$origin" 2>/dev/null) || url=
    ref=refs/remotes/$origin
    case $url in ''|*"$nl"*);; *)
-    for base in dev "$(repo_git symbolic-ref -q "$ref/HEAD" 2>/dev/null)" ''; do
+    for base in dev "$(gitc symbolic-ref -q "$ref/HEAD" 2>/dev/null)" ''; do
      base=${base#"$ref"/}
      case $base in -*|*[!A-Za-z0-9_./-]*);; *)
-      repo_git rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break;;
+      gitc rev-parse --verify -q "$ref/$base^{commit}" >/dev/null && break;;
      esac
     done;;
    esac;;
@@ -487,7 +487,7 @@ detect() (
    case $bits in 100644|100755);; *) continue;; esac
    case $path in
     *.json|Makefile|*.toml|mkdocs.*)
-     repo_git cat-file blob "$oid"|jq -Rs --arg path "$path" '{($path):.}';;
+     gitc cat-file blob "$oid"|jq -Rs --arg path "$path" '{($path):.}';;
     *) printf '{"%s":true}\n' "$path";;
    esac
   done
@@ -541,7 +541,7 @@ case $mode in
  forge) if [ "$implicit" = true ]; then checks="$checks write"; fi;;
 esac
 facts='{}'
-case $mode:$explicit in
+case $mode:$pinned in
  detect:true) facts='{"verify":{},"docs.url":{},"pr.base":{},"language":{},"work.branch":{}}';;
  forge:*|task-limits:*|attended:*|*:true);;
  *) facts=$(detect);;
@@ -550,7 +550,7 @@ esac
 resolve() {
  lines "${data:-null}" "$facts"|jq -nr \
  --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
- --argjson attended "$attended" --argjson explicit "$explicit" '
+ --argjson attended "$attended" --argjson pinned "$pinned" '
 def present($p):(getpath($p[:-1])?|objects|has($p[-1]))//false;
 def leaves:if type=="object" and length>0
  then to_entries[]|.key as $k|.value|leaves|[$k]+. else [] end;
@@ -591,13 +591,13 @@ def stop:("resolve-config: exit 14 — "+.+". Stop and report this; never contin
  [$raw|retired] as $retired
 |(reduce $retired[] as $r ({holds:{},notices:[]};
   ($r.path|join(".")) as $name
-  |if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
+  |if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $plan
 |($checks|split(" ")|map(select(length>0))) as $actions
 |def checked($a):$actions|index("all") or index($a) or ($a=="all" and length>0);
  if checked("write") and ([($raw.issue,$raw.work)|objects|.local.dir?|select(.!=null)]|unique|length>1)
  then "conflicting local tracker directories"|stop else . end
-|($migration.notices[]|"resolve-config: retired \(.) ignored; run update-tituskirch-skills"|note),
- ($migration.holds|to_entries[]|.key as $a
+|($plan.notices[]|"resolve-config: retired \(.) ignored; run update-tituskirch-skills"|note),
+ ($plan.holds|to_entries[]|.key as $a
   |("HOLD \($a) for \(.value|join(",")); run update-tituskirch-skills")
   |if checked($a) then stop else "resolve-config: "+.|note end),
  (
@@ -621,14 +621,14 @@ def stop:("resolve-config: exit 14 — "+.+". Stop and report this; never contin
     |select($repo[$p[0]]!=false)
     |(try ($repo|getpath($p)) catch null) as $value
     |if (.key|setting) and $value!=null then .value={$value,source:$layer}
-     elif $explicit then empty else . end)) as $resolved
-   |($migration+{unresolved:[$resolved|to_entries[]|select(.value=={})|.key]}) as $info
-   |(reduce ($resolved|to_entries[]|select(.value!={} and (.key|setting))) as $r
+     elif $pinned then empty else . end)) as $opts
+   |($plan+{unresolved:[$opts|to_entries[]|select(.value=={})|.key]}) as $info
+   |(reduce ($opts|to_entries[]|select(.value!={} and (.key|setting))) as $r
      ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
-   |($explicit==false and $repo.work!=false and (($repo.issue.tracker?|type=="string")//false)
+   |($pinned==false and $repo.work!=false and (($repo.issue.tracker?|type=="string")//false)
      and ($repo|present(["work","tracker"])|not)) as $inherit
    |(if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
-   |if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
+   |if $mode=="detect" then $info+{values:($opts|map_values(.value)),sources:($opts|map_values(.source))}
     elif $mode=="config" then $out
     elif $mode=="grant-evidence" then {config:$out,committed:(if $layer=="repo" then $repo else {} end)}
     elif $mode=="get" then
@@ -636,7 +636,7 @@ def stop:("resolve-config: exit 14 — "+.+". Stop and report this; never contin
      |if .==null then $default|select(.!="")
       else (if type=="array" then .[] else . end)|if type=="string" then . else tojson end end
     else $info+{keys:[$out|leaves|select(length>0) as $p
-      |($resolved[$p|join(".")].source//$layer) as $source
+      |($opts[$p|join(".")].source//$layer) as $source
       |{path:$p,layer:(if $source|IN("default",$layer) then $source else "detected" end)}
       +(if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
      +(if $mode=="with-provenance" then {config:$out} else {} end)
@@ -654,8 +654,8 @@ fail() {
  [ -n "$notes" ] || note_legacy null
  stop 16 "$1"
 }
-checkout=$(repo_git rev-parse --show-toplevel 2>/dev/null) || checkout=
-ports='def default_port($scheme): {http:80, https:443, ssh:22}[$scheme];'
+checkout=$(gitc rev-parse --show-toplevel 2>/dev/null) || checkout=
+ports='def port_of($scheme): {http:80, https:443, ssh:22}[$scheme];'
 urls="$ports"'
 def path_ok:test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
  and (split("/")|all(.!="." and .!=".."));
@@ -671,16 +671,16 @@ def endpoint:
  |select(.path|path_ok)
  |select(.host|test("^[a-z0-9][a-z0-9.-]*\\z"))
  |.port=(.port|if .==null then null else tonumber|select(.>=1 and .<=65535) end)
- |default_port(.scheme) as $default
+ |port_of(.scheme) as $default
  |.port|=(if .==$default then null else . end);
 def authority:.host+(if .scheme=="ssh" or .port==null then "" else ":\(.port)" end);
 def qualified:if contains("://") or contains("@") then . else "https://"+. end|endpoint;'
 
 note_legacy() {
  notes=$(lines "$legacy" "$1"|jq -src "$ports"'
-def legacy_authority($web):
+def legacy_host($web):
  if type=="string" then
-  default_port(($web//""|split("://")|.[0]//"")) as $port
+  port_of(($web//""|split("://")|.[0]//"")) as $port
   |ascii_downcase
   |if $port==null then . else sub("^(?<host>[^:]+):0*\($port)\\z";"\(.host)") end
  else null end;
@@ -688,13 +688,13 @@ def legacy_authority($web):
  if .key=="forgeHost" and .value==null then "previously unset"
  elif $t==null then "has no verified destination"
  elif (.key=="forge" and .value==$t.provider)
-  or (.key=="forgeHost" and (.value|legacy_authority($t.webUrl))==$t.host)
+  or (.key=="forgeHost" and (.value|legacy_host($t.webUrl))==$t.host)
  then "matches; removable" else "conflicts with verified destination" end)}|del(.value))')
  lines "$notes"|jq -r '.[]|"\(.file): \(.path|join(".")) \(.status)"' >&2
 }
 if [ "$detached" = false ]; then
  [ -n "$checkout" ] || fail "Missing Git checkout."
- remotes=$(repo_git remote) || fail "Cannot list remotes."
+ remotes=$(gitc remote) || fail "Cannot list remotes."
  if [ -n "$target" ] &&
   lines "$remotes"|jq -Rse --arg target "$target" 'split("\n")|index($target)' >/dev/null; then
   [ -z "$remote" ] || [ "$remote" = "$target" ] ||
@@ -716,8 +716,8 @@ fi
 snapshot() {
  if [ -n "$remotes" ]; then
   lines "$remotes"|while IFS= read -r name; do
-   fetch=$(repo_git remote get-url --all -- "$name" 2>/dev/null) &&
-    push=$(repo_git remote get-url --push --all -- "$name" 2>/dev/null) ||
+   fetch=$(gitc remote get-url --all -- "$name" 2>/dev/null) &&
+    push=$(gitc remote get-url --push --all -- "$name" 2>/dev/null) ||
     { lines null; continue; }
    # URLs on stdin may contain credentials.
    lines "$fetch" "" "$push" |
@@ -728,41 +728,42 @@ snapshot() {
   done
  fi|jq -esc 'select(all(.[]; . != null))'
 }
-destinations=$(snapshot) || fail "Cannot read effective Git URL."
+dests=$(snapshot) || fail "Cannot read effective Git URL."
 token() {
  lines "$checkout" "$role" "$target" "$provider" "$single" "$detached" "$1" |
-  repo_git hash-object --stdin
+  gitc hash-object --stdin
 }
-fingerprint=$(token "$destinations") || fail "Cannot bind Git destination."
+fingerprint=$(token "$dests") || fail "Cannot bind Git destination."
 if [ -n "$expect" ]; then
- lines "$expect"|jq -e --arg fingerprint "$fingerprint" '
-  type == "object" and .fingerprint == $fingerprint' >/dev/null ||
+ lines "$expect"|jq -e --arg fp "$fingerprint" '
+  type=="object" and .fingerprint==$fp' >/dev/null ||
   fail "The effective Git destination changed; confirm a new plan."
  note_legacy "$expect"
  if { [ -z "$target" ] || [ "$implicit" = true ]; } && lines "$notes" |
   jq -e 'any(.[]; .active and .status == "conflicts with verified destination")' >/dev/null; then
   fail "Reconcile legacy forge settings or select a repository."
  fi
- lines "$expect"
- exit
+ [ -n "$github" ] || { lines "$expect"; exit; }
 fi
 
-normalized=$(lines "$destinations"|jq -c --arg role "$role" "$urls"'
+norm=$(lines "$dests"|jq -c --arg role "$role" "$urls"'
  map({remote, count: (.[$role]|length), endpoints: [.[$role][]|endpoint]})')
 if [ -n "$target" ]; then
- candidates=$(lines "$target"|jq -Rce "$urls"'qualified|[{host:authority, path}]') ||
+ choices=$(lines "$target"|jq -Rce "$urls"'qualified|[{host:authority, path}]') ||
   fail "Use a repository URL or qualified identity."
 else
- candidates=$(lines "$normalized"|jq -c "$urls"'
+ choices=$(lines "$norm"|jq -c "$urls"'
   [.[].endpoints[]|{host:authority, path}]|unique')
 fi
 probes=$(
- lines "$candidates"|jq -r '.[]|.host+" "+.path+" "+(.path|@uri)' |
+ lines "$choices"|jq -r '.[]|.host+" "+.path+" "+(.path|@uri)' |
  while read -r host path project; do
   for kind in ${provider:-github gitlab}; do
    case $kind in
     github)
      case ${path#*/} in */*) continue;; esac
+     if [ -n "$github" ]; then data=$(cat 2>/dev/null <"$github") || continue
+     else
      command -v gh >/dev/null || { echo '"Install missing gh"'; continue; }
      err=$(command -p mktemp) || exit 1
      if ! data=$(GH_DEBUG= gh api "repos/$path" --hostname "$host" 2>"$err"); then
@@ -770,19 +771,20 @@ probes=$(
       command -p rm -f "$err"
       continue
      fi
-     command -p rm -f "$err";;
+     command -p rm -f "$err"
+     fi;;
     gitlab)
      glab auth status --hostname "$host" >/dev/null 2>&1 &&
       data=$(glab api "projects/$project" --hostname "$host" 2>/dev/null) || continue;;
    esac
-   lines "$normalized" "$data" |
+   lines "$norm" "$data" |
     jq -cs --arg provider "$kind" --arg host "$host" --arg repository "$path" \
      --argjson free "$detached" --argjson single "$single" "$urls"'
 select(length==2)|.[0] as $rs|.[1]
 |if $provider=="github" then {id,fork,path:.full_name,url:.html_url,clones:[.clone_url,.ssh_url]}
  else {id,fork:(.forked_from_project!=null),path:.path_with_namespace,
   url:.web_url,clones:[.http_url_to_repo,.ssh_url_to_repo]} end
-|select((.id|numbers)>0 and .path==$repository and (.fork|type)=="boolean")
+|select((.id|numbers)>0 and (.id|floor)==.id and .path==$repository and (.fork|type)=="boolean")
 |(.url|strings|endpoint|select(.scheme!="ssh" and authority==$host and .path==$repository)) as $web
 |[.clones[]|strings|endpoint|select(.path==$repository)] as $urls
 |(if $free then null else $rs[]
@@ -794,8 +796,8 @@ select(length==2)|.[0] as $rs|.[1]
   done
  done|jq -sc unique
 )
-result=$(lines "$probes"|jq -ce 'map(objects)|select(length==1)[]') || {
- lines "$candidates" "$probes" |
+result=$(lines "$probes"|jq -ce --argjson old "${expect:-null}" 'map(objects)|select(length==1)[]|select($old==null or .==($old|del(.legacy,.fingerprint,.role)))') || {
+ lines "$choices" "$probes" |
   jq -sr '(.[1][]|strings), {candidates:.[0], verified:[.[1][]|objects|{provider,host,repository,remote}]}' >&2
  fail "The $role target needs one verified repository and remote; check access and clone URLs."
 }
@@ -803,5 +805,5 @@ after=$(snapshot) && [ "$fingerprint" = "$(token "$after")" ] ||
  fail "The effective Git destination changed during verification."
 note_legacy "$result"
 lines "$result" |
- jq -c --arg fingerprint "$fingerprint" --arg role "$role" --argjson legacy "$notes" \
-  '. + {fingerprint:$fingerprint, role:$role, legacy:$legacy}'
+ jq -c --arg fp "$fingerprint" --arg role "$role" --argjson legacy "$notes" \
+  '. + {fingerprint:$fp,$role,$legacy}'

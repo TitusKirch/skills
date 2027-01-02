@@ -290,25 +290,27 @@ local_revision() (
 
 # No local catalog or GitLab hold.
 optional_label() {
-	case $1:$2 in gitlab:hold|local:reviewing) return 0 ;; esac
-	default=$(label "$2") || return 1
-	[ -n "$default" ] || return 0
-	case $1 in github|gitlab)
-		[ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
-	esac
-	case $1 in
-	local) printf '%s' "$default"; return ;;
-	github) names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}') ;;
-	gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
-	*) return 2 ;;
-	esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
-	found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
-		any(.[].name; same($d; $tracker))') || return 1
-	if [ "$found" = true ]; then
-		printf '%s\n' "$default"
-	else
-		echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
-	fi
+  case $1:$2 in gitlab:hold|local:reviewing) return 0 ;; esac
+  default=$(label "$2") || return 1
+  [ -n "$default" ] || return 0
+  case $1 in github|gitlab)
+    [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
+  esac
+  case $1 in
+  local) printf '%s' "$default"; return ;;
+  github)
+    if [ -n "$native_file" ]; then names=$(connection labels)
+    else names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}'); fi ;;
+  gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
+  *) return 2 ;;
+  esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
+  found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
+    any(.[].name; same($d; $tracker))') || return 1
+  if [ "$found" = true ]; then
+    printf '%s\n' "$default"
+  else
+    echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
+  fi
 }
 
 # landing:begin
@@ -317,7 +319,7 @@ proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
 # Tracker commands bind origin. Requests may use a matching remote.
 forge_context() {
   forge_resolver=$(dirname "$0")/resolve-config.sh
-  capability=$1
+  capability=${1:-${native_file:+github}}
   request_target=${2-}
   forge_remote=${3-origin}
   target_arg=${requested_target:-$request_target}
@@ -335,7 +337,7 @@ forge_context() {
 }
 
 forge_resolve() {
-  sh "$forge_resolver" --forge ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
+  sh "$forge_resolver" --forge ${native_file:+--github "$native_file"} ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
@@ -413,29 +415,51 @@ gitlab_rows() {
 }
 # gitlab-rows:end
 
-# Search truncates at 1,000.
+# --github FILE before the verb (after --forge-target). Use a fresh, private
+# authenticated GitHub repository object as in --forge. Add hasIssuesEnabled,
+# labels and all OPEN issues {state,number,title,createdAt,labels} as needed.
+# Join pages into {nodes,totalCount,pageInfo} with final pageInfo at each
+# connection, including nested labels {name}. Verify scope and cursor continuity first.
+connection() {
+  jq -c --argjson d "$target_proof" --arg k "$1" --arg l "${2-}" "$work_rules"'
+    def rows:
+      if .pageInfo.hasNextPage==false and (.nodes|type=="array") and .totalCount==(.nodes|length)
+      then .nodes else error("incomplete connection") end;
+    def names: rows | if all(.name|enabled) and length==(unique_by(.name)|length)
+      then map({name}) else error("invalid labels") end;
+    if .id!=$d.id or .html_url!=$d.webUrl then error("wrong repository")
+    elif $k=="labels" then .labels|names[]
+    elif .hasIssuesEnabled==true then .issues | rows
+      | if length!=(unique_by(.number)|length) or any(.state!="OPEN" or (.number|type!="number" or .<=0 or .!=floor) or (.title|type!="string") or (.createdAt|enabled|not))
+        then error("invalid issues") else . end
+      | map({number,title,createdAt,labels:(.labels|names)}|select($l=="" or has([$l];"github")))
+    else error("issues unavailable") end' <"$native_file"
+}
+
+# GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
 github_issue_pages() {
-	if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
-	pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
-		query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
-			repository(owner: $o, name: $r) {
-				hasIssuesEnabled
-				issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
-					nodes { number title createdAt labels(first: 100) { totalCount nodes { name } } }
-					pageInfo { hasNextPage endCursor }
-				}
-			}
-		}') || return 1
-	printf '%s\n' "$pages" | jq -sc '
-		if length == 0 then error("no issue pages")
-		elif .[-1].data.repository.issues.pageInfo.hasNextPage then error("issue list truncated: more pages reported")
-		else .[] end
-		| .data.repository
-		| if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
-		| map(with_entries(select(.key | IN("number", "title", "createdAt", "labels"))) | .labels |= (
-				if .totalCount != null and .totalCount != (.nodes | length)
-				then error("issue labels truncated: \(.nodes | length) of \(.totalCount)")
-				else .nodes | map({name}) end))'
+  if [ -n "$native_file" ]; then connection issues "$1"; return; fi
+  if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
+  pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
+    query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
+      repository(owner: $o, name: $r) {
+        hasIssuesEnabled
+        issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
+          nodes { number title createdAt labels(first: 100) { totalCount nodes { name } } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }') || return 1
+  printf '%s\n' "$pages" | jq -sc '
+    if length == 0 then error("no issue pages")
+    elif .[-1].data.repository.issues.pageInfo.hasNextPage then error("issue list truncated: more pages reported")
+    else .[] end
+    | .data.repository
+    | if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
+    | map(with_entries(select(.key | IN("number", "title", "createdAt", "labels"))) | .labels |= (
+        if .totalCount != null and .totalCount != (.nodes | length)
+        then error("issue labels truncated: \(.nodes | length) of \(.totalCount)")
+        else .nodes | map({name}) end))'
 }
 
 # Merge pages. Fold case only on GitHub.
@@ -753,6 +777,14 @@ requested_target=
   shift 2
   verb=$1
 }
+native_file=
+if [ "$verb" = --github ]; then
+  [ -n "${2-}" ] || usage
+  native_file=$2
+  shift 2
+  verb=${1-}
+  case "$*" in "mappings resolved"|"label github "*|select|"select review github"|"candidates github"|"candidates github triage"|grant|grant\ *) ;; *) usage ;; esac
+fi
 [ $# -eq 0 ] || shift
 case $verb in
 # landing:end
@@ -4330,7 +4362,9 @@ candidates)
 	lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
 		{exclude:[(states | keys[]) as $k | mapping($k) | select(enabled)],
 		 routed:(settings.triage.enabled == true), release:mapping("needsRefinement")}') || exit 1
-	if [ "$1" = github ]; then
+	if [ -n "$native_file" ]; then
+    rows=$(connection issues) && issues=$(printf '%s' "$rows" | jq -c '.[] | .labels |= map(.name)') || exit 1
+  elif [ "$1" = github ]; then
 		# GitHub includes PRs here.
 		issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
 			--jq '.[] | select(.pull_request == null)

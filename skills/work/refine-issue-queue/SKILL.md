@@ -2,7 +2,7 @@
 name: refine-issue-queue
 metadata:
   summary: Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.
-description: Drains new GitHub (gh), GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
+description: Drains new GitHub, GitLab (glab), Linear (MCP) or local issues through fresh autonomous refine-issue workers. Withholds unauthorized authors and parents with open children. Leaves briefs awaiting human approval. Use for backlog refinement, a repeating refine loop, "refine all new issues" or "Refinement-Queue abarbeiten". Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -31,7 +31,7 @@ Scope optional reads to each decision. Apply **Phase evidence** in implement’s
 ### 1. Load config & lock
 
 - **Required** `refine-issue`. Follow **Reading the config** and **Config** in its REFERENCE with this [resolver](templates/resolve-config.sh). Stop before locks and intake on failure or `work: false`. Report opt-outs.
-- Apply worker step 1 even to GitHub reads. Use only `gh`. Pass `forge_target`, verified destination and account. Verify native origin. Report its issues as fallback when no tracker is set. Ask only if unresolved, hold unattended.
+- Apply worker step 1 even to GitHub reads. Pass `forge_target`, verified destination and account. Verify native origin. Report its issues as fallback when no tracker is set. Ask only if unresolved, hold unattended.
 - Report workers’ append blockers, consequences and remedies once across issues, via any supervisor, even unattended. No offers.
 - Require a refinement request. Generic queue requests, backlog remarks and dry runs only preview without locks or writes.
 - Resolve `refining`, `needsTriage`, hold and `awaitingApproval`. Without the last, report and preview unless explicitly proposal-only. State alone marks processed issues.

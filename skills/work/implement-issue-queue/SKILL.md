@@ -2,7 +2,7 @@
 name: implement-issue-queue
 metadata:
   summary: Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
-description: Drains approved issues and changes requests across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files. Reclaims interrupted implementation, checks prerequisites including verified GitHub worktree stacks, orders by priority and shared-branch dependencies, and delegates to implement-issue for review hand-off. Use to work approved issues, repeat the implement loop or preview reclaimable scratch. Waiting issues alone trigger no drain.
+description: Drains approved issues and changes requests across GitHub, GitLab (glab), Linear (MCP) or local issue files. Reclaims interrupted implementation, checks prerequisites including verified GitHub worktree stacks, orders by priority and shared-branch dependencies, and delegates to implement-issue for review hand-off. Use to work approved issues, repeat the implement loop or preview reclaimable scratch. Waiting issues alone trigger no drain.
 allowed-tools:
   - Bash
   - Read
@@ -33,7 +33,7 @@ Follow **Phase evidence** in implement’s COORDINATION throughout, including on
 ### 1. Load config & lock
 
 - **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
-- Apply **The forge and its host** in `implement-issue`’s REFERENCE before any GitHub call, including the queue’s own reads, claims and reconciliation. Use only `gh`. Pass destination and account through every handoff.
+- Apply **The forge and its host** in `implement-issue`’s REFERENCE before any GitHub call, including the queue’s own reads, claims and reconciliation. Pass destination and account through every handoff.
 - Resolve [config](templates/resolve-config.sh) per the unit’s **Reading the config**. Use the tracker its **Config** resolves. Verify native repositories. Carry explicit targets across reads and launches.
 - **Local** — resolve storage before locks, sweeps or selection. For confirmed external issues follow **Private project store** in `update-tituskirch-skills`'s REFERENCE and **Private delivery** in `implement-issue`'s `trackers/local.md`. These override conflicting steps throughout. Require matching worker binding. Use `list` on every pass and withhold held, conflicting, unadopted or unapproved revisions before caps. Repeat `check` and verify journal and applicable linkage at dispatch, refill and result confirmation. Report gaps privately.
 - **Committed local files only**, including previews — `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).

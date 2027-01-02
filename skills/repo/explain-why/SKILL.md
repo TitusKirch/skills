@@ -11,7 +11,7 @@ allowed-tools:
 
 Explain one symbol, behavior or decision. If the target is ambiguous, ask which one the user means.
 
-For linked GitHub issues, PRs and reviews, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Follow [Config](#config) and continue locally on gaps.
+For linked GitHub issues, PRs and reviews, prefer authorized native reads (fresh repo JSON via `--provider github --github FILE`), else permitted `gh`. Match host, repo and effective account IDs, including delegated identity. Require permission and complete pages. On denial, drift or gaps report and skip. Follow [Config](#config) and continue locally on gaps.
 
 1. **Fix the snapshot.** Pin the starting `HEAD` or requested revision for implementation, test, history and ADR reads. Inspect the working tree separately. Report relevant drift, local edits and known unpublished commits as observations that cannot establish project acceptance.
 2. **Trace changes.** Blame past formatting and inspect patches. Track renames with `git log --follow` on one path and moves with `git log -S` or `-G` across paths. Compare introductions, reversals, adjustments and squashes with parents. Follow recorded squash PR links or numbers and verify relevance before citing.
