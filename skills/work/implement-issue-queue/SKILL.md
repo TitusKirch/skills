@@ -47,7 +47,7 @@ Use **Phase evidence** and **Queue starts** in `implement-issue`’s COORDINATIO
 
 **Private tracker** — preview without locks, writes or cleanup. On live runs recover interrupted writes through setup. Require same-run claim proof. Reconcile linked work and authenticated publication before advance or cleanup. Never infer ownership from age, assignee or exit. Only for starts in the drain-locked tree pass its verified owner as `treeRun` separately from the worker run.
 
-**Ordinary** — before selection under drain lock follow **Reconcile**, **Sweeping worktrees at startup** and **Between issues** in implement’s COORDINATION. Match admissions, launches and claims. Check newer bound artifacts and required GitHub declaration without repair. Reclaim only per age, assignment and **Lease assignee** rules. Check before restoring `approved`. Leave closed, held, conflicting or locked issues alone. Report orphans with removal commands and each worktree disposition with reason. Preview skips cleanup.
+**Ordinary** — before selection under drain lock follow **Reconcile**, **Sweeping worktrees at startup** and **Between issues** in implement’s COORDINATION. Match admissions, launches and claims. Check newer bound artifacts and required GitHub declaration without repair. Reclaim only per age, assignment and **Lease assignee** rules. To restore `approved`, check the revision first. Leave closed, held, conflicting or locked issues alone. Report orphans with removal commands and each worktree disposition with reason. Preview skips cleanup.
 
 ### 3. Build the queue
 
