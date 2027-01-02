@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -52,6 +52,11 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
           : null;
       using w = world();
       if (paid) {
+        Object.assign(w.preview, { until: null });
+        Object.assign(w.pre[0]!, {
+          limits: { starts: null, seconds: null },
+          deadline: null
+        });
         const bill = (change: object) =>
           Object.assign(w.client, { billing: 'api' }, change);
         for (const wrong of [
@@ -286,6 +291,15 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
               issue: 'github:team/work#1',
               attempt: 'worker-1',
               use: 'implement',
+              worktree: {
+                supported: true,
+                projectId: t3.get(reply.childThreadId).projectId,
+                base: execFileSync('git', ['rev-parse', 'HEAD'], {
+                  cwd,
+                  env: w.env,
+                  encoding: 'utf8'
+                }).trim()
+              },
               nested: false,
               checkout: cwd,
               authorization: {
@@ -296,6 +310,9 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
             }),
             encoding: 'utf8'
           });
+        t3.change(reply.childThreadId, { worktreePath: other });
+        assert.match(nested(e.path).stderr, /worktree support and project/);
+        t3.change(reply.childThreadId, { worktreePath: e.path });
         const inside = nested(e.path);
         assert.equal(inside.status, 0, inside.stderr);
         assert.match(nested(other).stderr, /Ask once/);

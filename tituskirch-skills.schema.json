@@ -686,8 +686,7 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "default": 5,
-          "description": "Maximum accepted dependency merges per task, including queued merges. Defaults to five. Stricter limits still apply."
+          "description": "Maximum accepted dependency merges per task, including queued merges. Stricter limits still apply."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
@@ -819,7 +818,7 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "description": "Explicit ceiling on assessments across the authorized task. Without it, a run defaults to ten assessments. Stricter limits still apply."
+          "description": "Explicit ceiling on assessments across the authorized task. Stricter limits still apply."
         }
       }
     },
@@ -998,7 +997,7 @@
         "cap": {
           "type": "integer",
           "minimum": 1,
-          "description": "Explicit ceiling on starts in each work loop across all drains of the authorized task. Ordinary drains default to ten starts. Stricter limits still apply."
+          "description": "Explicit ceiling on starts in each work loop across all drains of the authorized task. Stricter limits still apply."
         },
         "branch": {
           "oneOf": [
@@ -1022,6 +1021,23 @@
           "type": "boolean",
           "default": true,
           "description": "Enable the optional resolving-merge-conflicts integration for shared-branch rebases. When disabled or unavailable, the implementer blocks at the conflict without making resolution edits."
+        },
+        "triage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Route new reports through triage-issue-queue and require verified routes for automatic refinement. Grants no writes.",
+              "x-feature": {
+                "id": "triage-queue",
+                "summary": "Route new and waiting reports through triage and require verified routes for automatic refinement. Check tracker mappings first. Write permissions stay separate.",
+                "recommend": "no",
+                "since": "0.51.0"
+              }
+            }
+          }
         },
         "diagnosingBugs": {
           "type": "boolean",
@@ -1057,6 +1073,10 @@
             "blocked": {
               "const": false
             },
+            "triaging": { "const": false },
+            "needsRefinement": { "const": false },
+            "awaitingDecision": { "const": false },
+            "needsInformation": { "const": false },
             "needsTriage": {
               "const": false
             },

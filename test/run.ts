@@ -6,7 +6,7 @@
 //
 // A new test file runs by default. It moves to SLOW only with a reason: it has to start many
 // programs, and the pull request check has 30 seconds. In CI an unlisted file over LIMIT_MS
-// fails the run.
+// is timed again on its own and fails the run if it is still over.
 // Arguments after the mode go to `node --test`, for example `--test-name-pattern=…`.
 
 import { spawnSync } from 'node:child_process';
@@ -73,6 +73,28 @@ const nameOf = (file: string) => basename(file, '.test.ts');
 const isEval = (name: string) =>
   name.startsWith('eval-') || name === 'ci-evidence';
 
+interface Timing {
+  file: string;
+  ms: number;
+}
+const report = (timings: Timing[]) =>
+  timings
+    .map(({ file, ms }) => `${nameOf(file)} took ${Math.round(ms)} ms`)
+    .join(', ');
+
+/** Runs the files and returns the ordinary ones that went over the limit. */
+async function timed(selected: string[], concurrency: number) {
+  const late: Timing[] = [];
+  const tests = run({ files: selected, concurrency });
+  tests.on('test:summary', ({ success, file, duration_ms }) => {
+    if (!success) process.exitCode = 1;
+    if (file && mode === '' && duration_ms > LIMIT_MS)
+      late.push({ file, ms: duration_ms });
+  });
+  await pipeline(tests, spec(), process.stdout, { end: false });
+  return late;
+}
+
 const args = process.argv.slice(2);
 const mode = ['--full', '--evals'].includes(args[0] ?? '') ? args.shift() : '';
 
@@ -100,19 +122,19 @@ if (args.length) {
   if (error) throw error;
   process.exitCode = status ?? 1;
 } else {
-  const late: string[] = [];
-  const tests = run({ files, concurrency: availableParallelism() });
-  tests.on('test:summary', ({ success, file, duration_ms }) => {
-    if (!success) process.exitCode = 1;
-    if (file && mode === '' && duration_ms > LIMIT_MS)
-      late.push(`${nameOf(file)} took ${Math.round(duration_ms)} ms`);
-  });
-  await pipeline(tests, spec(), process.stdout, { end: false });
-  if (late.length) {
+  let late = await timed(files, availableParallelism());
+  // The files share the machine, so one that is late may only have had busy neighbours.
+  if (late.length && process.env.CI) {
+    console.error(`Timing again, one file at a time: ${report(late)}.`);
+    late = await timed(
+      late.map(({ file }) => file),
+      1
+    );
+    if (late.length) process.exitCode = 1;
+  }
+  if (late.length)
     console.error(
-      `Over the ${LIMIT_MS} ms limit for an ordinary test file: ${late.join(', ')}. ` +
+      `Over the ${LIMIT_MS} ms limit for an ordinary test file: ${report(late)}. ` +
         'Make it faster, or list it in SLOW in test/run.ts with a reason.'
     );
-    if (process.env.CI) process.exitCode = 1;
-  }
 }

@@ -181,6 +181,20 @@ it('reports an unregistered directory at a derived path and preserves its conten
   });
 });
 
+it('leaves a foreign T3 checkout and its unpublished files outside a successful sweep', () => {
+  withWorktree('implement', ({ git, tree, lock, remove }) => {
+    const foreign = join(tree, '..', 't3-sibling');
+    git('worktree', 'add', '-qb', 'foreign', foreign);
+    const draft = join(foreign, 'draft');
+    writeFileSync(draft, 'pending');
+    lock('tree', tree);
+    lock('implement:42');
+    assert.equal(remove(git('rev-parse', 'worker')).status, 0);
+    assert.equal(git('-C', foreign, 'status', '--porcelain'), '?? draft');
+    assert.equal(existsSync(tree), false);
+  });
+});
+
 it('keeps a published worktree when Git refuses its removal', () => {
   withWorktree('implement', ({ git, tree, lock, remove }) => {
     git('worktree', 'lock', tree);

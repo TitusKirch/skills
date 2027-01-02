@@ -13,7 +13,7 @@ allowed-tools:
 
 # optimize-ci
 
-Before forge reads apply [The forge and its host](REFERENCE.md#the-forge-and-its-host). Use only `gh` for GitHub workflows, runs and other GitHub evidence. Read [config](REFERENCE.md#config), verification and branch rules before experiments. Use [product routing](REFERENCE.md#product-routing) for existing callers, reports and requested setup or migration.
+Before forge reads apply [The forge and its host](REFERENCE.md#the-forge-and-its-host). Read [config](REFERENCE.md#config), verification and branch rules before experiments. Use [product routing](REFERENCE.md#product-routing) for existing callers, reports and requested setup or migration.
 
 ## 1. Define success
 
