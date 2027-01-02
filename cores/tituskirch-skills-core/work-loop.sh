@@ -7,60 +7,60 @@ case $0 in
 			sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=4 || exit 15
 		fi ;;
 esac
-# Run from the tracked repository. See the skill's REFERENCE for inputs and recovery.
+lines() { printf '%s\n' "$@"; }
+put() { printf '%s' "$@"; }
+# Run in the tracked repo. See REFERENCE.
 #
-# Usage: sh work-loop.sh <command> [arguments]
-#   skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
+# Usage: sh work-loop.sh COMMAND [ARGS]
+#   skill resolving-merge-conflicts|diagnosing-bugs|grilling
 #   feedback
-#   approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
-#   select
+#   approved FORGE ISSUE approved|changesRequested|rerun|review
+#   select [review FORGE]
 #   scratch-preview
-#   select review <github | gitlab>
 #   partition
-#   stack-check <start | bind | landing>
-#   landing <preview | submit | reconcile | proof>
+#   stack-check start|bind|landing
+#   landing preview|submit|reconcile|proof
 #   admit
 #   task help
-#   worker-result <assignment>        evidence on stdin: {"task": task_status, "rows": [t3_thread_list rows]}
-#   usage-start <run> <implement|review> <issue>
-#   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
+#   worker-result ASSIGNMENT  (stdin: task_status as task, thread list as rows)
+#   usage-start RUN implement|review ISSUE
+#   usage-end RUN complete|partial EVENT_ID|none|- [codex|claude LOG_OR_DIR]
 #   usage-records
 #   usage-report [--drill-down]
-#   effort help | <reserve | finish | check | status> <issue>
-#   issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
-#   keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
-#   keep-pending <path-safe ref> <run>
-#   restore-pending <path-safe ref>
-#   worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
-#   rounds <github | gitlab> <issue>
-#   notes <issue>
+#   effort help|reserve|finish|check|status [ISSUE]
+#   issue-range BRANCH TRACKER REF [SINCE] [STORE]
+#   keep-work BRANCH SAFE_REF TRACKER REF [STORE]
+#   keep-pending SAFE_REF RUN
+#   restore-pending SAFE_REF
+#   worktree-remove implement|review SAFE_REF RUN HEAD REMOTE_REF
+#   rounds FORGE ISSUE
+#   notes ISSUE
 #   open-issues
-#   tier <base rev> <head sha> [--ci]
-#   ci-proof <pr> <host/owner/repo> <base branch> <head sha>
-#   ready <pr> <host/owner/repo> <reviewed sha>
-#   ci <pr> <host/owner/repo> [<expected workflow>…]
-#   hint-route <hardening | style>
-#   hint-issue <hint id> <source issue> <reviewed sha> <title>
-#   hint-collect <collection> <hint id> <source issue> <reviewed sha>
-#   label <github | gitlab | local> <marker or optional state key>
+#   tier BASE HEAD [--ci]
+#   ci-proof PR HOST/OWNER/REPO BASE HEAD
+#   ready PR HOST/OWNER/REPO REVIEWED_SHA
+#   ci PR HOST/OWNER/REPO [WORKFLOW…]
+#   hint-route hardening|style
+#   hint-issue ID ISSUE SHA TITLE
+#   hint-collect COLLECTION ID ISSUE SHA
+#   label FORGE|local KEY
 #   mappings [resolved]
-#   candidates <github | gitlab> [triage]
+#   candidates FORGE [triage]
 #   grant [replace] [--proof [queue]]
-#   pending-write <issue> <revision fingerprint>
-#   pending-check <issue> <revision fingerprint> <proposal hash>
+#   pending-write ISSUE FINGERPRINT
+#   pending-check ISSUE FINGERPRINT HASH
 #   store-branch
-#   local-hold <main tree> <snapshot>
-#   local-revision <main tree> <issue file> <commit as read> <hash as read>
-#   append <issue file> <its hash as read> [<commit as read>]
-#   unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
-#   unclaim <main tree> <issue file> <its hash after the append> <commit message>
-#   stale-brief <main tree> <issue file>
-#
-# Failed reads return no verdict. Exit 2 means invalid usage.
+#   local-hold TREE SNAPSHOT
+#   local-revision TREE FILE COMMIT HASH
+#   append FILE HASH [COMMIT]
+#   unedited TREE FILE [APPEND_HASH [BEFORE]]
+#   unclaim TREE FILE APPEND_HASH MESSAGE
+#   stale-brief TREE FILE
+# FORGE=github|gitlab. Failed reads give no verdict. Exit 2: invalid usage.
 
 # landing:begin
 usage() {
-  sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -102,7 +102,7 @@ work_rules='
 '
 
 label() {
-	printf '%s' "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
+	put "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
 }
 
 # Committed local tracker. Resolve literal paths without Git's display quoting.
@@ -130,7 +130,7 @@ ordinary_store() {
 		config --repo "$tree" --project
 		project=$resolved
 		config --repo "$tree" --check write "$@"
-		dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
+		dir=$(lines "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
 			select(.work!=false)|(.work.local?.dir? // .issue.local?.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
 		ordinary_path "$dir" || exit 1
 		[ "$tree" -ef "$main" ] && break
@@ -236,8 +236,8 @@ hold_edit() (
 		store_git cat-file blob "$rev:$rel" > "$tmp/hold-file" &&
 			local_labels "$tmp/hold-file" > "$tmp/hold-labels" || exit 1
 		IFS=' ' read -r offset size count < "$tmp/hold-labels" || exit 1
-		printf '%s\n' "${entry%% *}" > "$tmp/$side.mode" &&
-			printf '%s\n' "$count" > "$tmp/$side.hold" &&
+		lines "${entry%% *}" > "$tmp/$side.mode" &&
+			lines "$count" > "$tmp/$side.hold" &&
 			tail -n +2 "$tmp/hold-labels" > "$tmp/$side.labels" &&
 			{ head -c "$offset" "$tmp/hold-file" &&
 				tail -c "+$((offset + size + 1))" "$tmp/hold-file"; } > "$tmp/$side.text" || exit 1
@@ -285,7 +285,7 @@ local_revision() (
 	else
 		[ "$current" = "$2" ] || exit 1
 	fi
-	printf '%s\n' "$current"
+	lines "$current"
 )
 
 # No local catalog or GitLab hold.
@@ -297,17 +297,17 @@ optional_label() {
     [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
   esac
   case $1 in
-  local) printf '%s' "$default"; return ;;
+  local) put "$default"; return ;;
   github)
     if [ -n "$native_file" ]; then names=$(connection labels)
     else names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}'); fi ;;
-  gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
+  gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(put "$names" | jq -c '.[] | {name}') ;;
   *) return 2 ;;
   esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
-  found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
+  found=$(lines "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
     any(.[].name; same($d; $tracker))') || return 1
   if [ "$found" = true ]; then
-    printf '%s\n' "$default"
+    lines "$default"
   else
     echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
   fi
@@ -343,16 +343,16 @@ forge_resolve() {
 
 # landing:end
 active_tracker() {
-	printf '%s\n' "$resolved" | jq -r '
+	lines "$resolved" | jq -r '
 		(.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
 }
 
 select_tracker() {
 	tracker=$(active_tracker) || return 1
 	[ -z "$tracker" ] || return 0
-	printf '%s' "$resolved" | jq -e '.issue != false' >/dev/null || return 0
+	put "$resolved" | jq -e '.issue != false' >/dev/null || return 0
 	selected=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || return 1
-	printf '%s' "$selected" | jq -e '.issues == null' >/dev/null || return 0
+	put "$selected" | jq -e '.issues == null' >/dev/null || return 0
 	if forge_context ''; then tracker=$forge
 	else echo "work-loop: no tracker is configured or verified from origin" >&2; fi
 }
@@ -371,7 +371,7 @@ forge_write() {
 	implicit=--implicit-write
 	[ -z "$requested_target" ] || implicit=
 	forge_resolve --expect "$target_proof" $implicit >/dev/null || return 1
-	printf '%s\n' "$target_proof" | jq -r --arg resource "$1" '
+	lines "$target_proof" | jq -r --arg resource "$1" '
 		"Destination: \(.provider) \(.qualified) (\(.remote)\(if .fork then ", fork" else "" end)) \($resource)"' >&2
 }
 
@@ -393,7 +393,7 @@ origin_heads() {
 }
 
 on_published_branch() {
-	for oid in $(printf '%s\n' "$heads" | cut -f1); do
+	for oid in $(lines "$heads" | cut -f1); do
 		git --no-replace-objects merge-base --is-ancestor "$1" "$oid" 2>/dev/null && return 0
 	done
 	return 1
@@ -450,7 +450,7 @@ github_issue_pages() {
         }
       }
     }') || return 1
-  printf '%s\n' "$pages" | jq -sc '
+  lines "$pages" | jq -sc '
     if length == 0 then error("no issue pages")
     elif .[-1].data.repository.issues.pageInfo.hasNextPage then error("issue list truncated: more pages reported")
     else .[] end
@@ -498,7 +498,7 @@ inputs() {
 	hold=$(optional_label "$1" hold) || exit 1
 	theirs=
 	[ -n "$ready" ] || theirs=$(
-		printf '%s\n' "$refining" "$awaiting" && label awaitingReview &&
+		lines "$refining" "$awaiting" && label awaitingReview &&
 			label reviewing && label escalated && label accepted
 	) || exit 1
 }
@@ -524,7 +524,7 @@ reference() {
 # Match only final trailers. Exit 2 on unreadable input.
 bound() {
 	msg=$(git show -s --format=%B "$1") || return 2
-	printf '%s\n' "$msg" | ref=$line alt=$alt awk '
+	lines "$msg" | ref=$line alt=$alt awk '
 		{ sub(/[[:space:]]+$/, "") }
 		$0 == "" { k = 0; next }
 		k == 0 { paras++ }
@@ -552,7 +552,7 @@ merge_request() {
 }
 
 hint_input() {
-	[ -n "$id" ] && [ -n "$n" ] && printf '%s\n' "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
+	[ -n "$id" ] && [ -n "$n" ] && lines "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
 	text=$(cat)
 	[ -n "$text" ] || usage
 }
@@ -805,13 +805,13 @@ EFFORT_HELP
 	case $1 in reserve | finish | check | status) ;; *) usage ;; esac
 	jq -en --arg issue "$2" '$issue | test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$")' >/dev/null || usage
 	issue=$2
-	case $issue in github:* | gitlab:*) issue=$(printf '%s' "$issue" | LC_ALL=C tr 'A-Z' 'a-z') ;; esac
+	case $issue in github:* | gitlab:*) issue=$(put "$issue" | LC_ALL=C tr 'A-Z' 'a-z') ;; esac
 	if [ "$1" = status ]; then
 		request='{}'
 	else
 		request=$(jq -sec 'if length == 1 and (.[0] | type) == "object" then .[0] else error("invalid effort request") end') || exit 1
 	fi
-	key=$(printf '%s\n' "$issue" | git hash-object --stdin) || exit 1
+	key=$(lines "$issue" | git hash-object --stdin) || exit 1
 	ref=refs/tituskirch-skills/effort/$key
 	previous=$(git rev-parse --verify --quiet "$ref") || previous=
 	if [ -n "$previous" ]; then
@@ -820,12 +820,12 @@ EFFORT_HELP
 		record=null
 	fi
 	if [ "$1" = status ] && [ "$record" = null ]; then
-		printf '%s\n' '{"decision":"unrecorded"}'
+		lines '{"decision":"unrecorded"}'
 		exit 0
 	fi
 	parent_live=false
 	if [ "$1" = reserve ]; then
-		parent_owner=$(printf '%s\n' "$record" | jq -r --argjson request "$request" '
+		parent_owner=$(lines "$record" | jq -r --argjson request "$request" '
 			.entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine", "triage")))
 			| [.station, .id] | join(":")') || exit 1
 		if [ -n "$parent_owner" ]; then
@@ -835,13 +835,13 @@ EFFORT_HELP
 			esac
 			owner=$(sh "$(dirname "$0")/worklock.sh" judge "${parent_owner%%:*}:$lock_ref")
 			if [ "$?" -eq 10 ] &&
-				printf '%s\n' "$owner" | grep -Fxq "run=${parent_owner#*:}" &&
-				printf '%s\n' "$owner" | grep -Fxq "host=$(uname -n)"; then
+				lines "$owner" | grep -Fxq "run=${parent_owner#*:}" &&
+				lines "$owner" | grep -Fxq "host=$(uname -n)"; then
 				parent_live=true
 			fi
 		fi
 	fi
-	result=$(printf '%s\n' "$record" | jq -sec --arg issue "$issue" --arg operation "$1" \
+	result=$(lines "$record" | jq -sec --arg issue "$issue" --arg operation "$1" \
 		--argjson request "$request" --argjson parent_live "$parent_live" '
 		def word: type == "string" and length > 0;
 		def words: type == "array" and all(.[]; word);
@@ -985,17 +985,17 @@ EFFORT_HELP
 |if .record then .record as $record|. + ($record|{issue,openedAt,entries,prior,evidence,models,limits,rounds,
 	 remaining:remaining,unknown:([units[],(.limits|keys[])]|unique
 	 |map(select(. as $unit|($record|used($unit))==null)))}) else . end') || exit 1
-	updated=$(printf '%s\n' "$result" | jq -c --arg operation "$1" \
+	updated=$(lines "$result" | jq -c --arg operation "$1" \
 		'select($operation == "reserve" or ($operation == "finish" and .decision == "recorded")) | .record // empty') || exit 1
 	if [ -n "$updated" ]; then
 		# The ref compare-and-swap is shared by all stations and linked worktrees.
-		object=$(printf '%s\n' "$updated" | git hash-object -w --stdin) || exit 1
+		object=$(lines "$updated" | git hash-object -w --stdin) || exit 1
 		if ! git update-ref "$ref" "$object" "$previous"; then
 			echo 'work-loop: effort history changed or could not be saved; stop before acting' >&2
 			exit 1
 		fi
 	fi
-	printf '%s\n' "$result" | jq -c 'del(.record)'
+	lines "$result" | jq -c 'del(.record)'
 	;;
 
 usage-start)
@@ -1962,7 +1962,7 @@ PY
 	;;
 worker-result)
 	[ "$#" -eq 1 ] || usage
-	printf '%s\n' "$1" | grep -Eqx '[0-9a-f]{24}' || usage
+	lines "$1" | grep -Eqx '[0-9a-f]{24}' || usage
 	# Keep private records out of argv.
 	record=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-worker-guard/$1.json
 	jq -e --arg id "$1" '.id == $id and .receipt != null' "$record" >/dev/null ||
@@ -1979,7 +1979,7 @@ worker-result)
 		| select(.rows | length == (unique_by(.threadId) | length))') || usage
 	show() {
 		reply=$(t3 thread show "$1" --json --messages "$2") || return 1
-		printf '%s\n' "$reply" | jq -sce --arg id "$1" '
+		lines "$reply" | jq -sce --arg id "$1" '
 			select(length == 1) | first | select(.error == null and .thread.threadId == $id)'
 	}
 	shown=$(show "$child" 200) || exit 1
@@ -1988,14 +1988,14 @@ worker-result)
 		def ended: .status | IN("completed","idle","failed","interrupted","cancelled","rolled_back");
 		def inactive: ended and .activeRunId == null and (.pendingBackgroundTasks == null or .pendingBackgroundTasks == []);
 		def waiting: .waitingForInput == true or .pendingRequestCount > 0;'
-	ids=$(printf '%s\n' "$evidence" "$shown" | jq -sr "$activity"'
+	ids=$(lines "$evidence" "$shown" | jq -sr "$activity"'
 		.[0] as $e | $e.task as $t
 		| select(($t == null or $t == {} or ($t.status == "completed" and $t.latestTerminalStatus == "completed"
 				and $t.workState == "result_available" and $t.hasPendingChildRuns == false
 				and $t.hasPendingQuestion == false and $t.pendingApproval == null))
 				and all($e.rows[], .[1].thread; inactive and (waiting | not)))
 		| $e.rows[1:][] | select(.pendingBackgroundTasks == null or .waitingForInput == null) | .threadId') || exit 1
-	details=$(printf '%s\n' "$ids" | while IFS= read -r id; do
+	details=$(lines "$ids" | while IFS= read -r id; do
 		[ -z "$id" ] || show "$id" 0 || exit 1
 	done) || exit 1
 	# Only a lock this worker still refreshes counts as its activity.
@@ -2005,13 +2005,13 @@ worker-result)
 		lock_status=0
 		lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
 		case $lock_status in 0 | 10 | 11) ;; *) exit "$lock_status" ;; esac
-		if [ "$(printf '%s\n' "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
-			refreshed=$(printf '%s\n' "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
+		if [ "$(lines "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
+			refreshed=$(lines "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
 		fi ;;
 	esac
 	window=${WORKLOCK_STALE_AFTER:-14400}
 	case $window in *[!0-9]*) window=14400 ;; esac
-	printf '%s\n' "$evidence" "$shown" "$details" | jq -sce --slurpfile record "$record" \
+	lines "$evidence" "$shown" "$details" | jq -sce --slurpfile record "$record" \
 		--argjson lock "${refreshed:-0}" --argjson window "$window" "$activity$unit_result"'
 		def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
 		# An unclosed fence consumes the rest.
@@ -2076,13 +2076,13 @@ skill)
 	action=work
 	[ "$key" != grilling ] || action=refine
 	enabled=$(sh "$(dirname "$0")/resolve-config.sh" --check "$action" --get "$key" --default true) || exit "$?"
-	[ "$enabled" = false ] || printf '%s\n' "$1"
+	[ "$enabled" = false ] || lines "$1"
 	;;
 
 feedback)
 	config
 	[ "$resolved" != '{}' ] || { echo pr; exit 0; }
-	printf '%s' "$resolved" | jq -r '
+	put "$resolved" | jq -r '
 		(if (.work | type) == "object" then .work else {} end)
 		| .feedback // (if (.branch // "worktree") == "worktree" then "pr" else "issue" end)'
 	;;
@@ -2111,7 +2111,7 @@ worktree-remove)
 	sh "$script_dir/worklock.sh" heartbeat "$loop:$ref" "$run" "$ref" >&2 || keep 'issue lock not owned'
 
 	entries=$(git -C "$tree" ls-files -v) || keep 'cannot read the index'
-	if printf '%s\n' "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
+	if lines "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
 	changes=$(git -C "$tree" status --porcelain --untracked-files=all --ignore-submodules=none) || keep 'cannot read worktree status'
 	[ -z "$changes" ] || keep 'worktree has uncommitted changes'
 	# Only FETCH_HEAD is worktree-local.
@@ -2245,12 +2245,12 @@ select)
 			while
 				rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json --repo "$web_url") || exit 1
 				issues="$issues $rows"
-				count=$(printf '%s' "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
+				count=$(put "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
 				[ "$count" = 100 ]
 			do page=$((page + 1)); done
 		fi
-		split=$(printf '%s' "$issues" | partition "$2") || exit 1
-		printf '%s' "$split" | jq -c 'del(.withheld) + {truncated: false}'
+		split=$(put "$issues" | partition "$2") || exit 1
+		put "$split" | jq -c 'del(.withheld) + {truncated: false}'
 		exit
 	fi
 	[ $# -eq 0 ] || usage
@@ -2263,8 +2263,8 @@ select)
 		issues="$issues
 $changes"
 	fi
-	split=$(printf '%s' "$issues" | partition github) || exit 1
-	printf '%s' "$split" | jq -c '{truncated: false} + .'
+	split=$(put "$issues" | partition github) || exit 1
+	put "$split" | jq -c '{truncated: false} + .'
 	;;
 
 partition)
@@ -2298,7 +2298,7 @@ HELP
 		set -- preview
 	elif [ "${1-}" = limits ] && [ "$#" -eq 1 ]; then
 		config --task-limits
-		printf '%s\n' "$resolved"
+		lines "$resolved"
 		exit
 	else
 		target=null
@@ -3703,7 +3703,7 @@ keep-pending | restore-pending)
 	git stash push --include-untracked --message "$message" || exit 1
 	# Linked trees share the stash stack.
 	stashes=$(git stash list --format='%H%x09%gs') || exit 1
-	pending=$(printf '%s\n' "$stashes" | awk -F '\t' -v suffix=": $message" '
+	pending=$(lines "$stashes" | awk -F '\t' -v suffix=": $message" '
 		substr($2, length($2) - length(suffix) + 1) == suffix { print $1; exit }')
 	[ -n "$pending" ] || { echo "stop: cannot find stash for $message" >&2; exit 1; }
 	printf 'create %s %s\n' "$pending_ref" "$pending" | git update-ref --stdin || {
@@ -3777,12 +3777,12 @@ rounds)
 	else
 		events=$(gitlab_rows "$api/issues/$2/resource_label_events?per_page=100" "$host") || exit 1
 	fi
-	count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
+	count=$(put "$events" | jq -s --arg l "$review" --arg on "$1" '
 		if length == 0 or any(type != "array") then error("no event list") else add end
 		| map(select(if $on == "github"
 				then .event == "labeled" and (.label.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i"))
 				else .action == "add" and .label.name == $l end)) | length') || exit 1
-	printf '%s\n' "$count"
+	lines "$count"
 	;;
 
 notes)
@@ -3791,7 +3791,7 @@ notes)
 	tracker_context gitlab || exit 1
 	notes=$(gitlab_rows "$api/issues/$1/notes?per_page=100" "$host") ||
 		{ echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
+	lines "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
 		author: (.author | if . == null then null else {id, username} end)})'
 	;;
 
@@ -3801,7 +3801,7 @@ open-issues)
 	tracker_context gitlab || exit 1
 	issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") ||
 		{ echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$issues" | jq -c 'map({id, iid, title, description, web_url})'
+	lines "$issues" | jq -c 'map({id, iid, title, description, web_url})'
 	;;
 
 tier)
@@ -3812,7 +3812,7 @@ tier)
 	case ${3-} in
 	--ci)
 		trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev" --committed-only --check verify) || exit 0
-		ci=$(printf '%s' "$trusted" | jq -ce --argjson live "$resolved" '
+		ci=$(put "$trusted" | jq -ce --argjson live "$resolved" '
 			select(.work != false)
 			| select(.verify | type == "string" and test("\\S"))
 			| select([.verify, .verifyTiers, .verifyCi] == [$live.verify, $live.verifyTiers, $live.verifyCi])
@@ -3820,14 +3820,14 @@ tier)
 				and (.workflow | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]*\\.ya?ml\\z"))
 				and (.jobs | type == "array" and length > 0 and length == (unique | length)
 					and all(.[]; type == "string" and test("\\S"))))' 2>/dev/null) || exit 0
-		workflow=$(printf '%s' "$ci" | jq -r '.workflow')
+		workflow=$(put "$ci" | jq -r '.workflow')
 		git cat-file -e "$base_rev:.github/workflows/$workflow" 2>/dev/null || exit 0
 		;;
 	'') ;;
 	*) usage ;;
 	esac
 	# Any failure prints nothing: an unsized gate is the full gate.
-	printf '%s' "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
+	put "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
 		and ((.verifyTiers // []) | length > 0)' >/dev/null 2>&1 || exit 0
 	if [ "$ci" = null ]; then base=$(git merge-base "$base_rev" "$head") || exit 0
 	else
@@ -3849,23 +3849,23 @@ tier)
 	changed "$@" >"$tmp/policy" || exit 0
 	[ ! -s "$tmp/policy" ] || exit 0
 	sort -zu "$tmp/all" >"$tmp/want" || exit 0
-	n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
+	n=$(put "$resolved" | jq -e '.verifyTiers | length') || exit 0
 	i=0
 	while [ "$i" -lt "$n" ]; do
-		tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
+		tier=$(put "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
 		if [ "$ci" != null ]; then
-			printf '%s' "$tier" | jq -e '(.name | type == "string" and test("\\S"))
+			put "$tier" | jq -e '(.name | type == "string" and test("\\S"))
 				and (.verify | type == "string" and test("\\S"))' >/dev/null 2>&1 || exit 0
 		fi
-		specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
+		specs=$(put "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
 		eval "set -- $specs"
 		[ "$#" -gt 0 ] || exit 0
 		changed "$@" >"$tmp/hit" || exit 0
 		sort -zu "$tmp/hit" >"$tmp/got" || exit 0
 		# Compare distinct paths byte for byte.
 		if cmp -s "$tmp/want" "$tmp/got"; then
-			if [ "$ci" = null ]; then printf '%s\n' "$tier"
-			else printf '%s' "$tier" | jq -c --argjson ci "$ci" '. + {ci: $ci}'
+			if [ "$ci" = null ]; then lines "$tier"
+			else put "$tier" | jq -c --argjson ci "$ci" '. + {ci: $ci}'
 			fi
 			exit 0
 		fi
@@ -3890,21 +3890,21 @@ ci-proof)
 	base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
 	tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
 	[ -n "$tier" ] || answer ineligible tier
-	workflow=$(printf '%s' "$tier" | jq -er '.ci.workflow') || answer unreadable
-	want=$(printf '%s' "$tier" | jq -ce '.ci.jobs') || answer unreadable
+	workflow=$(put "$tier" | jq -er '.ci.workflow') || answer unreadable
+	want=$(put "$tier" | jq -ce '.ci.jobs') || answer unreadable
 	api() { gh api "$@" --hostname "$host"; }
 	request() {
 		row=$(api "repos/$repo/pulls/$pr") || return 1
-		printf '%s' "$row" | jq -ce --argjson pr "$pr" --arg repo "$repo" '
+		put "$row" | jq -ce --argjson pr "$pr" --arg repo "$repo" '
 			select(.number == $pr and (.head.repo.full_name | ascii_downcase) == ($repo | ascii_downcase)
 				and (.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase))
 			| {state, draft, head: .head.sha, branch: .head.ref, base: .base.sha, target: .base.ref, repo: .base.repo.id}'
 	}
 	request_before=$(request) || answer unreadable request
-	printf '%s' "$request_before" | jq -e --arg head "$reviewed" --arg base "$base" --arg target "$base_branch" '
+	put "$request_before" | jq -e --arg head "$reviewed" --arg base "$base" --arg target "$base_branch" '
 		.state == "open" and .head == $head and .base == $base and .target == $target
 		and (.branch | type == "string" and length > 0) and (.repo | type == "number")' >/dev/null || answer moved
-	printf '%s' "$request_before" | jq -e '.draft == false' >/dev/null || answer pending
+	put "$request_before" | jq -e '.draft == false' >/dev/null || answer pending
 
 	runs_endpoint="repos/$repo/actions/workflows/$workflow/runs?event=pull_request&head_sha=$reviewed&per_page=100"
 	# The workflow path and PR context bind a run before its result is considered.
@@ -3923,7 +3923,7 @@ ci-proof)
 	}
 	newest() {
 		pages=$(api "$runs_endpoint" --paginate --slurp) || return 1
-		printf '%s' "$pages" | run_filter '
+		put "$pages" | run_filter '
 			select(type == "array" and length > 0 and all(.[]; (.workflow_runs | type == "array")))
 			| [.[].workflow_runs[]] as $rows
 			| select(all(.[]; .total_count == ($rows | length)) and ($rows | length) < 1000)
@@ -3932,25 +3932,25 @@ ci-proof)
 	}
 	listed=$(newest) || answer unreadable workflow-runs
 	[ "$listed" != '{}' ] || answer missing
-	run_id=$(printf '%s' "$listed" | jq -er .id) || answer unreadable
+	run_id=$(put "$listed" | jq -er .id) || answer unreadable
 	run_endpoint="repos/$repo/actions/runs/$run_id"
 	current() {
 		row=$(api "$run_endpoint") || return 1
-		printf '%s' "$row" | run_filter 'select(matching and identity)
+		put "$row" | run_filter 'select(matching and identity)
 			| {id, run_number, run_attempt, status, conclusion}'
 	}
 	run=$(current) || answer unreadable workflow-run
-	expected_run=$(printf '%s' "$listed" | jq -c '{id, run_number, run_attempt, status, conclusion}')
+	expected_run=$(put "$listed" | jq -c '{id, run_number, run_attempt, status, conclusion}')
 	[ "$run" = "$expected_run" ] || answer pending
-	status=$(printf '%s' "$run" | jq -r '[.status,.conclusion] | join("/")')
+	status=$(put "$run" | jq -r '[.status,.conclusion] | join("/")')
 	case $status in
 		completed/success | completed/failure) ;;
 		completed/cancelled | queued/* | in_progress/* | waiting/* | pending/* | requested/*) answer pending ;;
 		*) answer invalid workflow-result ;;
 	esac
-	attempt=$(printf '%s' "$run" | jq -er .run_attempt) || answer unreadable
+	attempt=$(put "$run" | jq -er .run_attempt) || answer unreadable
 	pages=$(api "$run_endpoint/attempts/$attempt/jobs?per_page=100" --paginate --slurp) || answer unreadable attempt-jobs
-	jobs=$(printf '%s' "$pages" | jq -ce --argjson run "$run_id" --argjson attempt "$attempt" --arg head "$reviewed" '
+	jobs=$(put "$pages" | jq -ce --argjson run "$run_id" --argjson attempt "$attempt" --arg head "$reviewed" '
 		select(type == "array" and length > 0 and all(.[]; (.jobs | type == "array")))
 		| [.[].jobs[]] as $jobs
 		| select(all(.[]; .total_count == ($jobs | length))
@@ -3965,14 +3965,14 @@ ci-proof)
 	[ "$request_after" = "$request_before" ] || answer moved
 	url="https://$pr_repo/actions/runs/$run_id/attempts/$attempt"
 	if [ "$status" = completed/failure ]; then
-		failures=$(printf '%s' "$jobs" | jq -ce --arg workflow "$workflow" \
+		failures=$(put "$jobs" | jq -ce --arg workflow "$workflow" \
 			--arg url "https://$pr_repo/actions/runs/$run_id/job/" '
 			[.[] | select(.status == "completed" and .conclusion == "failure")
 				| {workflow: $workflow, name, link: ($url + (.id | tostring))}] | select(length > 0)') || answer invalid failed-jobs
 		jq -nc --arg head "$reviewed" --argjson failures "$failures" '{ci: "red", head: $head, failures: $failures}'
 		exit
 	fi
-	printf '%s' "$jobs" | jq -e --argjson want "$want" '
+	put "$jobs" | jq -e --argjson want "$want" '
 		([.[].name] | sort) == ($want | sort)
 		and all(.[]; .status == "completed" and .conclusion == "success"
 			and ([.steps[] | select(.name == "Verify exact head") | [.status, .conclusion]] == [["completed","success"]]))' \
@@ -3990,7 +3990,7 @@ ready)
 	# The flip says "this is finished" about the reviewed head and no other.
 	if [ "$forge" = gitlab ]; then
 		merge_request
-		now=$(printf '%s' "$mr" | jq -r '"\(.state) \(.sha // "")"') || now=
+		now=$(put "$mr" | jq -r '"\(.state) \(.sha // "")"') || now=
 	else
 		now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
 	fi
@@ -3998,7 +3998,7 @@ ready)
 	now=${now#* }
 	[ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
 	if [ "$forge" = gitlab ]; then
-		draft=$(printf '%s' "$mr" | jq -r .draft) || draft=
+		draft=$(put "$mr" | jq -r .draft) || draft=
 		flip() { glab mr update "$pr" --repo "$web_url" --ready --yes; }
 	else
 		draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
@@ -4017,12 +4017,12 @@ ci)
 	pr=${1-} pr_repo=${2-}
 	[ -n "$pr" ] && [ -n "$pr_repo" ] || usage
 	shift 2
-	expected=$(printf '%s\n' "$@")
+	expected=$(lines "$@")
 	config --check review
 	pushed=
 	sha= evidence= failures=null details='{}'
 	answer() {
-		since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
+		since=$(lines "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
 		jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" \
 			--arg sha "$sha" --arg evidence "$evidence" --argjson failures "$failures" \
 			--argjson details "$details" '
@@ -4041,16 +4041,16 @@ ci)
 		utc='def utc: capture("^(?<t>.{19})(\\.[0-9]+)?(?<z>Z|[+-][0-9:]+)$") | (.z | gsub("[^0-9]"; "")) as $z
 			| (.t + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else ($z[0:2] | tonumber) * 3600 + ($z[2:4] | tonumber) * 60 end
 					* (if .z[0:1] == "-" then -1 else 1 end)) | todateiso8601;'
-		sha=$(printf '%s' "$mr" | jq -r '.sha // empty') || sha=
+		sha=$(put "$mr" | jq -r '.sha // empty') || sha=
 		ready=$(gitlab_rows "$api/merge_requests/$pr/notes?per_page=100" "$host") &&
-			ready=$(printf '%s' "$ready" | jq -r "$utc"'[.[] | select(.system and (.body | gsub("<[^>]*>"; "")
+			ready=$(put "$ready" | jq -r "$utc"'[.[] | select(.system and (.body | gsub("<[^>]*>"; "")
 				| test("^\\s*marked this merge request as \\**ready"))) | .created_at | utc] | max // empty') || ready=unreadable
 		head=
 		[ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
-			head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
+			head=$(put "$head" | jq -r "$utc"'.committed_date | utc') || head=
 		# Exclude branch, schedule and merged-result pipelines.
 		ci=
-		[ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
+		[ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(put "$mr" | jq -r --arg expected "$expected" '
 			(if $expected == "" then "none" else "missing" end) as $silent
 			| .sha as $head | if has("head_pipeline") then .head_pipeline else {source: "merge_request_event", sha: $head} end
 			| if .source != "merge_request_event" then $silent
@@ -4061,8 +4061,8 @@ ci)
 				elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
 				else "unreadable" end') || ci=
 		# Ready may reuse the draft pipeline.
-		created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
-		pipeline_sha=$(printf '%s' "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
+		created=$(put "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
+		pipeline_sha=$(put "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
 		if [ -n "$pipeline_sha" ] && [ "$pipeline_sha" = "$sha" ]; then
 			pushed=$created
 		elif [ -n "$pipeline_sha" ] && [ -n "$created" ]; then
@@ -4073,16 +4073,16 @@ ci)
 		elif [ "${ci:-unreadable}" = unreadable ] && [ -z "$evidence" ]; then evidence=pipeline-unreadable
 		fi
 		if [ "$ci" = red ]; then
-			failures=$(printf '%s' "$mr" | jq -c '[.head_pipeline | {id, link: .web_url}]') || exit 1
+			failures=$(put "$mr" | jq -c '[.head_pipeline | {id, link: .web_url}]') || exit 1
 		fi
 		row=$(answer) || exit 1
-		printf '%s' "$row" | jq -c --arg created "$created" '. + {created: $created}'
+		put "$row" | jq -c --arg created "$created" '. + {created: $created}'
 		exit
 	fi
 	host=${pr_repo%%/*} repo=${pr_repo#*/}
 	ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
 		--jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
-	[ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
+	[ "$ready" = unreadable ] || ready=$(lines "$ready" | grep '^[0-9]' | sort | tail -n 1)
 	pr_head() { gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid; }
 	sha=$(pr_head) || sha=
 	head=
@@ -4094,7 +4094,7 @@ ci)
 	case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
 	[ -n "$checks" ] || sh "$forge_resolver" --gh-error <"$log" >&2
 	rm -f "$log"
-	rows=$(printf '%s' "$checks" | jq -sc '
+	rows=$(put "$checks" | jq -sc '
 		if length != 1 or (.[0] | type) != "array" or any(.[0][];
 			 type != "object" or (.bucket | IN("pass", "fail", "pending", "skipping", "cancel") | not))
 		then error("no complete checks list") else .[0] end | map(
@@ -4110,19 +4110,19 @@ ci)
 		fi
 	fi
 	[ -z "$evidence" ] || { answer; exit; }
-	ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
+	ci=$(put "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
 	if [ "$ci" = red ]; then
 		evidence=runs-unchecked
-		failures=$(printf '%s' "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
+		failures=$(put "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
 	else
 		# Jobs start late. Date reruns by creation. Pending dependencies may lack rows.
 		runs='{}'
-		for id in $(printf '%s' "$rows" | jq -r '[.[].id | values] | unique[]'); do
+		for id in $(put "$rows" | jq -r '[.[].id | values] | unique[]'); do
 			run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
-				run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
+				run=$(put "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
 		done
 		# Go zero time precedes check start.
-		pushed=$(printf '%s' "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
+		pushed=$(put "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
 			| strings | select(. > "0002")] | max // empty') || exit 1
 		poll=$(
 # review-ci:begin
@@ -4153,8 +4153,8 @@ printf '%s' "$rows" | jq -c --arg flip "$ready" --arg expected "$expected" --arg
 		else {ci: "green"} end'
 # review-ci:end
 		) || exit 1
-		ci=$(printf '%s\n' "$poll" | jq -r .ci) || exit 1
-		details=$(printf '%s\n' "$poll" | jq -c 'del(.ci)') || exit 1
+		ci=$(lines "$poll" | jq -r .ci) || exit 1
+		details=$(lines "$poll" | jq -c 'del(.ci)') || exit 1
 		if [ "$ci" = unreadable ]; then evidence=runs-unreadable; fi
 	fi
 	answer
@@ -4258,7 +4258,7 @@ echo "created #$mine"
 hint-collect)
 	c=${1-} id=${2-} n=${3-} sha=${4-}
 	hint_input
-	[ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
+	[ "$(lines "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
@@ -4342,7 +4342,7 @@ label)
 	case ${2-} in needsTriage | triaging | needsRefinement | awaitingDecision | needsInformation | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
 	config --check labels
 	name=$(optional_label "$1" "$2") || exit 1
-	printf '%s\n' "${name:-false}"
+	lines "${name:-false}"
 	;;
 
 mappings)
@@ -4352,7 +4352,7 @@ mappings)
 			config --check labels
 			target_proof=
 			select_tracker || exit 1
-			printf '%s' "$resolved" | jq -c --arg t "$tracker" --argjson origin "${target_proof:-null}" "$work_rules"'
+			put "$resolved" | jq -c --arg t "$tracker" --argjson origin "${target_proof:-null}" "$work_rules"'
 				. as $c | ($t | if . == "" then null else . end) as $tracker
 				| {tracker: $tracker, labels: ((states + markers + (if settings.triage.enabled then routes else {} end)) | with_entries(.key as $k
 					| .value = (if $tracker == "local" and $k == "reviewing" then false else ($c | mapping($k)) end))), priority: ladder}
@@ -4370,11 +4370,11 @@ candidates)
 	config --check labels
 	tracker_context "$1" || exit 1
 	case ${2-} in triage|"") ;; *) usage ;; esac
-	lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
+	lifecycle=$(put "$resolved" | jq -c "$work_rules"'
 		{exclude:[(states | keys[]) as $k | mapping($k) | select(enabled)],
 		 routed:(settings.triage.enabled == true), release:mapping("needsRefinement")}') || exit 1
 	if [ -n "$native_file" ]; then
-    rows=$(connection issues) && issues=$(printf '%s' "$rows" | jq -c '.[] | .labels |= map(.name)') || exit 1
+    rows=$(connection issues) && issues=$(put "$rows" | jq -c '.[] | .labels |= map(.name)') || exit 1
   elif [ "$1" = github ]; then
 		# GitHub includes PRs here.
 		issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
@@ -4382,10 +4382,10 @@ candidates)
 						| {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
 	else
 		issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") &&
-			issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
+			issues=$(put "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
 	fi
 	[ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
-	printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --arg mode "${2-}" --argjson l "$lifecycle" "$work_rules"'
+	lines "$issues" | jq -sc --arg tracker "$1" --arg mode "${2-}" --argjson l "$lifecycle" "$work_rules"'
 		map(select(has($l.exclude; $tracker) | not) | select(
 			if $l.routed then
 				([routes[],markers.needsTriage]) as $all |
@@ -4467,14 +4467,14 @@ grant)
 			printf %s "$want" | jq -e '.workspace | strings | length>0' >/dev/null || refuse "no Linear workspace" ;;
 		local)
 			trees=$(git worktree list --porcelain) || unread "worktrees"
-			gov=$(printf '%s\n' "$trees" | sed -n '1s/^worktree //p')
-			[ "$(printf '%s\n' "$trees" | sed -n 2p)" != bare ] || refuse "bare repository"
+			gov=$(lines "$trees" | sed -n '1s/^worktree //p')
+			[ "$(lines "$trees" | sed -n 2p)" != bare ] || refuse "bare repository"
 			[ -n "$gov" ] || unread "main tree"
 			store_path=$(CDPATH= cd -- "$gov/$(printf %s "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
 			scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", $store}') || unread "the store" ;;
 	esac
 	head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
-	store=$(printf '%s' "$want" | jq -r '.dir // empty')
+	store=$(put "$want" | jq -r '.dir // empty')
 	store=${store#./}; store=${store%/}
 	pushed() {
 		if [ -n "$native$queue" ]; then on_published_branch "$1"; return; fi
@@ -4493,7 +4493,7 @@ grant)
 	revs=$head
 	add_tip() {
 		if [ -n "$native$queue" ]; then
-			tip=$(printf '%s\n' "$heads" | awk -v ref="$2" '$2 == ref { print $1 }')
+			tip=$(lines "$heads" | awk -v ref="$2" '$2 == ref { print $1 }')
 			[ -n "$tip" ] && git cat-file -e "$tip^{commit}" 2>/dev/null || refuse "fetch or publish $1"
 		else
 			tip=$(git -C "$gov" rev-parse -q --verify "$1^{commit}") || refuse "cannot read $1"
@@ -4542,10 +4542,10 @@ grant)
 				source=unset ;;
 			*) refuse "work.refine.$key is not true at $rev (the repository refuses it)" ;;
 		esac
-		printf '%s' "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
+		put "$evidence" | jq -e --argjson want "$want" ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
 			refuse "the config at $rev names another destination"
 		if [ "$tracker" = local ]; then
-			printf '%s' "$evidence" | jq -e --arg base "$base" '.committed.pr.base? == $base' >/dev/null ||
+			put "$evidence" | jq -e --arg base "$base" '.committed.pr.base? == $base' >/dev/null ||
 				refuse "pr.base at $rev is not $base"
 		fi
 	done
@@ -4557,8 +4557,8 @@ grant)
 	else append_note unset; fi
 	if [ -n "$asked_append" ]; then echo false; exit 0; fi
 	if [ -n "$proof" ]; then
-		artifact=$(printf '%s\n' "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
-		binding=$(printf '%s\n' "$key" "$source" "$want" "$scope_target" "$artifact" "${base-}" |
+		artifact=$(lines "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
+		binding=$(lines "$key" "$source" "$want" "$scope_target" "$artifact" "${base-}" |
 			git hash-object --stdin) || unread "the grant binding"
 		jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
 	else
@@ -4574,12 +4574,12 @@ pending-write|pending-check)
 		case ${#hash} in 40 | 64) ;; *) usage ;; esac
 	done
 	refuse() { printf 'work-loop: %s: %s\n' "$verb" "$1" >&2; exit 1; }
-	issue=$(printf '%s' "$1" | git hash-object --stdin) || refuse 'cannot hash the issue reference'
+	issue=$(put "$1" | git hash-object --stdin) || refuse 'cannot hash the issue reference'
 	umask 077
 	case $1 in local:*)
 		# Missing or changed bindings never imply ordinary delivery.
 		project=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || exit 1
-		route=$(printf '%s\n' "$project" | jq -ers 'select(length == 1) | .[0] |
+		route=$(lines "$project" | jq -ers 'select(length == 1) | .[0] |
 			if . == {mode:"ordinary"} and env.TITUSKIRCH_PROJECT_BINDING == null then .mode
 			elif ((.mode == "external" and (.issues | strings | startswith("/"))) or
 						(.mode == "ordinary" and .issues == null and .config == null))
@@ -4619,10 +4619,10 @@ pending-write|pending-check)
 store-branch)
 	[ $# -eq 0 ] || usage
 	config
-	shared=$(printf '%s' "$resolved" | jq -r '
+	shared=$(put "$resolved" | jq -r '
 		select((.work.tracker? // .issue.tracker?) == "local") | .work.branch? // empty') || exit 1
 	case $shared in branch:*) shared=${shared#branch:} ;; *) exit 0 ;; esac
-	base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
+	base=$(put "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
 	[ -n "$base" ] || base=$(detected_base .)
 	[ -n "$base" ] && [ "$base" != "$shared" ] || exit 0
 	echo "work-loop: the tracker is local and its issue files are kept on pr.base, but work.branch is branch:$shared and pr.base is $base: set work.branch to branch:$base or worktree, or pr.base to $shared" >&2
@@ -4649,7 +4649,7 @@ local-revision)
 	status=$?
 	rm -rf "$tmp"
 	[ "$status" -eq 0 ] || { printf 'work-loop: cannot verify the committed revision: %s\n' "$f" >&2; exit 1; }
-	printf '%s\n' "$revision"
+	lines "$revision"
 	;;
 
 append)
@@ -4684,7 +4684,7 @@ append)
 	1) stop 3 "text landed beside the block, or the block is not whole: report it" ;;
 	*) stop 3 "the append could not be read back: report it" ;;
 	esac
-	printf '%s\n' "$after"
+	lines "$after"
 	;;
 
 unedited)
@@ -4767,7 +4767,7 @@ unclaim)
 	[ -z "$new" ] || rm -f "$new"
 	rm -rf "$tmp"
 	[ -n "$unclaimed" ] || exit 1
-	printf '%s\n' "$unclaimed"
+	lines "$unclaimed"
 	;;
 
 stale-brief)
@@ -4780,7 +4780,7 @@ stale-brief)
 	}
 	answer() {
 		rm -rf "$tmp"
-		printf '%s\n' "$1"
+		lines "$1"
 		exit 0
 	}
 	holds() {
