@@ -36,13 +36,11 @@ Missing or conflicting provenance, events or identity stop reuse. Neither the qu
 
 ## Coordinating the locks
 
-These rules extend [the single-flight lock](REFERENCE.md#the-single-flight-lock).
+Follow [the single-flight lock](REFERENCE.md#the-single-flight-lock). Hold `implement`, `review` or `refine` from reconciliation through drain report. On contention report and skip that drain. Direct units remain independent. Mint worker IDs and heartbeat per issue. Stamp `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>` when holding `tree`.
 
-Queues lock `implement`, `review` or `refine` first through batch report including reconcile. If held report and exit. Direct units run independently. Mint worker IDs. Heartbeat per issue. When holding `tree` stamp `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`.
+Implementers lock separate trees. Only drains sharing one checkout retain `tree` across starts. A busy tree stops that drain before lease. Supervisors lock for upkeep. Skip locked issues and, in work loops, refinement states. Contributors lock only their tree under the owner’s issue lock.
 
-Sequential implement drains retain `tree` across workers. Parallel workers lock separate trees. Contributors lock only theirs while owners retain issue locks. Supervisors lock during upkeep. Held tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
-
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks exclude recovery regardless of age or assignment. Report orphaned locks unchanged with issues untouched. Unattended skip those issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs original assignment write proof or complete history linking it to claim.
+Reconcile under issue lock. Reread state and artifact, write and release. Live locks bar recovery. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs assignment write proof or full history linking it to claim.
 
 ### Early recovery
 

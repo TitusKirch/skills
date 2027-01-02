@@ -70,7 +70,7 @@ Apply **Native stack review** before admission or late CI. Report stale accepted
 
 Use `sh "$skill/templates/work-loop.sh" select review <github|gitlab>` for `awaitingReview` in priority and age order. The **Selection query** in review's REFERENCE covers other trackers. Report held issues apart and leave them alone.
 
-### 4. Announce the batch
+### 4. Announce the order
 
 Announce the ordered queue and effective ceilings, then drain without fresh confirmation. A preview stops before locking or writing. Run unattended only in a runner that cannot ask questions.
 
@@ -78,9 +78,7 @@ Announce the ordered queue and effective ceilings, then drain without fresh conf
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
 
-Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `review`, drain `$run`. Reconcile stable IDs. Refill within scope and confirmed limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
-
-Reconcile occupancy across both queues against fresh CPU, memory, disk and provider capacity. Check grants, effort, spend and isolated gates. Only atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check permit one start. Follow **Start, accept, wait, read** with fresh attempt IDs. On uncertainty retain charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry only with authority and new material evidence.
+Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh` (queue and stage `review`, drain `$run`). Preview `task limits`. Report the first fallback decision and record throttling immediately. Refill after each grant, handoff, exit or capacity change. Skip local refusals. Apply **Start, accept, wait, read** per launch.
 
 Relay confirmed verdicts promptly. On continuation dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock and again by the worker under its issue lock.
 
@@ -146,13 +144,10 @@ name the scope in one line. Show each actionable item, grouping others by count,
 
 ## Guardrails
 
-- **Check required `review-issue` before config or locks.**
-- **Single-flight locks cover linked worktrees in one clone.** The drain and each issue have separate review locks. Implementation can run concurrently. A `reviewing` lease narrows cross-clone races.
-- **Reconcile first, select second.**
-- **Fresh worker per issue, never the implementer.** Review value comes from independence; the drain spawns a new reviewer each time.
-- **This loop never implements.** It produces verdicts only; the fix is the implement loop's job.
-- Inherits `review-issue`'s read-only, attribution-free, secret-free guardrails.
+- Review locks span linked trees. Implementation runs independently. Leases narrow cross-clone races.
+- Reconcile before selection. Assign a fresh independent reviewer per issue. Return fixes to implementation.
+- Inherit `review-issue`'s read-only, attribution-free, secret-free guardrails.
 
 ## Reference
 
-Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, review history, the escalation policy and the feedback recipes. See `implement-issue-queue` and `implement-issue`'s DESIGN for implementation and lifecycle.
+Use `review-issue`'s REFERENCE for review and `implement-issue`'s DESIGN for implementation and lifecycle.

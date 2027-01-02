@@ -43,7 +43,7 @@ Follow **Phase evidence** in implement’s COORDINATION throughout, including on
 - Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
 - Require `task-v4` and apply **Launching a worker** in implement's COORDINATION before locks, claims, charges and each start, retry or resume. Recheck sign-in, restrictions and the original delegation for `$task_run`, issue and `implement` through the parent when nested. Explain client, model and effort. Ask or hold only as it says. Keep evidence private.
-- Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE and **Coordinating the locks** in implement's COORDINATION for heartbeats, scope and release.
+- Run `acquire implement "$run"`. On held (10) or orphaned (11) report the owner and exit. Only for exclusive use of this checkout acquire `tree` too. If busy release the drain before leasing. Follow **The single-flight lock** in implement's REFERENCE and **Coordinating the locks** in its COORDINATION.
 
 ### 2. Reconcile — reclaim crashed implementations
 
@@ -55,15 +55,11 @@ Follow **Phase evidence** in implement’s COORDINATION throughout, including on
 
 Run the **Selection query** in implement's REFERENCE for all `approved` or `changes-requested` issues. Use urgent, high, medium, low or native Linear priority.
 
-- **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
+- Before capping withhold and report holds and conflicts with `needsTriage`, `refining` or `awaitingApproval` without writes. Apply **Contradictory labels** and **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
+- Recheck **Related plans** and tracker edges at selection, refill and claim. Withhold tracking parents and stale or unreadable child approvals. Report cycles and unmet prerequisites without leasing. Only **Native stack layers** permits an authorized GitHub worktree edge before landing. Pass predecessor proof.
+- Apply **Building the order**, **Parallel** and **Parallel-batch mutex** in implement's COORDINATION. Topologically order shared branches, breaking ties by priority. In worktrees prefer independent writes within a priority, with one bypass per issue per drain. Apply caps at dispatch.
 
-- **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
-- **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
-- **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
-- **`branch:<name>` → dependency order**, priority as tiebreak. Keep priority order under `worktree`. For parallel issue branches apply **Parallel** in implement's COORDINATION at selection and every refill. Prefer independent writes among equal priorities, with one bypass per issue per drain. Apply the cap at dispatch.
-- Use **Parallel-batch mutex** in implement's COORDINATION. Declared conflicts always exclude a start.
-
-### 4. Announce the batch — then drain
+### 4. Announce the order
 
 With approval, announce order, dependencies, limits, branch strategy, capacity, mutexes, deferrals, withholds and holds. Drain without reconfirming.
 
@@ -74,9 +70,7 @@ With approval, announce order, dependencies, limits, branch strategy, capacity, 
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Preview `task limits`, announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh`, queue and stage `implement`, drain `$run`. Reconcile stable IDs. Refill within scope and confirmed limits. At first decision report the missing-count fallback, occupied slots, shared bound, limiting reason and clearing event. Record throttling immediately.
-
-Reconcile occupancy across both queues against fresh CPU, memory, disk and provider capacity. Check grants, effort, spend and isolated gates. Only atomic `task admit` → `admitted` per group or single and `task reserve` → `reserved` per check permit one start. Follow **Start, accept, wait, read** with fresh attempt IDs. On uncertainty retain charges, locks and work. Before `task finish` reconcile each member’s exit or no-start proof. Retry only with authority and new material evidence.
+Apply **Rolling admission** in implement's COORDINATION via `templates/work-loop.sh` (queue and stage `implement`, drain `$run`). Preview `task limits`. Report the first fallback decision and record throttling immediately. Refill after each grant, handoff, exit or capacity change. Skip local refusals. Apply **Start, accept, wait, read** per launch.
 
 Before reserving effort for split work follow **Integrating contributions** there. Reserve owner and contributors together. Confirm private returns separately from unit results. Route returns promptly to the owner, keeping the issue active through integration. Only confirmed owner handoff reaches review.
 
@@ -88,7 +82,7 @@ At dispatch recheck eligibility, holds, approval, head, history and allowance. U
 
 **Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Use `worker-result` (**Start, accept, wait, read** in implement's COORDINATION). Reconcile indeterminate results in step 2 without relaunching on that basis. Without a result the claim keeps its ordinary window. `gateUnavailable` and `error` stop even without tracker confirmation.
 
-**Lock tree before issue before lease.** A serial drain holds its tree lock across starts. Workers lock other trees themselves. A busy issue returns `skipped`. Heartbeat the drain and any drain tree lock every iteration and release explicitly at step 6.
+**Lock tree before issue before lease.** Workers lock separate trees. Skip busy issues. Heartbeat drain and any exclusive tree each iteration through step 6.
 
 **Shared-branch pushes wait on reviews**, bounded by the stale window. Keep heartbeats and the worker's checkout while it waits. See **The shared-branch gate lock** in implement's REFERENCE.
 
@@ -148,16 +142,10 @@ name the scope in one line. Show each actionable item, grouping others by count,
 
 ## Guardrails
 
-- **`implement-issue` is required**, and checked first (step 1).
-- **Single-flight per scope** — one implement drain per checkout, one claim owner per issue, one writer per tree. Contributors lock separate trees under the owner's claim. Review locks are distinct. Across clones, re-reading labels and assignees only narrows the race.
-- **Reconcile first, select second** — never re-work an issue the sweep is about to reclaim.
-- **Claim-before-work, fresh fetch each iteration** — the worker leases each issue; the loop never snapshots the queue.
-- Apply explicit ceilings after ordering.
-- **Gate prerequisites at admission and refill.** Under `branch:<name>`, order the graph and defer until prerequisites land. Under `worktree`, keep priority order and require landing or step 3's verified GitHub stack edge. Skip and report cycles in either mode.
-- **Never overlap declared mutexes.** Bypass the conflict and reconsider it when its peer releases the slot.
-- **Withhold contradictory labels** as in step 3. Report without writing.
-- **This loop never reviews.** It produces `awaitingReview`/`blocked`, and `escalated` only as the authority stop; `accepted`/`changes-requested` and every `escalated` that judges work are the review loop's and the human's.
-- Inherits `implement-issue`'s attribution-free, secret-free, only-this-issue guardrails.
+- One drain per loop per clone, one owner per issue, one writer per tree. Contributors lock separate trees. Server leases only narrow cross-clone races.
+- Reconcile before selection. Refresh dependencies and labels before each claim. Reconsider mutex conflicts on release.
+- Hand off `awaitingReview`, `blocked` or an authority escalation. Leave verdicts to independent reviewers and humans.
+- Inherit `implement-issue`'s attribution-free, secret-free, only-this-issue guardrails.
 
 ## Reference
 

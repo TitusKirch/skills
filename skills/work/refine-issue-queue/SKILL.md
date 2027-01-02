@@ -172,7 +172,7 @@ Sort by native Linear priority or urgent, high, medium, low, unprioritized, then
 - After `awaitingWrite` or `awaitingAnswers` only in a pending proposal, save `revision` (intake fingerprint), `proposal` (verified pending hash, record proposal or exact append hash), ISO `at` and `outcome`. Remove only the matching revision and proposal after confirmed `awaitingApproval`. Otherwise preserve.
 - Only the drain under lock replaces the ledger by atomic rename. Preview reads only. Report unreadable ledgers, treating ordinary ones as empty until replaced. Hold private progress on lost evidence.
 
-### 4. Announce the batch — then drain
+### 4. Announce the order
 
 Keep private work in the verified operator workflow. Announce order, deferrals, withheld reasons, stale claims and cap. **Preview ends here** without locks or writes.
 
@@ -192,7 +192,7 @@ Continue after an issue-local `error` such as a confirmed overwritten edit only 
 
 Use [work-loop.sh](templates/work-loop.sh). Bind ordered finite scopes with `task drain "$task" refine "$run" "$scope_json"`. Resume with those IDs, omitting scope. Restore ledger attempts and stops, reconcile locks and claims and keep prior occupancy and mutexes. Stop on missing proof or authority.
 
-On start and wake recheck scope, intake, holds, dependencies, leases, decisions and mutexes. Follow **Adaptive refinement admission** through settlement and proof. Only a confirmed bounded issue-local error can use `error issue-local`. Report failures. No-start or unavailable gates stop dispatch. Settle peers before reporting.
+Recheck scope, intake, holds, dependencies, leases, decisions and mutexes at each refill. Follow **Adaptive refinement admission** through settlement. Report failures promptly. On no-start or unavailable gates stop dispatch and reconcile peers.
 
 ### 6. Report & release
 

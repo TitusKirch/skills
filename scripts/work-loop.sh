@@ -2338,6 +2338,7 @@ STAGES={
 }
 STOPS={"noStart","error","gateUnavailable"}
 QUEUES=("implement","review","refine","triage","triageInbox")
+WATCHERS={"queue:"+r:r for r in ("implement","review","refine","triage","deliver","recover-ci")}
 
 def check(valid,message):
 	if not valid:
@@ -2395,6 +2396,21 @@ def amount(v):
 
 def group(row):
 	return len(row.get("workers",[])) or row.get("slots",1)
+
+def watcher(row):
+	if (row.get("stage")=="aux" and group(row)==1 and "checks" not in row
+		and ("workers" not in row or row["workers"]==[row.get("id")])):
+		return WATCHERS.get(row.get("ref",row.get("item")))
+
+def role(row):
+	return watcher(row) or row.get("stage")
+
+def take_turn(served,row):
+	stage=role(row)
+	if stage in served:
+		served.clear()
+	if stage:
+		served.append(stage)
 
 LOCAL=("cpu","memory","disk")
 HOLD="shared capacity unknown; reconcile private state"
@@ -2517,7 +2533,7 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 		return "deadline reached","reconcile before a new drain",None
 	if run.get("reconciled") is not True:
 		return "occupancy unconfirmed","reconcile starts and leases",wake
-	queue=run.get("queue") in QUEUES
+	queue=run.get("queue") in QUEUES or watcher(row)
 	pool=provider(row)
 	slots=group(row)
 	holds=run.get("throttles",{})
@@ -2614,30 +2630,42 @@ def choose(run,ready,active,result):
 
 
 def preview(run):
-	candidates,attempts,scope=run["candidates"],run["attempts"],run["scope"]
-	now,cap=run["now"],run["cap"]
-	active=[r for r in attempts if r["state"] in ("starting","live","unresolved")]
-	check((cap is None or count(cap)) and count(now) and count(run["deadline"])
+	def stage(row):
+		return row.get("stage",run.get("queue"))
+
+	rows,attempts,scope=run["candidates"],run["attempts"],run["scope"]
+	now,cap,end=run["now"],run["cap"],run["deadline"]
+	check((cap is None or count(cap)) and count(now) and count(end)
 			and not {"mode","concurrency"} & run.keys()
-			and isinstance(candidates,list) and isinstance(attempts,list),"invalid snapshot")
+			and isinstance(rows,list) and isinstance(attempts,list),"invalid snapshot")
 	finite=scope is not None
 	if finite:
 		words(scope)
-	for rows in active,candidates:
-		check(len({r["ref"] for r in rows})==len(rows),"duplicate ref")
-	for r in attempts+candidates:
+	active,served=[],[]
+	for r in attempts+rows:
 		check(word(r["ref"]) and count(group(r)) and group(r) in (1,2),"invalid worker")
 		r["mutex"]=set(words(r.get("mutex",[])))
 	for r in attempts:
-		check((r in active or r["state"] in ("ended","noStart")) and
-				("priorDrain" not in r or r["priorDrain"] is True and r in active),"invalid attempt")
+		live=r["state"] in ("starting","live","unresolved")
+		check((live or r["state"] in ("ended","noStart")) and
+				("priorDrain" not in r or live and r["priorDrain"] is True),"invalid attempt")
+		if live:
+			active.append(r)
+		if r["state"]!="noStart":
+			take_turn(served,r)
+	for jobs in rows,active:
+		check(len({r["ref"] for r in jobs})==len(jobs),"duplicate ref")
 	reserved=sum(not r.get("priorDrain") for r in attempts)
 	stop=run.get("stopped",next(("launch failed for "+r["ref"] for r in attempts if r["state"]=="noStart"),None))
 	check(stop is None or word(stop),"invalid stop")
-	ready=[]
-	waiting=[]
-	wakes=[]
-	for row in candidates:
+	ready,waiting,wakes=[],[],[]
+
+	def alarm(item):
+		t=item.get("wakeAt")
+		if count(t) and t>now:
+			wakes.append(min(t,end))
+
+	for row in rows:
 		ref,wait=row["ref"],row.get("wait")
 		mutex=next((r["ref"] for r in active if r["mutex"] & row["mutex"]),None)
 		if finite and ref not in scope:
@@ -2647,9 +2675,7 @@ def preview(run):
 		elif wait is not None:
 			reason,until=wait["reason"],wait["until"]
 			check(word(reason) and word(until),"invalid wait")
-			retry=wait.get("wakeAt")
-			if count(retry) and retry>now:
-				wakes.append(min(retry,run["deadline"]))
+			alarm(wait)
 		elif finite and any(
 			r["state"]=="ended" and all(r[k]==row[k]
 				for k in {"ref","stage","drain"} & r.keys() & row.keys()) for r in attempts):
@@ -2661,7 +2687,7 @@ def preview(run):
 		elif mutex:
 			reason,until="mutex with "+mutex,"that worker releases the mutex"
 		else:
-			wait=pressure(dict(run,queue=row.get("stage",run.get("queue"))),row,active,now)
+			wait=pressure(dict(run,queue=stage(row)),row,active,now)
 			if not wait:
 				ready.append(row)
 				continue
@@ -2669,13 +2695,12 @@ def preview(run):
 			if wake:
 				wakes.append(wake)
 		waiting.append(dict(ref=ref,reason=reason,until=until))
-	alarm=run.get("wakeAt")
-	if wakes and count(alarm) and alarm>now:
-		wakes.append(alarm)
+	if wakes:
+		alarm(run)
 	result=dict(waiting=waiting,wakeAt=minimum(*wakes))
-	start=ready[0] if ready else None
-	if start and run.get("queue")=="implement" and run.get("branch")=="worktree" and run.get("slotLimit")!=1:
-		start=choose(run,ready,active,result)
+	start=min(ready,key=lambda r:role(r) in served,default=None)
+	if start and stage(start)=="implement" and run.get("branch")=="worktree" and run.get("slotLimit")!=1:
+		start=choose(run,[r for r in ready if stage(r)=="implement"],active,result)
 	return dict(result,start=start and start["ref"],slots=start and group(start),
 				action="start" if start else "wait" if wakes or active else "finish")
 
@@ -2770,12 +2795,10 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 					winner=job
 					break
 		else:
-			if all(j["row"]["stage"] in served for j in fitting):
-				served=[]
 			def rank(job):
 				if job.get("passed"):
 					return (0,)
-				stage=job["row"]["stage"]
+				stage=role(job["row"])
 				return (1,stage in served,job.get("priority",1 if stage=="review" else 2))
 			winner=min((j for j in waiting if j in fitting),key=rank)
 		if winner!=current:
@@ -2789,7 +2812,7 @@ def schedule(conn,task,row,req,active,cap,others,write=True,policy=None):
 					sys.exit("provider unavailable: reconcile binding and attempt")
 				if refusal:
 					return refusal
-			served.append(row["stage"])
+			take_turn(served,row)
 			for job,view in rivals:
 				if conflicts(current,job,view):
 					job["passed"]=True
@@ -3113,7 +3136,7 @@ def grant(conn,policy,task,row,req,cap):
 		active={i:h["amounts"][alias] for i,h in holds.items() if alias in h["amounts"]
 				 and (not h["ended"] or not slots and h["windows"][alias]>now)}
 		used=sum(active.values())
-		if available=="unreported" and slots and req.get("queue") in QUEUES and need==1:
+		if available=="unreported" and slots and (req.get("queue") in QUEUES or watcher(row)) and need==1:
 			left=minimum(window(limit,now),ceiling,cap,req.get("slotLimit"))-used
 		elif count(available):
 			included=words(limit.get("includes",[]))

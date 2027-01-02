@@ -2,7 +2,7 @@
 name: supervise-repo
 metadata:
   summary: Runs the work queues, any authorized dev delivery and due upkeep.
-description: Drains review, implement and refine in order, handles authorized dev delivery and due upkeep, and reports outcomes. Use when asked to supervise the repo, run all loops or work until quiet ("Repo beaufsichtigen", "alle Loops laufen lassen"). Use the queue for one loop and maintain-repo for upkeep alone.
+description: Coordinates concurrent review, implementation and refinement, handles authorized dev delivery and due upkeep, and reports outcomes. Use when asked to supervise the repo, run all loops or work until quiet ("Repo beaufsichtigen", "alle Loops laufen lassen"). Use the queue for one loop and maintain-repo for upkeep alone.
 allowed-tools:
   - Read
   - Glob
@@ -80,7 +80,7 @@ Take the clone lock via [supervisor entry](REFERENCE.md#supervisor-entry) on eve
 
 Own one authorized task, including its work set, endpoint, dispatch, cancellation, recovery and report. Carry its ID, forge target, limits and evidence through all queues, corrections, upkeep and restarts (`task help` in [`templates/work-loop.sh`](templates/work-loop.sh)).
 
-Apply [Rounds](REFERENCE.md#rounds) to every start. Prioritize review, implement, refine. Overlap independent work within proven isolation and shared capacity. Reconcile missing events before refill. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
+Apply [Rounds](REFERENCE.md#rounds) to every start. Give each fitting queue a turn in priority order. Refill independent work within confirmed capacity and isolation. Reconcile missing events before refill. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
 
 For a named decision, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
 

@@ -27,6 +27,7 @@ import {
 } from './helpers.ts';
 
 import { harness, issue } from './fixtures/t3.ts';
+import { index } from './fixtures/captain.ts';
 import { block, verdict } from './fixtures/worker-result.ts';
 
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
@@ -1156,6 +1157,86 @@ function queued(
     })
   ];
 }
+
+test('a live Captain watcher shares verified headroom with its units across a handoff', async () => {
+  await inClone((dir) => {
+    const send = index(dir);
+    const name = 'task-a';
+    const ledger = (op: string, ...args: string[]) =>
+      readTask(dir, op, name, ...args);
+    ledger('begin');
+    send('begin', { roles: ['review', 'implement'], owner: 'main', now: 1 });
+    const capacity = (slots: number) => {
+      const { telemetry } = reservation(['sample']);
+      return {
+        slotLimit: 3,
+        telemetry: {
+          ...telemetry,
+          provider: healthy(telemetry.provider, slots)
+        }
+      };
+    };
+    const reserve = (id: string, item: string, slots: number, worker = id) =>
+      ledger(
+        'reserve',
+        id,
+        JSON.stringify({
+          ...reservation([worker]),
+          ...capacity(slots),
+          item
+        })
+      );
+    const watch = (role: string, slots: number) => {
+      const attempt = 'watch-' + role;
+      const owner = {
+        role,
+        attempt,
+        thread: role,
+        assignment: 'owner-' + role
+      };
+      assert.equal(send('start', owner).action, 'reserve');
+      assert.equal(reserve(attempt, 'queue:' + role, slots).state, 'reserved');
+      assert.equal(send('bind', owner).action, 'bound');
+      return owner;
+    };
+    const review = watch('review', 0);
+    const child = { ...review, eligible: true, id: 'a' };
+    assert.equal(send('child', child).action, 'recorded');
+    assert.equal(
+      readTask(dir, ...queued(name, 'a', 'review', 'a', capacity(1))).state,
+      'admitted'
+    );
+    for (const [item, worker] of [
+      ['ci:job', 'other'],
+      ['queue:implement', 'different-attempt']
+    ] as const) {
+      assert.equal(
+        reserve('other', item, 2, worker).reason,
+        'provider capacity unknown'
+      );
+    }
+    const implement = watch('implement', 2);
+    const start = () =>
+      readTask(dir, ...queued(name, 'b', 'implement', 'b', capacity(2)));
+    assert.equal(start().reason, 'slot limit 3/3');
+    assert.equal(ledger('continue').used, 1);
+    ledger('finish', 'a', 'accepted', proof('a'));
+    assert.equal(
+      send('release', { ...child, settled: true }).action,
+      'released'
+    );
+    assert.equal(
+      send('child', { ...implement, eligible: true, id: 'b' }).action,
+      'recorded'
+    );
+    const next = start();
+    assert.deepEqual(
+      [next.state, next.used, next.outstanding.length],
+      ['admitted', 2, 3]
+    );
+    assert.equal(start().state, 'outstanding');
+  });
+});
 
 // A fresh drain would hide the ordinary cutoff. Keep the same task and drain
 // while a restarted caller reconciles its last worker and sees new arrivals.
@@ -3098,6 +3179,93 @@ test('a fitting queue gets its turn before another review, but loses it on a hol
   });
 });
 
+test('waiting Captain reservations keep the turn of their own queue across a restart', async () => {
+  await inClone((dir) => {
+    const ledger = (op: string, ...args: string[]) =>
+      readTask(dir, op, 't', ...args);
+    ledger('begin');
+    const ready = [
+      ['t', 'r', null],
+      ['t', 'i', null]
+    ];
+    const watch = (id: string, role: string, priority: number) => {
+      const request = reservation([id]);
+      request.telemetry.cpu.available = 1;
+      return ledger(
+        'reserve',
+        id,
+        JSON.stringify({
+          ...request,
+          item: 'queue:' + role,
+          priority,
+          ready
+        })
+      );
+    };
+    const review = () => watch('r', 'review', 1);
+    const implement = () => watch('i', 'implement', 2);
+    assert.equal(
+      readTask(dir, ...queued('t', 'live', 'review', 'old', { ready: [] }))
+        .state,
+      'admitted'
+    );
+    assert.equal(review().state, 'capacity');
+    assert.equal(implement().state, 'capacity');
+    ledger('finish', 'live', 'accepted', proof('live'));
+    assert.equal(ledger('continue').used, 1);
+    assert.match(review().reason, /queue:implement/);
+    assert.equal(implement().state, 'reserved');
+    ledger('finish', 'i', 'complete', proof('i'));
+    assert.equal(review().state, 'reserved');
+  });
+});
+
+test('a tighter worker limit counts an inline reservation even with no provider start', async () => {
+  await inClone((dir) => {
+    const ledger = (op: string, ...args: string[]) =>
+      readTask(dir, op, 't', ...args);
+    ledger('begin');
+    const { telemetry, needs } = reservation(['sample'], 5);
+    const worker = (id: string, provider = 1, slotLimit = 4) =>
+      readTask(
+        dir,
+        ...queued('t', id, provider ? 'implement' : 'refine', id, {
+          telemetry,
+          slotLimit,
+          needs: { ...needs, provider }
+        })
+      );
+    assert.equal(
+      ledger(
+        'reserve',
+        'watch',
+        JSON.stringify({
+          ...reservation(['watch']),
+          item: 'queue:implement',
+          slotLimit: 4
+        })
+      ).state,
+      'reserved'
+    );
+    for (const id of ['a', 'b']) assert.equal(worker(id).state, 'admitted');
+    assert.equal(worker('inline', 0).state, 'admitted');
+    const status = ledger(
+      'status',
+      JSON.stringify({ telemetry, ready: [], reconciled: true })
+    );
+    assert.deepEqual(
+      [status.occupied, status.resources.provider.reserved, status.used],
+      [4, 3, 3]
+    );
+    const refill = () => worker('next', 1, 3);
+    assert.equal(refill().reason, 'slot limit 4/3');
+    ledger('finish', 'b', 'complete', proof('b'));
+    assert.equal(refill().reason, 'slot limit 3/3');
+    ledger('finish', 'inline', 'complete', proof('inline'));
+    assert.equal(refill().state, 'admitted');
+  });
+});
+
 test('status explains shared headroom and the next turn without changing the ledger', async () => {
   await inClone((dir) => {
     for (const name of ['managed', 'standalone']) readTask(dir, 'begin', name);
@@ -3432,9 +3600,16 @@ function providerFixture() {
       workers = [id],
       extra: object = {}
     ) {
-      const stage = workers.length === 1 ? 'implement' : 'refine';
+      const auxiliary = 'item' in extra;
+      const stage = auxiliary
+        ? 'aux'
+        : workers.length === 1
+          ? 'implement'
+          : 'refine';
       policy.permits[id] = {
-        target: ['t', stage, 'local:' + id, 'rev', workers],
+        target: auxiliary
+          ? ['t', stage, extra.item, null, workers]
+          : ['t', stage, 'local:' + id, 'rev', workers],
         instance: name,
         epoch: 'one',
         expiresAt: 200,
@@ -3453,6 +3628,7 @@ function providerFixture() {
         },
         ...extra
       };
+      if (auxiliary) return ['reserve', 't', id, JSON.stringify(req)];
       return [
         'admit',
         't',
@@ -3747,6 +3923,37 @@ test('pool owner holds stale, conflicting and failed reads apart from zero and b
     };
     publish();
     assert.equal((await east.call(...queued('three'))).state, 'admitted');
+  } finally {
+    db.close();
+  }
+});
+
+test('the provider owner bounds Captain watchers and units together across installations', async () => {
+  const { west, east, db, policy, publish, sample } = providerFixture();
+  try {
+    await west.call('begin', 't');
+    await east.call('begin', 't');
+    const watch = (id: string, item: string, slotLimit = 3) =>
+      east.call(...east.request(id, { blue: 1 }, [id], { item, slotLimit }));
+    const unit = west.request('a', { blue: 1 }, ['a'], {
+      queue: 'implement'
+    });
+    const base = { ...policy.limits.blue, ...healthy(sample) };
+    policy.limits.blue = { ...base, ceiling: 1 };
+    publish();
+    assert.equal((await west.call(...unit)).state, 'admitted');
+    assert.equal((await watch('extra', 'ci:job')).reason, 'unknown');
+    assert.equal((await watch('w', 'queue:review')).reason, 'exhausted');
+    policy.limits.blue = base;
+    publish();
+    assert.equal((await watch('w', 'queue:review', 1)).remainingCapacity, 0);
+    const grant = await watch('w', 'queue:review');
+    assert.deepEqual([grant.state, grant.used], ['reserved', 0]);
+    assert.equal((await watch('w', 'queue:review')).state, 'outstanding');
+    assert.equal((await watch('r', 'queue:refine')).reason, 'exhausted');
+    await west.call('finish', 't', 'a', 'complete', proof('a'));
+    assert.equal((await watch('r', 'queue:refine')).state, 'reserved');
+    assert.equal((await east.call('continue', 't')).outstanding.length, 2);
   } finally {
     db.close();
   }
