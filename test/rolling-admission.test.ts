@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempDisposableSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, it } from 'node:test';
@@ -11,6 +17,9 @@ import {
   type Wait
 } from './fixtures/supervisor-wait.ts';
 import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
+import { granted, hash, linked } from './fixtures/placement.ts';
+import { completion } from './fixtures/worker-result.ts';
+import { dry } from './fixtures/t3.ts';
 
 type Candidate = {
   writes?: string[];
@@ -1123,3 +1132,270 @@ it('carries a provider pool wait through preview while another account proceeds'
   assert.equal(paused.wakeAt, 12);
   assert.equal(paused.action, 'wait');
 });
+
+it('previews delegated placement with a pinned destination and no claims or starts', () => {
+  using h = linked();
+  const west = h.offer;
+  // Machine preferences are ordered. A busy coordinator and a manual-only
+  // machine must not consume the last eligible slot.
+  const ref = h.source.issue;
+  const job = { ref, needs: { ...needs, cpu: 2 } };
+  const host = adaptive([job]);
+  west.start = admission(host, implement).start;
+  host.attempts.push({ ref: 'busy', state: 'live', needs });
+  const busy = {
+    ...west,
+    environmentId: 'local',
+    start: admission(host, implement).start
+  };
+  assert.equal(busy.start, null);
+  host.candidates = [{ ref, needs }];
+  assert.equal(admission(host, implement).start, ref);
+  const manual = { ...west, environmentId: 'manual', manualOnly: true };
+  const plan = h.preview({
+    targets: [busy, manual, west],
+    allowed: ['local', 'manual', 'west']
+  });
+  assert.equal(plan.environmentId, 'west');
+  assert.equal(plan.projectId, 'west-project');
+  assert.equal(plan.method, 'explicit');
+  assert.match(plan.binding, /^[a-f0-9]{64}$/);
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+  assert.equal(
+    h.git(h.clone, 'worktree', 'list', '--porcelain').match(/worktree /g)
+      ?.length,
+    2
+  );
+});
+
+it('uses a verified native selection, otherwise pins explicit delegation or defers', () => {
+  using h = linked();
+  const offer = h.offer;
+  const native = {
+    environmentId: offer.environmentId,
+    projectId: offer.projectId,
+    reservable: true
+  };
+  const shared = { ...offer, common: h.placement.common };
+  assert.equal(
+    h.preview({ targets: [shared], exception: null }).environmentId,
+    'west'
+  );
+  const exact = h.preview({ native });
+  assert.equal(exact.method, 'native');
+  assert.equal(
+    h.preview({ native: { ...native, reservable: false } }).method,
+    'explicit'
+  );
+  assert.equal(
+    h.preview({ native: { ...native, environmentId: 'other' } }).method,
+    'explicit'
+  );
+  assert.notEqual(h.preview({ revision: 'edit-8' }).binding, exact.binding);
+  const defer = (patch: object) =>
+    h.held(
+      dry(h, { placement: { ...h.placement, ...patch } }),
+      /linked target/
+    );
+  defer({ pin: 'east' });
+  for (const [gap, reason] of [
+    [{ manualOnly: true }, /policy/],
+    [{ expiresAt: 0 }, /capacity/],
+    [{ identity: {} }, /compatibility/],
+    [{ available: false }, /provider/]
+  ] as const) {
+    const placement = { ...h.placement, targets: [{ ...offer, ...gap }] };
+    h.held(dry(h, { placement }), reason);
+  }
+  defer({ allowed: [] });
+  defer({ exception: null });
+  defer({ targets: [{ ...offer, common: 'shared' }] });
+  defer({
+    targets: [{ ...offer, explicit: false }],
+    native: { ...native, reservable: 1 }
+  });
+  defer({ review: null });
+  h.held(
+    dry(h, {
+      placement: {
+        ...h.placement,
+        targets: [{ ...offer, manualOnly: undefined }]
+      }
+    }),
+    /[Rr]efresh.*manualOnly/
+  );
+  for (const other of [
+    { phase: 'pair' },
+    { use: 'refine', writes: true },
+    { nested: true }
+  ])
+    h.held(dry(h, { placement: h.placement, ...other }));
+  for (const mismatch of [
+    { manualOnly: true },
+    { linked: false },
+    { authorized: false },
+    { available: false },
+    { anchor: [] },
+    { explicit: false, desktop: true },
+    { isolation: 'shared' },
+    { expiresAt: 1 },
+    { observedAt: offer.expiresAt },
+    { start: null },
+    ...Object.keys(offer.identity).map((field) => ({
+      identity: { ...offer.identity, [field]: 'other' }
+    }))
+  ])
+    defer({ targets: [{ ...offer, ...mismatch }] });
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+});
+
+for (const use of ['review', 'refine']) {
+  it(`fences read-only linked ${use} in the installed guard without a tracker lease`, () => {
+    using temp = mkdtempDisposableSync(join(tmpdir(), 'placement '));
+    const skill = join(temp.path, 'implement-issue');
+    copyStandalone('work/implement-issue', skill);
+    using h = linked(use === 'review' ? 'linked' : skill);
+    const head = h.source.worktree.base;
+    if (use === 'review') h.sharedCheckout();
+    const checkout = h.offer.checkout;
+    h.offer.isolation = 'shared';
+    const selection = {
+      use,
+      skill: use + '-issue',
+      reviewed: head,
+      fresh: true,
+      readOnly: true,
+      independent: true
+    };
+    const g = granted(h, selection, null);
+    const w = g.launch();
+    assert.equal(w.arguments.isolation, 'shared');
+    h.ok(h.call('main', ['receipt', w.id], w.reply));
+    h.ok(h.accept(w.id, w.child));
+    const enter = () => h.call(w.child, ['enter', w.id]);
+    assert.equal(enter().status, 0);
+    h.t3.change(w.child, { worktreePath: h.launch });
+    h.held(enter());
+    h.t3.change(w.child, { worktreePath: checkout });
+    if (use === 'review') {
+      assert.equal(
+        h.ok(h.call(w.child, ['verdict', w.id, head])).tree,
+        'unchanged'
+      );
+      h.held(h.call(w.child, ['verdict', w.id, 'b'.repeat(40)]));
+    }
+    const check = () => h.call('main', ['tree', w.id]);
+    assert.equal(h.ok(check()).tree, 'unchanged');
+    g.publish({
+      prepared: { ...g.refresh().prepared, tree: { head: hash('wrong') } }
+    });
+    h.held(check());
+    g.publish();
+    writeFileSync(join(checkout, 'file.txt'), 'unexpected edit');
+    h.held(enter());
+    writeFileSync(join(checkout, 'file.txt'), 'one\n');
+    const s = completion(h, w);
+    const artifact = hash('findings');
+    const binding = g.placement.binding;
+    writeFileSync(join(g.vault, w.id + '.artifact'), 'findings', {
+      mode: 0o600
+    });
+    s.say({ placement: binding, artifact });
+    h.t3.change(w.child, {
+      activeRunId: null,
+      status: 'completed',
+      pendingBackgroundTasks: []
+    });
+    h.ok(
+      h.call(
+        'main',
+        ['settle', w.id],
+        {
+          task: h.source.task,
+          binding,
+          reconciled: true,
+          survivors: [],
+          proof: 'verified subtree',
+          completion: { task: s.done, rows: [s.idle] },
+          artifact
+        },
+        {
+          TITUSKIRCH_RUNTIME_SCOPES: h.registry,
+          TITUSKIRCH_RUNTIME_BINDINGS: h.record(w.id).runtime[1]
+        }
+      )
+    );
+  });
+}
+
+it('defers when the coordinator lock changed hands after the last adapter read', () => {
+  using h = linked();
+  const g = granted(h);
+  g.publish();
+  assert.equal(g.lock('release', g.attempt).status, 0);
+  assert.equal(g.lock('acquire', '2-2-00000001', h.source.ref).status, 0);
+  h.held(g.dispatch());
+  assert.deepEqual(h.ok(h.call('main', ['status'])).assignments, []);
+  assert.match(g.lock('judge').stdout, /run=2-2-00000001/);
+});
+
+for (const valid of [true, false]) {
+  it(
+    `checks linked private binding and ` +
+      (valid ? 'confirms the stored result' : 'rejects another assignment'),
+    () => {
+      using h = linked();
+      const state = join(h.base, 'private');
+      mkdirSync(state, { mode: 0o700 });
+      mkdirSync(join(h.base, 'templates'), { mode: 0o700 });
+      const tool = join(h.base, 'templates', 'project-store.py');
+      const binding = 'ab'.repeat(16);
+      const resolved = JSON.stringify({ mode: 'external', state, id: binding });
+      writeFileSync(tool, `print('${resolved}')`, { mode: 0o600 });
+      Object.assign(h.env, { resolved });
+      h.offer.start = 'local:7';
+      h.placement.state = h.offer.identity.state = hash(
+        'private operational state'
+      );
+      const request = {
+        issue: h.offer.start,
+        ref: '7',
+        project: { state, binding, tool },
+        private: true,
+        storedOutput: true,
+        prompt: undefined,
+        input: { brief: 'private details' }
+      };
+      const g = granted(h, request, null);
+      const w = g.launch();
+      const text = JSON.stringify(w.arguments);
+      for (const hidden of [request.issue, state, binding, request.input.brief])
+        assert.ok(!text.includes(hidden), hidden);
+      h.ok(h.call('main', ['receipt', w.id], w.reply));
+      h.held(
+        h.call(w.child, ['accept', w.id, '0'], undefined, {
+          resolved: '{"mode":"ordinary"}'
+        })
+      );
+      h.ok(h.accept(w.id, w.child));
+      g.publish({ identity: { ...h.offer.identity, state: hash('changed') } });
+      h.held(h.call(w.child, ['input', w.id]));
+      g.publish();
+      assert.deepEqual(h.ok(h.call(w.child, ['input', w.id])), request.input);
+      const s = completion(h, w);
+      const result = {
+        placement: g.placement.binding,
+        artifact: hash('private patch')
+      };
+      writeFileSync(join(g.vault, w.id + '.artifact'), 'private patch', {
+        mode: 0o600
+      });
+      const assignment = valid ? w.id : 'another-assignment';
+      h.ok(h.call(w.child, ['result', w.id], { assignment, ...result }));
+      s.say({});
+      if (valid)
+        assert.deepEqual(s.read().result, { assignment: w.id, ...result });
+      else assert.equal(s.read().state, 'indeterminate');
+    }
+  );
+}

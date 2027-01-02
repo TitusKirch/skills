@@ -559,76 +559,50 @@ hint_input() {
 }
 
 unit_result='
-	def problem($a):
-		$a.issue as $issue | $a.use as $station |
-		def keys_present($keys):
-			type == "object" and (. as $object | all($keys[]; . as $key | $object | has($key)));
-		def word: type == "string" and length > 0;
-		def sha: type == "string" and test("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
-		def issue_ref:
-			type == "string" and test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$");
-		def strings_unique: type == "array" and all(.[]; word) and (unique | length) == length;
-		def decision_target:
-			type == "object" and (
-				.type == "issue" and (.ref | issue_ref) and (.revision | word) and
-					(if has("proposal") then .proposal | sha else true end)
-				or .type == "artifact" and (.path | word) and (.revision | sha)
-				or .type == "terminal"
-			);
+	def unit($a):
+		def matches($re): type=="string" and test($re);
+		def word: type=="string" and length>0;
+		def sha: matches("^([0-9a-f]{40}|[0-9a-f]{64})$");
+		def maybe(f): .==null or f;
+		def distinct: type=="array" and all(.[]; word) and (unique|length)==length;
+		def ids: type=="array" and (map(.id)|distinct);
+		def target:
+			type=="object" and (
+				.type=="terminal" or
+				.type=="artifact" and (.path|word) and (.revision|sha) or
+				.type=="issue" and (.ref|matches("^((github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$"))
+				and (.revision|word) and ((has("proposal")|not) or (.proposal|sha)));
 		def decision:
-			keys_present(["version","id","question","options","recommended","dependsOn","status","target","answer"])
-			and .version == 1 and (.id | word) and (.question | word)
-			and (.options | type == "array" and all(.[]; type == "object" and (.id | word) and (.text | word)))
-			and ([.options[].id] | strings_unique)
-			and (.recommended == null or (.recommended as $id | any(.options[]; .id == $id)))
-			and (.dependsOn | strings_unique)
-			and (.status == "answerable" or (.status == "pending" and (.dependsOn | length > 0)))
-			and (.target | decision_target) and .answer == null;
-		def outcome:
-			.outcome as $outcome |
-			(["preview","skipped","error"] + ({
-				implement: ["awaitingReview","changesRequested","approved","blocked","escalated","gateUnavailable"],
-				review: ["accepted","changesRequested","blocked","escalated","gateUnavailable"],
-				triage: ["complete"],
-				refine: ["recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking"]
-			}[.station])) | index($outcome) != null;
-		def station_fields:
-			if .station == "triage" then
-				all((.branch,.pr,.head,.round,.recorded,.usageEvent); . == null) and .questions == []
-			elif .station == "refine" then
-				.branch == null and .pr == null and .head == null and .round == null
-				and (.recorded == null or (.recorded == "awaitingApproval" and
-					(.outcome == "recommendReady" or .outcome == "awaitingAnswers")))
-				and (if .outcome == "awaitingAnswers" then (.questions | length > 0)
-						 elif .outcome == "recommendReady" or .outcome == "awaitingWrite" then .questions == []
-						 else true end)
-			else
-				.recorded == null
-				and (if .station == "review" and (.outcome == "accepted" or .outcome == "changesRequested")
-						 then .head != null
-						 elif .station == "implement" and (.outcome == "approved" or .outcome == "changesRequested")
-						 then .head == null
-						 else true end)
-			end;
-		if type != "object" then "malformed-result"
-		elif .version != 2 then "unsupported-version"
-		elif (keys_present(["version","station","issue","outcome","recorded","branch","pr","head","round","questions"]) | not)
-			then "invalid-result"
-		elif .station != $station or .issue != $issue then "conflicting-result"
-		elif (outcome
-			and (.branch == null or (.branch | word))
-			and (.pr == null or (.pr | type == "string" and test("^https?://[^/[:space:]]+/[^[:space:]]+$")))
-			and (.head == null or (.head | sha))
-			and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
-			and (.usageEvent == null or (
-				.station != "refine" and (.usageEvent | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"))))
-			and (.assignment == null or (.assignment | word))
-			and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
-			and (.pendingWrite == null or (
-				.station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
-				and (.pendingWrite | type == "object" and (.path | type == "string" and startswith("/")) and (.hash | sha))))
-			and station_fields) then ""
-		else "invalid-result" end;'
+			type=="object" and .version==1 and (.question|word) and (.target|target)
+			and (.options|ids and all(.[]; .text|word)) and (.dependsOn|distinct)
+			and has("recommended") and (.recommended as $id | $id==null or any(.options[]; .id==$id))
+			and (.status=="answerable" or .status=="pending" and (.dependsOn|length>0))
+			and has("answer") and .answer==null;
+		.outcome as $o | ($o|IN("preview","skipped","error")) as $common |
+		.version==2 and .station==$a.use and .issue==$a.issue
+		and (["branch","pr","head","round","recorded"]-keys==[])
+		and (.questions|ids and all(.[];decision))
+		and (if .station=="refine" then
+			all((.branch,.pr,.head,.round,.usageEvent); .==null)
+			and ($common or ($o|IN("recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking")))
+			and (.recorded==null or .recorded=="awaitingApproval" and ($o|IN("recommendReady","awaitingAnswers")))
+			and (if $o=="awaitingAnswers" then .questions!=[]
+				elif $o|IN("recommendReady","awaitingWrite") then .questions==[] else true end)
+			and (.pendingWrite|maybe(($o|IN("awaitingWrite","awaitingAnswers","error"))
+				and type=="object" and (.path|matches("^/")) and (.hash|sha)))
+		elif .station=="triage" then
+			($common or $o=="complete") and .questions==[]
+			and all((.branch,.pr,.head,.round,.recorded,.usageEvent,.pendingWrite); .==null)
+		else
+			.recorded==null and .pendingWrite==null
+			and (.branch|maybe(word)) and (.head|maybe(sha))
+			and (.round|maybe(type=="number" and .>=0 and floor==.))
+			and (.pr|maybe(matches("^https?://[^/[:space:]]+/[^[:space:]]+$")))
+			and (.usageEvent|maybe(matches("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")))
+			and ($common or ($o|IN("blocked","escalated","gateUnavailable")) or
+				if .station=="review" then .head!=null and ($o|IN("accepted","changesRequested"))
+				else $o=="awaitingReview" or .head==null and ($o|IN("approved","changesRequested")) end)
+		end) and (.assignment|maybe(word));'
 
 usage_store() {
 	usage_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
@@ -1966,10 +1940,34 @@ worker-result)
 	lines "$1" | grep -Eqx '[0-9a-f]{24}' || usage
 	# Keep private records out of argv.
 	record=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-worker-guard/$1.json
-	jq -e --arg id "$1" '.id == $id and .receipt != null' "$record" >/dev/null ||
+	child=$(jq -er --arg id "$1" 'select(.id==$id)|.receipt.thread' "$record") ||
 		{ echo 'worker-result: this launch has no receipt' >&2; exit 1; }
-	station=$(jq -r .use "$record")
-	child=$(jq -r .receipt.thread "$record")
+	artifact= refreshed=0
+	if jq -e .placement "$record" >/dev/null; then
+		artifact=$(python3 -I - "${record%.json}.artifact" <<'PY'
+import os,hashlib,stat,sys
+try:
+	with os.fdopen(os.open(sys.argv[1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+		s=os.fstat(f.fileno())
+		if s.st_mode==stat.S_IFREG|0o600 and s.st_uid==os.geteuid() and s.st_nlink==1:
+			h=hashlib.sha256()
+			for part in iter(lambda:f.read(1<<20),b""):
+				h.update(part)
+			print(h.hexdigest())
+except OSError:
+	pass
+PY
+		) || exit 1
+	else
+		# Coordinator heartbeats say nothing about a linked worker.
+		name=$(jq -r 'select(.ref and .ref!="" and (.use|IN("implement","review","refine","triage")))|.use+":"+.ref' "$record")
+		if [ -n "$name" ]; then
+			lock=$(sh "$(dirname "$0")/worklock.sh" judge "$name") || case $? in 10|11) ;; *) exit 1 ;; esac
+			if [ "$(lines "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
+				refreshed=$(lines "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
+			fi
+		fi
+	fi
 	evidence=$(jq -sce --arg id "$child" '
 		select(length == 1) | first | objects | (.rows // []) as $rows
 		| def family($seen):
@@ -1986,82 +1984,71 @@ worker-result)
 	shown=$(show "$child" 200) || exit 1
 	# Only sparse descendants need another read. Keep both observations.
 	activity='
-		def ended: .status | IN("completed","idle","failed","interrupted","cancelled","rolled_back");
-		def inactive: ended and .activeRunId == null and (.pendingBackgroundTasks == null or .pendingBackgroundTasks == []);
-		def waiting: .waitingForInput == true or .pendingRequestCount > 0;'
+		def inactive: (.status|IN("completed","idle","failed","interrupted","cancelled","rolled_back"))
+			and .activeRunId==null and (.pendingBackgroundTasks|IN(null,[]));
+		def waiting: .waitingForInput==true or .pendingRequestCount>0;
+		def done: .status=="completed" and .latestTerminalStatus=="completed" and .workState=="result_available"
+			and .hasPendingChildRuns==false and .hasPendingQuestion==false and .pendingApproval==null;'
 	ids=$(lines "$evidence" "$shown" | jq -sr "$activity"'
-		.[0] as $e | $e.task as $t
-		| select(($t == null or $t == {} or ($t.status == "completed" and $t.latestTerminalStatus == "completed"
-				and $t.workState == "result_available" and $t.hasPendingChildRuns == false
-				and $t.hasPendingQuestion == false and $t.pendingApproval == null))
-				and all($e.rows[], .[1].thread; inactive and (waiting | not)))
-		| $e.rows[1:][] | select(.pendingBackgroundTasks == null or .waitingForInput == null) | .threadId') || exit 1
+		.[0] as {task:$t, rows:$rows}
+		| select(($t|IN(null,{}) or done) and all($rows[],.[1].thread; inactive and (waiting|not)))
+		| $rows[1:][] | select(.pendingBackgroundTasks==null or .waitingForInput==null) | .threadId') || exit 1
 	details=$(lines "$ids" | while IFS= read -r id; do
 		[ -z "$id" ] || show "$id" 0 || exit 1
 	done) || exit 1
-	# Only a lock this worker still refreshes counts as its activity.
-	refreshed=0
-	lock_ref=$(jq -r '.ref // empty' "$record")
-	case $station:$lock_ref in implement:?* | review:?* | refine:?* | triage:?*)
-		lock_status=0
-		lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
-		case $lock_status in 0 | 10 | 11) ;; *) exit "$lock_status" ;; esac
-		if [ "$(lines "$lock" | sed -n 's/^run=//p')" = "$(jq -r .attempt "$record")" ]; then
-			refreshed=$(lines "$lock" | sed -n 's/^refreshed=\([0-9][0-9]*\)$/\1/p')
-		fi ;;
-	esac
 	window=${WORKLOCK_STALE_AFTER:-14400}
 	case $window in *[!0-9]*) window=14400 ;; esac
 	lines "$evidence" "$shown" "$details" | jq -sce --slurpfile record "$record" \
-		--argjson lock "${refreshed:-0}" --argjson window "$window" "$activity$unit_result"'
+		--arg artifact "$artifact" --argjson lock "${refreshed:-0}" --argjson window "$window" "$activity$unit_result"'
 		def at: sub("[.][0-9]+Z$"; "Z") | fromdateiso8601;
 		# An unclosed fence consumes the rest.
-		def blocks: reduce split("\n")[] as $line ({open: null, all: [], after: ""};
+		def block: reduce split("\n")[] as $line ({};
 			if .open == null then
 				($line | capture("^ {0,3}(?<fence>`{3,}|~{3,})(?<info>.*)$") // null) as $f
 				| if $f == null or ($f.fence[:1] == "`" and ($f.info | contains("`"))) then .after += $line
-					else .open = $f.fence | .after = "" | .all += [{info: ($f.info | gsub("[ \t]"; "")), lines: []}] end
+					else {open:$f.fence, after:"", info:($f.info|gsub("[ \t]";"")), lines:[]} end
 			elif .open as $open | $line | test("^ {0,3}" + $open + $open[:1] + "*[ \t]*$") then .open = null
-			else .all[-1].lines += [$line] end);
+			else .lines += [$line] end);
 		def stop($reason): {state:"indeterminate", $reason};
-		def result($a):
-			blocks | .all[-1] as $b
-			| if $b == null or (.after | test("[^ \t]")) or ($b.info | IN("", "json") | not)
-				then stop("missing-result")
-				elif .open != null then stop("malformed-result")
-				else (try ($b.lines | join("\n") | fromjson) catch null) as $v
-				| if ($v | type) != "object" then stop("malformed-result")
-					elif $v.assignment != $a.id or $a.accepted == null or $a.revoked != null then stop("missing-result")
-					else (if $a.private then $a.result else $v end)
-					| if type != "object" then stop("missing-result")
-						elif $a.phase == null and ($a.use | IN("implement","review","refine","triage")) and problem($a) != ""
-						then stop("malformed-result")
-						else {state:"result",result:.} end end end;
+		def result($a;$w;$run):
+			$a.placement as $p | block
+			| if (.info|IN("", "json")|not) or (.after|test("[^ \t]")) then stop("missing-result")
+			elif .open then stop("malformed-result")
+			else (try (.lines|join("\n")|fromjson) catch null)
+			| if type!="object" then stop("malformed-result")
+				elif .assignment!=$a.id or $a.accepted==null or $a.revoked!=null then stop("missing-result")
+				else (if $a.private then $a.result else . end)
+				| if type!="object" then stop("missing-result")
+					elif $p and (.assignment!=$a.id or $artifact=="" or .artifact!=$artifact or .placement!=$p.binding
+						or [$w.environmentId,$w.projectId,$w.parentThreadId,$w.relationshipToParent,$w.worktreePath,$run]
+						!= [$p.environmentId,$p.projectId,$a.parent,"subagent",$a.cwd,$a.receipt.run])
+					then stop("unverified-artifact")
+					elif $a.phase==null and ($a.use|IN("implement","review","refine","triage"))
+						and (try unit($a) catch false | not) then stop("malformed-result")
+					else {state:"result",result:.} end end end;
 		def quiet($d):
-			inactive and ($d == null or ($d | inactive and has("activeRunId")))
-			and (.latestRunId == null or $d.latestRunId == null or .latestRunId == $d.latestRunId)
-			and (.waitingForInput == false or (.waitingForInput == null and ($d.waitingForInput == false or $d.pendingRequestCount == 0)))
-			and (.pendingBackgroundTasks == [] or $d.pendingBackgroundTasks == []);
+			inactive and ($d==null or ($d|inactive and has("activeRunId")))
+			and ($d.latestRunId==null or (.latestRunId|IN(null,$d.latestRunId)))
+			and (.waitingForInput==false or .waitingForInput==null and ($d.waitingForInput==false or $d.pendingRequestCount==0))
+			and (.pendingBackgroundTasks==[] or $d.pendingBackgroundTasks==[]);
 		$record[0] as $a | $a.receipt as $r | .[0].rows as $rows | $rows[0] as $row
 		| (.[0].task // {}) as $t | $t.latestTerminalRunId as $run
-		| select($t == {} or ($t.taskId == $r.task and $t.childThreadId == $r.thread))
-		| .[1] as $shown | $shown.thread as $worker | INDEX(.[1:][].thread; .threadId) as $details
+		| select($t=={} or $t.taskId==$r.task and $t.childThreadId==$r.thread)
+		| .[1].thread as $w | INDEX(.[1:][].thread; .threadId) as $details
 		| [$rows[], $details[]] as $all
-		| [$t.status,$t.latestTerminalStatus,$row.status,$worker.status] as $ends
-		| ($ends | map(select(IN("failed","interrupted","cancelled"))) | first) as $failure
-		| ($row != null and all($rows[]; quiet($details[.threadId]))) as $idle
+		| (first(($t.status,$t.latestTerminalStatus,$row.status,$w.status)
+			| select(IN("failed","interrupted","cancelled"))) // null) as $failure
+		| ($row!=null and all($rows[]; quiet($details[.threadId]))) as $idle
 		| {run:($run // $r.run),task:$r.task} +
-			if $t.hasPendingQuestion == true or $t.pendingApproval != null
-				or any($all[]; waiting) then stop("waiting-for-input")
+			if $t.hasPendingQuestion==true or $t.pendingApproval!=null or any($all[]; waiting) then stop("waiting-for-input")
 			elif $failure then stop($failure)
-			elif $t == {} and $idle then {state:"unread"}
-			elif $t.workState != "result_available" and $row != null
-				and ([$all[].updatedAt | at] + [$lock] | max) + $window <= now then stop("silent")
-			elif $idle and $t.workState == "result_available" and all($ends[]; . == "completed")
-				and $t.hasPendingChildRuns == false and $t.hasPendingQuestion == false and ($t | has("pendingApproval"))
-				and ($run | type == "string" and length > 0) and $worker.latestRunId == $run
-			then last($shown.messages[] | select(.role == "assistant" and .runId == $run) | .text) // ""
-				| gsub("\r"; "") | result($a)
+			elif $t=={} and $idle then {state:"unread"}
+			elif $t.workState!="result_available" and $row!=null
+				and ([$all[].updatedAt|at]+[$lock]|max)+$window<=now then stop("silent")
+			elif $idle and ($t|done and has("pendingApproval")) and $row.status=="completed" and $w.status=="completed"
+				and ($run|type=="string" and length>0) and $w.latestRunId==$run
+			then last(.[1].messages[] | select(.role=="assistant" and .runId==$run) | .text) // ""
+				| gsub("\r"; "") | result($a;$w;$run)
 			else {state:"working"} end' ||
 		{ echo 'worker-result: unreadable or foreign evidence' >&2; exit 1; }
 	;;
@@ -2406,8 +2393,14 @@ def footprint(row):
 	return dict(needs={k: row["needs"].get(k) for k in LOCAL},
 				pools={k: digest(v) for k,v in row["pools"].items() if k in LOCAL})
 
+base=Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+
+def private(file):
+	st=file.lstat()
+	check(st.st_mode==stat.S_IFREG|0o600 and st.st_uid==os.geteuid() and st.st_nlink==1,HOLD)
+	return json.loads(file.read_bytes())
+
 def capacity(conn,folder,read):
-	base=Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
 	path=base / "tituskirch-capacity"
 	uid=os.geteuid()
 	if read and not path.exists():
@@ -2439,10 +2432,7 @@ def capacity(conn,folder,read):
 		data=[1,os.urandom(16).hex(),{}]
 		(path / "initialized").touch(exist_ok=False)
 		save()
-	st=file.lstat()
-	check(stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1
-			and stat.S_IMODE(st.st_mode)==0o600,HOLD)
-	data,checksum=json.loads(file.read_bytes())
+	data,checksum=private(file)
 	version,store,holds=data
 	check(version==1 and checksum==digest(data),HOLD)
 	if read:
@@ -2585,7 +2575,7 @@ def pressure(run,row,active,now,cap=None,others=(),blocked=None):
 			unknown.append(label)
 	if blocked:
 		return "insufficient "+", ".join(blocked),"capacity release, refresh or reset",wake,headroom
-	if unknown and (queue or active or others or slots>1 or pauses or run.get("enrolled")):
+	if unknown and (queue or "placement" in row or active or others or slots>1 or pauses or run.get("enrolled")):
 		return ", ".join(unknown)+" capacity unknown","fresh evidence or idle",wake
 
 def choose(run,ready,active,result):
@@ -2915,7 +2905,19 @@ def admit(conn,task,data,args,disabled,others,policy):
 		if prior:
 			check(prior["revision"]==revision and (prior["drain"]==drain or
 					binding is None and prior.get("mutex") is None),"revision or drain mismatch")
+	# One host check at the target, one issue charge at the coordinator.
+	placement=None
+	if "placement" in req:
+		r=req if aux else req["placement"]
+		placement=r["placement"]
+		check((stage=="check" if aux else stage in ("implement","review","refine")
+				and r["stage"]=="check" and r["finished"] is False and r["id"]==ident and req["workers"]==[ident]
+				and req["needs"]["provider"]>=1 and all(req["needs"][k]>0 for k in LOCAL))
+				and r["item"]==placement and re.fullmatch("[0-9a-f]{64}",placement)
+				and r["checks"]==[ident] and r["needs"]["provider"]==0 and all(r["needs"][k]>0 for k in LOCAL),
+				"wrong target grant")
 	if prior:
+		check(prior.get("placement")==placement,"placement changed")
 		check((prior["stage"],prior["item"],members(prior))==(stage,item,members(req)),"ID already bound")
 		if members(prior):
 			mutex=req.get("mutex",[]) if aux else json.loads(args[5])
@@ -2923,6 +2925,8 @@ def admit(conn,task,data,args,disabled,others,policy):
 					"reservation changed")
 		return dict(state="finished" if prior["finished"] else "outstanding",admission=prior)
 	row=dict(id=ident,stage=stage,item=item,finished=False)
+	if placement:
+		row["placement"]=placement
 	if aux:
 		row["mutex"]=words(req.get("mutex",[]))
 		return reserve(conn,task,data,row,req,others,policy)
@@ -2959,7 +2963,7 @@ def admit(conn,task,data,args,disabled,others,policy):
 	data["admissions"][ident]=row
 	return dict(state="admitted",admission=row)
 
-def finish(data,args):
+def finish(task,data,args):
 	row=all_rows(data)[args[0]]
 	stage=row["stage"]
 	bound=row.get("drain") in data.get("drains",{}).get(stage,{})
@@ -2969,6 +2973,14 @@ def finish(data,args):
 		check(isinstance(proof,list) and len(proof)==len(ids) and {p["id"] for p in proof}==set(ids)
 				and all(p["state"] in ("ended","noStart") and word(p["proof"]) for p in proof),
 				"incomplete worker proofs")
+		if "placement" in row and not row["finished"]:
+			binding=row["placement"]
+			path=base/"tituskirch-worker-guard"/(binding+".placement")
+			check(path.resolve()==path,HOLD)
+			x=private(path)
+			check(fresh(x,time.time()) and x["current"] is True and x["task"]==task
+					and x["binding"]==x["grant"]["item"]==binding and x["grant"]["id"]==row["id"]
+					and x.get("settlement")==proof[0],"reconcile linked worker")
 		check(row.setdefault("settlements",proof)==proof,"member evidence changed")
 	if bound or "needs" in row:
 		outcomes=STOPS | {"complete","skipped","preview","awaitingReview","changesRequested",
@@ -3242,7 +3254,7 @@ def run(directory,cfg,target,action,task,args):
 				local[digest([owner,task,row])]=footprint(row)
 		elif action=="finish":
 			token=digest([owner,task,all_rows(data)[args[0]]])
-			done=finish(data,args)
+			done=finish(task,data,args)
 			local.pop(token,None)
 			success=done.get("outcome") in ("complete","awaitingReview","accepted","changesRequested",
 				"recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking")

@@ -70,6 +70,9 @@ describe('what a result must contain', () => {
       ],
       [
         { ...asked, round: 1 },
+        { ...asked, questions: [{ ...decision, answer: undefined }] },
+        { ...asked, questions: [decision, decision] },
+        { ...asked, usageEvent: '701' },
         { ...asked, outcome: 'accepted' },
         { ...asked, questions: [{ ...decision, recommended: 'csv' }] },
         { ...asked, questions: [{ ...decision, answer: { option: 'json' } }] },
@@ -86,12 +89,20 @@ describe('what a result must contain', () => {
     [
       'implement',
       [implemented, { ...implemented, pendingWrite: null }],
-      [{ ...implemented, pendingWrite }]
+      [
+        { ...implemented, pendingWrite },
+        { ...implemented, outcome: 'approved' },
+        { ...implemented, recorded: undefined }
+      ]
     ],
     [
       'review',
       [{ ...verdict, pendingWrite: null }],
-      [{ ...verdict, pendingWrite }]
+      [
+        { ...verdict, pendingWrite },
+        { ...verdict, head: null },
+        { ...verdict, outcome: 'awaitingReview' }
+      ]
     ]
   ] as const)
     it(`checks ${use} outcomes, decision records and pending writes`, () => {

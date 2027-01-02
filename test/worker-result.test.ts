@@ -2,12 +2,20 @@
 // recorded shapes. A wrong "result" here lands unreviewed work, a wrong "silent" abandons a live one.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { authorization } from './fixtures/t3.ts';
-import { verdict, review, block, started } from './fixtures/worker-result.ts';
+import { granted, hash, linked } from './fixtures/placement.ts';
+import {
+  ago,
+  verdict,
+  review,
+  block,
+  started,
+  completion
+} from './fixtures/worker-result.ts';
 import { ROOT, checkoutRuntime } from './helpers.ts';
 
 describe('when a worker counts as finished', () => {
@@ -355,4 +363,46 @@ describe('which message is the result', () => {
     });
     s.held(s.run({ rows: [] }, plan.assignment), /no receipt/);
   });
+});
+
+it('checks the actual transferred bytes, target and terminal run before releasing an artifact', () => {
+  using h = linked();
+  const g = granted(h);
+  const w = g.launch();
+  h.ok(h.call('main', ['receipt', w.id], w.reply));
+  h.ok(h.accept(w.id, w.child));
+  const s = completion(h, w);
+  // Refreshes belong to the coordinator. They cannot prove target activity.
+  const old = { updatedAt: ago(700), status: 'running' };
+  h.t3.change(w.child, old);
+  assert.equal(
+    s.read({ status: 'running', workState: 'running' }, old).reason,
+    'silent'
+  );
+  const payload = Buffer.from([0, 0xff, 0x7f, 10]);
+  const result = { placement: g.placement.binding, artifact: hash(payload) };
+  const path = join(g.vault, w.id + '.artifact');
+  s.say(result);
+  assert.equal(s.read().state, 'indeterminate');
+  writeFileSync(path, 'old work', { mode: 0o600 });
+  assert.equal(s.read().state, 'indeterminate');
+  writeFileSync(path, payload);
+  chmodSync(path, 0o644);
+  assert.equal(s.read().state, 'indeterminate');
+  chmodSync(path, 0o600);
+  assert.equal(s.reading({ worktreePath: h.clone }).state, 'indeterminate');
+  assert.equal(
+    s.reading({ worktreePath: w.cwd, environmentId: 'other' }).state,
+    'indeterminate'
+  );
+  assert.equal(
+    s.reading({ environmentId: 'west' }, { hasPendingChildRuns: true }).state,
+    'working'
+  );
+  s.say({ ...result, placement: 'previous attempt' }, w.reply.childRunId);
+  assert.equal(s.read().state, 'indeterminate');
+  s.say(result, w.reply.childRunId);
+  assert.deepEqual(s.read().result, { assignment: w.id, ...result });
+  s.say(result, 'later');
+  assert.equal(s.read({ latestTerminalRunId: 'later' }).state, 'indeterminate');
 });

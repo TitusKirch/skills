@@ -101,6 +101,25 @@ def save(folder, data, name=FILE):
     os.fsync(folder)
 
 
+def permitted(rules, args, runs, catalog):
+    for r in rules:
+        if (r["run"] not in ("-", args[3], *runs) or r["provider"] not in ("-", args[0])
+                or r["issue"] not in ("-", args[2])):
+            continue
+        require(r["model"] not in ("-", args[1]),
+                "operator restriction applies. Inspect private status")
+        # A selector from before T3 could name this very model.
+        require(catalog is None or r["model"] in catalog,
+                "a restriction names a model this provider does not list. The operator must record "
+                "it again with its provider and T3 model ID, then revoke " + r["id"])
+
+
+def restrictions(folder):
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    now = int(time.time())
+    return [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]
+
+
 def apply(common, folder, cmd, args):
     runs, until, catalog, plan = (), None, None, None
     if cmd == "preflight":
@@ -112,25 +131,15 @@ def apply(common, folder, cmd, args):
         # Legacy callers skip preflight.
         for path in {__file__, os.path.realpath(__file__)}:
             check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "COORDINATION.md"))
-    fcntl.flock(folder, fcntl.LOCK_EX)
+    rules = [] if folder is None else restrictions(folder)
     now = int(time.time())
-    rules = [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]
     if cmd == "status" and not args:
         return {"common": common, "rules": rules, "assignments": outstanding(common)}
     if cmd == "check":
         check_tokens(args)
         require("-" not in args[:2])
         require(until is None or (type(until) is int and now < until))
-        for r in rules:
-            if r["run"] not in ("-", args[3], *runs) or any(
-                    r[k] not in ("-", v) for k, v in zip(FIELDS, args) if k in ("provider", "issue")):
-                continue
-            require(r["model"] not in ("-", args[1]),
-                    "operator restriction applies. Inspect private status")
-            # A selector from before T3 could name this very model.
-            require(catalog is None or r["model"] in catalog,
-                    "a restriction names a model this provider does not list. The operator must record "
-                    "it again with its provider and T3 model ID, then revoke " + r["id"])
+        permitted(rules, args, runs, catalog)
         return {"restricted": False} if plan is None else assign(plan, dry)
     require(args and args.pop() == "--operator")
     if cmd == "restrict":
@@ -282,6 +291,14 @@ def worktrees(cwd):
 
 def settled_place(a):
     cwd, common = a["cwd"], None if a["scratch"] else a["common"]
+    if "placement" in a:
+        remote = a["remote"]
+        root = remote["checkout"]
+        common = common_dir(root)
+        with open(GUARD, "rb") as f:
+            require(os.path.realpath(root) == root and place(root, common) == remote["anchor"]
+                    and origin(cwd) == remote["identity"]["origin"]
+                    and digest(f.read()) == remote["identity"]["guard"], "linked checkout or guard changed")
     require(os.path.realpath(cwd) == cwd and os.path.isdir(cwd) and
             place(cwd, common) == a["place"] and (not common or common_dir(cwd) == common), "the checkout moved")
     contained(cwd, a["scratch"])
@@ -340,6 +357,123 @@ def set_up(p, common, me, own):
         except subprocess.CalledProcessError:
             pass
     return home == common or confirmed(p)
+
+
+def pick(obj, keys):
+    return {k: obj[k] for k in keys.split()}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def fresh(record):
+    start, end = record["observedAt"], record["expiresAt"]
+    return type(start) is type(end) is int and start <= time.time() < end
+
+
+def origin(path):
+    endpoint = git(path, "remote", "get-url", "--all", "origin")
+    require(token(endpoint) and endpoint == git(path, "remote", "get-url", "--all", "--push", "origin"))
+    return digest(endpoint.encode())
+
+
+def route(p, a):
+    """The adapter lists offers in preference order. Preview grants nothing."""
+    x = p["placement"]
+    reason = "no eligible linked target. Refresh placement evidence"
+    require(a["use"] in ("implement", "review", "refine") and not (
+        a["nested"] or a["phase"] or a["scratch"] or a["follows"] or
+        a["writer"] and a["use"] != "implement") and token(x["review"]) and token(x["revision"]), reason)
+    if a["use"] == "review":
+        require(a["reviewed"], "pin the review head")
+        a["head"] = a["reviewed"]
+    if not a["writer"]:
+        a["tree"] = {"head": a["head"], "dirty": {}}
+    expected = pick(a, "head mode driver instance model effort billing")
+    for k in ("instructions", "toolchain", "skills"):
+        require(re.fullmatch("[0-9a-f]{64}", x[k]), reason)
+        expected[k] = x[k]
+    require(re.fullmatch("[0-9a-f]{64}", x["state"]) if a["project"] else x["state"] is None, reason)
+    with open(GUARD, "rb") as f:
+        expected.update(guard=digest(f.read()), origin=origin(a["cwd"]), signIn=p["signIn"], state=x["state"])
+    gaps = set()
+    for offer in x["targets"]:
+        env, project = offer["environmentId"], offer["projectId"]
+        target = dict(environmentId=env, projectId=project)
+        native = x.get("native") == dict(target, reservable=True) and x["native"]["reservable"] is True
+        common = offer["common"]
+        checks = {
+            "policy": covers(x["allowed"], env) and x["pin"] in (None, env) and offer["manualOnly"] is False,
+            "delegation": token(project) and offer["linked"] is True and (native or offer["explicit"] is True),
+            "provider and permissions": offer["authorized"] is offer["available"] is True,
+            "capacity": fresh(offer) and offer["start"] == a["issue"],
+            "compatibility": offer["identity"] == expected,
+            "isolation": offer["isolation"] == ("worktree" if a["writer"] else "shared") and (
+                common == "isolated" and x["exception"] == env or
+                re.fullmatch("[0-9a-f]{64}", common) and common == x["common"])
+        }
+        if all(checks.values()):
+            a["remote"] = pick(offer, "common checkout isolation identity anchor")
+            anchor = offer["anchor"]
+            require(len(anchor) == 3 and all(len(pair) == 2 and all(type(i) is int for i in pair) for pair in anchor)
+                    and os.path.isabs(offer["checkout"]) and isinstance(offer["trees"], list)
+                    and offer["checkout"] in offer["trees"], reason)
+            if a["writer"]:
+                a["trees"] = offer["trees"]
+            target.update(method="native" if native else "explicit", revision=x["revision"])
+            # Siblings can add worktrees between preview and dispatch.
+            key = [dict(a, trees=None), target, x["review"]]
+            return dict(target, binding=digest(json.dumps(key, sort_keys=True).encode()))
+        gaps.update(k for k in checks if not checks[k])
+    require(False, reason + " for " + ", ".join(sorted(gaps or {"linked environments"})))
+
+
+def receipt_ids(r):
+    return dict(task=r["taskId"], run=r.get("childRunId", r.get("runId")),
+                thread=r.get("childThreadId", r.get("threadId")))
+
+
+def local_owner(a):
+    scopes, bindings = a["runtime"]
+    lock = subprocess.run(["sh", HERE + "/worklock.sh", "judge", a["use"] + ":" + a["ref"]],
+                          env={**os.environ, SCOPES: scopes, BINDINGS: bindings},
+                          text=True, capture_output=True, timeout=60)
+    require(lock.returncode == 10)
+    return dict(line.split("=", 1) for line in lock.stdout.splitlines()[1:])
+
+
+def ownership(a, folder, starting=False):
+    """Live evidence from the reviewed adapter. A missing owner fences writes."""
+    link, key, stage = a["placement"], a["attempt"], a["use"]
+    binding = link["binding"]
+    try:
+        x = load(folder, binding + ".placement")
+        claim, effort, job, grant = (x[k] for k in ("lease", "effort", "admission", "grant"))
+        require(x["current"] is True and not x.get("settlement") and x["task"] == a["task"] and fresh(x)
+                and (claim is None or token(claim)) and a.setdefault("claim", claim) == claim
+                and effort["id"] == key and effort["station"] == stage and effort["state"] == "reserved"
+                and effort["worker"] == a["provider"] + ":" + a["model"] + "@" + a["effort"]
+                and job["id"] == grant["id"] == key and job["workers"] == grant["checks"] == [key]
+                and job["finished"] is grant["finished"] is False and grant["stage"] == "check"
+                and job["stage"] == stage and job["drain"] == a["run"] and job["item"] == a["issue"]
+                and x["identity"] == a["remote"]["identity"] and job["revision"] == link["revision"]
+                and x["binding"] == job["placement"] == grant["placement"] == grant["item"] == binding)
+        owners = [x["owner"]]
+        if THREAD == a["parent"]:
+            owners.append(local_owner(a))
+        for owner in owners:
+            require(owner["run"] == key and owner["issue"] == a["ref"] and owner.get("claim") == claim)
+        if a.get("receipt"):
+            w = x["prepared"]
+            require(receipt_ids(w) == a["receipt"] and (w["cwd"], w["place"]) == (a["cwd"], a["place"]))
+        elif starting:
+            require(x["prepared"] is None)
+        if starting:
+            require(x["eligible"] is True and x["paused"] is x["stopped"] is False)
+        return x
+    except (OSError, ValueError, TypeError, LookupError):
+        sys.exit("Hold: reconcile linked target, claim and both grants before proceeding.")
 
 
 def preflight(common):
@@ -417,7 +551,7 @@ def preflight(common):
                                  os.path.relpath(cwd, common)), "verify the maintenance worktree")
         elif not p.get("follows"):
             trees, head = worktrees(source), base
-    return dict(
+    plan = dict(
         {k: p.get(k) for k in ("skill prompt input reviewed phase ref follows driver instance model effort "
                                "issue run task attempt use catalog launch scratch project paid").split()},
         provider=provider, until=a["until"], parent=me["threadId"], mode=me["runtimeMode"],
@@ -427,6 +561,13 @@ def preflight(common):
         tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
         watcher=own["id"] if own and own["use"] == "watch" else None,
         head=head, trees=trees, writer=writer, projectId=me["projectId"])
+    if "placement" in p:
+        try:
+            plan["placement"] = route(p, plan)
+        except KeyError as e:
+            sys.exit(f"Hold: refresh placement evidence for {e.args[0]}.")
+        plan["selected"] = p.get("selected")
+    return plan
 
 
 def contained(cwd, scratch):
@@ -441,12 +582,17 @@ def state():
     return base
 
 
+def private_dir(path, base=None):
+    folder = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW, dir_fd=base)
+    s = os.fstat(folder)
+    require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
+    return folder
+
+
 def vault(lock=None):
     path = os.path.join(state(), STORE)
     os.makedirs(path, 0o700, exist_ok=True)
-    folder = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
-    s = os.fstat(folder)
-    require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
+    folder = private_dir(path)
     if lock:
         fcntl.flock(folder, lock)
     return folder
@@ -465,8 +611,9 @@ def records(folder):
 
 
 def outstanding(common):
-    return [{k: a.get(k) for k in ("id", "task", "parent", "watcher", "projectId", "cwd", "head", "reviewed", "issue",
-                                   "use", "run", "attempt", "created", "receipt", "accepted", "revoked", "gaveUp", "conflict")}
+    fields = ("id task parent watcher projectId cwd head reviewed issue use run attempt created receipt "
+              "accepted revoked gaveUp conflict placement").split()
+    return [{k: a.get(k) for k in fields if k != "placement" or k in a}
             for a in records(vault()) if a["common"] == common and not a["settled"]]
 
 
@@ -480,8 +627,9 @@ def exclusive(a, folder):
 def assign(plan, dry):
     folder = vault(fcntl.LOCK_EX)
     active = outstanding(plan["common"])
-    require(not any(a["issue"] == plan["issue"] and (a["receipt"] is None or a["revoked"] or a["gaveUp"])
-                    for a in active), "an earlier launch for this item is unresolved")
+    require(not any(a["issue"] == plan["issue"] and (
+            "placement" in a or "placement" in plan or not a["receipt"] or a["revoked"] or a["gaveUp"])
+            for a in active), "an earlier launch for this item is unresolved")
     if plan["trees"] is None:
         exclusive(plan, folder)
     key, before = secrets.token_hex(12), None
@@ -495,7 +643,7 @@ def assign(plan, dry):
                         for a in records(folder)), "the earlier phase already has a successor")
         same = ("common", "task", "issue", "use", "skill", "private", "project", "place", "cwd",
                 "driver", "instance", "model", "effort", "mode", "parent", "writer", "projectId")
-        require(before["accepted"] and before["settled"] and not before["revoked"] and
+        require("placement" not in before and before["accepted"] and before["settled"] and not before["revoked"] and
                 all(before[k] == plan[k] for k in same), "the earlier phase does not match or has not settled")
         verify_child(before, settled=True)
     paid = plan["paid"]
@@ -505,9 +653,20 @@ def assign(plan, dry):
                 "this approval belongs to another run or was changed")
         require(plan["billing"] in FREE or isinstance(paid["limit"], str) or
                 sum(a["billing"] not in FREE for a in same) < paid["limit"]["starts"], "all approved starts are used")
+    link = plan.get("placement")
     if dry:
-        return {"restricted": False, **({"disclose": UNSEEN % (plan["provider"].title(), SIGN_IN[plan["provider"]][1])}
-                                        if plan["billing"] == "subscription" else {})}
+        result = {"restricted": False}
+        if link:
+            result["placement"] = link
+        if plan["billing"] == "subscription":
+            result["disclose"] = UNSEEN % (plan["provider"].title(), SIGN_IN[plan["provider"]][1])
+        return result
+    target = {}
+    if link:
+        require(plan.pop("selected") == link["binding"], "placement changed since preview")
+        ownership(plan, folder, starting=True)
+        target = pick(link, "environmentId projectId")
+        plan["phase"] = "artifact"
     a = dict(plan, id=key, v=1, created=int(time.time()), receipt=None, accepted=None, revoked=None,
              settled=None, gaveUp=None, result=None, thread=before and before["receipt"]["thread"])
     save(folder, a, key + ".json")
@@ -527,11 +686,15 @@ def assign(plan, dry):
         "Worker run id: " + a["attempt"],
     ] + (["You own this item. Take its lock with this run id."]
          if a["use"] in ("implement", "review", "refine", "triage") and not a["phase"] else []) + [
-        "Use the `%s` skill." % a["skill"] + (
+        ("Use only the assigned artifact steps of the `%s` skill." if target else "Use the `%s` skill.") % a["skill"] + (
             " Read your input with `%s input %s`. Store the full result with `%s result %s` on stdin and "
             'end with only `{"assignment": "%s"}` in a json block.' % (call, key, call, key, key)
             if a["private"] else ""),
     ] + ([] if a["private"] else [a["prompt"]])
+    if target:
+        text.append("Coordinator retains locks, leases, tracker writes, publication and handoff. Stop writes "
+                    "on ownership loss. Preserve drafts and commits. Transfer bytes privately. Include assignment ID, "
+                    "SHA-256 as artifact and this binding as placement in the phase result. Binding " + link["binding"])
     text = "\n".join(text)
     if a["thread"]:
         return {"assignment": key, "tool": "t3_thread_send", "arguments": {
@@ -539,7 +702,7 @@ def assign(plan, dry):
     return {"assignment": key, "tool": "delegate_task", "arguments": {
         "title": a["use"] + " " + (key[:8] if a["private"] else a["issue"]),
         "role": ROLES.get(a["use"], "general"), "mode": "async", "isolation": "worktree" if a["trees"] is not None else "shared",
-        "clientRequestId": "w-" + key, "task": text, "target": {
+        "clientRequestId": "w-" + key, "task": text, "target": {**target,
             "providerInstanceId": a["instance"], "model": a["model"],
             "options": {DRIVERS[a["driver"]][1]: a["effort"]}}}}
 
@@ -551,6 +714,8 @@ def usable(folder, key):
 
 
 def access(a, folder):
+    if "placement" in a:
+        ownership(a, folder, starting=not a["accepted"])
     require(a["until"] is None or time.time() < a["until"], "assignment expired")
     exclusive(a, folder)
 
@@ -561,13 +726,18 @@ def live(key):
     require(a["accepted"] and a["receipt"]["thread"] == THREAD,
             "this thread did not accept the assignment")
     access(a, folder)
-    check_context(a, thread(a["receipt"]["thread"]))
+    if "placement" in a:
+        verify_child(a, entering=True)
+    else:
+        check_context(a, thread(a["receipt"]["thread"]))
     os.close(folder)
     return a
 
 
 def check_owner(a, t):
     owner = {"projectId": a["projectId"], "parentThreadId": a["parent"], "relationshipToParent": "subagent"}
+    if "placement" in a:
+        owner.update(pick(a["placement"], "environmentId projectId"))
     if any(token(t.get(k)) and t[k] != v for k, v in owner.items()):
         raise ExitConflict("Hold: another parent or project.")
     require(all(token(t.get(k)) for k in owner), "cannot exclude another parent or project")
@@ -578,6 +748,8 @@ def check_context(a, t):
     isolated = a["writer"] and a["use"] != "maintenance"
     path = t.get("worktreePath")
     known = isinstance(path, str) and os.path.isabs(path)
+    if "placement" in a:
+        require(path == cwd and (isolated or tree(cwd) == a["tree"]), "linked checkout changed")
     if isolated and known and path != cwd:
         raise ExitConflict("Hold: T3 worktree changed.")
     check_owner(a, t)
@@ -590,7 +762,7 @@ def check_context(a, t):
                 "maintenance worktree changed")
 
 
-def verify_child(a, settled=False):
+def verify_child(a, settled=False, entering=False):
     receipt = a["receipt"]
     t = thread(receipt["thread"] if settled else THREAD, settled)
     require(settled or (t["threadId"] == receipt["thread"] and t["activeRunId"] == receipt["run"]),
@@ -603,7 +775,17 @@ def verify_child(a, settled=False):
             t["model"] == chosen["model"] == a["model"] and
             options.get(DRIVERS[a["driver"]][1]) == a["effort"] and t["runtimeMode"] == a["mode"],
             "provider, model, effort or permission mode differs")
-    require(settled or a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
+    if "placement" in a and not entering:
+        book = rulebook(common_dir(a["cwd"]), True)
+        if book is not None:
+            permitted(restrictions(book), [a[k] for k in FIELDS], (a["task"], a["attempt"]), a["catalog"])
+    if "placement" in a and a["writer"]:
+        if entering:
+            git(a["cwd"], "merge-base", "--is-ancestor", a["head"], "HEAD")
+        else:
+            prepared(a, t, a["cwd"])
+    else:
+        require(settled or a["scratch"] or git(a["cwd"], "rev-parse", "HEAD") == a["head"], "the checkout changed")
     project_check(a["cwd"], a["project"], a["projectMode"], a["runtime"])
 
 
@@ -629,7 +811,7 @@ def accept(key, wait=240):
     a["accepted"] = int(time.time())
     save(folder, a, key + ".json")
     return {"accepted": key} if a["private"] else {
-        "accepted": key, **{k: a[k] for k in ("issue", "use", "run", "attempt", "cwd", "head", "reviewed")}}
+        "accepted": key, **pick(a, "issue use run attempt cwd head reviewed")}
 
 
 def update(key, change):
@@ -663,15 +845,23 @@ def exited(a):
             token(status) and status != old_status):
         raise ExitConflict("Hold: exit differs.")
     complete = idle(t, recovery=True)
-    check_context(a, t)
+    if "placement" in a:
+        check_owner(a, t)
+        require(t["worktreePath"] == a["cwd"] and run == r["run"] and
+                t["pendingBackgroundTasks"] == [] and t["pendingRequestCount"] == 0,
+                "verify linked run and command exit")
+    else:
+        check_context(a, t)
     require(complete and token(t["runtimeMode"]) and token(run))
-    if not a["accepted"] and a["trees"] is not None:
+    if "placement" not in a and not a["accepted"] and a["trees"] is not None:
         prepared(a, t, a["cwd"])
     return [run, status]
 
 
 def coordinator(a, folder):
     require(not a.get("conflict"), "unresolved conflict")
+    if "placement" in a:
+        require(common_dir(".") == a["common"] and thread(THREAD)["projectId"] == a["projectId"])
     w = recall(folder, a["watcher"]) if a.get("watcher") else None
     if not w or not w["revoked"]:
         require(a["parent"] == THREAD, "only the coordinator parent may record or settle")
@@ -691,8 +881,7 @@ def conflict(a, folder, report):
 
 def receipt(a, folder):
     r = json.load(sys.stdin, object_pairs_hook=distinct)
-    got = {"task": r["taskId"], "run": r["childRunId"] if "childRunId" in r else r["runId"],
-           "thread": r["childThreadId"] if "childThreadId" in r else r["threadId"]}
+    got = receipt_ids(r)
     require(all(map(token, got.values())))
     require(a["thread"] in (None, got["thread"]) and got["thread"] != a["parent"])
     coordinator(a, folder)
@@ -703,21 +892,30 @@ def receipt(a, folder):
                     for k in ("task", "run")), "this receipt belongs to another assignment")
     late = bool(a["revoked"] or a["gaveUp"])
     require(not a["gaveUp"] or all(got[k] == v for k, v in a["gaveUp"].items()))
-    if a["writer"] and not a["follows"]:
+    linked = "placement" in a
+    if (a["writer"] or linked) and not a["follows"]:
         require(got["thread"].endswith("w-" + a["id"]), "the T3 child belongs to another request")
-    # Rebind old late receipts only from the original checkout.
-    if a["trees"] is not None and (not a["receipt"] or a["cwd"] in a["trees"]):
-        settled_place(a)
+    # Old late receipts may still name the original local checkout.
+    rebind = not linked and a["trees"] is not None and a["cwd"] in a["trees"]
+    if rebind or (not a["receipt"] and (linked or a["trees"] is not None)):
         t = thread(got["thread"], recovery=late)
-        cwd = t.get("worktreePath")
         check_owner(a, t)
-        require((t["activeRunId"] or t["latestRunId"]) == got["run"] and
-                cwd and cwd not in a["trees"] and
-                os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"]) and
-                common_dir(cwd) == a["common"], "verify the prepared T3 worktree")
-        a.update(cwd=cwd, place=place(cwd, a["common"]))
+        cwd = t["worktreePath"]
+        require((t["activeRunId"] or t["latestRunId"]) == got["run"] and os.path.isabs(cwd)
+                and (cwd not in a["trees"] if a["writer"] else cwd == a["remote"]["checkout"]),
+                "verify the prepared T3 worktree")
+        if linked:
+            remote = ownership(a, folder)["prepared"]
+            require(receipt_ids(remote) == got and cwd == remote["cwd"])
+            location = remote["place"]
+        else:
+            settled_place(a)
+            require(os.path.realpath(cwd) == cwd and cwd in worktrees(a["cwd"])
+                    and common_dir(cwd) == a["common"], "verify the prepared T3 worktree")
+            location = place(cwd, a["common"])
+            prepared(a, t, cwd)
+        a.update(cwd=cwd, place=location)
         exclusive(a, folder)
-        prepared(a, t, cwd)
     elif not a["receipt"] and not late:
         exclusive(a, folder)
     a["receipt"] = got
@@ -752,14 +950,38 @@ def unchanged(a, head=None):
 def settle(a, folder):
     w = coordinator(a, folder)
     evidence = {}
-    if w or not a["receipt"]:
+    linked = "placement" in a
+    if w or linked or not a["receipt"]:
         evidence = json.load(sys.stdin, object_pairs_hook=distinct)
+        fields = {"watcher", "task", "reconciled", "survivors", "proof"}
+        if linked:
+            fields.add("binding")
+            delivering = a["accepted"] and not a["revoked"]
+            if delivering:
+                fields.update(("completion", "artifact"))
+                raw = json.dumps(evidence["completion"], sort_keys=True)
+                evidence["completion"] = digest(raw.encode())
+            if a["settled"]:
+                if evidence != a["exitProof"]:
+                    conflict(a, folder, "different placement evidence")
+                if a["receipt"]:
+                    exited(a)
+                return
+            x = ownership(a, folder)
+            require(evidence["binding"] == a["placement"]["binding"])
+            if not a["receipt"]:
+                require(x["prepared"] is None, "reconcile the prepared child")
+            elif not a["writer"]:
+                require(x["prepared"]["tree"] == a["tree"], "linked input changed")
+            if delivering:
+                result = json.loads(output("sh", HERE + "/work-loop.sh", "worker-result", a["id"], input=raw))
+                require(result["state"] == "result" and result["result"]["artifact"] == evidence["artifact"],
+                        "verify the linked artifact and all descendants")
         require(evidence.get("watcher") == (w and w["id"]) and evidence["task"] == a["task"] and
                 token(evidence["proof"]))
         if a["settled"] and any(v is not None and v != a["exitProof"].get(k) for k, v in evidence.items()):
             conflict(a, folder, evidence)
         require(evidence["reconciled"] is True and evidence["survivors"] == [])
-        fields = {"watcher", "task", "reconciled", "survivors", "proof"}
         if not a["receipt"]:
             require(evidence.keys() <= fields | {"request", "noStart"} and
                     a["revoked"] and not a["gaveUp"] and not a["accepted"] and
@@ -770,7 +992,7 @@ def settle(a, folder):
                     "missing non-start proof or launch receipt")
         else:
             require(evidence.keys() <= fields, "receipt proves start")
-    if a["revoked"] or not a["accepted"]:
+    if linked or a["revoked"] or not a["accepted"]:
         status = [w and w["exit"], exited(a) if a["receipt"] else "noStart"]
         if a.setdefault("terminal", status) != status:
             conflict(a, folder, status)
@@ -791,7 +1013,13 @@ def assignment(cmd, args):
         require(rest == [a["reviewed"]], "the reviewed head differs")
         return unchanged(a)
     if cmd == "tree":
-        return unchanged(recall(vault(), key), *rest)
+        folder = vault()
+        a = recall(folder, key)
+        if "placement" in a:
+            coordinator(a, folder)
+            require(not rest and a["tree"] and ownership(a, folder)["prepared"]["tree"] == a["tree"])
+            return {"tree": "unchanged"}
+        return unchanged(a, *rest)
     require(not rest)
     if cmd == "enter":
         return enter(live(key))
@@ -806,8 +1034,27 @@ def assignment(cmd, args):
     elif cmd == "settle":
         update(key, settle)
     else:
-        update(key, lambda a, _: a.update(revoked=a["revoked"] or int(time.time())))
+        def revoke(a, folder):
+            a["revoked"] = a["revoked"] or int(time.time())
+            if "placement" in a:
+                coordinator(a, folder)
+        update(key, revoke)
     return {cmd: key}
+
+
+def rulebook(common, readonly):
+    directory = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+    base = os.open(common, directory)
+    require(os.fstat(base).st_uid == os.geteuid())
+    if not readonly:
+        try:
+            os.mkdir(STORE, 0o700, dir_fd=base)
+        except FileExistsError:
+            pass
+    try:
+        return private_dir(STORE, base)
+    except FileNotFoundError:
+        require(readonly)
 
 
 def main():
@@ -817,23 +1064,7 @@ def main():
         return done is None or print(json.dumps(done))
     common = common_dir(".")
     require(os.path.isabs(common) and "\n" not in common)
-    directory = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
-    base = os.open(common, directory)
-    require(os.fstat(base).st_uid == os.geteuid())
-    if sys.argv[1:] == ["status"]:
-        try:
-            os.stat(STORE, dir_fd=base, follow_symlinks=False)
-        except FileNotFoundError:
-            print(json.dumps({"common": common, "rules": [], "assignments": outstanding(common)}))
-            return
-    else:
-        try:
-            os.mkdir(STORE, 0o700, dir_fd=base)
-        except FileExistsError:
-            pass
-    folder = os.open(STORE, directory, dir_fd=base)
-    s = os.fstat(folder)
-    require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
+    folder = rulebook(common, sys.argv[1:] == ["status"])
     print(json.dumps(apply(common, folder, sys.argv[1], sys.argv[2:])))
 
 

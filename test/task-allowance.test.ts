@@ -27,6 +27,7 @@ import {
 } from './helpers.ts';
 
 import { harness, issue } from './fixtures/t3.ts';
+import { linked, resources } from './fixtures/placement.ts';
 import { block, verdict } from './fixtures/worker-result.ts';
 
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
@@ -4097,4 +4098,118 @@ test('interrupted host publication and release recover with the original provide
   } finally {
     db.close();
   }
+});
+
+test('two coordinators racing for one target slot leave one placement and one charge', async () => {
+  using a = linked();
+  using b = linked();
+  const remote = join(a.base, 'target-state');
+  const contenders = [a, b].map((h, i) => {
+    const attempt = 'attempt-' + i;
+    const source = h.selection({ attempt, placement: h.placement });
+    const plan = h.ok(
+      h.call('main', ['preflight', '--dry-run'], source)
+    ).placement;
+    const task = (cwd: string, ...args: string[]) =>
+      h.ok(
+        spawnSync(
+          'sh',
+          [script, 'task', args[0]!, source.task, ...args.slice(1)],
+          {
+            cwd,
+            encoding: 'utf8',
+            env: cwd === h.target ? { ...h.env, XDG_STATE_HOME: remote } : h.env
+          }
+        )
+      );
+    for (const cwd of [h.clone, h.target]) task(cwd, 'begin', '1');
+    const snapshot = {
+      ...resources(1, 0),
+      checks: [attempt],
+      item: plan.binding,
+      placement: plan.binding
+    };
+    const telemetry = {
+      ...snapshot.telemetry,
+      cpu: { ...snapshot.telemetry.cpu, expiresAt: 0 }
+    };
+    assert.equal(
+      task(
+        h.target,
+        'reserve',
+        attempt,
+        JSON.stringify({ ...snapshot, telemetry })
+      ).state,
+      'capacity'
+    );
+    const reserve = async () => {
+      const { stdout } = await promisify(execFile)(
+        'sh',
+        [
+          script,
+          'task',
+          'reserve',
+          source.task,
+          attempt,
+          JSON.stringify(snapshot)
+        ],
+        { cwd: h.target, env: { ...h.env, XDG_STATE_HOME: remote } }
+      );
+      return JSON.parse(stdout);
+    };
+    const admit = (placement: object, demand = resources().needs) =>
+      spawnSync(
+        'sh',
+        [
+          script,
+          'task',
+          'admit',
+          source.task,
+          attempt,
+          'implement',
+          issue,
+          h.placement.revision,
+          source.run,
+          '[]',
+          JSON.stringify({
+            ...resources(),
+            needs: demand,
+            workers: [attempt],
+            placement
+          })
+        ],
+        { cwd: h.clone, env: h.env, encoding: 'utf8' }
+      );
+    return { h, plan, task, attempt, reserve, admit };
+  });
+  const granted = await Promise.all(contenders.map((c) => c.reserve()));
+  assert.deepEqual(granted.map((r) => r.state).sort(), [
+    'capacity',
+    'reserved'
+  ]);
+  const i = granted.findIndex((r) => r.state === 'reserved');
+  const winner = contenders[i]!;
+  const loser = contenders[1 - i]!;
+  const grant = granted[i].admission;
+  assert.notEqual(loser.admit(grant).status, 0);
+  assert.notEqual(winner.admit({ ...grant, finished: true }).status, 0);
+  for (const resource of Object.keys(resources().needs)) {
+    assert.notEqual(
+      winner.admit(grant, { ...resources().needs, [resource]: 0 }).status,
+      0,
+      resource
+    );
+  }
+  assert.equal(winner.h.ok(winner.admit(grant)).state, 'admitted');
+  assert.equal(winner.h.ok(winner.admit(grant)).state, 'outstanding');
+  assert.notEqual(
+    winner.admit({ ...grant, item: loser.plan.binding }).status,
+    0
+  );
+  const resume = winner.task(winner.h.clone, 'continue');
+  assert.equal(resume.outstanding[0].placement, winner.plan.binding);
+  assert.equal(resume.used, 1);
+  assert.equal(loser.task(loser.h.clone, 'continue').used, 0);
+  assert.equal(winner.task(winner.h.target, 'continue').used, 0);
+  assert.equal((await loser.reserve()).state, 'capacity');
 });

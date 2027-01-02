@@ -30,15 +30,9 @@ Worker 1 verifies both reservations, dispatch context and checked paths. It repe
 
 ### Adaptive refinement admission
 
-In the coordinating clone read `sh "$skill/templates/work-loop.sh" task help` and run `task begin "$task"` once. On restart use `task continue "$task"` and reconcile all outstanding reservations. Preview with `admit` on JSON stdin. Supply epoch `now`, observation `deadline` within any grant, optional earlier `wakeAt`, explicit `cap` or null, initial ordered `scope` (null for continuous intake), ordered `candidates` and `attempts`. Rows carry `ref`, launch and current `mutex` keys and `slots` (1 or 2). Attempts include `state` (starting, live, unresolved, ended or noStart). Only occupied prior rows get `priorDrain: true`.
+For delegated work use **Rolling admission** and **Start, accept, wait, read** in the bound `implement-issue` COORDINATION through settlement. Use queue and stage `refine`, drain `$run`. Keep one task, admit a whole pair once and never split for capacity. The queued coordinator reuses its admission. Read units and phases with `worker-result`. For a reconciled issue-local failure only in a bounded drain insert `issue-local` after `error` in `task finish`.
 
-Give summed `needs` and allocatable `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` for cpu cores, memory and disk bytes and provider starts. Use keys `cpu`, `memory`, `disk`, `provider`, zero need only when exempt. For distinct pools use row `pools` and key signals by pool ID per resource. Include active reservations in budgets once, excluding outside use. Set `reconciled: true` only after verifying occupancy, locks and external activity. Use `queue: "refine"` for queued previews and reservations. Missing data holds queues. Only fresh successful provider reads without a count use `unreported`. Share one probe per idle pool or one above verified fresh overlap across queues. Never split pairs. Refill after each settlement.
-
-Preview grants nothing. For direct or queued starts run `task admit "$task" "$id" refine "$issue" "$revision" "$run" "$mutex" "$reservation"`. Pass mutex JSON and a fresh reservation with unique `workers` IDs for the whole group, reconciliation, deadline and resource data above. Only `admitted` launches once. The queued coordinator uses the existing admission. For auxiliary groups or concurrent checks use `task reserve "$task" "$id" "$reservation"` with stable `item` and `workers` or one `checks` ID. Require `reserved` and retain isolated runner requirements. Retry with `retry: {id, authorized:true, evidence}` naming the last failure and changed conditions or verified progress.
-
-Heartbeat and report waits and clearing events. End the turn while workers run, as **Start, accept, wait, read** says. Read pending unit and phase results with `worker-result`. Without live workers wait for `wakeAt` in the turn or finish. Recheck on change or expiry. Stop starts at deadline. Keep unfinished work pending under the original task.
-
-After cleanup run `task finish "$task" "$id" "$outcome" "$proofs"` with a JSON array of `{id,state,proof}` for every member, state `ended` or proved `noStart`. Use `error` for failure. Only for a reconciled issue-local failure in a bounded drain insert `issue-local` before the proofs. Missing evidence retains reservations.
+For an authorized single on a linked environment apply **Linked workers** there. The coordinating queue retains the issue lock, any claim and all writes. The worker returns only the assigned proposal. Verify the original fingerprint, transferred bytes and authority before recording or saving it. Keep uncertain drafts. Never transfer an attended replacement grant to another machine.
 
 ### The rounds
 
@@ -151,34 +145,28 @@ The run reads only the **last** `Consensus result` in that worker's output. A mi
 
 ## Coordinating the locks
 
-These rules extend [the single-flight lock](REFERENCE.md#the-single-flight-lock).
+Follow [the single-flight lock](REFERENCE.md#the-single-flight-lock). Hold `implement`, `review` or `refine` first through reconciliation and batch report. If busy report and exit. Direct units remain independent. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
 
-Queues lock `implement`, `review` or `refine` first through batch report including reconcile. If held report and exit. Direct units run independently. Mint worker IDs. Heartbeat per issue. When holding `tree` stamp `sh "$skill/templates/worklock.sh" heartbeat tree "$run" <ref>`.
+Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under the owner’s claim. Supervisors lock for upkeep. Busy tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
 
-Sequential implement drains retain `tree` across workers. Parallel workers lock separate trees. Contributors lock only theirs while owners retain issue locks. Supervisors lock during upkeep. Held tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
-
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks exclude recovery regardless of age or assignment. Report orphaned locks unchanged with issues untouched. Unattended skip those issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs original assignment write proof or complete history linking it to claim.
+Reconcile under issue lock. Reread state and artifact, write and release. Live locks bar recovery. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs assignment write proof or full history linking it to claim.
 
 ### Early recovery
 
-Off by default even on failure, cancellation or completion. Report thread and state for human intervention. Only where a repository decision proves client exit, the launching drain alone may recover once per issue. Require in order revoked assignment, completed `task_cancel`, no active run, children or background tasks and rejected `accept`.
+Default off even on failure, cancellation or completion. Report thread and state. Only a repo decision proving client exit lets the launching drain recover once per issue.
 
-1. Reap only matching host and worker issue lock. Stop on foreign (12), leaving replacement, or error (2), including failed owner read leaving lock intact.
+1. Revoke assignment, complete `task_cancel`, verify no active run, children or commands and require rejected `accept`.
+2. Run `sh "$skill/templates/worklock.sh" reap implement:42 "$worker"` only for matching host and worker issue lock. Require 0 (free or reaped). On foreign owner (12) or error (2) stop. Preserve replacements and unreadable locks.
+3. Reconcile under lock. Reread issue, claim history and artifact. Waive age and assignee guards only for current reaped `claim=`, never replaced during worker lifetime or followed by another transition. Only proven original runs resume or release private claims. Otherwise hold for operator.
 
-```sh
-sh "$skill/templates/worklock.sh" reap implement:42 "$worker" # 0 reaped or free
-```
-
-2. Reconcile under lock. Reread issue, claim history and artifact. Waive age and assignee guards only for matching current reaped `claim=`, unreplaced during worker lifetime with no later transition. Only proven original runs resume or release private claims. Otherwise hold for operator reconciliation.
-
-On required read, write or verification failure stop that issue without retry this run. Preserve unpublished work. Report evidence, reaped owners and confirmed state per issue, plus failed step, lock disposition and unknown current state on failed readback.
+On required read, write or verification failure stop that issue without retry this run. Preserve unpublished work. Report proof, reaped owners, lock disposition, failed step and confirmed state per issue. Failed readback leaves current state unknown.
 
 ### Other machines
 
-No independent clones even locally. Coordinator locks issue and leases first, heartbeats through handoff then releases. Remote workers never lock, lease or reconcile. Stop writes on orphan or release. Private workers verify identical binding and operational state too.
+Verify one Git common directory. For isolated target clones follow **Linked workers** in `implement-issue`’s COORDINATION. Require an explicit exception and reviewed identity and artifact transfer contract. Match private binding and operational state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Target grants convey no issue authority. Workers stop writes on ownership loss.
 
 ### Changing versions or labels
 
-Finish all older drains and direct runs before migration. Lock paths and stale handling can differ. Preview mappings in setup and confirm migrations before retiring names. Missing labels can look empty. Enable `reviewing` only once all drains recognize it to avoid competing verdicts and missed orphans.
+Drain all clients before migration. Lock paths and stale handling can differ. Preview mappings in setup and confirm migrations before retiring names. Missing labels can look empty. Enable `reviewing` only when all drains recognize it to avoid competing verdicts and missed orphans.
 
 </skills-worklock-coordination>

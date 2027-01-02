@@ -25,6 +25,7 @@ export interface Thread {
   createdBy: string;
   creationSource: string;
   projectId: string;
+  environmentId?: string;
   worktreePath?: string;
   branch?: string;
   activeRunId: string | null;
@@ -126,7 +127,7 @@ exit 9
       []
     );
   /** What delegate_task does with the arguments the guard printed. */
-  function start(launch: Launch, parent: string): Reply {
+  function start(launch: Launch, parent: string, linked?: string): Reply {
     assert.equal(launch.tool, 'delegate_task');
     const { target, clientRequestId, mode, isolation } = launch.arguments;
     assert.equal(mode, 'async');
@@ -134,13 +135,14 @@ exit 9
     assert.ok(!('runtimeMode' in launch.arguments));
     const id = `thread:delegated-task:command%3Amcp%3A${++next}%3A${clientRequestId}`;
     const owner = threads.get(parent)!;
+    const project = linked ?? owner.worktreePath!;
     const branch = 't3/child-' + next;
     const worktreePath = join(home, 'child-' + next);
     const isolated = isolation === 'worktree';
     if (isolated)
       execFileSync('git', [
         '-C',
-        owner.worktreePath!,
+        project,
         'worktree',
         'add',
         '-qb',
@@ -150,6 +152,13 @@ exit 9
     put(
       {
         ...owner,
+        ...(linked
+          ? {
+              projectId: target.projectId,
+              environmentId: target.environmentId,
+              worktreePath: project
+            }
+          : {}),
         ...(isolated ? { branch, worktreePath } : {}),
         threadId: id,
         parentThreadId: parent,
@@ -268,9 +277,14 @@ export function harness(provider = worker) {
       join(skill, 'COORDINATION.md')
     );
     copyFileSync(guard, join(skill, 'templates/worker-guard.py'));
+    for (const helper of ['work-loop.sh', 'worklock.sh'])
+      copyFileSync(
+        join(ROOT, 'scripts', helper),
+        join(skill, 'templates', helper)
+      );
     writeFileSync(
       join(skill, 'templates/check-dependencies.sh'),
-      'echo bound\n'
+      '[ "$2" = --core-only=4 ] || echo bound\n'
     );
     writeFileSync(
       join(skill, 'templates/resolve-config.sh'),
