@@ -130,4 +130,4 @@ Never review. Escalate only for authority stops. Reviewers and humans judge work
 
 ## Reference
 
-See `implement-issue`'s REFERENCE for shared rules, COORDINATION for **Linked workers**, DESIGN for rationale.
+See `implement-issue`'s REFERENCE for unit rules, its COORDINATION for **Linked workers** and its DESIGN.

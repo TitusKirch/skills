@@ -247,4 +247,4 @@ name the scope in one line. Show each actionable item, grouping others by count,
 
 ## Reference
 
-See `refine-issue`'s REFERENCE for unit rules and COORDINATION for **Adaptive refinement admission**.
+See `refine-issue`'s REFERENCE for unit rules and its COORDINATION for **Adaptive refinement admission**.
