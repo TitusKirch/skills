@@ -10,13 +10,13 @@ Read only needed sections and their subsections per [REFERENCE.md](REFERENCE.md)
 
 ## Phase evidence
 
-Limit optional reads to eligibility, dispatch authority and capacity, reconciliation effects or outcome and blocker evidence. Check structured status, coverage and failures first. Expand unclear evidence at source. Keep full reads, pagination, revision checks and limits. Never delegate to reduce input.
+Read optional evidence only for eligibility, authority, capacity, reconciliation, outcomes and blockers. Check structured status, coverage and failures before expanding gaps. Preserve full reads, pagination, revision checks and limits. Never delegate to save input.
 
-Retain scope, endpoint, task, drain, limits and deadline. Track owner, results with locators, outstanding effects and next check per repo, issue, attempt and revision. After compaction rebuild from live records and task. Pointers grant nothing. Report gaps and retain locks and charges until reconciled. Never replay possible writes.
+Keep scope, endpoint, task, drain, limits and deadline. Per repo, issue, attempt and revision retain owner, result pointers, pending effects and next check. After compaction rebuild from live records and task. Pointers grant nothing. Report gaps, keep locks and charges until reconciled and never replay uncertain writes.
 
 ## Cap and concurrency
 
-`work.cap` limits each loop per task, `taskAllowance` all stages together. Account for finite selections. Rescan authorized arrivals until the requested stop. Report the next event or remedy. Never repeat unchanged refusals. See [rolling admission](#rolling-admission).
+Apply `work.cap` per loop per task and `taskAllowance` across stages. Count finite selections. Rescan authorized arrivals until stop. Report next event or remedy once per refusal. See [admission](#rolling-admission).
 
 ## Reconcile
 
@@ -41,18 +41,11 @@ See **A late CI result** in review-issue's REFERENCE for both CI cases.
 
 ## Between issues
 
-- **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop and never works from a snapshot. [Dependency ordering](REFERENCE.md#dependency-ordering) plans the sequence, and each issue is still re-checked.
-- **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
-- **Cross-repo isolation** on a shared Linear team comes from repo scope (`trackers/linear.md`).
+Requery eligibility each turn, even after [ordering](REFERENCE.md#dependency-ordering). Halt on a dirty tree. Scope shared Linear teams by repo (`trackers/linear.md`).
 
 ## Sweeping worktrees at startup
 
-Every implement and review drain, even with an empty queue. Previews skip it.
-
-1. Compare the paths [Cleaning up worktrees](REFERENCE.md#cleaning-up-worktrees) derives for this loop with `git worktree list --porcelain -z`. Report unregistered directories and keep them.
-2. Take each registered tree's locks as named there, after any worker released them.
-3. Prove that its work is done. **Implement:** the unique [bound request](REFERENCE.md#binding-the-pushed-artifact) is merged or closed, even for an `accepted` or `blocked` issue. **Review:** the verdict for that checkout by **Sweeping runner checkouts** in `review-issue`'s COORDINATION.
-4. Finish as there.
+Sweep every implementation and review drain, even empty. Skip previews. Follow [cleanup](REFERENCE.md#cleaning-up-worktrees). Match expected paths against `git worktree list --porcelain -z`. Report and retain unregistered trees. Take registered trees’ locks after worker release. Require a merged or closed unique [bound request](REFERENCE.md#binding-the-pushed-artifact) even for accepted or blocked implementations. For review require the checkout verdict per **Sweeping runner checkouts** in review-issue’s COORDINATION.
 
 ## Rolling admission
 
@@ -71,22 +64,28 @@ Shared quotas require a designated owner with private `TITUSKIRCH_PROVIDER_OWNER
 
 ### Building the order
 
-Use priority under `worktree`. Under `branch:<name>` order internal edges topologically by priority before capping. Check external prerequisites too. Report deferrals, skip cycles and recheck before lease.
+Order `worktree` by priority and `branch:<name>` topologically by priority before capping. Check external prerequisites, skip cycles and report deferrals.
 
 ### Parallel
 
-Recheck edges at [admission](#rolling-admission). Wait for scheduled parents. Handoff can prove shared-branch landing or GitHub stack eligibility before slot release.
+Wait for scheduled parents. Recheck edges at refill and lease. Handoff can prove shared landing or GitHub stack eligibility before slot release. Serialize shared integration under [gate lock](REFERENCE.md#the-shared-branch-gate-lock).
 
-- `worktree` conflicts require human separation across runs, approval after landing or a [mutex](#parallel-batch-mutex).
-- `branch:<name>` isolates trees and serializes integration (push → rebase → retry) under [gate lock](REFERENCE.md#the-shared-branch-gate-lock).
+For parallel implementation pass `branch: "worktree"` to [admission](#rolling-admission). Rebuild private evidence at selection, resume, refill, admission, completion, scope or PR changes and wakes.
+
+- Normalize candidate `priority`. Give each row repo/base `target` and repo-relative `writes` from authorized briefs, attempts and generation rules. Count derived outputs, exclude reads. Include starting, live and unresolved peers.
+- Include open `pulls` and drafts with `ref`, `target`, paginated head paths in `writes` and verified issue `owner` for self-exclusion. Keep hits. Flag incomplete or stale data `partial: true` or omit unknown writes. Report `unknown` and listing gaps.
+
+Within equal priority prefer fits without known overlap. Preserve ties and fill despite collisions. Preview with `bypassed` from `task continue TASK`’s `bypassed[DRAIN]` or []. Reserve only newly bypassed refs. One successful competing admission restores their turn across restarts in this drain. Refusal or proven non-start spends none.
+
+Privately explain bypasses by issue, peer or PR, shared path and next refill. Never publish paths. Recheck approval, eligibility, capacity and mutexes at dispatch. Predictions grant nothing.
 
 ## Parallel-batch mutex
 
-For either strategy block implementation peers symmetrically. Use separate namespaces for GitHub/GitLab `mutex: <group>` labels from selection (all members conflict) and Linear `related` pairs from prerequisite lookup (each pair independent). Compare launch and new keys against starting and live attempts including gate waiters. Skip conflicts without tracker writes until slot release.
+Both strategies block peers symmetrically. Separate GitHub/GitLab `mutex: <group>` labels (whole group) from Linear `related` prerequisites (pairs only). Compare initial and fresh keys against starting and live peers including gate waiters. Skip conflicts without writes until slot release.
 
 ## Queue state
 
-After workers finish recheck cap and queue. Exclude withheld, held, deferred, skipped and self-returned items until head or brief changes. Stop on hard errors or `gate unavailable`. Retain task ID. Unlock before reporting or waiting.
+Recheck cap and queue after exit. Skip withheld, held, deferred, skipped and self-returned items until head or brief changes. Stop on hard errors or `gate unavailable`. Keep task ID. Unlock before reports or waits.
 
 - `exhausted` — eligible work at shared or stage cap. Stop affected scope.
 - `work remaining` — drain eligible work or late CI.
@@ -101,9 +100,9 @@ Ignore `accepted`, `blocked` and `escalated` except for late CI. Count [held](RE
 
 ### The bound is the counterpart's heartbeat, not a round count
 
-Watch counterpart drain and issue locks including direct runs. Wait while any `refreshed` advances. If all readable heartbeats freeze past the stale window stop and report probable orphans and removal commands.
+Watch counterpart drain and issue locks, even direct runs. Wait while any `refreshed` advances. When all readable beats go stale stop and report likely orphans and removal commands.
 
-Absent locks exclude only visible local counterparts. Restarts and unsupported clones can be invisible. Wait on fresh `updatedAt`, stopping after the stale window to count unattended issues. Confirm quiescence for terminal states without late CI.
+Absent locks can hide restarts or other clones. Wait on fresh `updatedAt` until stale, then count unattended issues. Confirm quiescence for terminal states without late CI.
 
 ### How long to wait
 
@@ -111,7 +110,7 @@ Recheck on events or nearest progress, heartbeat, capacity or operator deadline.
 
 ### The wait interval is not the stale window
 
-Check frequently. Four hours diagnoses frozen locks only. Never reclaim automatically.
+Check often. Four hours only diagnoses frozen locks. Never auto-reclaim.
 
 ## Launching a worker
 

@@ -60,8 +60,8 @@ Run the **Selection query** in implement's REFERENCE for all `approved` or `chan
 - **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE and **Holds in a queue** in its COORDINATION.
 - **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
-- **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. Keep the ordered selection whole and apply the cap at dispatch.
-- Use **Parallel-batch mutex** in implement's COORDINATION. Read GitHub `mutex: <group>` labels and Linear `related` relations from the selection and prerequisite responses. Preserve mutexes even with one worker.
+- **`branch:<name>` → dependency order**, priority as tiebreak. Keep priority order under `worktree`. For parallel issue branches apply **Parallel** in implement's COORDINATION at selection and every refill. Prefer independent writes among equal priorities, with one bypass per issue per drain. Apply the cap at dispatch.
+- Use **Parallel-batch mutex** in implement's COORDINATION. Declared conflicts always exclude a start.
 
 ### 4. Announce the batch — then drain
 
@@ -155,7 +155,7 @@ name the scope in one line. Show each actionable item, grouping others by count,
 - Apply explicit ceilings after ordering.
 - **Gate prerequisites at admission and refill.** Under `branch:<name>`, order the graph and defer until prerequisites land. Under `worktree`, keep priority order and require landing or step 3's verified GitHub stack edge. Skip and report cycles in either mode.
 - **Never overlap declared mutexes.** Bypass the conflict and reconsider it when its peer releases the slot.
-- **Never work an issue whose labels contradict each other** — `needsTriage` or a refinement state beside a lifecycle label is withheld and reported, never resolved by obeying the more permissive of the two, and never written to the tracker.
+- **Withhold contradictory labels** as in step 3. Report without writing.
 - **This loop never reviews.** It produces `awaitingReview`/`blocked`, and `escalated` only as the authority stop; `accepted`/`changes-requested` and every `escalated` that judges work are the review loop's and the human's.
 - Inherits `implement-issue`'s attribution-free, secret-free, only-this-issue guardrails.
 

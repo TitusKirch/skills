@@ -13,6 +13,10 @@ import {
 import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
 
 type Candidate = {
+  writes?: string[];
+  priority?: number;
+  target?: string;
+  partial?: boolean;
   ref: string;
   mutex?: string[];
   wait?: { reason: string; until: string; wakeAt?: number };
@@ -35,6 +39,7 @@ type Signal = {
 };
 
 type Attempt = {
+  writes?: string[];
   ref: string;
   mutex?: string[];
   state: 'starting' | 'live' | 'unresolved' | 'ended' | 'noStart';
@@ -46,6 +51,9 @@ type Attempt = {
 
 type Snapshot = {
   queue?: string;
+  branch?: string;
+  bypassed?: string[];
+  pulls?: (Candidate & { owner?: string; draft?: boolean })[];
   slotLimit?: number;
   throttle?: { retryAt: number; manual: boolean; probe?: string | null };
   throttles?: Record<string, { retryAt: number; manual: boolean }>;
@@ -104,7 +112,13 @@ function admission(snapshot: Snapshot, queue: string) {
     installed.add(queue);
   }
   const decision = run(standalone, process.env);
-  const key = `${queue}/${snapshot.queue ?? 'ordinary'}/${decision.action}`;
+  const key = JSON.stringify([
+    queue,
+    snapshot.queue,
+    decision.action,
+    decision.bypassed,
+    decision.unknown
+  ]);
   if (!parity.has(key))
     parity.set(key, () => {
       const shared = join(ROOT, 'skills/work', queue);
@@ -137,6 +151,192 @@ function adaptive(candidates: Candidate[]): Snapshot {
     telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
   };
 }
+
+it('recomputes write conflicts after each parallel worktree start', () => {
+  const a = { ref: 'a', writes: ['helper.sh'] };
+  const b = { ...a, ref: 'b' };
+  const c = { ref: 'c', writes: ['other.sh'] };
+  const run = {
+    ...adaptive([a, b, c]),
+    queue: 'implement',
+    branch: 'worktree'
+  };
+  run.scope = ['a', 'b', 'c'];
+  const pick = (patch: Partial<Snapshot> = {}) =>
+    admission({ ...run, ...patch }, implement);
+  assert.equal(pick().start, 'a');
+  const peer: Attempt = { ...a, state: 'starting' };
+  run.attempts.push(peer);
+  for (const state of ['starting', 'live', 'unresolved'] as const) {
+    peer.state = state;
+    const result = pick();
+    assert.equal(result.start, 'c');
+    assert.match(result.waiting[1].reason, /a.*helper\.sh/);
+    assert.ok(result.waiting[1].until);
+  }
+  assert.equal(pick({ candidates: [b] }).start, 'b');
+  assert.equal(pick({ candidates: [{ ...b, priority: 1 }, c] }).start, 'b');
+  assert.equal(pick({ branch: 'branch:dev' }).start, 'b');
+  assert.equal(pick({ queue: 'review' }).start, 'b');
+  peer.writes = ['narrow.sh'];
+  assert.equal(pick().start, 'b');
+  peer.state = 'ended';
+  peer.writes = a.writes;
+  assert.equal(pick().start, 'b');
+});
+
+it('compares derived writes to open drafts and preserves order on unknown evidence', () => {
+  const target = 'org/repo@dev';
+  const b = {
+    ref: 'b',
+    target,
+    writes: ['b.md', 'index.json'],
+    reads: ['template']
+  };
+  const c = { ref: 'c', target, writes: ['c.md'], reads: ['template'] };
+  const draft = {
+    ref: '#17',
+    target,
+    draft: true,
+    writes: ['a.md', 'index.json'],
+    reads: ['template']
+  };
+  const run = {
+    ...adaptive([b, c]),
+    queue: 'implement',
+    branch: 'worktree',
+    pulls: [draft]
+  };
+  const pick = (patch: Partial<Snapshot> = {}) =>
+    admission({ ...run, ...patch }, implement);
+  assert.equal(pick().start, 'c');
+  assert.match(pick().waiting[0].reason, /#17.*index\.json/);
+  assert.equal(pick({ pulls: [{ ...draft, owner: 'b' }] }).start, 'b');
+  for (const other of ['org/repo@main', 'org/other@dev'])
+    assert.equal(pick({ pulls: [{ ...draft, target: other }] }).start, 'b');
+  assert.equal(pick({ pulls: [] }).start, 'b');
+  assert.equal(pick({ slotLimit: 1 }).start, 'b');
+  const incomplete = pick({ pulls: [{ ...draft, partial: true }] });
+  assert.deepEqual(incomplete.unknown, ['#17']);
+  assert.equal(incomplete.start, 'c');
+  assert.equal(pick({ candidates: [b, { ...c, partial: true }] }).start, 'b');
+  assert.equal(
+    pick({ candidates: [b, { ...c, needs: { ...needs, disk: 9 } }] }).start,
+    'b'
+  );
+  assert.equal(
+    pick({ pulls: [{ ...draft, writes: [], partial: true }] }).start,
+    'b'
+  );
+  assert.equal(pick({ candidates: [b, { ref: 'unknown' }, c] }).start, 'b');
+  assert.equal(
+    pick({ candidates: [b, { ...c, writes: ['index.json'] }] }).start,
+    'b'
+  );
+  assert.equal(
+    pick({
+      candidates: [b, { ...c, wait: { reason: 'hold', until: 'release' } }]
+    }).start,
+    'b'
+  );
+});
+
+it('charges a bypass only on admission and restores the turn on restart', () => {
+  const b = { ref: 'local:b', writes: ['helper'] };
+  const c = { ref: 'local:c', writes: ['other'] };
+  const run = { ...adaptive([b, c]), queue: 'implement', branch: 'worktree' };
+  const peer = {
+    ...b,
+    ref: 'local:a',
+    mutex: ['group'],
+    state: 'live' as const
+  };
+  run.attempts = [peer];
+  const preview = admission(run, implement);
+  assert.deepEqual(preview.bypassed, [b.ref]);
+  const cwd = mkdtempSync(join(installs, 'resume-'));
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd }).status, 0);
+  const task = (...args: string[]) => {
+    const script = join(installs, implement, 'templates/work-loop.sh');
+    const result = spawnSync('sh', [script, 'task', ...args], {
+      cwd,
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  task('begin', 'task');
+  const now = Math.floor(Date.now() / 1000);
+  const sample = { available: 2, observedAt: now, expiresAt: now + 60 };
+  const reservation = (worker: string, reconciled = true) =>
+    JSON.stringify({
+      queue: 'implement',
+      workers: [worker],
+      needs,
+      reconciled,
+      deadline: now + 60,
+      telemetry: Object.fromEntries(resources.map((key) => [key, sample])),
+      bypassed: preview.bypassed
+    });
+  const admit = (reconciled: boolean) =>
+    task(
+      'admit',
+      'task',
+      'start',
+      'implement',
+      preview.start,
+      'rev',
+      'drain',
+      '[]',
+      reservation('w', reconciled)
+    );
+  assert.equal(admit(false).state, 'capacity');
+  assert.equal(task('continue', 'task').bypassed?.drain, undefined);
+  assert.equal(admit(true).state, 'admitted');
+  assert.equal(admit(true).state, 'outstanding');
+  task(
+    'finish',
+    'task',
+    'start',
+    'complete',
+    JSON.stringify([{ id: 'w', state: 'ended', proof: 'exit' }])
+  );
+  const resumed = task('continue', 'task');
+  assert.equal(resumed.used, 1);
+  assert.deepEqual(resumed.bypassed.drain, [b.ref]);
+  const next: Snapshot = {
+    ...run,
+    bypassed: resumed.bypassed.drain,
+    candidates: [b, { ...c, ref: 'local:d' }]
+  };
+  assert.equal(admission(next, implement).start, b.ref);
+  next.candidates[0] = { ...b, mutex: peer.mutex };
+  assert.equal(admission(next, implement).start, 'local:d');
+  assert.equal(admission({ ...next, cap: 1 }, implement).start, null);
+  assert.equal(admission({ ...next, now: 20 }, implement).start, null);
+  assert.equal(
+    task(
+      'admit',
+      'task',
+      'other',
+      'implement',
+      'local:d',
+      'rev',
+      'other-drain',
+      '[]',
+      reservation('w2')
+    ).state,
+    'admitted'
+  );
+  task(
+    'finish',
+    'task',
+    'other',
+    'error',
+    JSON.stringify([{ id: 'w2', state: 'noStart', proof: 'refused' }])
+  );
+  assert.deepEqual(task('continue', 'task').bypassed, { drain: [b.ref] });
+});
 
 it('refills a shared slot after settlement when healthy usage omits a start count', () => {
   const snapshot = adaptive([{ ref: 'a' }, { ref: 'b' }]);
