@@ -2,7 +2,7 @@
 name: address-review
 metadata:
   summary: Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
-description: Works through the outstanding review comments on your own pull request — on GitLab, a merge request — from humans and from review bots such as Copilot or CodeRabbit. Collects every unresolved, current inline thread, checks each author's authority (a bot counts only if the repo lists it), proposes a code change, a reply or a suggestion per comment, and acts only on what you confirm — a fix is verified and pushed only after a confirmation that shows the branch, and replies go into their threads. Never resolves a thread, never force-pushes, never merges. Verify the forge per repo — GitHub via gh, GitLab via glab. Use when the user wants to address, answer or work through review comments or review feedback on a PR or MR, or says things like "address the review comments", "handle the Copilot review", "reply to the review", "Review-Kommentare abarbeiten", "auf das Review antworten".
+description: Works through the outstanding review comments on your own pull request — on GitLab, a merge request — from humans and from review bots such as Copilot or CodeRabbit. Collects every unresolved, current inline thread, checks each author's authority (a bot counts only if the repo lists it), proposes a code change, a reply or a suggestion per comment, and acts only on what you confirm — a fix is verified and pushed only after a confirmation that shows the branch, and replies go into their threads. Never resolves a thread, never force-pushes, never merges. Verify the forge per repo — GitHub or GitLab. Use when the user wants to address, answer or work through review comments or review feedback on a PR or MR, or says things like "address the review comments", "handle the Copilot review", "reply to the review", "Review-Kommentare abarbeiten", "auf das Review antworten".
 allowed-tools:
   - Read
   - Edit
@@ -57,7 +57,7 @@ Stop there. Report state, proof, open steps and owners.
 
 - **Config** — use [the resolver](REFERENCE.md#reading-the-config) for `language`, `verify`, `verifyRefs` and `trustedBots` ([keys](REFERENCE.md#config)).
 - **Plan only** if `--attended` returns `false` or confirmation is unavailable. Every post, edit, commit and push needs a person’s yes ([Attended or not](REFERENCE.md#attended-or-not)).
-- Follow [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. GitHub requires `gh` exclusively, GitLab `glab`. Name provider and host and stop on unsupported provider, missing CLI or failed authentication.
+- Follow [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use `glab` for GitLab. Name provider and host. Stop if unsupported or unauthenticated.
 - **The request** — use the named number or current branch (`git branch --show-current`, then `gh pr view --repo "$qualified" "$branch" --json number,url,author,headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,baseRefName,state` or `glab mr view --repo "$webUrl" <branch> --output json`). Report and stop unless open.
 
 ### 2. Settle whose head it is
@@ -125,16 +125,7 @@ Lead with counts by action, total collected, what was pushed and what remains (s
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
 
@@ -142,17 +133,9 @@ findings report) is read **once, in a terminal**, so **every part of it renders 
 
 ## Leading the report
 
-Lead the terminal report with the result. Put `## TL;DR` (`## Kurzfassung` in German) before
-all other headings. Give these facts in a few lines so readers can act on the lead alone.
-
-- Give the total and counts by group using the same names as below.
-- Name what the run acted on or proposes to act on, even if nothing.
-- State the decision requested or **no decision needed**.
-- Say what remains unknown, including skipped checks and unreadable inputs.
-
-Show every actionable item in full below. Other groups may be summarized with a count,
-reason and command to list them. If nothing was found, say so in one line naming the scope searched.
-The `tldr` skill uses the same opening for summaries on request.
+Open with `## TL;DR` (`## Kurzfassung` in German). Give result, total, matching group counts,
+actions or proposals, decision needed or none, unknowns and skipped checks. For zero results
+name the scope in one line. Show each actionable item, grouping others by count, reason and list command.
 
 </skills-tldr>
 

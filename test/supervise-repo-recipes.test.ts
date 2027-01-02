@@ -121,6 +121,75 @@ function checkout(prefix = 'supervise-repo-') {
   return { dir, git, commit, landElsewhere, lock, stub, run, remote, task };
 }
 
+describe('requested exploration', () => {
+  function trigger() {
+    const c = checkout();
+    const registry = join(dirname(c.dir), 'installed');
+    const skill = join(registry, 'supervise-repo');
+    const provider = join(registry, 'explore-behavior');
+    copyStandalone('work/supervise-repo', skill);
+    copyStandalone('repo/explore-behavior', provider);
+    const env = { skill, TITUSKIRCH_RUNTIME_SCOPES: '' };
+    const binding = c.run(
+      'sh "$skill/templates/check-dependencies.sh" "$skill" --optional explore-behavior',
+      env
+    );
+    assert.equal(binding.status, 0, binding.err);
+    const request = {
+      owner: 'one',
+      build: join(c.dir, 'README.md'),
+      limits: { actions: 2, seconds: 10 },
+      scope: {
+        property: 'stable text',
+        start: 'empty',
+        actions: ['read'],
+        probe: 'v1'
+      }
+    };
+    const plan = c.run(
+      'echo "$input" | python3 -I "$skill/templates/explore.py" plan',
+      { ...env, input: JSON.stringify(request) }
+    );
+    assert.equal(plan.status, 0, plan.err);
+    assert.equal(c.lock('acquire', 'supervisor', 'one').status, 0);
+    const admit = (requested: string, entry_mode = 'direct') =>
+      c.run(recipe('explore-admit'), {
+        ...env,
+        entry_mode,
+        requested,
+        probeBinding: binding.out,
+        input: JSON.stringify({ ...request, key: JSON.parse(plan.out).key })
+      });
+    return {
+      admit,
+      provider,
+      store: join(c.dir, '.git/tituskirch-skills/work/explore')
+    };
+  }
+
+  it('starts nothing with a disabled trigger even for an admissible plan', () => {
+    const { admit, store } = trigger();
+    const skipped = { status: 0, out: '', err: '' };
+    assert.deepEqual(admit('no'), skipped);
+    assert.deepEqual(admit('yes', 'workspace'), skipped);
+    assert.ok(!existsSync(store));
+    const enabled = admit('yes');
+    assert.equal(enabled.status, 0, enabled.err);
+    assert.equal(JSON.parse(enabled.out).outcome, 'start');
+  });
+
+  it('withholds admission when the bound exploration provider disappears', () => {
+    const { admit, provider, store } = trigger();
+    rmSync(provider, { recursive: true });
+    assert.deepEqual(admit('no'), { status: 0, out: '', err: '' });
+    const missing = admit('yes');
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.err, /explore-behavior.*missing/);
+    assert.equal(missing.out, '');
+    assert.ok(!existsSync(store));
+  });
+});
+
 describe('reviewing a handoff after quiet', () => {
   const issue = 'github:octo/skills#42';
   const head = 'a'.repeat(40);
@@ -250,6 +319,90 @@ describe('reviewing a handoff after quiet', () => {
     });
   }
 
+  it('matches finite handoff previews to admission across stages and drains', () => {
+    const c = checkout();
+    c.task('begin', 't');
+    const scope = [issue];
+    const bind = (stage: string, drain: string) =>
+      c.task('drain', 't', stage, drain, JSON.stringify(scope));
+    bind('implement', 'first');
+    bind('review', 'first');
+    const now = Math.floor(Date.now() / 1000);
+    const signal = { available: 8, observedAt: now, expiresAt: now + 60 };
+    const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+    const snapshot = {
+      now,
+      deadline: now + 60,
+      reconciled: true,
+      slotLimit: 4,
+      telemetry: {
+        cpu: signal,
+        memory: signal,
+        disk: signal,
+        provider: { ...signal, available: 'unreported' }
+      }
+    };
+    const admit = (id: string, stage: Stage, drain = 'first') =>
+      c.task(
+        'admit',
+        't',
+        id,
+        stage,
+        issue,
+        head,
+        drain,
+        '[]',
+        JSON.stringify({
+          ...snapshot,
+          needs,
+          queue: stage,
+          workers: ['worker-' + id]
+        })
+      );
+    const preview = (drain = 'first') => {
+      const attempts = ['implement', 'review'].flatMap((stage) =>
+        c
+          .task('drain', 't', stage, 'first')
+          .drain.attempts.map((row: { finished: boolean }) => ({
+            ...row,
+            ref: issue,
+            state: row.finished ? 'ended' : 'live'
+          }))
+      );
+      const result = c.run(recipe('coordinate-next'), {
+        admission: JSON.stringify({
+          ...snapshot,
+          scope,
+          cap: null,
+          attempts,
+          candidates: [{ ref: issue, stage: 'review', drain, needs }]
+        })
+      });
+      assert.equal(result.status, 0, result.err);
+      return JSON.parse(result.out);
+    };
+
+    assert.equal(admit('i', 'implement').state, 'admitted');
+    assert.equal(preview().waiting[0].reason, 'worker already owns ' + issue);
+    assert.equal(admit('busy', 'review').state, 'outstanding');
+    settle(c, 'i', 'awaitingReview');
+    assert.deepEqual(
+      [preview().start, admit('r', 'review').state],
+      [issue, 'admitted']
+    );
+    settle(c, 'r', 'changesRequested');
+    assert.equal(
+      preview().waiting[0].reason,
+      'already attempted in this drain'
+    );
+    assert.equal(admit('duplicate', 'review').state, 'attempted');
+    assert.equal(c.task('continue', 't').used, 2);
+
+    bind('review', 'next');
+    assert.equal(preview('next').start, issue);
+    assert.equal(admit('again', 'review', 'next').state, 'admitted');
+  });
+
   it('defers to an existing owner and allows a newly published head after settlement', () => {
     const c = checkout();
     c.task('begin', 't');
@@ -369,7 +522,7 @@ describe('reviewing a handoff after quiet', () => {
   });
 });
 
-type Stage = 'review' | 'implement' | 'refine';
+type Stage = 'review' | 'implement' | 'refine' | 'triage' | 'triageInbox';
 type Candidate = {
   ref: string;
   stage: Stage;
@@ -399,7 +552,8 @@ describe('concurrent queue dispatch', () => {
     attempts: Attempt[],
     cpu: number | undefined,
     stopped?: string,
-    cap = 9
+    cap = 9,
+    provider: number | 'unreported' = 5
   ) {
     const now = 100;
     const demand = <T extends Candidate | Attempt>(row: T) => ({
@@ -428,7 +582,16 @@ describe('concurrent queue dispatch', () => {
           cpu: cpu === undefined ? undefined : signal(cpu),
           memory: signal(5),
           disk: signal(5),
-          provider: signal(5)
+          provider: {
+            ...signal(5),
+            available: provider,
+            verified: ['adapter', 'account', 'scope', 'slots'],
+            overlap: {
+              ...signal(1),
+              slots: 1,
+              verified: ['adapter', 'account', 'scope', 'slots']
+            }
+          }
         },
         stopped,
         scope: null,
@@ -439,10 +602,135 @@ describe('concurrent queue dispatch', () => {
     return JSON.parse(result.out) as {
       action: 'start' | 'wait' | 'finish';
       start: string | null;
+      stage: Stage | null;
       wakeAt: number | null;
       waiting: { ref: string; reason: string; until: string }[];
     };
   }
+
+  for (const warm of [true, false]) {
+    it(`matches mixed selection to atomic admission with ${warm ? 'fresh' : 'expired'} overlap`, () => {
+      const world = checkout();
+      world.task('begin', 't');
+      const now = Math.floor(Date.now() / 1000);
+      const signal = { available: 8, observedAt: now, expiresAt: now + 60 };
+      const verified = ['adapter', 'account', 'scope', 'slots'];
+      const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+      const snapshot = (expiresAt: number) => ({
+        now,
+        deadline: now + 60,
+        reconciled: true,
+        slotLimit: 4,
+        telemetry: {
+          cpu: signal,
+          memory: signal,
+          disk: signal,
+          provider: {
+            ...signal,
+            available: 'unreported',
+            verified,
+            overlap: { verified, slots: 1, observedAt: now - 1, expiresAt }
+          }
+        }
+      });
+      const reserve = (id: string, stage: Stage, expiresAt: number) =>
+        world.task(
+          'admit',
+          't',
+          id,
+          stage,
+          'local:' + id,
+          'rev',
+          stage,
+          '[]',
+          JSON.stringify({
+            ...snapshot(expiresAt),
+            needs,
+            workers: [id],
+            queue: stage
+          })
+        );
+      const first = reserve('first', 'implement', now);
+      assert.equal(first.state, 'admitted');
+      const expiresAt = warm ? now + 60 : now;
+      const result = world.run(recipe('coordinate-next'), {
+        admission: JSON.stringify({
+          ...snapshot(expiresAt),
+          scope: null,
+          cap: null,
+          attempts: [{ ...first.admission, ref: 'local:first', state: 'live' }],
+          candidates: [
+            { ref: 'local:brief', stage: 'refine', needs },
+            { ref: 'local:review', stage: 'review', needs }
+          ]
+        })
+      });
+      assert.equal(result.status, 0, result.err);
+      const preview = JSON.parse(result.out);
+      const review = reserve('review', 'review', expiresAt);
+      const brief = reserve('brief', 'refine', expiresAt);
+      assert.equal(brief.state, 'capacity');
+      assert.deepEqual(
+        [preview.start, review.state, review.used],
+        warm ? ['local:review', 'admitted', 2] : [null, 'capacity', 1]
+      );
+      assert.deepEqual(
+        preview.waiting.map(({ reason }: { reason: string }) => reason),
+        warm ? [] : [review.reason, brief.reason]
+      );
+    });
+  }
+  it('dispatches one stage per issue and skips an occupied intake writer', () => {
+    const world = checkout();
+    const assessment = { ref: 'local:1', stage: 'triageInbox' } as const;
+    const brief = { ref: assessment.ref, stage: 'refine' } as const;
+    const other = { ...brief, ref: 'local:2' };
+    const next = (rows: Candidate[], active: Attempt[] = []) =>
+      choose(world, rows, active, 3, undefined, 9, 'unreported');
+    const rows = [assessment, brief, other];
+    const first = next(rows);
+    assert.deepEqual([first.start, first.stage], ['local:1', 'refine']);
+    const second = next(rows, [{ ref: assessment.ref, state: 'live' }]);
+    assert.deepEqual([second.start, second.stage], ['local:2', 'refine']);
+    assert.equal(second.waiting.length, 1);
+    const held = { ...brief, wait: dependency.wait };
+    assert.equal(next([assessment, held, other]).start, 'local:2');
+    assert.equal(next([assessment, held]).stage, null);
+    const inbox = next([assessment]);
+    assert.deepEqual([inbox.start, inbox.stage], ['local:1', 'triageInbox']);
+    const routed = { ...assessment, stage: 'triage' } as const;
+    const mixed = next([assessment, routed]);
+    assert.deepEqual([mixed.start, mixed.stage], ['local:1', 'triage']);
+    assert.equal(
+      next([routed, assessment], [{ ref: assessment.ref, state: 'live' }])
+        .waiting.length,
+      1
+    );
+  });
+
+  it('refills intake while an unrelated implementation and a slow brief survive', () => {
+    const world = checkout();
+    const triage = { ref: 'assessment', stage: 'triage' } as const;
+    const active: Attempt[] = [{ ref: 'impl', state: 'live' }];
+    const next = (provider: number | 'unreported') =>
+      choose(
+        world,
+        [triage, refine, { ...refine, ref: 'second' }],
+        active,
+        3,
+        undefined,
+        9,
+        provider
+      ).start;
+    assert.equal(next('unreported'), 'brief');
+    active.push({ ref: 'brief', state: 'live' });
+    assert.equal(next('unreported'), null);
+    assert.equal(next(3), 'second');
+    active.push({ ref: 'second', state: 'live' });
+    assert.equal(next(3), null);
+    active[2]!.state = 'ended';
+    assert.equal(choose(world, [triage], active, 3).start, 'assessment');
+  });
 
   it('starts review from an early handoff and measures delivery against serial drains', (t) => {
     const world = checkout();
@@ -598,7 +886,11 @@ describe('concurrent queue dispatch', () => {
     const missing = choose(world, [pair], [], undefined);
     assert.equal(missing.start, null);
     assert.equal(missing.wakeAt, 108);
-    assert.equal(choose(world, [pair, slow], [], undefined).start, slow.ref);
+    assert.equal(choose(world, [pair, slow], [], undefined).start, null);
+    assert.equal(
+      choose(world, [pair, slow, refine], [], undefined).start,
+      null
+    );
     for (const state of ['starting', 'live', 'unresolved'] as const) {
       const attempts = [{ ref: pair.ref, state, slots: pair.slots }];
       const decision = choose(world, [pair, review], attempts, 2);
@@ -1217,7 +1509,7 @@ describe('a loop another session holds is waited for, never taken over', () => {
     const c = checkout();
     c.lock('acquire', 'review', 'other');
     c.stub('sleep', `sh '${LOCK}' release review other >/dev/null`);
-    assert.equal(wait(c).status, 0);
+    assert.equal(wait(c, { deadline: '' }).status, 0);
   });
 
   it('comes back still held once its time is up', () => {
@@ -1303,6 +1595,18 @@ describe('repository visits', () => {
     return { ...c, commitConfig: commit, probe };
   }
 
+  it('preflights confirmed uncapped visits while applying repository ceilings', () => {
+    const c = world();
+    const read = {
+      deadline: null,
+      sources: { ...sources, implement: 1 },
+      limits: { starts: null, seconds: null },
+      used: { ...used, starts: 11, seconds: 14401 }
+    };
+    assert.equal(c.probe(read).outcome, 'start');
+    c.commitConfig({ taskAllowance: 3, work: { tracker: 'github' } });
+    assert.equal(c.probe(read).outcome, 'limit');
+  });
   it('shares one supervisor lock across direct, replayed and workspace attempts', () => {
     const c = world();
     const read = {

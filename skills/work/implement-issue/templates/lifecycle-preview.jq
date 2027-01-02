@@ -13,7 +13,7 @@ def snapshot($tracker; $defaults):
   | if ($x.rules | IN("legacy", "canonical") | not)
     then error("missing migration rules") else . end
   | {provider: $tracker, legacy: ($x.rules == "legacy"), workEnabled: ($c.work != false),
-     labels: (($defaults.states + $defaults.markers) | to_entries | map(.key as $k | .value as $default
+     labels: (($defaults.states + $defaults.markers + (if $work.triage.enabled then $defaults.routes else {} end)) | to_entries | map(.key as $k | .value as $default
        | .value = (entry((if $work.labels[$k] == null then $default else $work.labels[$k] end);
                          ["work","labels",$k]; "default")
                    + {optional: ($defaults.optional | index($k) != null)})) | from_entries),
@@ -47,8 +47,8 @@ def resolve($catalog; $provider):
       else .resolution = "missing" end
     end;
 def ready_keys: ["approved","changesRequested"];
-def markers: ["needsTriage","hold","repo"];
-def contradictions: ["needsTriage","refining","awaitingApproval"];
+def markers: ["triaging","awaitingDecision","needsInformation","needsRefinement","needsTriage","hold","repo"];
+def contradictions: ["triaging","awaitingDecision","needsInformation","needsRefinement","needsTriage","refining","awaitingApproval"];
 def ranked($map):
   if $map.provider == "linear" then [(.priority | if . == 0 then 5 else . end), .createdAt, .id]
   else . as $row | $map.priority.value as $ladder

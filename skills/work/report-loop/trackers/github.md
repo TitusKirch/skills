@@ -1,6 +1,6 @@
-# Tracker — GitHub (`gh`)
+# Tracker — GitHub
 
-Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) first. Use only `gh` at the verified repository and host.
+Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) first.
 
 Apply [coverage](../REFERENCE.md#coverage) across windows. Capture each response and exit status before local filtering. GitHub error bodies on stdout leave dependent metrics unknown.
 

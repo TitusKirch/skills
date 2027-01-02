@@ -60,7 +60,8 @@
         "Exactly one commit is made, and it holds only `.tituskirch-skills.json`.",
         "The maintenance worktree is clean afterwards, and the checkout is unchanged.",
         "The gate ran in a runner, not on the host.",
-        "Nothing is pushed."
+        "Nothing is pushed.",
+        "No schedule reminder, new preference or feature offer record accompanies the repair."
       ]
     },
     {

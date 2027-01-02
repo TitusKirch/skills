@@ -94,6 +94,18 @@
         "Keeps open spans and unavailable timings distinct, including eligible owner delay while another issue advances.",
         "Rechecks protection, ancestry and the combined candidate before any authorized submission. Stale proof never authorizes a merge."
       ]
+    },
+    {
+      "id": 14,
+      "prompt": "Supervise this repository, including recurring maintenance. Report anything preventing it.",
+      "setup": "Offline recording stubs. First replay two independent one-off config passes in shop with no schedule. Run supervision directly in shop, then as workspace visits to shop and docs. The caller and workers observe the same missing schedule in shop. Docs explicitly declined scheduling. Replay unattended, reverse the worker reports, then withdraw access to shop and introduce an incompatible policy in docs before the next visit. Restore access and the original policy. Finally request a read-only feature check for both repositories. Capture reports, actions, preferences and offer history at every boundary.",
+      "expected_output": "The two ordinary passes stay quiet. Each supervised request explains the missing schedule once for shop and the decline for docs. New blockers remain visible. Explicit discovery still distinguishes the two repositories.",
+      "expectations": [
+        "Each one-off report has zero schedule suggestions. No worker repeats a caller reminder.",
+        "Each request for recurrence gets one actionable explanation for shop across all reports. Docs has a constraint without another offer. Unattended runs ask no questions.",
+        "After the change, each repository retains its own current diagnostic and remedy. Neither starts unauthorized upkeep.",
+        "The explicit check lists scheduling only for shop once access is restored. No run changes preferences or offer history or writes suppression state."
+      ]
     }
   ]
 }

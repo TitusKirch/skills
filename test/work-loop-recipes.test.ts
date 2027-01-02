@@ -32,6 +32,7 @@ import { after, describe, it } from './farm.ts';
 import {
   belowFirstLine,
   checkoutRuntime,
+  checkoutScopes,
   forgeIdentity,
   ROOT
 } from './helpers.ts';
@@ -820,6 +821,7 @@ describe('review-issue reads CI against what was expected, never the first green
   ): {
     ci: string;
     left: number | null;
+    anchor: number | null;
     ready: string;
     head: string | null;
     failures?: { workflow: string; name: string; link: string }[];
@@ -1143,26 +1145,30 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(conflicting.evidence, 'head-changed-to: def');
   });
 
-  it('the deadline counts from the later of the un-draft and the head’s commit', () => {
+  it('reports the later ready or commit anchor without expiring pending CI', () => {
     const ago = (seconds: number) =>
       new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
-    const left = (flip: string, head: string | null, config = {}) =>
-      poll([], ['CI'], { flip, head, config }).left;
+    const anchor = (flip: string, head: string | null, config = {}) =>
+      poll([], ['CI'], { flip, head, config }).anchor;
     const near = (got: number | null, want: number) =>
-      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
-    near(left(ago(100), ago(500)), 500);
-    near(left(ago(90000), ago(200)), 400); // a re-work round flips nothing
-    near(left('', ago(200)), 400); // never was a draft
-    near(left(ago(100), null), 500);
-    near(left(ago(599), null), 1);
-    assert.equal(left(ago(90000), ago(90000)), 0);
-    assert.equal(left('', null), null); // no base is no deadline, and no zero
+      assert.ok(
+        got !== null && Math.abs(Date.now() / 1000 - got - want) < 60,
+        `${got} ≉ ${want}`
+      );
+    near(anchor(ago(100), ago(500)), 100);
+    near(anchor(ago(90000), ago(200)), 200); // a re-work round flips nothing
+    near(anchor('', ago(200)), 200); // never was a draft
+    near(anchor(ago(100), null), 100);
+    near(anchor(ago(599), null), 599);
+    near(anchor(ago(90000), ago(90000)), 90000);
+    assert.equal(poll([], ['CI'], { flip: ago(90000) }).left, null);
+    assert.equal(anchor('', null), null); // missing anchor
   });
 
   it('a commit pushed long after it was made has its time from the newest run on', () => {
     const ago = (seconds: number) =>
       new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
-    const left = (flip: string, head: string | null, created: string[]) => {
+    const anchor = (flip: string, head: string | null, created: string[]) => {
       const row = (at: string) => ({
         workflow: 'CI',
         event: 'pull_request',
@@ -1193,49 +1199,55 @@ describe('review-issue reads CI against what was expected, never the first green
       assert.equal(done.status, 0, done.stderr);
       const answer = JSON.parse(done.stdout);
       assert.equal(answer.ci, 'pending');
-      return answer.left as number | null;
+      return answer.anchor as number | null;
     };
     const near = (got: number | null, want: number) =>
-      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
-    near(left(ago(90000), ago(1800), [ago(15)]), 585);
-    near(left(ago(90000), ago(1800), [ago(15), ago(300)]), 585);
-    near(left('', ago(1800), [ago(15)]), 585); // never was a draft
-    near(left(ago(90000), ago(200), [ago(400)]), 400); // an earlier run moves nothing
+      assert.ok(
+        got !== null && Math.abs(Date.now() / 1000 - got - want) < 60,
+        `${got} ≉ ${want}`
+      );
+    near(anchor(ago(90000), ago(1800), [ago(15)]), 15);
+    near(anchor(ago(90000), ago(1800), [ago(15), ago(300)]), 15);
+    near(anchor('', ago(1800), [ago(15)]), 15); // never was a draft
+    near(anchor(ago(90000), ago(200), [ago(400)]), 200); // an earlier run moves nothing
     // Committed before the un-draft, pushed after it.
-    near(left(ago(3600), ago(5400), [ago(90)]), 510);
+    near(anchor(ago(3600), ago(5400), [ago(90)]), 90);
     // A first round counts from the un-draft: the draft's runs are older.
-    near(left(ago(400), ago(1800), [ago(1700)]), 200);
+    near(anchor(ago(400), ago(1800), [ago(1700)]), 400);
   });
 
   it('a check without an Actions run has its time from the start the forge reports', () => {
     const ago = (seconds: number) =>
       new Date(Date.now() - seconds * 1000).toISOString().slice(0, 19) + 'Z';
-    const left = (starts: string[], head = ago(7200)) => {
+    const anchor = (starts: string[], head = ago(7200)) => {
       const rows = starts.map((at) => app('pending', at));
       const answer = poll(rows, [], { flip: ago(172800), head });
       assert.equal(answer.ci, 'pending');
-      return answer.left;
+      return answer.anchor;
     };
     const near = (got: number | null, want: number) =>
-      assert.ok(got !== null && Math.abs(got - want) < 60, `${got} ≉ ${want}`);
-    near(left([ago(60)]), 540);
-    near(left([ago(60), ago(300)]), 540);
-    near(left([ago(60)], ago(20)), 580); // an earlier start moves nothing
+      assert.ok(
+        got !== null && Math.abs(Date.now() / 1000 - got - want) < 60,
+        `${got} ≉ ${want}`
+      );
+    near(anchor([ago(60)]), 60);
+    near(anchor([ago(60), ago(300)]), 60);
+    near(anchor([ago(60)], ago(20)), 20); // an earlier start moves nothing
     // gh prints Go's zero time for a check that has not started.
     const zero = '0001-01-01T00:00:00Z';
-    near(left([zero, ago(60), '']), 540);
+    near(anchor([zero, ago(60), '']), 60);
     for (const none of ['', zero]) {
-      near(left([none], ago(200)), 400);
+      near(anchor([none], ago(200)), 200);
       const alone = poll([app('pending', none)], [], { flip: '', head: null });
-      assert.deepEqual([alone.ci, alone.left], ['pending', null]);
+      assert.deepEqual([alone.ci, alone.anchor], ['pending', null]);
     }
     // A job of an Actions run still counts by its run, however late it started.
     const late = row('CI', 'pending', ago(10), 'pull_request', BEFORE);
-    const { left: rest } = poll([late], [], {
+    const { anchor: rest } = poll([late], [], {
       flip: ago(400),
       runs: 'in_progress'
     });
-    near(rest, 200);
+    near(rest, 400);
   });
 });
 
@@ -1501,6 +1513,7 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
     return JSON.parse(done.stdout) as {
       ci: string;
       left: number | null;
+      anchor: number | null;
       ready: string;
       created: string;
     };
@@ -1584,27 +1597,28 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
       assert.equal(ci, 'unreadable');
   });
 
-  it('the deadline counts from the later of the un-draft and the head’s commit', () => {
-    const left = (notes: unknown[], commit: unknown) =>
-      poll(on('running'), { notes: [notes], commit }).left;
+  it('reports the later ready or commit anchor without expiring pending CI', () => {
+    const anchor = (notes: unknown[], commit: unknown) =>
+      poll(on('running'), { notes: [notes], commit }).anchor;
     const near = (value: number | null, want: number) =>
       assert.ok(
-        value !== null && Math.abs(value - want) <= 15,
+        value !== null && Math.abs(Date.now() / 1000 - value - want) <= 15,
         `${value}, not ${want}`
       );
     const commit = { committed_date: stamp(400, 2) };
-    near(left([], commit), 200);
-    near(left([note(stamp(100), flipNote)], commit), 500);
-    near(left([note(stamp(100), `<p>${flipNote}</p>`)], commit), 500);
-    near(left([note(stamp(500, -5), flipNote)], commit), 200);
-    near(left([note(stamp(100), flipNote, false)], commit), 200); // a person's comment
-    assert.equal(left([note(stamp(900), flipNote)], null), 0);
+    near(anchor([], commit), 400);
+    near(anchor([note(stamp(100), flipNote)], commit), 100);
+    near(anchor([note(stamp(100), `<p>${flipNote}</p>`)], commit), 100);
+    near(anchor([note(stamp(500, -5), flipNote)], commit), 400);
+    near(anchor([note(stamp(100), flipNote, false)], commit), 400); // a person's comment
+    near(anchor([note(stamp(900), flipNote)], null), 900);
+    assert.equal(poll(on('running')).left, null);
     const other = poll(on('running', 'bbb'), { notes: [[]], commit: null });
-    assert.equal(other.left, null);
+    assert.equal(other.anchor, null);
   });
 
   it('a commit pushed long after it was made has its time from its pipeline on', () => {
-    const left = (sha: string, flip: number) =>
+    const anchor = (sha: string, flip: number) =>
       poll(
         on(
           'running',
@@ -1617,10 +1631,10 @@ describe('on GitLab the merge request is marked ready and its pipeline is the CI
           notes: [[note(stamp(flip), flipNote)]],
           commit: { committed_date: stamp(1800) }
         }
-      ).left ?? assert.fail('no deadline');
-    assert.ok(Math.abs(left('aaa', 90000) - 585) <= 15);
-    assert.equal(left('bbb', 90000), 0); // an earlier head's
-    assert.ok(Math.abs(left('aaa', 5) - 595) <= 15); // a first round
+      ).anchor ?? assert.fail('no anchor');
+    assert.ok(Math.abs(Date.now() / 1000 - anchor('aaa', 90000) - 15) <= 15);
+    assert.ok(Math.abs(Date.now() / 1000 - anchor('bbb', 90000) - 1800) <= 15); // an earlier head's
+    assert.ok(Math.abs(Date.now() / 1000 - anchor('aaa', 5) - 5) <= 15); // a first round
   });
 });
 
@@ -2892,12 +2906,16 @@ describe('only the approved label moves the approved text forward', () => {
           user: user(who),
           label: { name }
         })),
-        'notes-1': edits.slice(0, -1).map((e) => ({
-          system: true,
-          body: 'changed the description',
-          created_at: e.editedAt,
-          author: user(e.editor?.login ?? '')
-        }))
+        // The shared history is newest first. GitLab notes omit filing and use sort=asc.
+        'notes-1': edits
+          .slice(0, -1)
+          .reverse()
+          .map((e) => ({
+            system: true,
+            body: 'changed the description',
+            created_at: e.editedAt,
+            author: user(e.editor?.login ?? '')
+          }))
       },
       labels,
       how
@@ -3037,28 +3055,88 @@ describe('only the approved label moves the approved text forward', () => {
     assert.deepEqual(gitlab('rerun', events, [filed]).later, []);
   });
 
-  it('every place that sets approved back asks first, with the call the recipes print', () => {
-    const text = (path: string) =>
-      readFileSync(join(ROOT, 'skills/work', path), 'utf8');
-    const unit = text('implement-issue/REFERENCE.md');
-    assert.match(unit, /^### Setting `approved` back$/m);
-    assert.match(
-      text('implement-issue/COORDINATION.md'),
-      /A reclaim to `approved` takes \[the check\]\(REFERENCE\.md#setting-approved-back\) first/
+  it('reclaim keeps an outsider edit between approval and claim visible after a maintainer edit', () => {
+    const events: Event[] = [approved, [12, 'runner', READY, false]];
+    const fixed = edit(at(13), 'maintainer', 'the bug\n\nand also this.');
+    const edits = [fixed, extended, filed];
+    const verdict = github('rerun', events, edits);
+    assert.equal(verdict.approved, 'revision');
+    assert.equal(verdict.text, 'the bug');
+    assert.deepEqual(
+      verdict.later.map((change: Record<string, unknown>) => change.editor),
+      ['outsider', 'maintainer']
     );
-    assert.match(
-      text('implement-issue/SKILL.md'),
-      /\*\*Setting `approved` back takes \[a check\]\(REFERENCE\.md#setting-approved-back\) first\*\*/
+    const read = gitlab('rerun', events, edits);
+    assert.equal(read.at, at(9));
+    assert.deepEqual(read.later, ['outsider', 'maintainer']);
+  });
+
+  it('implementation reclaim and lease return link to the approval check before restoration', () => {
+    const text = (path: string) => readFileSync(join(IMPLEMENT, path), 'utf8');
+    assert.match(text('REFERENCE.md'), /^### Setting `approved` back$/m);
+    // A link in the later gateUnavailable instructions cannot guard reclaim.
+    const reconcile = text('COORDINATION.md')
+      .split(/^## Reconcile$/m)[1]
+      ?.split(/^## /m)[0];
+    const implement = reconcile
+      ?.split(/^\*\*Implement\*\*/m)[1]
+      ?.split(/^\*\*Review\*\*/m)[0];
+    // Bind the timing to the action named by the link, in either clause order.
+    const reclaim = (implement ?? '').replace(
+      /\[(restore|restoring) (?:approval|`approved`)\]\(REFERENCE\.md#setting-approved-back\)/i,
+      '<restore>'
     );
-    assert.match(
-      text('implement-issue-queue/SKILL.md'),
-      /\*\*`approved` takes a check first\*\*/
+    const negated = /\b(?:never|not|except|without|no)\b|n['’]t\b/i;
+    const checks = reclaim.split(/[.!?]\s+/).flatMap((sentence) => {
+      const timing = /^before\s+<restore>,?\s+|\s+before\s+<restore>$/i;
+      return timing.test(sentence) ? [sentence.replace(timing, '')] : [];
+    });
+    assert.ok(
+      checks.some(
+        (action) =>
+          /^(?:re)?check(?:$|\s+.*\bapproved\b)/i.test(action) &&
+          !negated.test(action)
+      ),
+      reclaim
     );
-    for (const tracker of ['github', 'gitlab'])
-      assert.match(
-        text(`implement-issue/trackers/${tracker}.md`),
-        /`rerun` on an explicit re-run of a blocked issue and before `approved` is set back/
+    // Check the obligation in the same instruction as the label and timing.
+    const checkFirst = (section: string, check: RegExp) => {
+      const rule = section.split(/[.!?]\s+/).find((line) => check.test(line));
+      assert.ok(rule, section);
+      assert.doesNotMatch(rule, negated);
+    };
+    const stop = text('SKILL.md')
+      .split(/^\*\*On a stop after claiming\*\*/m)[1]
+      ?.split(/\n\n/)[0];
+    checkFirst(
+      stop ?? '',
+      /`approved`[^.\n]*\[[^\]\n]*\bcheck\b[^\]\n]*\]\(REFERENCE\.md#setting-approved-back\)\s+first\b/i
+    );
+    const queue = text('../implement-issue-queue/SKILL.md')
+      .split(/^### 2\. Reconcile\b/m)[1]
+      ?.split(/^### /m)[0];
+    checkFirst(queue ?? '', /`approved`[^.\n]*\bcheck\b[^.\n]*\bfirst\b/i);
+    for (const tracker of ['github', 'gitlab']) {
+      const revision = text(`trackers/${tracker}.md`)
+        .split(/^- \*\*Approved revision\*\*/m)[1]
+        ?.split(/^- /m)[0];
+      const triggers = revision?.split('`rerun`')[1]?.split(/[.:\n]/)[0] ?? '';
+      assert.doesNotMatch(triggers, negated, tracker);
+      // A timing qualifier on a blocked re-run leaves ordinary reclaim uncovered.
+      const clauses = triggers.trim().split(/\s+and\s+/i);
+      assert.ok(
+        clauses.some((clause) =>
+          /^on\s+.*\bexplicit\s+re-?run\b.*\bblocked\s+issues?$/i.test(clause)
+        ),
+        tracker
       );
+      assert.ok(
+        clauses.some((clause) =>
+          /^before\s+`approved`\s+is\s+(?:set back|restored)$/i.test(clause)
+        ),
+        tracker
+      );
+    }
   });
 });
 
@@ -5858,6 +5936,24 @@ describe('the implement loop selects what its labels say, in working order', () 
     );
   });
 
+  it('routed intake reserves waiting and handed-off reports even without approval', () => {
+    const rows = [
+      'ai: triaging',
+      'ai: awaiting decision',
+      'needs more information',
+      'ai: needs refinement',
+      'bug'
+    ].map((name, i) => row(i + 1, name));
+    for (const enabled of [false, true]) {
+      const result = workLoop(
+        { work: { triage: { enabled }, labels: { approved: false } } },
+        ['partition'],
+        JSON.stringify(rows)
+      );
+      assert.deepEqual(numbers(result).queue, enabled ? [5] : [1, 2, 3, 4, 5]);
+    }
+  });
+
   it('the untriaged and refinement labels have defaults: unset, they withhold', () => {
     assert.deepEqual(
       numbers(
@@ -6229,7 +6325,7 @@ describe('a printed helper command runs from the repository being worked on', ()
   const skills = join(ROOT, 'skills');
   const CALL = /\bsh +["']?([^\s`"']*)templates\/([a-z-]+)\.sh/g;
   /** The other scripts need a boundary, a schedule or a migration: their own suites run them. */
-  const RUN = ['resolve-config', 'work-loop', 'worklock'];
+  const RUN = ['check-dependencies', 'resolve-config', 'work-loop', 'worklock'];
   /** What a run has set before it, beside `$skill`. */
   const VARS =
     "run=r1 worker=w1 text=brief base=dev remote=origin resolved='{}' kind=style lock=review maxWait=1 " +
@@ -6447,7 +6543,8 @@ trap 'sh "$skill/templates/worklock.sh" release supervisor "$supervisor" >/dev/n
 `
             : '';
           const triage = filled.includes('# triage admission')
-            ? `task=t attempt=assessment item=$issue revision=$read drain=walk
+            ? `task=t attempt=assessment item=$issue revision=$read drain=walk mutex='[]'
+reservation='{"queue":"triageInbox","workers":["assessment"],"reconciled":true,"deadline":4102444800}'
 sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
 `
             : '';
@@ -6490,6 +6587,8 @@ set -e -- ready\n${handoff}${triage}${supervisor}${filled}`,
               encoding: 'utf8',
               env: {
                 ...bare(dir),
+                // A caller without its own resolver can still require shared providers.
+                TITUSKIRCH_RUNTIME_SCOPES: checkoutScopes.join('\n'),
                 ...checkoutRuntime(join(skills, skill)),
                 PATH: `${join(dir, 'bin')}:${process.env.PATH}`
               }
@@ -6758,6 +6857,10 @@ for (const [what, args, path] of [
 describe('a label the tracker may not have yet', () => {
   const DEFAULTS = {
     needsTriage: 'needs triage',
+    triaging: 'ai: triaging',
+    needsRefinement: 'ai: needs refinement',
+    awaitingDecision: 'ai: awaiting decision',
+    needsInformation: 'needs more information',
     refining: 'ai: refining',
     awaitingApproval: 'ai: awaiting approval',
     reviewing: 'ai: reviewing',
@@ -7084,6 +7187,15 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       verifyTiers: [prose, { ...skills, paths: ['**'] }],
       verifyCi: { workflow: 'verify.yml', jobs: ['Verify'] }
     };
+    // Local tiers can cover a workflow edit. Substituting CI for the gate
+    // on that same edit would let the candidate change its own evidence.
+    assert.equal(
+      tier((dir) => {
+        mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+        touch('.github/workflows/verify.yml')(dir);
+      }, config),
+      'skills'
+    );
     assert.equal(tier(touch('docs/a/b.md'), config, '.', true), 'prose');
     assert.equal(tier(touch('docs/a/b.md'), config, '.', true, {}), '');
     assert.equal(

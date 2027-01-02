@@ -1,6 +1,8 @@
-# Tracker — GitHub (`gh`)
+# Tracker — GitHub
 
-Apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host) before GitHub reads. Use only `gh`.
+Apply [GitHub plan comments](../REFERENCE.md#github-plan-comments) before using body rules. A verified selection supplies the brief.
+
+Apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host) before GitHub reads. CLI examples follow. For native reads see `--github FILE` in work-loop.sh. Pass it before the verb. For unsupported calls require equivalent verified operations or hold.
 
 **Label moves** use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>`. Preserve unrelated labels and other assignees. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee). Read both fields back and check paginated history. Separate events alone cannot prove a common write on resume or reconcile.
 

@@ -260,7 +260,7 @@ export function dispatcher() {
     function start(
       question: Question,
       { lost = false, retry = '' } = {}
-    ): { state: string; why?: string; text?: string } {
+    ): { state: string; why?: string; text?: string; deliver?: () => void } {
       const seen = reconcile();
       if (!seen.rows) return { state: 'held', why: seen.why };
       const known = seen.rows.find((r) => r.question === question)!;
@@ -300,11 +300,11 @@ export function dispatcher() {
       }
       const launch = h.preflight(advisory, thread, vars);
       const reply = h.t3.start(launch, thread);
-      if (!lost) {
-        const id = launch.assignment;
-        h.ok(h.call(thread, ['receipt', id], reply, vars));
-        h.ok(h.accept(id, reply.childThreadId));
-      }
+      const id = launch.assignment;
+      const deliver = () => h.ok(h.call(thread, ['receipt', id], reply, vars));
+      if (lost) return { state: 'started', deliver };
+      deliver();
+      h.ok(h.accept(id, reply.childThreadId));
       return { state: 'started', text: launch.arguments.task };
     }
 

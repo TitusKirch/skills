@@ -4,111 +4,114 @@ Detailed mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Detecting conventions
 
-Run these against the actual repo before planning — the goal is to commit the way this repo already commits.
-
 ### Convention cache
 
-The advisory cache lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Both consumers use the same schema. The old `atomic-commit-cache` is obsolete.
-
-Either consumer may refresh the cache independently. Read templates, resolved preferences and changed areas fresh. Reuse only complete samples from the same HEAD and window, under three days old. Label reused observations in the plan. On explicit refresh, skip cache reads, rerun detection and replace the observations.
-
-Read and validate:
+At repo root pass `--refresh` as `$1` on request. Without Python 3.8+ or complete counts inspect `git log -200 --format=%s` directly. Counts are advisory.
 
 ```bash
 # convention-cache:begin
-cache="$(git rev-parse --git-common-dir)/tituskirch-skills/conventions"
-mkdir -p "$(dirname "$cache")"
-now=$(date +%s)
-
-# The commitlint config, by NAME — no glob. A pattern that matches nothing is an error in
-# zsh and takes the whole command with it: with `commitlint.config.js` present and no
-# `.commitlintrc*`, a globbing `ls` found neither.
-cfg=
+common=$(git rev-parse --git-common-dir) || exit 1
+cache=$common/tituskirch-skills/conventions
+mkdir -p "$(dirname "$cache")" || exit 1
+hint=
 for f in commitlint.config.js commitlint.config.cjs commitlint.config.mjs \
   commitlint.config.ts commitlint.config.cts commitlint.config.mts \
   .commitlintrc .commitlintrc.json .commitlintrc.yaml .commitlintrc.yml \
   .commitlintrc.js .commitlintrc.cjs .commitlintrc.mjs \
-  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts; do
-  if [ -f "$f" ]; then
-    cfg=$f
-    break
+  .commitlintrc.ts .commitlintrc.cts .commitlintrc.mts package.json; do
+  [ -f "$f" ] || continue
+  if [ "$f" != package.json ] || grep -q '"commitlint"' "$f"; then
+    hint=$(cksum < "$f" | cut -d' ' -f1)
   fi
+  break
 done
-if [ -n "$cfg" ]; then
-  hash=$(cksum "$cfg" | cut -d' ' -f1)
-elif grep -q '"commitlint"' package.json 2>/dev/null; then
-  hash=$(cksum package.json | cut -d' ' -f1)
-else
-  hash=none
-fi
+GIT_NO_LAZY_FETCH=1 python3 -I - "${1-}" "$cache" "$hint" "$(date +%s)" <<'PYTHON'
+import os, sys, hashlib, json, re, subprocess as sp
+from collections import Counter
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-# (`history` is a read-only parameter in zsh — hence the longer names.)
-from_config=miss
-from_history=miss
-if [ -f "$cache" ]; then
-  detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
-  cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  case $detected_at in
-    '' | *[!0-9]*) detected_at=0 ;;
-  esac
-  age=$((now - detected_at))
-  # A matching hash is a freshness hint, including for old samples.
-  if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
-  # History observations expire after three days.
-  if [ "$hash" = "$cached_hash" ] && [ "$age" -ge 0 ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
-fi
-echo "rules=$from_config history=$from_history"
+def miss():
+    print('rules=miss history=miss')
+    sys.exit()
+
+def git(*args):
+    cmd = ['git', '-c', 'core.commitGraph=false', '-c', 'log.showSignature=false']
+    try:
+        return sp.check_output(cmd + list(args), encoding='utf8').splitlines()
+    except (sp.CalledProcessError, UnicodeError):
+        miss()
+
+usage, window = 80, 200
+source = ['--encoding=UTF-8', '--format=%H %s']
+selection = ['-n', str(window), 'HEAD', '--']
+pattern = r'^([a-z]+)(?:\(([^)]+)\))?(!?:)?'
+
+def identity():
+    return [git('rev-list', *selection), git('replace', '-l', '--format=long'),
+            git('config', '--bool', '--default=true', 'core.useReplaceRefs'),
+            os.getenv('GIT_NO_REPLACE_OBJECTS'), usage, selection, source, pattern, 1]
+
+ids = identity()
+if not ids[0]:
+    miss()
+
+_, mode, path, hint, now = sys.argv
+cache = Path(path)
+
+def snapshot(config, counts, when):
+    tag = hashlib.sha256(json.dumps([ids, config, counts, when]).encode()).hexdigest()
+    return json.dumps([config, tag, counts, when]).encode()
+
+old = hit = None
+if mode != '--refresh':
+    try:
+        raw = cache.read_bytes()
+        old, _, data, when = json.loads(raw)
+        hit = (raw == snapshot(old, data, when) and isinstance(data, dict)
+               and data.keys() == {'scoped', 'total', 'types', 'scopes'}
+               and 0 <= data['scoped'] <= data['total'] <= min(usage, len(ids[0])))
+    except (OSError, ValueError, TypeError, RecursionError):
+        pass
+if not hit:
+    lines = git('log', *source, *selection)
+    if [s.partition(' ')[0] if ' ' in s else '' for s in lines] != ids[0]:
+        miss()
+    rows = [re.match(pattern, s.partition(' ')[2]) for s in lines]
+    conventional = [m for m in rows[:usage] if m and m[3]]
+    data = dict(scoped=sum(bool(m[2]) for m in conventional), total=len(conventional),
+                types=Counter(m[1] for m in rows if m),
+                scopes=Counter(m[2] for m in rows if m and m[2]))
+    with NamedTemporaryFile(dir=cache.parent, delete=False) as f:
+        f.write(snapshot(hint, data, now))
+    temp = Path(f.name)
+    try:
+        if ids != identity():
+            miss()
+        temp.replace(cache)
+    finally:
+        temp.unlink(missing_ok=True)
+elif ids != identity():
+    miss()
+print('rules=hit' if hint and hint == old else 'rules=miss', 'history=hit' if hit else 'history=miss')
+print(json.dumps(data))
+PYTHON
 # convention-cache:end
 ```
 
-Verify `history_head` before reuse. Check effective rules in this checkout, including presets and overrides, even on a hash hit.
-
-Write fresh observations atomically through a temporary file in the cache directory. Substitute actual observations for the example values in this `key=value` block.
-
-```bash
-cache_tmp=$(mktemp "$cache.XXXXXX") || exit
-cat > "$cache_tmp" <<EOF
-detected_at=$now
-history_head=$(git rev-parse --verify HEAD 2>/dev/null)
-commitlint_hash=$hash
-commitlint=@commitlint/config-conventional
-header_max_length=100
-body_max_line_length=100
-scopes=yes
-scope_count=47/50
-types=feat fix docs chore ci
-scope_vocab=write-readme atomic-commit ci dependabot changelog
-language=en
-EOF
-mv -f "$cache_tmp" "$cache"
-```
+`rules=hit` is a hint. Recheck templates, preferences, changed paths, effective rules and release constraints. Version policy changes in `identity`.
 
 ### Scope usage
 
-Apply `scope-empty` first (`never` requires a scope, `always` forbids it), then compatible project guidance and an explicit `commit.scopes` boolean. `auto` leaves detection to the remaining evidence. Use these counts for the last 80 subjects.
-
-```bash
-git log --pretty='%s' -n 80 | grep -cE '^[a-z]+\([^)]+\)!?:'
-git log --pretty='%s' -n 80 | grep -cE '^[a-z]+(\([^)]+\))?!?:'
-```
-
-With about 10 or more conventional subjects, ≥ ~60% scoped favours scopes and ≤ ~40% favours omission. Thin, mixed or unavailable history leaves the choice open. Default to omission unless the change maps cleanly to one legal area or an active enum guides the choice. An enum restricts names for a scope when present and never requires one by itself.
+Apply `scope-empty` (`never` requires, `always` forbids), then compatible guidance and explicit `commit.scopes`. For auto, use scoped/total among conventional subjects in the last 80. With about 10 or more, ≥ ~60% favours scopes and ≤ ~40% omission. Thin, mixed or unavailable history leaves this open. Default to omission unless a bounded area or active enum guides selection. An enum alone never requires a scope.
 
 ### Types in use
 
-```bash
-git log --pretty='%s' -n 200 | sed -E 's/^([a-z]+).*/\1/' | sort | uniq -c | sort -rn
-```
-
-Prefer types already present in the history over introducing new ones.
+Prefer types observed over 200 subjects.
 
 ### Scope vocabulary
 
-```bash
-git log --pretty='%s' -n 200 | grep -oE '^[a-z]+\([^)]+\)' | sed -E 's/^[a-z]+\(([^)]+)\)/\1/' | sort | uniq -c | sort -rn
-```
-
-Gather names from compatible guidance, `commit.scopeVocab`, history and the current checkout's changed paths. Prefer an established legal alias for the area. A new skill folder, workspace package, app or other bounded area can supply its name before it has any commits. Choose a name that describes the whole change group. Filter candidates through active rules, including the operator of `scope-enum`. Report rejected preferences and the legal resolution. Omit an optional scope if needed. If a scope is required and a legal choice cannot be established, stop before committing.
+Filter guidance, `commit.scopeVocab`, history and changed paths through current rules including the `scope-enum` operator. Prefer established legal aliases covering the group. New skills, packages, apps or bounded areas can supply names. Report rejected preferences and alternatives. Omit optional scopes if necessary. Stop if no required name can be established.
 
 ### commitlint config
 
@@ -126,7 +129,7 @@ printf '%s\n' "$rules" |
 # effective-commitlint:end
 ```
 
-Check the other active rules too, including case, parser and body/footer limits. Level zero is off. Where the CLI cannot print JSON, read the active config and resolve its presets and overrides from available sources. The conventional preset defaults include a 100-character header and 100-character body and footer lines. If an applicable constraint remains unknown, report it and stop before writing. Preview the message with the applicable commitlint invocation when available. Run the normal hooks and keep their existing rollback. Hard-wrap bodies to the effective limit.
+Check case, parser and all other active rules. Level zero is off. Without CLI JSON, resolve config, presets and overrides manually. Conventional defaults to 100 characters for header, body and footer lines. Stop and report unknown constraints. Hard-wrap to effective limits. Preview with `cat "$dir/msg" | node_modules/.bin/commitlint` when available. Preserve hooks and rollback.
 
 ### Language
 
@@ -170,13 +173,11 @@ Apply [scope usage](#scope-usage) independently of [scope vocabulary](#scope-voc
 
 ### Reading the config
 
-[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `update-tituskirch-skills`.
+[The resolver](templates/resolve-config.sh) reads optional HEAD `.tituskirch-skills.{json,yaml,yml}` or confirmed private config. Reject repo tools. For recorded choices or refusals export `TITUSKIRCH_PROJECT_TOOL` (verified absolute installed setup `project-store.py`). Recheck `--project` before I/O. Hold missing, changed or unconfirmed bindings.
 
-Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
-
-- **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
-- **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
-- For `--optional <name-or-config-key>` add `--candidate "$value"` if selectable. Keep required and extended plans. Recheck with identical flags. Use stated fallbacks.
+- **Shared work helpers** export `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute roots by line), then set and export `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`.
+- **Standalone** `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit`. Add needed `--scope DIR`. Before use add `--recheck "$bindings"`.
+- Keep `--optional KEY` plans separate (`--candidate "$value"` for choices). Recheck same flags. Honor fallbacks.
 
 ```sh
 skill=/absolute/path/to/this/skill
@@ -189,19 +190,13 @@ value=$(resolve_config --get section.key --default 'the default') || exit
 attended=$(resolve_config --attended) || exit
 ```
 
-`--get` keeps false, defaults only absent/null keys and prints arrays line by line. `--detect` advises. Honor refusals. Ask only on material gaps. Missing verification cannot pass.
-
-Pin explicit policy with `--repo DIR --revision REV --committed-only`. Only setup reconciles retired keys and decodes legacy files (`--document`).
-
-`--explain` lists sources and holds. Before acting repeat `--check ACTION` per relevant scope including `write` for mutations. On error stop dependent work and report diagnostics and remaining state.
+Only missing/null keys default. Arrays print linewise. Pin `--repo DIR --revision REV --committed-only`. Only setup migrates (`--document`). `--detect` advises. `--explain` lists sources and holds. Honor refusals. Run `--check ACTION` per scope including `write` for mutations. On failure or gaps stop, report cause and state.
 
 ### Attended or not
 
-Only on explicit instruction pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and continuations. CI grants nothing.
+Only if asked, pass `TITUSKIRCH_SKILLS_UNATTENDED=1` through workers, retries and resumes. CI grants nothing. Unattended, announce plans. End previews. Allow only clear Git-restorable edits in scope, dependency-file updates and staging or committing named changes. Exclude foreign staged or shared work, ref deletion, destruction, rewrites and tracker writes. Report questions. Skip unapproved actions without queuing.
 
-Announce the plan before unattended work. Previews stop there. Unattended, allow only scoped Git-restorable edits, dependency-file updates and staging or committing named changes. Exclude ambiguous scope, foreign staged or shared work, ref deletion, destructive changes, history rewrites and all tracker writes. Without an operator report questions and skip unapproved actions without queuing writes.
-
-Verify outward grants per action, target and scope. Private preferences grant none. Separately enforce governing pushed policy, the sole source of standing grants. Recheck item approval against destination and revision before push and handoff. Personal grants never transfer. Escalation needs independent authority. Default-branch merges and releases require humans.
+Check grants per action, scope and target. Standing grants require pushed policy. Personal grants never transfer. Recheck target and revision approval before push and handoff. Authorize escalation separately. Only humans merge to default or release.
 
 </skills-config>
 
@@ -380,7 +375,7 @@ Fragile: the answer sequence must match hunk order and prompts (`y/n/s/e/q`). Al
 Present this before committing:
 
 ```text
-Conventions (cached, 2d ago): scopes = yes (47/50) · types = feat fix docs chore ci · lang = en · commitlint = @commitlint/config-conventional
+Conventions (history reused): scopes = yes (47/50) · types = feat fix docs chore ci · lang = en · commitlint = @commitlint/config-conventional
 
 Proposed commits:
 1. feat(auth): add password-based login endpoint

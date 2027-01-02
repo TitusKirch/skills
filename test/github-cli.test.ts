@@ -14,10 +14,15 @@ const qualified = `${host}/${repo}`;
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
 const target = ['--forge', '--remote', 'origin', '--provider'];
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
-const [bind, guard, recover] = Array.from(
+const [bind, guard] = Array.from(
   read('scripts/forge-block.md').matchAll(/^```sh\n([\s\S]*?)^```/gm),
   (match) => match[1]
 );
+const tracker = read('skills/work/issue/trackers/github.md');
+const recover = tracker
+  .split('# github-recover:begin')[1]!
+  .split('# github-recover:end')[0]!;
+const matchPages = recover.split('# match-pages')[1]!;
 const create = /\bgh issue create [^`]+/
   .exec(read('skills/work/issue/trackers/github.md'))![0]
   .split(' [')[0]!
@@ -37,6 +42,27 @@ const tools = ['sh', 'git', 'jq', 'cat', 'sed', 'grep'].map(
       }).trim()
     ] as const
 );
+
+function commitPolicy(repoDir: string) {
+  execFileSync('git', ['add', '--', '.tituskirch-skills.json'], {
+    cwd: repoDir
+  });
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Tester',
+      '-c',
+      'user.email=test@example.test',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Set tracker policy'
+    ],
+    { cwd: repoDir }
+  );
+}
 
 function fixture(t: TestContext) {
   const box = sandbox(null);
@@ -505,24 +531,7 @@ echo "$tracker"`
   );
   for (const tracker of ['local', 'linear', 'gitlab']) {
     file('.tituskirch-skills.json', JSON.stringify({ issue: { tracker } }));
-    execFileSync('git', ['add', '--', '.tituskirch-skills.json'], {
-      cwd: box.repo
-    });
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=Tester',
-        '-c',
-        'user.email=test@example.test',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'Pick the issue tracker'
-      ],
-      { cwd: box.repo }
-    );
+    commitPolicy(box.repo);
     const result = resolve(box, { ...env, resolver }, 'select');
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), tracker, result.stderr);
@@ -535,4 +544,289 @@ echo "$tracker"`
     `glab auth status --hostname ${host}`,
     `glab api projects/octo%2Fkit --hostname ${host}`
   ]);
+});
+
+const nativeRepo = {
+  id: 1,
+  fork: false,
+  full_name: repo,
+  html_url: `https://${qualified}`,
+  clone_url: `https://${qualified}.git`
+};
+
+test('a native project read binds the same Git destination without probing a CLI', (t) => {
+  const { box, env, stub, file, log } = fixture(t);
+  stub('gh', '');
+  const args = [...target, 'github', '--github', 'project'];
+  file('project', JSON.stringify(nativeRepo));
+  const result = resolve(box, env, resolver, args);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).qualified, qualified);
+  for (const change of [
+    { id: 2 },
+    { full_name: 'other/kit' },
+    { clone_url: 'https://other.test/octo/kit.git' },
+    { html_url: `https://ghe.example.test/${repo}` }
+  ]) {
+    file('project', JSON.stringify({ ...nativeRepo, ...change }));
+    assert.equal(
+      resolve(box, env, resolver, [...args, '--expect', result.stdout]).status,
+      16
+    );
+  }
+  file('project', 'PRIVATE');
+  assert.equal(resolve(box, env, resolver, args).status, 16);
+  assert.deepEqual(log(), []);
+});
+
+test('native queue reads require complete catalogs, open issues and nested labels', (t) => {
+  const { box, env, stub, file, log } = fixture(t);
+  stub('gh', '');
+  const list = (nodes: object[]) => ({
+    nodes,
+    totalCount: nodes.length,
+    pageInfo: { hasNextPage: false }
+  });
+  const labels = list([{ name: 'ai: hold' }, { name: 'ai: approved' }]);
+  const row = {
+    number: 31,
+    state: 'OPEN',
+    title: 'Fix it',
+    createdAt: '2026-01-01T00:00:00Z',
+    labels
+  };
+  const issues = list([
+    row,
+    { ...row, number: 32, labels: list([{ name: 'bug' }]) }
+  ]);
+  const readQueue = (change: object, ...args: string[]) => {
+    file(
+      'snapshot',
+      JSON.stringify({
+        ...nativeRepo,
+        hasIssuesEnabled: true,
+        labels,
+        issues,
+        ...change
+      })
+    );
+    return resolve(
+      box,
+      { ...env, PATH: env.PATH + ':' + process.env.PATH },
+      join(ROOT, 'scripts/work-loop.sh'),
+      ['--github', 'snapshot', ...(args.length ? args : ['select'])]
+    );
+  };
+  const ok = readQueue({});
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(
+    JSON.parse(ok.stdout).held.map((item: { number: number }) => item.number),
+    [31]
+  );
+  assert.deepEqual(JSON.parse(ok.stdout).queue, []);
+  const candidates = readQueue({}, 'candidates', 'github');
+  assert.equal(candidates.status, 0, candidates.stderr);
+  assert.deepEqual(JSON.parse(candidates.stdout), [
+    { number: 32, title: row.title, createdAt: row.createdAt, labels: ['bug'] }
+  ]);
+  assert.notEqual(
+    readQueue({}, 'approved', 'github', '31', 'approved').status,
+    0
+  );
+  for (const change of [
+    { labels: { ...labels, totalCount: 3 } },
+    { issues: { ...issues, pageInfo: { hasNextPage: true } } },
+    { issues: list([{ ...row, labels: { ...labels, totalCount: 3 } }]) },
+    { hasIssuesEnabled: false },
+    { issues: list([row, row]) },
+    { issues: list([{ ...row, state: 'CLOSED' }]) }
+  ]) {
+    const failed = readQueue(change);
+    assert.notEqual(failed.status, 0);
+    assert.equal(failed.stdout, '');
+  }
+  file('.tituskirch-skills.json', '{"work":{"triage":{"enabled":true}}}');
+  commitPolicy(box.repo);
+  const intake = { ...row, labels: list([{ name: 'needs triage' }]) };
+  const triage = readQueue(
+    {
+      issues: list([
+        intake,
+        { ...row, number: 33, labels: list([{ name: 'ai: triaging' }]) }
+      ])
+    },
+    'candidates',
+    'github',
+    'triage'
+  );
+  assert.equal(triage.status, 0, triage.stderr);
+  assert.deepEqual(JSON.parse(triage.stdout), [
+    {
+      number: 31,
+      title: row.title,
+      createdAt: row.createdAt,
+      labels: ['needs triage']
+    }
+  ]);
+  assert.deepEqual(log(), []);
+});
+
+// Host calls are stand-ins. Exercise the shipped selection and recovery recipes,
+// with both clients observing the same remote effects.
+test('route each operation independently and reconcile before spending a retry', (t) => {
+  const { box, env, file, stub, log } = fixture(t);
+  const choose = tracker
+    .split('# github-route:begin')[1]
+    ?.split('# github-route:end')[0];
+  assert.ok(choose);
+  file('draft', body);
+  for (const tool of ['native', 'gh'])
+    stub(
+      tool,
+      `
+case "$1" in
+  create)
+    if [ "${tool}" = native ] && [ "$absent" = yes ]; then exit 1; fi
+    printf '%s\\n' '${JSON.stringify([issue])}' >>effects
+    [ "${tool}" != native ] || exit 1 ;;
+  pages|api)
+    echo '[]'
+    cat effects
+    case "$mode" in partial) exit 1 ;; multiple) printf '%s\\n' '${JSON.stringify([{ ...issue, number: 32, html_url: issueUrl(32) }])}' ;; esac ;;
+esac
+exit 0`
+    );
+  file(
+    'operation',
+    `set -e
+bound='{"login":"octo","id":7,"host":"${host}"}'
+destination=$(sh "$resolver" --forge --remote origin --provider github --github project)
+title='Fix it'
+file=draft
+revision=original
+${choose}
+readback() {
+  route=$(choose <readback) || exit 1
+  if [ "$route" = gh ]; then
+    host='${host}'
+    repository='${repo}'
+    same_github() { test "$(choose <readback)" = gh; }
+    ${recover}
+  else
+    pages=$(native pages) || exit 1
+    ${matchPages}
+  fi
+}
+attempt=first
+route=$(choose <first)
+"$route" create || :
+result=$(readback)
+if [ "$result" = absent ]; then
+  route=$(choose retry <retry)
+  attempt=second
+  "$route" create
+  result=$(readback)
+fi
+echo "$result"`
+  );
+  file('project', JSON.stringify(nativeRepo));
+  const evidence = {
+    actor: { login: 'octo', id: 7, host },
+    repoId: 1,
+    qualified,
+    permission: true,
+    revision: 'original'
+  };
+  const cli = { gh: evidence };
+  for (const [mode, expected] of [
+    ['required', ['native create', 'native pages']],
+    ['partial-support', ['gh create', 'native pages']],
+    ['cli', ['gh create', pages]],
+    ['lost', ['native create', pages]],
+    ['multiple', ['native create', pages]],
+    ['partial', ['native create', pages]],
+    ['absent', ['native create', pages, 'gh create', pages]],
+    ['denied', []],
+    ['actor', []],
+    ['repo', []],
+    ['preview', []],
+    ['changed', ['native create', pages]],
+    ['retry-denied', ['native create', pages]],
+    ['other-account', ['native create', pages]],
+    ['stale', ['native create', pages]],
+    ['uncertain', ['native create', pages]]
+  ] as const) {
+    const absent = [
+      'absent',
+      'changed',
+      'stale',
+      'uncertain',
+      'retry-denied',
+      'other-account'
+    ].includes(mode);
+    const native = structuredClone(evidence);
+    if (mode === 'denied') native.permission = false;
+    if (mode === 'actor') native.actor.id = 8;
+    if (mode === 'repo') native.repoId = 2;
+    const required = mode === 'required';
+    file('calls', '');
+    file('effects', '');
+    file(
+      'first',
+      JSON.stringify(
+        required
+          ? { native }
+          : mode === 'cli'
+            ? cli
+            : {
+                ...cli,
+                native: mode === 'partial-support' ? undefined : native
+              }
+      )
+    );
+    file(
+      'readback',
+      JSON.stringify(required || mode === 'partial-support' ? { native } : cli)
+    );
+    file(
+      'retry',
+      JSON.stringify({
+        gh: {
+          ...evidence,
+          actor: { ...evidence.actor, id: mode === 'other-account' ? 8 : 7 },
+          permission: mode !== 'retry-denied',
+          revision: mode === 'changed' ? 'new' : 'original'
+        }
+      })
+    );
+    const run = resolve(
+      box,
+      {
+        ...env,
+        resolver,
+        mode,
+        approved: mode === 'preview' ? 'no' : 'yes',
+        absent: absent ? 'yes' : 'no',
+        ...(absent && mode !== 'uncertain'
+          ? { absence_for: mode === 'stale' ? 'previous' : 'first' }
+          : {})
+      },
+      'operation'
+    );
+    assert.deepEqual(log(), expected, mode + ' ' + run.stderr);
+    assert.equal(
+      run.status === 0,
+      ['required', 'cli', 'partial-support', 'lost', 'absent'].includes(mode),
+      mode + ' ' + run.stderr
+    );
+    if (run.status === 0) assert.equal(run.stdout, '31\n');
+    const effects = readFileSync(join(box.repo, 'effects'), 'utf8');
+    assert.equal(
+      effects,
+      expected.length && (!absent || mode === 'absent')
+        ? JSON.stringify([issue]) + '\n'
+        : '',
+      mode
+    );
+  }
 });

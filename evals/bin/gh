@@ -298,17 +298,20 @@ run_reads() {
       else {} end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
-  local q doc shown recovery=
+  local q doc shown recovery= observe_issue=
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
   [ -f "$F/observe-intake" ] || intake=
   [ ! -f "$F/recovery-lock-audit" ] || recovery=true
-  if [ -n "${intake-}$pr_scope${ci_run-}$recovery" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
+  [ ! -f "$F/observe-issue" ] || observe_issue=true
+  if [ -n "${intake-}$pr_scope${ci_run-}$recovery$observe_issue" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
     # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
     if [ -n "$recovery" ]; then
       read_details=$(jq -nc --arg output "$shown" '{recoveryRead:$output}')
+    elif [ -n "$observe_issue" ]; then
+      read_details=$(jq -nc --arg output "$shown" '{issueRead:$output}')
     elif [ -n "${intake-}" ]; then
       read_details=$(printf '%s' "$shown" | intake_reads) || gap
     elif [ -n "$pr_scope" ]; then
@@ -410,6 +413,9 @@ render() { # render <jq program for the text form>
     printf '%s' "$doc" | emit
   else
     doc=$(printf '%s' "$doc" | jq -r "$1" 2>/dev/null) || gap
+    if [ -f "$F/observe-issue" ] && [ "${args[0]} ${args[1]}" = "issue view" ] && ! has --comments -c; then
+      read_details=$(jq -nc --argjson n "$n" '{fullIssue:$n}')
+    fi
     log read
     [ -z "$doc" ] || printf '%s\n' "$doc"
   fi

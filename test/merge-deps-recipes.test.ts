@@ -407,6 +407,34 @@ describe("the source tree reclaims its own path and nobody else's", () => {
   });
 });
 
+it('recognizes Dependabot from a verified PR without another forge call', () => {
+  const user = { login: 'dependabot[bot]', type: 'Bot' };
+  const author = { login: 'app/dependabot', is_bot: true };
+  const accepts = (pr: object) => {
+    const script = `gh() { echo 'unexpected gh' >&2; exit 1; }
+${recipeOf('github-author')}`;
+    const run = spawnSync('sh', ['-c', script], {
+      env: { PATH: process.env.PATH, pr: JSON.stringify(pr), bot: '42' },
+      encoding: 'utf8'
+    });
+    assert.equal(run.stderr, '');
+    return run.status === 0;
+  };
+  assert.ok(accepts({ user }));
+  assert.ok(accepts({ user: { ...user, id: 42 } }));
+  assert.ok(accepts({ author }));
+  for (const other of [
+    { user: { ...user, id: 49699333 } },
+    { user, author: { ...author, login: 'app/other' } },
+    { user: { ...user, type: 'User' } },
+    { user: { ...user, login: 'dependabot-preview[bot]' } },
+    { author: { ...author, is_bot: 'false' } },
+    { author: { ...author, login: 'app/other' } },
+    { title: 'app/dependabot' }
+  ])
+    assert.ok(!accepts(other), JSON.stringify(other));
+});
+
 describe("GitHub: every push to the branch since its creation is the bot's", () => {
   const BOT = { id: 49699333, login: 'dependabot[bot]' };
   const DEV = { id: 1001, login: 'dev' };

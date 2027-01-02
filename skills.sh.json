@@ -37,12 +37,17 @@
       "title": "Tracked work",
       "description": "Issues, the two AI work loops (implement and review), handing work between sessions, and summarising or catching up on one.",
       "skills": [
+        "captain",
         "catch-up",
         "decide",
+        "deliver-issue",
+        "deliver-issue-queue",
         "handoff",
         "implement-issue",
         "implement-issue-queue",
         "issue",
+        "recover-ci",
+        "recover-ci-queue",
         "refine-issue",
         "refine-issue-queue",
         "report-loop",
@@ -52,7 +57,9 @@
         "supervise-repo",
         "supervise-workspace",
         "tldr",
-        "triage-inbox"
+        "triage-inbox",
+        "triage-issue",
+        "triage-issue-queue"
       ]
     },
     {

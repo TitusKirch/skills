@@ -6,10 +6,42 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { authorization } from './fixtures/t3.ts';
 import { verdict, review, block, started } from './fixtures/worker-result.ts';
 import { ROOT, checkoutRuntime } from './helpers.ts';
 
 describe('when a worker counts as finished', () => {
+  it('rejects a stale station or publication verdict from an assessment', () => {
+    const station = 'triage';
+    using s = started({
+      use: station,
+      skill: 'triage-issue',
+      authorization: { ...authorization, uses: [station] }
+    });
+    const result = {
+      ...verdict,
+      station,
+      outcome: 'complete',
+      head: null,
+      branch: null,
+      pr: null,
+      round: null
+    };
+    s.say(result);
+    assert.equal(s.read().state, 'result');
+    let turn = 1;
+    for (const change of [
+      { station: 'refine' },
+      { outcome: 'accepted' },
+      { head: verdict.head },
+      { recorded: 'awaitingApproval' }
+    ]) {
+      const latestTerminalRunId = 'run:triage:ordinal:' + ++turn;
+      s.say({ ...result, ...change }, latestTerminalRunId);
+      assert.equal(s.read({ latestTerminalRunId }).reason, 'malformed-result');
+    }
+  });
+
   it('returns the result only once the run, its children and its commands have all ended', () => {
     using s = started();
     s.say(verdict);
@@ -30,7 +62,6 @@ describe('when a worker counts as finished', () => {
       [{}, { status: 'queued' }],
       [{}, { pendingBackgroundTasks: [{ taskId: 'shell-1' }] }],
       [{}, { pendingBackgroundTasks: undefined }],
-      [{}, { waitingForInput: undefined }],
       [{}, { latestRunId: 'run:newer:ordinal:2' }],
       [{ hasPendingQuestion: undefined }, {}],
       [{ pendingApproval: undefined }, {}],
@@ -60,6 +91,108 @@ describe('when a worker counts as finished', () => {
       assert.equal(s.read({}, {}, { ...child, status }).state, 'working');
     // A missing row proves nothing.
     assert.equal(s.ok(s.run({ task: s.done, rows: [] })).state, 'working');
+  });
+
+  it('resolves a sparse listing only with positive evidence from the same worker', () => {
+    using s = started();
+    s.say(verdict);
+    const complete = s.read();
+    const detail = { pendingBackgroundTasks: [] };
+    for (const row of [
+      s.sparse,
+      ...Object.keys(s.sparse).map((key) => ({ [key]: undefined }))
+    ])
+      assert.deepEqual(s.reading(detail, {}, row), complete);
+    for (const missing of [
+      'pendingBackgroundTasks',
+      'pendingRequestCount',
+      'activeRunId',
+      'latestRunId'
+    ])
+      assert.equal(
+        s.reading({ ...detail, [missing]: undefined }, {}, s.sparse).state,
+        'working',
+        missing
+      );
+    const newer = 'run:newer:ordinal:2';
+    assert.equal(
+      s.reading({ ...detail, latestRunId: newer }, {}, s.sparse).state,
+      'working'
+    );
+    assert.equal(
+      s.reading(detail, {}, { ...s.sparse, latestRunId: newer }).state,
+      'working'
+    );
+    const busy = {
+      pendingBackgroundTasks: [{ taskId: 'shell', kind: 'command' }]
+    };
+    assert.equal(s.reading(busy).state, 'working');
+    assert.equal(s.reading(detail, {}, busy).state, 'working');
+    assert.equal(
+      s.reading({ ...detail, pendingRequestCount: 1 }, {}, s.sparse).reason,
+      'waiting-for-input'
+    );
+  });
+
+  it('checks sparse descendants in any order and ignores unrelated threads', () => {
+    using s = started();
+    s.say(verdict);
+    const complete = s.read();
+    const child = { ...s.idle, threadId: 'child', parentThreadId: s.w.child };
+    const grandchild = {
+      ...child,
+      ...s.sparse,
+      threadId: 'grandchild',
+      parentThreadId: 'child'
+    };
+    const other = { ...grandchild, threadId: 'other', parentThreadId: 'main' };
+    const rows = [grandchild, other, child];
+    for (const known of [
+      { status: 'running' },
+      { pendingBackgroundTasks: [{ taskId: 'busy' }] },
+      { waitingForInput: true }
+    ]) {
+      const seen = s.read({}, {}, child, { ...grandchild, ...known });
+      assert.equal(
+        seen.reason ?? seen.state,
+        'waitingForInput' in known ? 'waiting-for-input' : 'working'
+      );
+    }
+    const read = (detail: object) => {
+      s.t3.root(grandchild.threadId, {
+        ...grandchild,
+        activeRunId: null,
+        pendingRequestCount: 0,
+        ...detail
+      });
+      return s.read({}, {}, ...rows);
+    };
+    const idle = { pendingBackgroundTasks: [] };
+    const run = () => s.run({ task: s.done, rows: [s.idle, ...rows] });
+    s.held(run(), /no longer available/);
+    assert.deepEqual(read(idle), complete);
+    assert.equal(read({}).state, 'working');
+    assert.equal(
+      read({ ...idle, pendingRequestCount: 1 }).reason,
+      'waiting-for-input'
+    );
+    assert.equal(
+      read({ pendingBackgroundTasks: [{ taskId: 'command' }] }).state,
+      'working'
+    );
+    assert.equal(read({ ...idle, activeRunId: 'newer' }).state, 'working');
+    const changed = {
+      ...grandchild,
+      latestRunId: 'old',
+      pendingBackgroundTasks: []
+    };
+    s.t3.root(grandchild.threadId, {
+      ...child,
+      ...idle,
+      threadId: grandchild.threadId,
+      activeRunId: null
+    });
+    assert.equal(s.read({}, {}, child, changed).state, 'working');
   });
 
   it('names a question, an approval or an ended run before looking at any result', () => {

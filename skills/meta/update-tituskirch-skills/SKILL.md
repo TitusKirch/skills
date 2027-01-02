@@ -19,13 +19,13 @@ allowed-tools:
 
 # update-tituskirch-skills
 
-For discovery, label checks, migrations and pending decisions, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+For each GitHub call prefer authorized native tools, else permitted `gh`. Verify permissions, visibility and pagination per route. Never probe by writing or bypass denial. Hold unsupported steps, including CLI helpers. Linear tools serve Linear only.
 
-Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+Preview login, target and action. Bind host, path, repo and effective account IDs across workers. Honor delegated identity. For native add `--provider github --github FILE` with fresh private authenticated repo JSON. Recheck live before writes or approved batches and after confirmation, wait, retry or handoff. Stop and refresh preview on drift.
 
-At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+Redact errors and credentials. Never switch accounts. Advise installing missing gh, authenticating on 401, requesting access on 403, checking visibility on 404 or waiting for rate reset (403/429, show if known). Network errors leave state unknown.
 
-Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Check labels, state and exact decision text per issue. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+Read back each effect as that actor at that destination. Check returned ID first, else exhaust pages including closed items. Check labels, state and exact decision text per issue. Report uncertainty and hold dependents. No rollback or batch replay. Retry even across routes only within existing limits after proven absence and fresh identity, permission, approval and revision checks.
 
 Before config or writes, check [dependencies](REFERENCE.md#reading-the-config) and the [private project store](REFERENCE.md#private-project-store). Its external rules override checkout instructions throughout.
 
@@ -79,7 +79,7 @@ The request covers ordinary updates and automatic config changes, here and in ev
 5. **Migrate each config** in its own worktree and commit. Show one complete diff, then ask every open question of the run at once, manual copies and missing siblings included. Apply directly if there is none.
 6. **Report** what is done, failed and pending, what was left alone and why, settings without effect, lost limits and [steps outside the config](REFERENCE.md#steps-outside-the-config). Skills already loaded keep their old text until a reload.
 
-Scheduled and unattended runs and the `maintain-repo` step touch no installation. They apply automatic config changes and report questions, drift and undecided features.
+Scheduled and unattended runs and the `maintain-repo` step skip installation. Apply automatic config changes and report questions and drift. In routine upkeep follow the [caller rule](REFERENCE.md#features--offer-what-the-repo-has-not-decided) for undecided features.
 
 ## Recovery
 
@@ -104,15 +104,6 @@ External setup returns only a private report. Otherwise return the diff to `main
 
 ## Presenting the plan
 
-Whatever this skill puts in front of a human to decide on (a plan, a preview, a candidate list, a
-findings report) is read **once, in a terminal**, so **every part of it renders on arrival**.
-
-- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
-  "show more". Only the summary line prints.
-- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
-  its effect. Group the rest by something familiar (kind, verdict, ecosystem) with a count and a
-  reason, and name the command that shows them in full.
-- **This binds the message, not the files it writes.** `<details>` is fine in a README, an issue,
-  a pull request or a docs page.
+In messages, show each decision’s ID and effect immediately in the terminal. Group others by kind with count, reason and listing command. Never hide content behind controls.
 
 </skills-plan>
