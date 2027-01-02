@@ -46,14 +46,14 @@ export function parallel(names: string[], slotLimit: number | null = 4) {
         }
       )
     );
-  const proof = (who: string, unused = false) =>
-    JSON.stringify([
-      {
-        id: who,
+  const proof = (workers: string[], unused = false) =>
+    JSON.stringify(
+      workers.map((id) => ({
+        id,
         state: unused ? 'noStart' : 'ended',
         proof: 'reconciled exit'
-      }
-    ]);
+      }))
+    );
   function capacity(available = 4) {
     const now = Math.floor(Date.now() / 1000);
     return { available, observedAt: now, expiresAt: now + 120 };
@@ -71,7 +71,7 @@ export function parallel(names: string[], slotLimit: number | null = 4) {
       )
     };
   }
-  function reserve(e: Ticket, available = 4) {
+  function reserve(e: Ticket, available = 4, revision = 'revision') {
     const signal = capacity(available);
     const resources = {
       reconciled: true,
@@ -79,7 +79,7 @@ export function parallel(names: string[], slotLimit: number | null = 4) {
       needs: { cpu: 1, memory: 1, disk: 1, provider: 1 },
       telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
     };
-    task(e, 'begin');
+    task(e, e.used.starts ? 'continue' : 'begin');
     const supervisor = task(
       e,
       'reserve',
@@ -98,10 +98,17 @@ export function parallel(names: string[], slotLimit: number | null = 4) {
         e.first[0]!,
         e.turn,
         e.repo + '#1',
-        'revision',
+        revision,
         e.supervisor,
         '[]',
-        JSON.stringify({ ...resources, workers: e.first, workspace })
+        JSON.stringify({
+          ...resources,
+          workers: e.first,
+          workspace,
+          needs: Object.fromEntries(
+            Object.keys(resources.needs).map((k) => [k, e.first.length])
+          )
+        })
       );
     return {
       supervisor,
@@ -109,16 +116,19 @@ export function parallel(names: string[], slotLimit: number | null = 4) {
       launch: () => first('transfer')
     };
   }
-  function settle(e: Ticket, unused = false) {
+  function retire(e: Ticket, unused = false) {
     const child = e.first[0]!;
-    task(
+    return task(
       e,
       'finish',
       child,
       unused ? 'noStart' : 'complete',
-      proof(child, unused)
+      proof(e.first, unused)
     );
-    return task(e, 'finish', e.supervisor, 'complete', proof(e.supervisor));
+  }
+  function settle(e: Ticket, unused = false) {
+    retire(e, unused);
+    return task(e, 'finish', e.supervisor, 'complete', proof([e.supervisor]));
   }
   function start(auth: object, e: Ticket) {
     const held = reserve(e);
@@ -146,6 +156,7 @@ export function parallel(names: string[], slotLimit: number | null = 4) {
     task,
     capacity,
     start,
+    retire,
     sequential: w.dispatch,
     dispatch,
     done,

@@ -149,6 +149,28 @@ test('a visit too wide for current capacity keeps its turn while a smaller indep
   assert.equal(pair.repo, w.pre[0]!.repo);
 });
 
+test('a fresh refinement pair leaves two slots for a smaller visit without losing its turn', () => {
+  using w = parallel(['review', 'small'], 3);
+  const c = w.choices[0]!;
+  Object.assign(c.pre!, { next: 'review', group: 2 });
+  c.actions = ['review'];
+  w.call('preview', w.plan, false);
+  c.actions.push('refine');
+  const auth = w.confirm(w.plan);
+  const capacity = w.capacity(2);
+  const next = {
+    ...w.dispatch(auth),
+    pre: { ...c.pre, next: 'refine' },
+    first: ['one', 'two']
+  };
+  assert.equal(w.call('status', { ...auth, capacity }).ready, c.pre!.repo);
+  assert.equal(w.call('begin', { ...next, capacity }).outcome, 'skipped');
+  const status = w.call('status', { ...auth, capacity });
+  assert.deepEqual(status.visits, {});
+  assert.equal(status.ready, w.pre[1]!.repo);
+  assert.equal(w.call('begin', next).turn, 'refine');
+});
+
 test('a fresh change from upkeep to implementation cannot bypass a one-worker ceiling', () => {
   using w = parallel(['change'], 1);
   const input = w.pre[0]!;
@@ -210,4 +232,18 @@ test('a direct owner keeps its destinations ordered until a fresh recheck clears
     change: 'direct owner exited and released the lease'
   });
   assert.equal(resumed.repo, a.repo);
+});
+
+test('excluding a clone from work does not release its known direct owner', () => {
+  using w = parallel(['same', 'skip', 'free']);
+  Object.assign(w.pre[1]!, {
+    targets: ['TRACKER-0'],
+    outcome: 'skipped',
+    next: null,
+    lock: { owner: 'direct', age: 2, remove: null }
+  });
+  w.choices[1]!.selection = 'skip';
+  const auth = w.confirm(w.plan);
+  w.call('begin', w.dispatch(auth), false);
+  assert.equal(w.call('status', auth).ready, w.pre[2]!.repo);
 });

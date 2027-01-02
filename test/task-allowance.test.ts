@@ -4279,6 +4279,157 @@ test('a visit transfer rechecks its provider grant and fresh overlap without mak
   }
 });
 
+// A hold wins a recovery turn but cannot produce a successful exit until the
+// very same worker transfers it. Exercise the clone ledger and quota owner separately.
+for (const flag of ['--pool', 'pool'])
+  for (const outcome of ['complete', 'noStart', 'charged noStart', 'renewed']) {
+    test(`a held recovery probe survives transfer (${flag}, ${outcome})`, async () => {
+      const { west, east, db, policy, publish, sample, instance } =
+        providerFixture();
+      try {
+        const local = flag === '--pool';
+        const capacity = { ...sample, available: 4 };
+        policy.limits.green = policy.limits.blue = {
+          ...capacity,
+          dimension: 'slots',
+          ceiling: 4
+        };
+        policy.instances.parent = { ...instance, pools: ['green'] };
+        policy.permits.d = {
+          target: ['t', 'aux', 'workspace:t', null, ['d']],
+          instance: 'parent',
+          epoch: 'one',
+          expiresAt: 200,
+          amounts: { green: 1 }
+        };
+        policy.permits.peer = {
+          target: ['t', 'aux', 'other', null, ['peer']],
+          instance: local ? 'west' : 'east',
+          epoch: 'one',
+          expiresAt: 200,
+          amounts: { blue: 1 }
+        };
+        publish();
+        await west.call('begin', 't');
+        await east.call('begin', 't');
+        const args = west.request('probe');
+        const req = JSON.parse(args.pop()!);
+        const route = (pool: string, id: string, change = {}) => ({
+          ...req,
+          workers: [id],
+          pools: { provider: pool },
+          telemetry: {
+            ...req.telemetry,
+            provider: { [pool]: { ...capacity, ...change } }
+          }
+        });
+        west.env.TITUSKIRCH_PROVIDER_INSTANCE = 'parent';
+        const parent = await west.call(
+          'reserve',
+          't',
+          'd',
+          JSON.stringify({ ...route('green', 'd'), item: 'workspace:t' })
+        );
+        assert.equal(parent.state, 'reserved');
+        west.env.TITUSKIRCH_PROVIDER_INSTANCE = 'west';
+        const refuse = () => west.call('throttle', 't', flag, 'blue', '100');
+        await refuse();
+        const start = (workspace: string, change = {}) => {
+          if (!local) {
+            policy.limits.blue = {
+              ...capacity,
+              dimension: 'slots',
+              ceiling: 4,
+              ...change
+            };
+            publish();
+          }
+          return west.call(
+            ...args,
+            JSON.stringify({
+              ...route('blue', 'probe', local ? change : {}),
+              workspace
+            })
+          );
+        };
+        const other = () =>
+          (local ? west : east).call(
+            'reserve',
+            't',
+            'peer',
+            JSON.stringify({ ...route('blue', 'peer'), item: 'other' })
+          );
+        assert.equal(
+          (await start('hold', { observedAt: 99 })).state,
+          'capacity'
+        );
+        const held = await start('hold');
+        assert.equal(held.state, 'reserved');
+        assert.equal(held.used, 0);
+        const marker = async () =>
+          local
+            ? (await west.call('continue', 't')).throttles.blue.probe
+            : db.prepare("SELECT probe FROM pauses WHERE pool='blue'").get()!
+                .probe;
+        assert.equal(await marker(), 'probe');
+        assert.equal((await other()).state, 'capacity');
+        if (outcome === 'complete') {
+          for (const change of [
+            { available: 0 },
+            { failed: true },
+            { observedAt: 99 },
+            { pressure: true },
+            { retryAt: 150 }
+          ])
+            assert.equal((await start('transfer', change)).state, 'capacity');
+          assert.equal(await marker(), 'probe');
+          const sent = await start('transfer');
+          assert.equal(sent.state, 'admitted');
+          assert.equal(sent.admission.grant, held.admission.grant);
+          assert.equal((await start('transfer')).state, 'outstanding');
+          assert.equal((await other()).state, 'capacity');
+          assert.equal(
+            (
+              await west.call(
+                'finish',
+                't',
+                'probe',
+                'complete',
+                proof('probe')
+              )
+            ).used,
+            1
+          );
+        } else {
+          if (outcome === 'charged noStart')
+            assert.equal((await start('transfer')).state, 'admitted');
+          if (outcome === 'renewed') {
+            await refuse();
+            assert.equal(await marker(), null);
+            assert.equal((await start('transfer')).state, 'capacity');
+          }
+          const unused = JSON.stringify([
+            { id: 'probe', state: 'noStart', proof: 'no dispatch' }
+          ]);
+          const final = await west.call(
+            'finish',
+            't',
+            'probe',
+            'noStart',
+            unused
+          );
+          assert.equal(final.used, Number(outcome === 'charged noStart'));
+          assert.equal(await marker(), null);
+        }
+        assert.equal((await other()).state, 'reserved');
+        if (outcome !== 'complete') assert.equal(await marker(), 'peer');
+        await west.call('finish', 't', 'd', 'complete', proof('d'));
+      } finally {
+        db.close();
+      }
+    });
+  }
+
 test('a workspace supervisor cannot claim the idle fallback without shared evidence', async () => {
   await inClone((dir) => {
     readTask(dir, 'begin', 't');

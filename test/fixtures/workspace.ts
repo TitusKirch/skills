@@ -112,9 +112,10 @@ export function world(names = ['work']) {
     const vault = join(home, 'state/tituskirch-worker-guard');
     mkdirSync(vault, { recursive: true, mode: 0o700 });
     for (const [id, record] of assignments)
-      writeFileSync(join(vault, id + '.json'), JSON.stringify(record), {
-        mode: 0o600
-      });
+      if (typeof record.cwd === 'string' && record.cwd.startsWith(home + '/'))
+        writeFileSync(join(vault, id + '.json'), JSON.stringify(record), {
+          mode: 0o600
+        });
     const r = spawnSync('python3', ['-I', program, cmd], {
       env,
       cwd: dir,
@@ -235,11 +236,10 @@ export function observed(e: Visit, thread = 'thread:visit:' + e.supervisor) {
     }
   };
 }
-export function completion(e: Visit, over: object = {}) {
-  const { thread, status, receipt } = observed(e);
+export function resultFor(e: Visit, assignment: string, over: object = {}) {
   const { repo, workspace, supervisor, task } = e;
-  const result = {
-    assignment: receipt.assignment,
+  return {
+    assignment,
     repo,
     workspace,
     supervisor,
@@ -261,6 +261,9 @@ export function completion(e: Visit, over: object = {}) {
     used: { ...e.used, starts: e.used.starts + 1, seconds: e.used.seconds + 1 },
     ...over
   };
+}
+export function completion(e: Visit, over: object = {}) {
+  const { thread, status, receipt } = observed(e);
   return {
     thread,
     status,
@@ -269,6 +272,6 @@ export function completion(e: Visit, over: object = {}) {
     workers: [],
     locks: [],
     charges: [],
-    result
+    result: resultFor(e, receipt.assignment, over)
   };
 }
