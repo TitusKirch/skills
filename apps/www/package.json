@@ -2,6 +2,14 @@
   "name": "tituskirch-skills-www",
   "private": true,
   "description": "tituskirch-skills.duxt.page: the pages in docs/, rendered with duxt.",
+  "homepage": "https://tituskirch-skills.duxt.page",
+  "bugs": {
+    "url": "https://github.com/TitusKirch/skills/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TitusKirch/skills.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "nuxt dev",
