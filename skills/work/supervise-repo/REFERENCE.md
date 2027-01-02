@@ -111,7 +111,7 @@ Preview authorized work per **Rolling admission** in implement’s COORDINATION.
 # coordinate-next:begin
 ordered=$(printf '%s\n' "$admission" | jq -ce '
   .candidates |= (. as $ready | reduce
-    (("review", "implement", "refine", "triageInbox") as $stage
+    (("review", "implement", "refine", "triage", "triageInbox") as $stage
      | $ready[] | select(.stage == $stage)) as $row
     ({}; .[$row.ref] //= ($row | .queue = .stage)) | map(.))') || exit
 choice=$(printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit) || exit

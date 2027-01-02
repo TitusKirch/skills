@@ -522,7 +522,7 @@ describe('reviewing a handoff after quiet', () => {
   });
 });
 
-type Stage = 'review' | 'implement' | 'refine' | 'triageInbox';
+type Stage = 'review' | 'implement' | 'refine' | 'triage' | 'triageInbox';
 type Candidate = {
   ref: string;
   stage: Stage;
@@ -698,11 +698,19 @@ describe('concurrent queue dispatch', () => {
     assert.equal(next([assessment, held]).stage, null);
     const inbox = next([assessment]);
     assert.deepEqual([inbox.start, inbox.stage], ['local:1', 'triageInbox']);
+    const routed = { ...assessment, stage: 'triage' } as const;
+    const mixed = next([assessment, routed]);
+    assert.deepEqual([mixed.start, mixed.stage], ['local:1', 'triage']);
+    assert.equal(
+      next([routed, assessment], [{ ref: assessment.ref, state: 'live' }])
+        .waiting.length,
+      1
+    );
   });
 
   it('refills intake while an unrelated implementation and a slow brief survive', () => {
     const world = checkout();
-    const triage = { ref: 'assessment', stage: 'triageInbox' } as const;
+    const triage = { ref: 'assessment', stage: 'triage' } as const;
     const active: Attempt[] = [{ ref: 'impl', state: 'live' }];
     const next = (provider: number | 'unreported') =>
       choose(
