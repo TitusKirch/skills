@@ -266,7 +266,11 @@ export function fleet({ slots = 4, pair = false, linked = false } = {}) {
       return thread;
     };
     const rows: Thread[] = [];
-    function complete(who: typeof receipt, answer: object) {
+    const accepted: string[] = [];
+    function complete<Result extends object>(
+      who: typeof receipt,
+      answer: Result
+    ) {
       const run = h.t3.get(who.thread).activeRunId!;
       h.t3.say(who.thread, block(answer), run);
       const thread = h.t3.change(who.thread, {
@@ -326,11 +330,23 @@ export function fleet({ slots = 4, pair = false, linked = false } = {}) {
             task: launched.taskId,
             run: launched.childRunId
           },
-          { ...verdict, head: revision, issue, assignment: id }
+          {
+            ...verdict,
+            branch: 'ai/1-review',
+            pr:
+              'https://github.com/' +
+              e.repo.slice('github:'.length) +
+              '/pull/2',
+            head: revision,
+            issue,
+            assignment: id
+          }
         );
         rows.push(answer.thread);
         const live = resume();
         h.ok(h.call(child, ['settle', id]));
+        assert.equal(answer.result.outcome, 'accepted');
+        accepted.push(answer.result.issue);
         return live;
       };
     };
@@ -339,7 +355,7 @@ export function fleet({ slots = 4, pair = false, linked = false } = {}) {
         receipt,
         local.visit('result', {
           entry: ticket,
-          result: resultFor(e, plan.assignment, change)
+          result: resultFor(e, plan.assignment, { accepted, ...change })
         })
       );
       h.ok(h.call('main', ['settle', plan.assignment]));

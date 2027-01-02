@@ -161,6 +161,16 @@ it('four slots cover two guarded reviews, reverse wakes and a refill beside a re
   a.transfer();
   const b = f.start(1, [a]);
   b.transfer();
+  w.call(
+    'receipt',
+    {
+      ...auth,
+      supervisor: b.e.supervisor,
+      receipt: a.receipt,
+      thread: f.h.t3.get(a.receipt.thread)
+    },
+    false
+  );
   assert.deepEqual(
     f.holds(),
     [a.e.supervisor, b.e.supervisor, ...a.e.first, ...b.e.first].sort()
@@ -182,6 +192,7 @@ it('four slots cover two guarded reviews, reverse wakes and a refill beside a re
     w.call('begin', { ...next, live: { [a.e.supervisor]: peer } }, false);
   }
   const c = f.start(3, [a]);
+  assert.equal(c.e.limits.starts, 1);
   c.transfer();
   assert.equal(f.holds().length, 4);
   c.delegate()();
@@ -198,6 +209,11 @@ it('four slots cover two guarded reviews, reverse wakes and a refill beside a re
     [1, 1, undefined, 1, undefined]
   );
   assert.equal(report.totals.quiet, 3);
+  assert.equal(report.totals.accepted, 3);
+  assert.deepEqual(
+    report.repositories.flatMap((r: { accepted: string[] }) => r.accepted),
+    [a, b, c].map(({ e }) => e.repo + '#1')
+  );
 });
 
 it('one confirmed task can review first and then fund both authorized refinement workers together', () => {
@@ -210,11 +226,13 @@ it('one confirmed task can review first and then fund both authorized refinement
   const a = f.start();
   assert.equal(a.e.first.length, 1);
   a.transfer();
+  a.delegate()();
   const res = w.call(
     'settle',
     a.finish({ outcome: 'yield', remaining: ['refine'] })
   );
   assert.equal(res.used.starts, 1);
+  assert.deepEqual(res.accepted, [a.e.repo + '#1']);
   const b = f.start(0, [], res.used);
   assert.equal(b.e.turn, 'refine');
   assert.equal(b.e.task, a.e.task);
