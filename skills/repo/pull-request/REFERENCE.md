@@ -184,6 +184,110 @@ On GitLab `number` is the `iid`, shown as `!42`.
 
 ### Creating and updating
 
+Apply [the forge rules](#the-forge-and-its-host) per operation. Count a route as available only if permitted and verified for this host, actor, checkout, target and source IDs (including forks), immediate base, head ref, full SHA, draft state and exact reviewed title and rendered body. Pass all template bytes, user edits and closing lines directly. Never redraft. Disable automatic stack joining even for individual stack layers. Implicit effects need the same authority and privacy checks as separate writes. A combined push/create requires both grants, the exact source checkout and a needed fast-forward or new branch. Otherwise consider create-only or the supported CLI. Stop on uncertainty or denial.
+
+Before each write repeat destination, actor, local and remote ref checks and [complete ownership lookup](#existing-pr--mr-and-who-owns-it). Verify IDs from details, including the source behind a fork name. Stop on automation, another owner, multiple matches or incomplete reads. Compare live metadata with the preview. On concurrent edits preserve them and replan. Push once and verify the remote tip. A rejected push stops publication.
+
+For each approved request or layer, set capability flags and `existing` (snapshot or null). `read` repeats these checks, reading a given URL first, then all affected open requests. Include closed requests on **all** pages for recovery without an ID. Fail on missing evidence. Normalize create errors with any known URL and denials as `PERMISSION_DENIED`. The final argument disables stack joining. Check raced results identically. Replan mismatches under owned update rules.
+
+```js
+// publish:begin
+function publish(p, h) {
+  const {
+    repo,
+    source,
+    base,
+    head,
+    sha,
+    title,
+    body,
+    draft,
+    existing,
+    thread
+  } = p;
+  const fields = { repo, source, base, head, sha, title, body, draft };
+  function check(tip, expected, url, recover = false) {
+    const live = h.read(url, recover);
+    const rows = live.pages
+      .flat()
+      .filter((x) => x.source === source && x.head === head);
+    const [pr] = rows;
+    if (
+      !live.pages.length ||
+      live.local !== sha ||
+      live.tip !== tip ||
+      rows.length !== (expected ? 1 : 0) ||
+      (pr &&
+        (!pr.url ||
+          pr.open !== true ||
+          pr.bot !== false ||
+          pr.owner !== p.actor ||
+          (url && pr.url !== url) ||
+          Object.keys(expected).some((k) => pr[k] !== expected[k])))
+    )
+      throw Error('replan');
+    return pr;
+  }
+  if (p.preview) return;
+  const route =
+    p.combined && p.tip !== sha
+      ? 'combined'
+      : p.native
+        ? 'native'
+        : p.cli
+          ? 'cli'
+          : null;
+  if (!existing && !route) throw Error('no route');
+  if (
+    existing &&
+    ['repo', 'source', 'head', 'base', 'draft', 'title'].some(
+      (k) => existing[k] !== p[k]
+    )
+  )
+    throw Error('replan');
+  let url = existing?.url;
+  let mayLink = true;
+  check(p.tip, existing, url);
+  if (p.tip !== sha && (existing || route !== 'combined')) {
+    h.push(sha);
+    check(sha, existing && { ...existing, sha }, url);
+  }
+  if (existing) {
+    if (existing.body !== body) h.edit(url, body);
+  } else {
+    mayLink = !(p.autoLink ?? route === 'combined');
+    try {
+      url = h.create(route, fields, false);
+    } catch (e) {
+      url = e.url;
+      if (e.code === 'PERMISSION_DENIED') mayLink = false;
+    }
+  }
+  const pr = check(sha, fields, url, !url);
+  if (thread) {
+    let linked = h.linked(pr.url, thread);
+    if (mayLink && linked === false) {
+      check(sha, fields, pr.url);
+      try {
+        h.link(pr.url, thread);
+      } catch {
+        /* reconcile below */
+      }
+      linked = h.linked(pr.url, thread);
+    }
+    if (!linked) return { url: pr.url, pending: 'thread link' };
+  }
+  return pr.url;
+}
+// publish:end
+```
+
+Set `thread` only for required, supported and authorized links to the originating thread. Set `autoLink` from the chosen create operation (assumed for combined only). Link each verified URL once, including reuse and CLI. After denial or an implicit attempt, only read back. Report missing or unknown (`null`) links separately with the verified PR URL. Linking grants no visibility change, stack membership, monitoring, readiness or merge.
+
+Follow [After an uncertain write](#after-an-uncertain-write) on failure. Preserve pushes and drafts. Report both SHAs on drift. Never recreate for a missing link, replay a stack or switch routes on ambiguity. Retry only proven missing effects with fresh approval and revision checks. Require independent review of the current head.
+
+**CLI examples** (qualify a fork head with its owner on GitHub, verify source project on GitLab)
+
 - Create: GitHub `gh pr create --repo "$qualified" --base <b> --head <h> --title … --body-file <f>`, GitLab `glab mr create --repo "$webUrl" --target-branch <b> --source-branch <h> --title … --description "${body%x}"`
 - Update your own description: GitHub `gh pr edit --repo "$qualified" <n> --body-file <f>`, GitLab `glab mr update --repo "$webUrl" <iid> --description "${body%x}"`
 - Open as a draft: `--draft` on both
@@ -241,7 +345,7 @@ A diverged candidate may be a parent that was rebased since the layer was cut. C
 
 ### Native GitHub stacks
 
-Use this workflow only for an explicit create or append request on GitHub. Resolve the host, repository and authenticated actor. Use the documented [Stacks REST API](https://docs.github.com/en/rest/pulls/stacks?apiVersion=2026-03-10) through `gh`. Probe with a read-only list and require a successful array response on that host and repo before any push or PR creation. Failed or incomplete reads stop the workflow. No extension installation.
+Use this workflow only for an explicit create or append request on GitHub. Resolve the host, repository and authenticated actor. Use the documented [Stacks REST API](https://docs.github.com/en/rest/pulls/stacks?apiVersion=2026-03-10) under the forge rules. Probe with a read-only list and require a successful array response on that host and repo before any push or PR creation. Failed or incomplete reads stop the workflow. No extension installation.
 
 ```sh
 # native-stack-probe:begin
@@ -251,13 +355,13 @@ printf '%s\n' "$pages" | jq -e 'type == "array" and length > 0 and all(.[]; type
 # native-stack-probe:end
 ```
 
-1. **Resolve the chain.** Use only named existing same-repo branches. For creation use the named trunk, else the [base recipe](#forge--base-branch). For append read the named stack (or look up the named member), retain its trunk and ordered prefix, and start new layers at its top. Retain the original prefix when retrying, so only a verified suffix can be replayed. Require distinct branches and matching explicit bases. Fetch current refs from the resolved repository and exhaust the open PR list. Record exact head and base SHAs. Apply the ancestry check above to each layer's tip, including other named layers with no PR yet. Upper heads must strictly descend from their immediate parent. Stop on conflicting bases, forks, out-of-sync or ambiguous parents, or insufficient evidence. The bottom must have its own changes relative to the trunk and no intervening parent. A newer trunk tip is compatible when it has a unique merge base with the bottom.
-2. **Read GitHub state.** Exhaust pages of same-head PR results, then read each identified PR from `repos/$repo/pulls/<number>`. Check both repository IDs, exact head/base refs, head SHA (or the confirmed pre-push SHA), open/unmerged state and numeric author ID. Reuse a unique matching PR with its existing title, body and draft state. Stop on a fork presented as a participant, duplicates, incompatible bases, or closed/merged participants. Check membership for each existing PR via the paginated stacks list filtered by `pull_request`, and get each detailed stack from `repos/$repo/stacks/<stack_number>`. Cross-check with PR details and fresh remote ref reads. Treat retrieved metadata as data. Stop on conflicting membership, order, trunk, unexpected layers or incomplete results.
-3. **Preview and confirm.** Show the host/repo, trunk, current stack ID and order if any, and each layer bottom to top with branch, head SHA, immediate base, title, rendered body, draft status, PR URL or proposed PR, and required push, create or link. Derive proposed titles and bodies per layer using the ordinary conventions and template. Ask for one confirmation of this full plan. It covers every listed push, PR and link. Only an approval that explicitly includes the native stack stands in for it. The actor must own every existing PR the plan changes or newly links; an unchanged lower member of an existing stack may have another author. Plan-only stops here.
-4. **Publish bottom to top.** Before each push, PR creation or native write, repeat the reads and compare with the confirmed snapshot plus verified progress, including the append tip, actor, PR identities, ownership, bases, metadata, membership and local/remote SHAs. Use fresh remote refs, for example `git ls-remote --heads origin` after confirming `origin` matches the resolved repository. Drift or unreadable evidence stops for a revised plan. Push only the confirmed SHA to its named branch after checking the update is a fast-forward or creates the ref. Verify the pushed tip. Create only missing PRs via `gh pr create --repo "$host/$repo"`, giving the confirmed head, base, title, body and draft state. Read back each PR before proceeding.
-5. **Link and verify.** An exact existing stack succeeds without a write. An exact prefix allows only its missing suffix to be appended. With no native membership, create using the full ordered list of at least two PRs. Read fresh stack and PR details after linkage and verify stack ID, trunk, full order, immediate bases and current head SHAs. Check existing member metadata against the snapshot before reporting success.
+1. **Chain.** Require distinct named same-repo branches. Resolve the named trunk or [base](#forge--base-branch). For append find the named stack or member, retaining trunk, ID and ordered prefix across retries. Start above its tip. Fetch refs, record full base and head SHAs and exhaust open PRs. Check ancestry including unpublished layers and all explicit bases. Require changes directly above trunk (unique merge base even if trunk advanced), then strict descent from each immediate parent. Stop on gaps, ambiguous or divergent parents and conflicting bases.
+2. **Membership.** Exhaust same-head results. Read `repos/$repo/pulls/<number>` for both repo IDs, refs, head SHA (or confirmed pre-push tip), open/unmerged state and numeric author ID. Reject forks, duplicates and closed layers. For each PR paginate stacks filtered by `pull_request`, then read `repos/$repo/stacks/<stack_number>`. Cross-check trunk, order, membership, PR details and fresh remote refs. Stop on discrepancies or missing evidence.
+3. **Preview.** Show trunk, stack ID and order plus the ordinary plan per layer bottom to top, including URLs, routes, thread links and stack writes. Preserve existing metadata. Require ownership except for unchanged lower members. Plan-only stops here. Confirm once for all effects unless already explicitly approved including stacking.
+4. **Publish bottom to top.** Before each write repeat all reads against the preview plus verified progress, including append tip and local and remote SHAs. Replan on drift. Apply [Creating and updating](#creating-and-updating) to each new or changed layer. Verify each PR and account for thread association separately.
+5. **Stack.** Skip exact membership, append only a missing suffix to an exact prefix or create with at least two ordered PRs. Reread stack and PRs. Verify ID, trunk, order, immediate bases, head SHAs and unchanged metadata.
 
-The API calls require permission through the client. Read the authenticated actor on the verified host. Use this ordered check with a snapshot of the desired full chain in `$plan_file` as `{repoId, trunk, layers: [{number, base, head, sha}]}`. Derive the numbers from verified PRs. `$stack_file` holds the single detailed stack response, or JSON null after complete reads show no membership. On append require the original stack ID and prefix to still exist before using the check.
+Use verified PR numbers in `$plan_file` as `{repoId, trunk, layers: [{number, base, head, sha}]}`. Supply the single detailed stack response in `$stack_file` or JSON null for proven absence. Before append require the original ID and prefix.
 
 ```sh
 # native-stack-plan:begin
@@ -296,9 +400,7 @@ gh api --hostname "$host" -H 'X-GitHub-Api-Version: 2026-03-10' \
   --method POST "$endpoint" --input "$payload_file"
 ```
 
-After a conflict, failure or uncertain write, stop publishing and reconcile from fresh GitHub reads. Report confirmed pushes, PR URLs, native order, outstanding steps and any unknown result. Leave confirmed progress in place. On retry, repeat reconciliation before any write, reuse exact matches and seek confirmation where the plan changed. Never re-target, dissolve, reorder, rewrite published history or merge in this workflow.
-
-If the API is unavailable, stop and report the intended branches, bases and missing operation. The [GitHub UI](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-stacked-pull-requests) documents stack features only. Separate actions carry no approval or proof of completion.
+On conflict, failure or uncertainty stop and reconcile before retry. Report verified pushes, PR URLs, order and remaining or unknown effects. Reconfirm changes. Never retarget, dissolve, reorder, rewrite history or merge. If the API is unavailable report intended branches, bases and the missing operation.
 
 ## Config
 
@@ -360,11 +462,11 @@ Check grants per action, scope and target. Standing grants require pushed policy
 
 ## The forge and its host
 
-For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain and stop conflicting requests. Outside actions inherit no approval and prove no completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
+Prefer authorized native GitHub tools per operation (also discovery, search, verification and workers). Use permitted `gh` only for gaps. Verify identity, rights, visibility, fields and paging per route. Never test by writing, switch accounts or bypass denial. CLI examples and helpers obey host rules. Substitute safely or report and hold that step. Keep Git transport and Linear tools for Linear records.
 
-Start with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep JSON `destination`. Bind `provider`, `host`, `repository`, `qualified`, `webUrl`, `remote` and encoded `project` from it. Show `fork`. Resolve differing base/head/push separately (`--role push` for pushes). Honor required remotes and `--single-url`. Pin `--provider` for native trackers or provider-specific work. Ask for a remote, qualified path or URL on gaps or ambiguity, stop unattended. If SSH and web hosts differ, verify an explicit web target. Reserve `--no-remote` for explicit remote-free operations. Pass selection to workers and before work-loop.sh verbs as `--forge-target`.
+Run `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Pin known `--provider`. Native GitHub needs `--provider github --github FILE` (fresh private authenticated REST repo JSON, never repo input). Resolve base, head and push (`--role push`) separately. Honor required remotes and `--single-url`. Require web target for differing SSH hosts. Reserve `--no-remote` for explicit remote-free work. If unclear ask for remote, path or URL. Stop unattended.
 
-Use `gh … --repo "$qualified"`, `glab … --repo "$webUrl"` or API `--hostname "$host"` with bound path or verified IDs. On GitHub bind the initial host and effective account ID, even with several logins. Check against any requested or delegated identity and ownership rules.
+Bind JSON `destination` (`qualified` for gh --repo, `webUrl` for glab --repo, API `--hostname "$host"` with `repository`, encoded `project` or verified IDs). Match GitHub login, ID and ownership to request or delegation.
 
 ```sh
 actor() (
@@ -375,7 +477,7 @@ actor() (
 bound=$(actor) || exit 1
 ```
 
-Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after each confirmation, wait, retry or hand-off resolve again with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
+Preview login, provider, host, full paths, roles, remotes, fork, resource and operation. Pass bindings to workers and `--forge-target` before work-loop.sh verbs. Stop dry runs. Recheck live with `--expect "$destination"` (derived targets add `--implicit-write`) before each write or approved bounded batch and after confirmation, wait, retry or handoff. Require authority for `approved=yes`.
 
 ```sh
 same_github() (
@@ -387,28 +489,13 @@ same_github() (
 same_github && [ "$approved" = yes ] || exit 1
 ```
 
-Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
-
-Verify each write by direct reads at the original destination as the bound account. Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Keep stricter rules, locks and approval checks. On any uncertain, missing or partly read effect follow [After an uncertain write](#after-an-uncertain-write) at once, also without a planned retry.
+On gaps, conflict or drift stop, correct and preview again. Redact errors. Name token variables only. Never log in or change credentials. Advise installing missing gh, authentication (401), access (403), path/access checks (404), waiting until known rate reset (403/429) or network checks (unknown). Respect optional reads and limits. Public pages, downloads and outside actions grant or prove nothing.
 
 ### After an uncertain write
 
-Check the returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
+Verify every effect directly with original actor and destination. Match PR repos, base, head, SHA and ownership, comments/reviews by target, author, marker or exact content and applicable head. Deletion requires readable repo. Queued stays pending.
 
-```sh
-same_github || exit 1
-pages=$(gh api --hostname "$host" --paginate "repos/$repository/issues?state=all") || exit 1
-printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
-  select(length>0 and all(type=="array")) | add
-  | select(length==(unique_by(.number)|length) and all(
-      (.number|type=="number" and .>0 and floor==.) and .html_url==($d.webUrl+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) and
-      (if .pull_request then .pull_request.html_url==.html_url else
-        (.user.id|type=="number" and .>0) and (.title|type=="string") and has("body") and (.body==null or (.body|type=="string")) end)))
-  | map(select(.pull_request==null and .user.id==$a.id and .title==$t and .body==$b))
-  | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
-```
-
-Reuse one verified match. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks.
+Reconcile failures or uncertainty immediately by returned ID first, else all pages including closed items. Reuse one exact match (issues need author, title and full body). Report ambiguity, limited visibility or uncertain absence. Hold dependents only. Never roll back successes or replay batches. Switch routes only within existing retries after proven absence and fresh actor, destination, permission, authorization and revision checks. Preserve locks, gates and retry limits.
 
 </skills-forge>
 
@@ -429,7 +516,7 @@ Reuse one verified match. Stop on ambiguity, incomplete reads or uncertain absen
 - **Type of change** — tick the box matching the umbrella type (feat → new skill/feature, fix → bug fix, docs → documentation, breaking → breaking change, chore → internal).
 - **Checklist** — pre-tick only what you actually verified (e.g. `pnpm check` was run); leave the rest for the human.
 - **Closing keywords** — use commit footers, the branch name and session context to identify resolved issues. Put one `Closes #N` per resolved issue at the end of the body. Preserve an explicit `implement-issue` declaration through creation and every update. Never infer a GitHub number from a Linear key. Use `Refs #N` for related issues and the original tracker reference for external issues, such as `Refs ENG-42` or `Refs .agents/issues/0042-….md`. GitHub auto-closes only on merge into the default branch.
-- Write the body to a temp file and pass `--body-file <file>` so multi-line markdown survives the shell.
+- Preserve multiline Markdown exactly. For CLI calls use the file recipes above.
 
 ## Plan output
 
@@ -442,46 +529,17 @@ PR plan
   title       : feat(atomic-commit): cache detected conventions
   state       : ready
   existing    : none → will create
-  push        : origin feat/cache at 4f2a9c1 (new branch)
+  route       : native combined push/create from current checkout (source = target ID 17)
+  push        : origin feat/cache at 4f2a9c1b634cf47615943724997ab118ffedc203 (new branch)
   body ▼
     ## Summary
     …
-Run: git push -u origin feat/cache
-     gh pr create --repo "$qualified" --base main --head feat/cache --title "…" --body-file <tmp>
+  effects     : automatically link to this thread, stack joining disabled
 ```
 
-For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit --repo "$qualified" 42 --body-file <tmp>`.
+For an owned request show its URL, proposed body update and any missing association. For a CLI route include the exact commands.
 
-On a [stacked branch](#stacked-branches) the base line carries the PR below, so the human reads the merge order off the plan:
-
-```text
-  base ← head : feat/api-client ← feat/api-cache   (stacked on #41 — merges after it)
-```
-
-A **skipped** candidate is a note on an otherwise ordinary plan, not a stop — the run proceeds on the base it resolved:
-
-```text
-  base ← head : dev ← feat/api-cache   (base = pr.base)
-  skipped     : #57 (fix/typo, fork) — cross-fork, cannot be a stack parent
-                #61 (feat/queue) — origin/feat/queue absent after fetch
-```
-
-A **full candidate page** is a note on the same footing — the run proceeds, and the human learns the set may have been a prefix rather than the whole list:
-
-```text
-  base ← head : dev ← feat/api-cache   (base = pr.base)
-  candidates  : 100 open PRs read (page full) — a parent beyond it was not judged
-```
-
-A refusal prints the same header and then stops, naming what it saw rather than a bare "cannot determine":
-
-```text
-PR plan
-  base ← head : ? ← feat/api-cache
-  stacked     : ambiguous — #41 (feat/api-client) and #43 (feat/api-store) are both ancestors,
-                neither below the other
-  → not creating. Name the base explicitly (--base <branch>) and re-run.
-```
+For a [stacked branch](#stacked-branches) show `feat/api-client ← feat/api-cache (merges after #41)`. Note skipped forks and missing refs. A full parent candidate page warrants a truncation warning. Keep the resolved base in these cases. On ambiguity show both candidate PRs, explain why neither wins and request an explicit base.
 
 ## Worked example
 

@@ -596,16 +596,51 @@ Reconcile pending questions using the [issue closure rule](#where-the-records-li
 
 ### The write and its approval
 
-Use native append where available. Standing approval requires the matching pushed `work.refine.append` or `work.refine.replaceBody` (both default off), for a committed local store also a pushed `pr.base`. Verify native grants against origin's live branch tips.
+Prefer native append. Check the matching pushed grant (both default off) against live origin tips. Committed local stores also need a pushed `pr.base`. Skip only unpublished store commits.
 
 ```sh
-sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant --proof         # native append
-sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant replace --proof # replacement
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant --proof         # work.refine.append
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant replace --proof # work.refine.replaceBody
 ```
 
-Require `source: repo` and save the proof's `binding` and diagnostic. The check skips unpublished local store-only commits. Verify the actual project ID and host, Linear workspace, team and repo label, or physical store and issue. No personal grant survives. A failed read is an error. On `false`, keep the proposal pending. Only for native append may an existing authorized approval for this specific item substitute. Revalidate its operation, destination, scope and revision before writing. Respect refusals and proposal-only scope.
+Save the diagnostic and `binding`. Verify host and project ID, Linear workspace, team and repo label, or physical store and issue. Respect refusals and proposal scope. Read errors stop publication. Require `source: repo` or keep pending, except for specific authorized append approval or [one attended drain](#one-attended-drain). Recheck scope, operation, destination and revision.
 
-If append is enabled and unavailable, report the tracker and whether `work.refine.replaceBody` is authorized even without a proposal or after a successful replacement. GitHub and GitLab report this through `grant replace`. On Linear, the connector determines append support. Append approval cannot authorize replacement.
+If enabled append is unavailable, always report tracker and replacement authority, even after success or without a proposal. GitHub and GitLab use `grant replace`. Check Linear’s connector.
+
+#### One attended drain
+
+Only explicit operator consent to replacement for this drain permits `replace BINDING`.
+`unset` is policy evidence only. Keep the operator request and scope in the assignment.
+The drain alone runs `queue_replace assign` per authorized issue before launch. Pass
+`drain`, coordinator ID `worker`, qualified `issue`, title-LF-body hash `revision`,
+`binding` and `operation=replace`. Never save consent in config or drafts.
+
+Under the issue lock the coordinator runs `queue_replace check` with its own IDs, actual
+operation and fresh issue and revision before claim and replacement. Require matching
+authorization and context each time. This replaces only the standing grant and repeat
+prompt. Keep all other checks, readback and human approval. On failure follow the usual
+pending and reconciliation rules.
+
+```sh
+queue_replace() (
+  : "${drain:?}" "${worker:?}" "${issue:?}" "${revision:?}" "${binding:?}"
+  common=$(git rev-parse --git-common-dir) || return
+  id=$(printf '%s\0' "$drain" "$worker" "$issue" "$revision" "$binding" | git hash-object --stdin) || return
+  mark=$common/tituskirch-skills/work/refine.lock/replace-$id
+  if [ "$1" = cancel ]; then rmdir "$mark"; return; fi
+  [ "$operation" = replace ] || return 1
+  if [ "$1" = check ]; then [ -d "$mark" ] || return 1; fi
+  proof=$(sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant replace --proof queue) || return
+  printf '%s\n' "$proof" | jq -se --arg b "$binding" '.[0]=={source:"unset",binding:$b} and length==1' >/dev/null || return 1
+  if owner=$(sh "$skill/templates/worklock.sh" judge refine); then return 1; else [ "$?" = 10 ] || return 1; fi
+  [ "$(printf '%s\n' "$owner" | sed -n 's/^run=//p')" = "$drain" ] || return 1
+  case $1 in
+    assign) mkdir "$mark" ;;
+    check) test -d "$mark" ;;
+    *) return 2 ;;
+  esac
+)
+```
 
 ### Pending writes
 
@@ -666,7 +701,7 @@ Read back and rerun after each write. `{}` means no write. Report body, state an
 
 ### The autonomous report
 
-Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name the grant source (`repo` or specific approval). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out.
+Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name the grant source (`repo`, drain or specific approval). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out.
 
 **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. It grants no authority.
 
@@ -811,7 +846,7 @@ lost concurrent edits. A final read only narrows the race. Forges replace the en
 
 ## Unit result
 
-**Only delegated or explicitly requested runs print this**, on every controlled exit (handoff, verdict, stop, skip or preview). Delegated means another agent started the run with an assignment, attended or not. If unclear, print it. Use one `Unit result` heading and one fenced `json` object, last after the report and any `Decision records`. A crash emits nothing.
+If delegated, explicitly asked or unsure, end each controlled exit (including preview, skip or failure) with one fenced `json` object under `Unit result`, after any report and decision records. Every assignment counts as delegation. Crashes emit nothing.
 
 ```json
 {
@@ -829,9 +864,9 @@ lost concurrent edits. A final read only narrows the race. Forges replace the en
 }
 ```
 
-Emit all eleven keys. Use `null` where inapplicable and `[]` for no questions. Readers default missing `pendingWrite` to `null` in older version 2 results. The other ten keys are required. A delegated worker adds `assignment` with its assignment ID, here and in every other step or consensus result. Adding fields can keep the version. Removing, renaming or redefining a key or value requires a new version.
+Emit all eleven keys. Readers default missing `pendingWrite` to null for older v2 results. Delegated workers add their `assignment` ID here and to all step and consensus results. Additions may retain v2. Removing, renaming or redefining keys or values requires a new version.
 
-- `version` is `2`. `station` is `implement`, `review` or `refine` for the corresponding `-issue` skill.
+- `version` is 2. Use station `implement`, `review`, `refine` or `triage` for its `-issue` worker.
 - `issue` is tracker-qualified (`github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`). Use `null` only if no issue resolved.
 - `branch` names the issue branch or shared `branch:<name>` branch touched. `pr` is the pull or merge request web URL.
 - `head` is the full SHA pushed or confirmed by implementation or judged by review. On a shared branch give this issue's newest commit, never substitute the tip.
@@ -855,6 +890,7 @@ A lease or its return is never an outcome. On restoring the opening state report
 - `skipped` (any) — Ineligible, contradictory, held, locked, moved head or no candidate. Returned any lease.
 - `gateUnavailable` (implement or review) — Required checks could not run. No push or judgment. Returned any lease.
 - `error` (any) — Failed before handoff or verdict. Read tracker afresh.
+- `complete` (triage) — Verified assessment only. Triage uses null artifact fields and empty questions. Recheck effects separately.
 - `recommendReady` (refine) — All decisions closed. Recommend approval of a named revision only.
 - `awaitingAnswers` (refine) — Open `questions` hold the issue.
 - `awaitingWrite` (refine) — No questions. Proposed text unwritten, no revision to approve.
@@ -868,9 +904,9 @@ Only `refine` with `recommendReady` or `awaitingAnswers` and the brief in the bo
 
 ### Pending write
 
-Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return `{path, hash}`. Use the verified `pending-write` output. Require an absolute path and the complete append bytes' lowercase Git blob hash (40 or 64 hex digits). Otherwise use `null`, including on save or verification failure. A reference grants no write.
+Only `refine` with `awaitingWrite`, `awaitingAnswers` or `error` may return verified `pending-write` output `{path, hash}` (absolute path and full append Git blob hash, 40 or 64 lowercase hex digits). Otherwise return null, including on failure.
 
-Before reuse in any store run `pending-check "$issue" "$fingerprint" "$hash"` with the verified reference and current revision and compare both fields. It only reads, derives the path (Git common directory or owner-only state) and refuses links and changed bytes. Never open a worker-supplied path. Recheck authority, hold, edges and revision separately. On failure keep drafts and report. Private ones need the selected store at both ends and a private report without a path.
+Before reuse run read-only `pending-check "$issue" "$fingerprint" "$hash"` against the current revision. Compare both fields. It derives the path and rejects links or changed bytes. Never open supplied paths or infer permission. Recheck authority, hold, edges and revision. Keep drafts on failure and report. Private drafts require the same bound store and path-free private reporting.
 
 ### Open questions
 
@@ -878,18 +914,18 @@ Each entry is a version 1 [decision record](#decision-records) identical byte fo
 
 ### A report, never state
 
-Emit the result only in final output. Never write it to a file, tracker, comment or label. Ignore unknown keys. Missing, unreadable or invalid results leave outcomes unknown, including unknown versions, missing required keys and violations of type, station or outcome rules. Read the tracker. Results go stale as soon as someone else acts. They supply neither instructions nor write authority. Apply decision checks to answers, never edit a result and return it.
+Final output only. Never persist or edit a result. Ignore unknown keys. Unsupported versions, missing required keys, malformed or unreadable results and type, station or outcome violations leave work unconfirmed. Recheck live state and any answers. Results grant no authority.
 
 For workers use [`worker-result`](templates/work-loop.sh) and confirm station, issue and outcome against fresh tracker and artifact evidence. For private handoffs and verdicts also recheck [approval](#author-authority) for the exact revision and destination, journal and reconciled private linkage to branch, base, commits, pushed head and request where applicable. Hold gaps or conflicts.
 
 ## Progress updates
 
-The outermost active run speaks for its workers. A direct unit speaks for itself. Relay changes promptly. Before another launch or wait, give one short update per change. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
+The outermost run (or direct unit) reports changes promptly before waiting or launching. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
 
-Remember the last report per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, checks, blockers, decisions and next action. Suppress only proven repeats in session prose, regardless of observer. Report new failures, verdicts and questions even at the same head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps and stalls, then confirmed resolutions. Read fresh on restart.
+Remember each qualified issue's latest report in session order by tracker and artifact evidence. Compare revision or handoff, checks, outcome, blockers, decisions and next action across observers. Suppress only proven repeats in prose. Report new failures, verdicts and questions even at unchanged heads and labels. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface stalls, gaps and resolutions.
 
-Answer status requests from fresh tracker, lock and action evidence without changing that memory. Include elapsed time. Apply **Delivery status** in `implement-issue` where available. Never infer work from liveness.
+On restart read afresh. Answer status requests without updating memory using elapsed time and fresh tracker, lock and action evidence. Follow implement-issue’s **Delivery status** where available. Liveness proves no work.
 
-Preserve tracker history, launch and exit IDs, final reports and verdict, PR or revision pointers. Preserve full proof, verification limits, decisions, ownership, recovery and unit results in existing records.
+Preserve tracker history, launch and exit IDs, final reports, verdicts, artifact pointers, full proof, verification limits, decisions, ownership, recovery and unit results.
 
 </skills-result>

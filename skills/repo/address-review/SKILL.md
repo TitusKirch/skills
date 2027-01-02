@@ -2,7 +2,7 @@
 name: address-review
 metadata:
   summary: Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
-description: Works through the outstanding review comments on your own pull request — on GitLab, a merge request — from humans and from review bots such as Copilot or CodeRabbit. Collects every unresolved, current inline thread, checks each author's authority (a bot counts only if the repo lists it), proposes a code change, a reply or a suggestion per comment, and acts only on what you confirm — a fix is verified and pushed only after a confirmation that shows the branch, and replies go into their threads. Never resolves a thread, never force-pushes, never merges. Verify the forge per repo — GitHub via gh, GitLab via glab. Use when the user wants to address, answer or work through review comments or review feedback on a PR or MR, or says things like "address the review comments", "handle the Copilot review", "reply to the review", "Review-Kommentare abarbeiten", "auf das Review antworten".
+description: Works through the outstanding review comments on your own pull request — on GitLab, a merge request — from humans and from review bots such as Copilot or CodeRabbit. Collects every unresolved, current inline thread, checks each author's authority (a bot counts only if the repo lists it), proposes a code change, a reply or a suggestion per comment, and acts only on what you confirm — a fix is verified and pushed only after a confirmation that shows the branch, and replies go into their threads. Never resolves a thread, never force-pushes, never merges. Verify the forge per repo — GitHub or GitLab. Use when the user wants to address, answer or work through review comments or review feedback on a PR or MR, or says things like "address the review comments", "handle the Copilot review", "reply to the review", "Review-Kommentare abarbeiten", "auf das Review antworten".
 allowed-tools:
   - Read
   - Edit
@@ -57,7 +57,7 @@ Stop there. Report state, proof, open steps and owners.
 
 - **Config** — use [the resolver](REFERENCE.md#reading-the-config) for `language`, `verify`, `verifyRefs` and `trustedBots` ([keys](REFERENCE.md#config)).
 - **Plan only** if `--attended` returns `false` or confirmation is unavailable. Every post, edit, commit and push needs a person’s yes ([Attended or not](REFERENCE.md#attended-or-not)).
-- Follow [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. GitHub requires `gh` exclusively, GitLab `glab`. Name provider and host and stop on unsupported provider, missing CLI or failed authentication.
+- Follow [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use `glab` for GitLab. Name provider and host. Stop if unsupported or unauthenticated.
 - **The request** — use the named number or current branch (`git branch --show-current`, then `gh pr view --repo "$qualified" "$branch" --json number,url,author,headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,baseRefName,state` or `glab mr view --repo "$webUrl" <branch> --output json`). Report and stop unless open.
 
 ### 2. Settle whose head it is

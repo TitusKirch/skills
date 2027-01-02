@@ -1,6 +1,6 @@
-# Tracker — GitHub (`gh`)
+# Tracker — GitHub
 
-Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) before intake. Use only `gh`.
+Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) before intake. Commands show the CLI route.
 
 - **Inbox** — walk every open issue by GraphQL cursor with local lifecycle exclusion. Search and bounded listings can truncate.
 

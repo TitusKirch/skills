@@ -16,12 +16,11 @@ For private issues the setup journal and revocable store grants replace Git writ
 
 ## Writes
 
-- **Append and replacement require separate authorization.** A maintainer can save between the last read and the write. Only an append keeps that text.
-- **The grant is read from pushed commits.** An uncommitted edit, a linked worktree that predates a revocation or another remote can carry a grant nobody with authority reviewed. Only the active tracker's keys are compared: a pull-request host that moved does not move the file an append lands in.
-- **A store commit neither grants nor revokes.** The pass's own unpushed claim would otherwise void every grant.
-- **On `local` an append gives up all-or-nothing on a crash**, which a renamed temporary file would buy. A crash can leave part of the pass's own block, which the read-back reports, but never takes back a line a human saved.
-- **On `local` hashes are of the raw bytes.** Through git's filters a CRLF checkout hashes text that is not on disk, and no read-back would match.
-- **No write is pre-approved in `allowed-tools`**, and neither are `gh api` and `glab api`: the permission read names a user, so only a prefix rule would cover it, and that would allow a `PATCH` on the issue too. It costs one prompt per author.
+- **Append permission cannot cover replacement.** Only append preserves edits between read and write.
+- **Standing grants come from pushed commits.** Ignore local edits, other remotes and unpublished store claims. Recheck upstream for revocations. Compare only the active destination so a forge move leaves a local store alone.
+- **One drain can have narrower consent.** Its lock holds a marker per assigned replacement. Cancellation removes it even when launch uncertainty keeps the lock. Release removes all markers.
+- **Local appends can tear on crash.** Read back raw bytes to detect partial writes without false alarms from CRLF conversion.
+- **No pre-approved writes.** Even permission reads through `gh api` or `glab api` name a user. A prefix grant would also allow edits.
 
 ## States
 

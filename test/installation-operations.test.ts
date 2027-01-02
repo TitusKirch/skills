@@ -648,11 +648,18 @@ test('the installed suite agrees with the exported standalone roster after core 
     return helpers.length ? [{ name, helpers }] : [];
   });
   assert.equal(roster.length, 32);
+  assert.ok(
+    roster.some(
+      ({ name, helpers }) =>
+        name === 'triage-inbox' && helpers.includes('worklock')
+    ),
+    'advisory triage needs the shared refinement writer lock'
+  );
   assert.deepEqual(
     ['work-loop', 'worklock', 'verify-run'].map(
       (key) => roster.filter(({ helpers }) => helpers.includes(key)).length
     ),
-    [11, 12, 21]
+    [11, 13, 21]
   );
   const probe = (shared: boolean) =>
     roster.map(({ name, helpers }) => {

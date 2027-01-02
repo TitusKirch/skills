@@ -38,7 +38,7 @@ Stop there. Report state, proof, open steps and owners.
 
 ## Workflow
 
-1. Open [config](REFERENCE.md#reading-the-config), [forge](REFERENCE.md#the-forge-and-its-host) and [author authority](REFERENCE.md#author-authority) before access. Use only `gh` for GitHub. Read `gh issue view "$n" --repo "$qualified" --json body,labels,comments,state` and full history. Verify the approved issue body, verdict and operator request independently.
+1. Open [config](REFERENCE.md#reading-the-config), [forge](REFERENCE.md#the-forge-and-its-host) and [author authority](REFERENCE.md#author-authority) before access. Read `gh issue view "$n" --repo "$qualified" --json body,labels,comments,state` and full history. Verify the approved issue body, verdict and operator request independently.
 2. Set `loop=$skill/templates/landing.sh`. Apply [protected delivery](REFERENCE.md#protected-delivery) for this assignment only. A preview ends before ownership or submission.
 3. Direct owners use [worklock](templates/worklock.sh) in the coordinating clone. Get an `id`, then `acquire supervisor ID`. On contention report the owner and wait for release. Never reap. Resume with the same ID. After recording settlement run `release supervisor ID`.
 4. On resume and before each action repeat preflight. Direct owners run `heartbeat supervisor ID`. Delegates (including inline units) verify parent ownership and reservation read-only. Stop on loss. Return evidence and waits promptly. Keep uncertain work for reconciliation.
