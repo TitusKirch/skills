@@ -197,7 +197,7 @@ const entrypoint =
 const referenceMarker = '<!-- Shared guidance interface 1 -->';
 
 function sharedChecker(checker: string) {
-  const firstRecord = '  record skill "$2" "$skill_file" "$chain"';
+  const firstRecord = ' record skill "$skill_file"\n record file "$spec"';
   if (!checker.includes(firstRecord))
     throw new Error(
       'shared guidance: missing dependency checker insertion point'

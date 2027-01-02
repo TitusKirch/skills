@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# workspace-visit: 1
+# workspace-visit: 2
 """Read one checkout or validate one supervisor reply. JSON on stdin."""
 import hashlib
 import json
@@ -199,7 +199,19 @@ def preflight(d):
         report["destination"] = seal([d["destination"], git("remote", "-v")])
     else:
         blockers.append("verify destination and account")
-    report["binding"] = seal([project, tracker, docs, sorted(holds)])
+    scope = {}
+    if d.get("proof", {}).get("targets") is True:
+        for key in ("targets", "after"):
+            items = d[key]
+            need(isinstance(items, list) and all(map(word, items)) and len(items) == len(set(items)))
+            scope[key] = items
+        need(scope["targets"])
+        group = d.get("group", 1)
+        need(count(group) and group in (1, 2))
+        if group == 2:
+            scope["group"] = group
+        report.update(scope)
+    report["binding"] = seal([project, tracker, docs, sorted(holds), scope])
     evidence.append("private preferences only" if project.get("config") else "check pushed grants separately")
     report["limits"]["starts"] = min((v for v in [limits["starts"], *(c["taskAllowance"] for c in caps)] if v is not None), default=None)
     report["stageCap"] = min((c["work"] for c in caps if c["work"]), default=None)
@@ -352,6 +364,18 @@ def main():
     need(all(p[key] == e[key] for key in ("repo", "binding", "destination", "limits", "used")))
     need(e["deadline"] == p["deadline"] and p["next"] in e["actions"] and e.get("due") == p.get("due"))
     need(e.get("turn", p["next"]) == p["next"] and (not p.get("trackerDenied") or e.get("trackerDenied")))
+    if "first" in e:
+        need(p.get("targets"))
+        raw = run("sh", HERE / "work-loop.sh", "task", "status", e["task"], "{}")
+        ledger = json.loads(raw.stdout, object_pairs_hook=distinct)
+        rows = {r["id"]: r for r in ledger["outstanding"]}
+        need(ledger["used"] == e["used"]["starts"] and rows[e["supervisor"]]["workers"] == [e["supervisor"]])
+        need(e["reservation"] == hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+        if e["first"]:
+            row = rows[e["first"][0]]
+            need(len(e["first"]) == (p.get("group", 1) if e["turn"] == "refine" else 1))
+            need(row["workers"] == e["first"] and row["visit"] == e["supervisor"] and
+                 all(row[k] == e[k] for k in ("item", "revision")))
     return e["supervisor"]
 
 

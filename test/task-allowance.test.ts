@@ -4098,3 +4098,373 @@ test('interrupted host publication and release recover with the original provide
     db.close();
   }
 });
+
+test('a visit holds its first group across clones and charges the item only on transfer', async () => {
+  await inClone((seed) => {
+    const [a, b] = twoClones(seed);
+    for (const dir of [a, b]) readTask(dir, 'begin', 't', '1');
+    const start = (dir: string) =>
+      readTask(
+        dir,
+        'reserve',
+        't',
+        'visit',
+        JSON.stringify({ ...reservation(['visit'], 3), item: 'workspace:t' })
+      );
+    const first = (change: object) => [
+      'admit',
+      't',
+      'first',
+      'refine',
+      'local:42',
+      'rev',
+      'visit',
+      '[]',
+      JSON.stringify({ ...reservation(['p', 'q'], 3), ...change })
+    ];
+    const hold = first({ workspace: 'hold' });
+    const launch = first({ workspace: 'transfer' });
+    assert.equal(start(a).state, 'reserved');
+    const held = readTask(a, ...hold);
+    assert.equal(held.state, 'reserved');
+    assert.equal(held.used, 0);
+    assert.equal(held.stages.refine.used, 0);
+    // A competing ordinary drain might have headroom, yet must leave the
+    // supervisor's last authorized item intact until transfer.
+    const competing = readTask(
+      a,
+      'admit',
+      't',
+      'different',
+      'implement',
+      'local:43',
+      'rev',
+      'other'
+    );
+    assert.equal(competing.state, 'outstanding');
+    assert.equal(competing.used, 0);
+    assert.equal(start(b).state, 'capacity');
+    assert.equal(readTask(a, ...hold).state, 'outstanding');
+    assert.equal(readTask(a, 'continue', 't').outstanding.length, 2);
+    assert.notEqual(task(b, ...launch).status, 0);
+    assert.notEqual(
+      task(a, ...first({ workspace: 'transfer', workers: ['else'] })).status,
+      0
+    );
+    assert.notEqual(
+      task(a, 'finish', 't', 'visit', 'complete', proof('visit')).status,
+      0
+    );
+    const transferred = readTask(a, ...launch);
+    assert.equal(transferred.state, 'admitted');
+    assert.equal(transferred.used, 1);
+    assert.equal(readTask(a, ...launch).state, 'outstanding');
+    assert.equal(start(b).state, 'capacity');
+    const ended = JSON.stringify(
+      ['p', 'q'].map((id) => JSON.parse(proof(id))[0])
+    );
+    readTask(a, 'finish', 't', 'first', 'complete', ended);
+    assert.equal(start(b).state, 'reserved');
+    readTask(a, 'finish', 't', 'visit', 'complete', proof('visit'));
+    assert.equal(readTask(b, ...hold).state, 'reserved');
+    assert.notEqual(
+      task(b, 'finish', 't', 'first', 'complete', ended).status,
+      0
+    );
+    const unused = JSON.stringify(
+      ['p', 'q'].map((id) => ({
+        id,
+        state: 'noStart',
+        proof: 'never dispatched'
+      }))
+    );
+    readTask(b, 'finish', 't', 'first', 'noStart', unused);
+    assert.equal(
+      readTask(b, 'finish', 't', 'visit', 'complete', proof('visit')).used,
+      0
+    );
+  });
+});
+
+test('a visit transfer rechecks its provider grant and fresh overlap without making another reservation', async () => {
+  const { west, east, db, policy, publish, sample } = providerFixture();
+  try {
+    await west.call('begin', 't', '1');
+    await east.call('begin', 't');
+    const verified = ['codex', 'account', 'scope', 'slots'];
+    const limits = {
+      dimension: 'slots',
+      ceiling: 2,
+      ...sample,
+      available: 2,
+      verified
+    };
+    policy.limits.blue = limits;
+    policy.permits.d = {
+      target: ['t', 'aux', 'workspace:t', null, ['d']],
+      instance: 'west',
+      epoch: 'one',
+      expiresAt: 200,
+      amounts: { blue: 1 }
+    };
+    const args = west.request('worker');
+    const req = JSON.parse(args.pop()!);
+    const supervisor = { ...req, workers: ['d'], item: 'workspace:t' };
+    assert.equal(
+      (await west.call('reserve', 't', 'd', JSON.stringify(supervisor))).state,
+      'reserved'
+    );
+    const hold = await west.call(
+      ...args,
+      JSON.stringify({ ...req, workspace: 'hold' })
+    );
+    assert.equal(hold.state, 'reserved');
+    assert.equal(hold.used, 0);
+    const transfer = () =>
+      west.call(...args, JSON.stringify({ ...req, workspace: 'transfer' }));
+    for (const override of [
+      { available: 1 },
+      { available: 'unreported' },
+      {
+        available: 'unreported',
+        overlap: {
+          ...sample,
+          slots: 1,
+          verified: ['codex', 'other', 'scope', 'slots']
+        }
+      }
+    ]) {
+      policy.limits.blue = { ...limits, ...override };
+      publish();
+      assert.equal((await transfer()).state, 'capacity');
+      assert.equal((await west.call('continue', 't')).used, 0);
+    }
+    policy.limits.blue = {
+      ...limits,
+      available: 'unreported',
+      overlap: { ...sample, slots: 1, verified }
+    };
+    publish();
+    const launch = await transfer();
+    assert.equal(launch.state, 'admitted');
+    assert.equal(launch.admission.grant, hold.admission.grant);
+    assert.equal((await transfer()).state, 'outstanding');
+    assert.equal(
+      (
+        await east.call(
+          ...east.request('waiting', { blue: 1 }, ['waiting'], {
+            queue: 'implement'
+          })
+        )
+      ).state,
+      'capacity'
+    );
+    await west.call('finish', 't', 'worker', 'complete', proof('worker'));
+    assert.equal(
+      (await west.call('finish', 't', 'd', 'complete', proof('d'))).used,
+      1
+    );
+    assert.equal(
+      (
+        await east.call(
+          ...east.request('waiting', { blue: 1 }, ['waiting'], {
+            queue: 'implement'
+          })
+        )
+      ).state,
+      'admitted'
+    );
+  } finally {
+    db.close();
+  }
+});
+
+// A hold wins a recovery turn but cannot produce a successful exit until the
+// very same worker transfers it. Exercise the clone ledger and quota owner separately.
+for (const flag of ['--pool', 'pool'])
+  for (const outcome of ['complete', 'noStart', 'charged noStart', 'renewed']) {
+    test(`a held recovery probe survives transfer (${flag}, ${outcome})`, async () => {
+      const { west, east, db, policy, publish, sample, instance } =
+        providerFixture();
+      try {
+        const local = flag === '--pool';
+        const capacity = { ...sample, available: 4 };
+        policy.limits.green = policy.limits.blue = {
+          ...capacity,
+          dimension: 'slots',
+          ceiling: 4
+        };
+        policy.instances.parent = { ...instance, pools: ['green'] };
+        policy.permits.d = {
+          target: ['t', 'aux', 'workspace:t', null, ['d']],
+          instance: 'parent',
+          epoch: 'one',
+          expiresAt: 200,
+          amounts: { green: 1 }
+        };
+        policy.permits.peer = {
+          target: ['t', 'aux', 'other', null, ['peer']],
+          instance: local ? 'west' : 'east',
+          epoch: 'one',
+          expiresAt: 200,
+          amounts: { blue: 1 }
+        };
+        publish();
+        await west.call('begin', 't');
+        await east.call('begin', 't');
+        const args = west.request('probe');
+        const req = JSON.parse(args.pop()!);
+        const route = (pool: string, id: string, change = {}) => ({
+          ...req,
+          workers: [id],
+          pools: { provider: pool },
+          telemetry: {
+            ...req.telemetry,
+            provider: { [pool]: { ...capacity, ...change } }
+          }
+        });
+        west.env.TITUSKIRCH_PROVIDER_INSTANCE = 'parent';
+        const parent = await west.call(
+          'reserve',
+          't',
+          'd',
+          JSON.stringify({ ...route('green', 'd'), item: 'workspace:t' })
+        );
+        assert.equal(parent.state, 'reserved');
+        west.env.TITUSKIRCH_PROVIDER_INSTANCE = 'west';
+        const refuse = () => west.call('throttle', 't', flag, 'blue', '100');
+        await refuse();
+        const start = (workspace: string, change = {}) => {
+          if (!local) {
+            policy.limits.blue = {
+              ...capacity,
+              dimension: 'slots',
+              ceiling: 4,
+              ...change
+            };
+            publish();
+          }
+          return west.call(
+            ...args,
+            JSON.stringify({
+              ...route('blue', 'probe', local ? change : {}),
+              workspace
+            })
+          );
+        };
+        const other = () =>
+          (local ? west : east).call(
+            'reserve',
+            't',
+            'peer',
+            JSON.stringify({ ...route('blue', 'peer'), item: 'other' })
+          );
+        assert.equal(
+          (await start('hold', { observedAt: 99 })).state,
+          'capacity'
+        );
+        const held = await start('hold');
+        assert.equal(held.state, 'reserved');
+        assert.equal(held.used, 0);
+        const marker = async () =>
+          local
+            ? (await west.call('continue', 't')).throttles.blue.probe
+            : db.prepare("SELECT probe FROM pauses WHERE pool='blue'").get()!
+                .probe;
+        assert.equal(await marker(), 'probe');
+        assert.equal((await other()).state, 'capacity');
+        if (outcome === 'complete') {
+          for (const change of [
+            { available: 0 },
+            { failed: true },
+            { observedAt: 99 },
+            { pressure: true },
+            { retryAt: 150 }
+          ])
+            assert.equal((await start('transfer', change)).state, 'capacity');
+          assert.equal(await marker(), 'probe');
+          const sent = await start('transfer');
+          assert.equal(sent.state, 'admitted');
+          assert.equal(sent.admission.grant, held.admission.grant);
+          assert.equal((await start('transfer')).state, 'outstanding');
+          assert.equal((await other()).state, 'capacity');
+          assert.equal(
+            (
+              await west.call(
+                'finish',
+                't',
+                'probe',
+                'complete',
+                proof('probe')
+              )
+            ).used,
+            1
+          );
+        } else {
+          if (outcome === 'charged noStart')
+            assert.equal((await start('transfer')).state, 'admitted');
+          if (outcome === 'renewed') {
+            await refuse();
+            assert.equal(await marker(), null);
+            assert.equal((await start('transfer')).state, 'capacity');
+          }
+          const unused = JSON.stringify([
+            { id: 'probe', state: 'noStart', proof: 'no dispatch' }
+          ]);
+          const final = await west.call(
+            'finish',
+            't',
+            'probe',
+            'noStart',
+            unused
+          );
+          assert.equal(final.used, Number(outcome === 'charged noStart'));
+          assert.equal(await marker(), null);
+        }
+        assert.equal((await other()).state, 'reserved');
+        if (outcome !== 'complete') assert.equal(await marker(), 'peer');
+        await west.call('finish', 't', 'd', 'complete', proof('d'));
+      } finally {
+        db.close();
+      }
+    });
+  }
+
+test('a workspace supervisor cannot claim the idle fallback without shared evidence', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const req = { ...reservation(['sid']), item: 'workspace:t' };
+    const start = (change: object) =>
+      readTask(
+        dir,
+        'reserve',
+        't',
+        'sid',
+        JSON.stringify({ ...req, ...change })
+      );
+    assert.equal(start({ telemetry: {} }).state, 'capacity');
+    assert.equal(start({}).state, 'reserved');
+    const request = (flags: object) => [
+      'admit',
+      't',
+      'unit',
+      'implement',
+      'local:1',
+      'rev',
+      'sid',
+      '[]',
+      JSON.stringify({ ...reservation(['unit']), ...flags })
+    ];
+    const held = readTask(dir, ...request({ workspace: 'hold' }));
+    assert.equal(held.state, 'reserved');
+    const paused = readTask(
+      dir,
+      ...request({ workspace: 'transfer', stopped: 'reconcile eligibility' })
+    );
+    assert.deepEqual([paused.state, paused.used], ['capacity', 0]);
+    assert.equal(
+      readTask(dir, ...request({ workspace: 'transfer' })).state,
+      'admitted'
+    );
+  });
+});

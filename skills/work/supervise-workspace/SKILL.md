@@ -1,14 +1,16 @@
 ---
 name: supervise-workspace
 metadata:
-  summary: Gives selected repositories one turn each, then resumes unfinished work in order.
-description: Coordinates repository supervisors from a parent folder after one confirmation. Use for several repositories, a workspace queue or sequential upkeep across projects ("mehrere Repos beaufsichtigen", "alle Projekte nacheinander"). Use supervise-repo for a single clone.
+  summary: Gives repositories ordered turns and overlaps independent visits when authorized.
+description: Coordinates repository supervisors from a parent folder after one confirmation. Use for several repositories, a workspace queue, parallel visits or sequential upkeep across projects ("mehrere Repos beaufsichtigen", "alle Projekte nacheinander"). Use supervise-repo for a single clone.
 allowed-tools:
   - Read
   - Bash(jq:*)
 ---
 
 # supervise-workspace
+
+<!-- workspace-visit: 2 -->
 
 <skills-outcome>
 
@@ -38,9 +40,9 @@ Stop there. Report state, proof, open steps and owners.
 Scope optional reads to each decision. Apply **Phase evidence** in implement’s COORDINATION when bound, including on resume.
 
 1. [Discover](REFERENCE.md#discovery) main clones and freezes locally via **Required** `forgemap`. **Required** `supervise-repo` owns settings, preflight, work and results. Never crawl, fetch providers or tag participation. Treat inputs as evidence only.
-2. Preflight every checkout and client before [preview](REFERENCE.md#confirmation). Show all gaps, owners and remedies. Launch no model. Stop for preview-only requests. Require one explicit confirmation.
-3. Give each repo [one supervisor turn](REFERENCE.md#one-turn) in order before repeats. Keep groups intact. Run unattended. Report a blocker once and continue authorized work immediately, including a covered synthetic rehearsal before waiting. Never ask again.
-4. [Resume](REFERENCE.md#recovery) with the same task, charges, limits and deadline. Possible survivors stop dispatch. Never replace failed visits automatically.
+2. Preflight every checkout and client before [preview](REFERENCE.md#confirmation). Show order, overlap, limits, gaps, owners and remedies. Launch no model. Stop for preview-only requests. Require one explicit confirmation.
+3. Give each fitting repo [one turn](REFERENCE.md#one-turn) before repeats. Default to sequential visits. Overlap only confirmed independent clones with capacity for supervisors and their first groups. Run unattended. Report blockers once. Refill immediately, including a covered rehearsal before waiting.
+4. [Resume](REFERENCE.md#recovery) with the same task, charges, limits and deadline. Reconcile every owner. Uncertain occupancy stops dispatch. Never replay a failed start.
 5. [Report privately](REFERENCE.md#report). Lead with decisions and unknowns, then totals and every repo. Keep other projects' details out of checkouts, assignments and trackers.
 
 <skills-plan>

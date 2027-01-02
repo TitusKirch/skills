@@ -1,7 +1,7 @@
 # supervise-repo — Reference
 
 <!-- worker-preflight: task-v4 -->
-<!-- workspace-visit: 1 -->
+<!-- workspace-visit: 2 -->
 
 Mechanics for the [SKILL.md](SKILL.md) workflow.
 
@@ -74,18 +74,21 @@ Only the winner proceeds. On 10 observe, on 11 report owner, age and removal com
 
 ## Workspace visits
 
-In the verified clone run `python3 -I "$skill/templates/visit.py" preflight` with checked bindings, trusted PATH and private JSON stdin. Repeat before launch and on resume. No fetch, project commands, model or writes. Supply fresh permitted observations only.
+Run `python3 -I "$skill/templates/visit.py" preflight` in this clone with checked bindings, trusted PATH and fresh authorized JSON on stdin. Repeat before launch and resume. No fetch, project commands, model or writes.
 
-- Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `billing` (sign-in, or an approved route), `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
-- `limits` for `starts` and `seconds`, cumulative `used` for both plus `upkeep` steps, original epoch `deadline` narrowed by the workspace (use `null` for each absent limit or deadline) and task `stageUsed` counts under `work.cap`.
-- Match `tracker`. Count all pages of eligible `sources` under queue holds, scope and dependencies. Include enabled `review`, `implement`, `refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report gaps as `"denied"`, `"blocked"`, `"unknown"` or e.g. `{"status":"partial","count":1}`. Keep causes. For upkeep pass the exit code of the schedule check in the verified `maintain-repo` as `schedule` (0 due, 10 empty, else unknown). With exit 0 pass the complete ordered `due` names from `due:`. If another policy narrows the schedule the aggregate status alone is insufficient. Run only a permitted due step, in order, and recheck it before admission.
-- Linear returns `probe` until confirmed. Then use `confirmed:true`, unattended mode and `linear` as `"complete"`, `"incomplete"` with verified access, or `"denied"`. Keep `trackerDenied` on subsequent visits. Never retry denial through a worker.
+- Supply qualified `repo`, verified destination/account receipt `destination` and `proof` booleans for `client` (model, effort, capability), `billing` (sign-in or approved route), `permissions`, `dependencies` and `restrictions`. Verify applicable pushed `governing` SHA independently against its exact remote-tracking ref. Apply refusals and tighter ceilings across versions. Check outward grants separately.
+- For overlap verify aliases, tracker, delivery, outstanding submissions and all write targets before setting `proof.targets:true`. Give canonical account-independent `targets` and prerequisite repo keys in `after`, empty if none. Keep `group:2` throughout a plan requiring paired refinement. Review or implementation takes one worker, then refinement takes both. Omit unverified scope. Keep other repos private.
+- Carry `limits` for `starts,seconds`, cumulative `used` for both plus `upkeep`, original or narrowed epoch `deadline` and `stageUsed` counts under `work.cap`. Use null for absent limits and deadlines.
+- Match `tracker`. Count eligible `sources` across every page under holds, scope and dependencies. Include enabled `review,implement,refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report denied, blocked, unknown or `{"status":"partial","count":1}` with causes. For upkeep pass verified maintain-repo `schedule` status (0 due, 10 empty, else unknown). With 0 list all ordered `due` names. Respect narrower policies per step and recheck before admission.
+- Linear returns `probe` until `confirmed:true` and unattended. Pass `linear` complete, incomplete with verified access, or denied. Preserve `trackerDenied` even through maintenance. Never retry denial through another reader.
 
-Require `start` and recheck original authority through the parent. `visit` pairs fresh confirmed input `read` with private `entry` binding canonical `path`, permitted `actions`, `repo`, `workspace` run, `supervisor` attempt, `task`, `deadline`, `used`, `limits` and preflight `destination` and `binding` fingerprints.
+Require `start`. Verify the grant through the parent. Pair fresh confirmed input `read` with the parent's private `entry` as `visit`. Match physical `path`, `actions`, `repo,workspace,supervisor,task`, `deadline,used,limits`, `destination,binding` and current `turn`. Entry checks any first group against this clone's ledger.
 
-Match the ticket’s `turn` to the fresh action. Charge only its station or upkeep. A denied tracker remains a named blocker even after maintenance. Override refill. Admit one pass (keep groups whole) or one due step per visit. Recheck ceilings before each start. At start exhaustion allow remaining upkeep only, before cutoff. Use stable `task reserve` IDs per step and reconcile before retry. Park questions without prompting. Settle and save remaining work under the original task. Yield after a charged pass with remaining work. On its next turn preflight the same task with `stageUsed` to enforce station caps, including a station exhausted before the total ceiling.
+Admit one pass or due step. Never refill. Empty `first` forbids delegation. Otherwise use this clone's `task`, supervisor ID as drain `run` and funded review SHA as `reviewed`. Drift needs fresh admission. After receipt and nested dry preflight recheck entry, restrictions, effort, capacity and limits. Repeat the hold with fresh evidence and `workspace:"transfer"`. Require `admitted` once. Refresh entry and launch only those IDs. Transfer preserves the probe ID. Proven `noStart` leaves the pool awaiting a probe. Retain ownership through settlement.
 
-Return checked `python3 -I "$skill/templates/visit.py" result` output beside the private report. Supply `{entry,result}`. Include `v:1`, the four IDs, `reason`, `used`, `approvals`, boolean `complete` for all reads reconciled and unique reference lists `remaining`, `active`, `unresolved`, `decisions`, `evidence` (required), `accepted`, `merged`, `queued`, `unpublished`. Set `outcome` to `quiet` after full reconciliation without relevant waits, `blocked` for only named decisions or waits, `limit` on exhaustion, `yield` for runnable continuation after progress, `skipped` before start, `cancelled` or `error`. Reconcile against live owners and ledger. Missing, stale, invalid or contradictory evidence stays unknown.
+Use stable `task reserve` IDs for upkeep. Keep groups intact. Park questions without prompting. Save remaining work and yield after progress. Preserve task, deadline and stage counts. After start exhaustion allow only remaining upkeep before cutoff.
+
+Return checked `python3 -I "$skill/templates/visit.py" result` output with the private report. Supply `{entry,result}`. Include `v:1`, the four IDs, `reason,used,approvals`, boolean `complete` for reconciled reads and unique reference lists `remaining,active,unresolved,decisions,evidence,accepted,merged,queued,unpublished`. Require evidence. Set `outcome` to quiet only after full reconciliation without waits, blocked for named waits, limit on exhaustion, yield for runnable continuation, skipped before start, cancelled or error. Reconcile live owners and ledger. Unverified results stay unknown.
 
 ## Rounds
 

@@ -14,7 +14,7 @@ allowed-tools:
 
 # supervise-repo
 
-<!-- workspace-visit: 1 -->
+<!-- workspace-visit: 2 -->
 
 <skills-outcome>
 
@@ -76,7 +76,7 @@ Use [protected delivery](REFERENCE.md#protected-delivery) to capture an explicit
 
 ### 3. Coordinate the queues
 
-Take the clone lock via [supervisor entry](REFERENCE.md#supervisor-entry) on every direct or workspace run. For [workspace visits](REFERENCE.md#workspace-visits) verify the original grant and this repository’s entry. Apply the visit limit before every admission and yield after one pass or due step.
+Take the [clone lock](REFERENCE.md#supervisor-entry) even during [workspace visits](REFERENCE.md#workspace-visits). Verify your own grant, task and first group. Transfer any hold once. Enforce limits before each admission. Yield after one pass or due step.
 
 Own one authorized task, including its work set, endpoint, dispatch, cancellation, recovery and report. Carry its ID, forge target, limits and evidence through all queues, corrections, upkeep and restarts (`task help` in [`templates/work-loop.sh`](templates/work-loop.sh)).
 
