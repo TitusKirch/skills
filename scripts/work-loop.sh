@@ -29,7 +29,7 @@ put() { printf '%s' "$@"; }
 #   usage-report [--drill-down]
 #   effort help|reserve|finish|check|status [ISSUE]
 #   issue-range BRANCH TRACKER REF [SINCE] [STORE]
-#   keep-work BRANCH SAFE_REF TRACKER REF [STORE]
+#   keep-work <branch> SAFE_REF TRACKER REF [STORE]
 #   keep-pending SAFE_REF RUN
 #   restore-pending SAFE_REF
 #   worktree-remove implement|review SAFE_REF RUN HEAD REMOTE_REF
