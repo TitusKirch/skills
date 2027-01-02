@@ -63,7 +63,7 @@ For overlap give status, begin and entry fresh `capacity` with epoch `observedAt
 2. Apply **Rolling admission** in implement's COORDINATION including turns, mutexes, effort, host and provider. Use unreported fallback only for eligible queues with fresh matching evidence. Run `task begin T` once per clone task, then `task continue T`. Reserve supervisor S with `task reserve T S`, item `workspace:T`, `workers:[S]`. For a group also run `task admit T ID STAGE ITEM REV S MUTEX_JSON RESERVATION_JSON` with `workspace:"hold"`, first member ID and all `workers`. Require each hold `reserved` before dispatch. Neither charges. Reconcile refusals and report the clearing event.
 3. Before dispatch, charge and resume read `workspace entry` by `supervisor` with fresh `task continue T` as `ledger` for funded visits. Match scope, checkout, task and deadline. Refresh after transfer and group settlement.
 
-Check **Launching a worker** there at both levels. Supervisors directly parent workers. No alternate launcher, permission override or provider subagent. Stop ends the subtree.
+Follow **Launching a worker** in implement's COORDINATION at both levels. Respect refusals. Supervisors directly parent workers. No alternate launcher, permission override or provider subagent. Stop ends the subtree.
 
 Use current `ticket` entry. In `selection` set `checkout` to its path, `launch` to T3's coordinator project, `nested:true` only for supervisors and `paid` to client or worker approval or null. Descriptions require read-only and `describe-only`. Give opaque IDs in `prompt`. Both levels read assigned instructions first. Bind `workspace_ref,supervisor_ref,worker_ref` to checked references and `guard` to implement's. Dispatch without the dry flag.
 
