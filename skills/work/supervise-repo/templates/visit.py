@@ -373,7 +373,9 @@ def main():
         need(e["reservation"] == hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
         if e["first"]:
             row = rows[e["first"][0]]
-            need(row["workers"] == e["first"] and row["visit"] == e["supervisor"] and row["item"] == e["item"])
+            need(len(e["first"]) == (p.get("group", 1) if e["turn"] == "refine" else 1))
+            need(row["workers"] == e["first"] and row["visit"] == e["supervisor"] and
+                 all(row[k] == e[k] for k in ("item", "revision")))
     return e["supervisor"]
 
 

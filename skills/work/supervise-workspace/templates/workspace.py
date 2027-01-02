@@ -198,7 +198,7 @@ def scope(c):
     if "targets" in p or "after" in p:
         need(p["targets"] and names(p["targets"]) and names(p["after"]))
     n = p.get("group", 1)
-    need(count(n) and (n == 1 or n == 2 and p["next"] == "refine"))
+    need(count(n) and (n == 1 or n == 2 and "refine" in actions))
     need(p["used"] == {"starts": 0, "seconds": 0, "upkeep": 0})
 
 
@@ -264,7 +264,7 @@ def ongoing(r):
 
 
 def targets(c):
-    p = c["pre"]
+    p = c.get("pre", {})
     if not p.get("targets"):
         return set()
     return {s.casefold() for s in [c["project"], p["destination"], *p["targets"],
@@ -272,7 +272,7 @@ def targets(c):
 
 
 def occupied(r):
-    return sum(1 + len(v["entry"].get("first", ())) for v in r["visits"].values())
+    return sum(1 if v.get("released") else 1 + len(v["entry"].get("first", ())) for v in r["visits"].values())
 
 
 def capacity(r, q):
@@ -289,28 +289,34 @@ def capacity(r, q):
 def demand(p):
     if p.get("outcome") not in ("start", "probe"):
         return 0
-    return 1 + (p.get("group", 1) if p["next"] in ("review", "implement", "refine") else 0)
+    if p["next"] == "refine":
+        return 1 + p.get("group", 1)
+    return 1 + (p["next"] in ("review", "implement"))
 
 
 def waiting(r, q={}):
     active = ongoing(r)
     room = capacity(r, q)
+    overlap = r["snapshot"]["overlap"]
     quiet, pending = set(), set(r.get("parked", {}))
+    owners = {c["repo"] for c in r["queue"] if overlap and c["pre"].get("lock")}
     for h in r["history"]:
         p = h["result"]
         if p["outcome"] == "quiet":
             quiet.add(p["repo"])
         if set(p.get("queued", [])) - h.get("landed", {}).keys():
             pending.add(p["repo"])
-    busy = [targets(c) for c in r["snapshot"]["choices"] if c["repo"] in active.keys() | pending]
+    busy = [targets(c) for c in r["snapshot"]["choices"]
+            if c["repo"] in active.keys() | pending | owners or
+            c["selection"] != "include" and c.get("pre", {}).get("lock")]
     waits = {}
     for c in r["queue"]:
         repo, writes = c["repo"], targets(c)
-        if repo in active:
+        if repo in active or repo in owners:
             continue
         if set(c["pre"].get("after", [])) - (quiet - pending):
             waits[repo] = "verify prerequisite completion"
-        elif r["snapshot"]["overlap"] and any(not writes or not b or writes & b for b in busy):
+        elif overlap and any(not writes or not b or writes & b for b in busy):
             waits[repo] = "reconcile shared destinations and pending deliveries"
         elif (active and "capacity" not in q) or (room is not None and demand(c["pre"]) > room):
             waits[repo] = "capacity: wait for settlement or refresh"
@@ -401,11 +407,48 @@ def choice(r, e):
     return c
 
 
+def funded_entry(v, ledger):
+    e = v["entry"]
+    need(not v.get("withdrawn") and ("receipt" in v or not expired(v["expires"])))
+    cost = ledger["used"] - e["used"]["starts"]
+    need(ledger["task"] == e["task"] and count(ledger["used"]) and
+         (cost == 0 or cost == 1 and e["first"] and "receipt" in v))
+    rows = {x["id"]: x for x in ledger["outstanding"]}
+    sid = e["supervisor"]
+    owner = rows[sid]
+    need(owner["stage"] == "aux" and owner["workers"] == [sid] and owner["item"] == "workspace:" + e["task"])
+    key = stamp(owner)
+    need(v.setdefault("owner", key) == key)
+    need(len(ledger["outstanding"]) == len(rows) and (cost or not v.get("transferred")))
+    proof = stamp(rows)
+    if e["first"] and len(rows) == 1:
+        release = ledger["settledVisits"][sid]
+        need("receipt" in v and ledger["provisional"] == [] and
+             release["id"] == e["first"][0] and release["charged"] is bool(cost))
+        need(v.setdefault("released", release) == release)
+        v.pop("transferred", None)
+        return dict(e, first=[], reservation=proof)
+    need(not v.get("released") and len(rows) == 1 + bool(e["first"]))
+    need(e.setdefault("reservation", proof) == proof)
+    if e["first"]:
+        group = rows[e["first"][0]]
+        need(group["visit"] == group["drain"] == sid and group["stage"] == e["turn"]
+             and group["workers"] == e["first"] and ledger["provisional"] == ([] if cost else [group["id"]])
+             and (cost or 0 not in (ledger["remaining"], ledger["stages"][e["turn"]]["remaining"])))
+        e.update(item=group["item"], revision=group["revision"])
+        if cost:
+            v["transferred"] = True
+    return e
+
+
 def entry(r, v, q):
     current(r)
+    need(not v.get("stop"))
     e = v["entry"]
+    if "first" in e:
+        e = funded_entry(v, q["ledger"])
     room = capacity(r, q)
-    need(not v.get("stop") and (room is None or room >= 0))
+    need(room is None or room >= 0)
     if e["kind"] == "rehearsal":
         need("rehearsal" not in r and coordinator(e["path"]) == e["identity"])
         deadline = minimum(r["until"], e["deadline"])
@@ -417,29 +460,6 @@ def entry(r, v, q):
     need(not expired(deadline) and c["clients"] and e["turn"] in c["actions"])
     need(e["turn"] == "upkeep" or not expired(limits["starts"], e["used"]["starts"]))
     clients = list(filter(covered, c["clients"]))
-    if "first" in e:
-        need(not v.get("withdrawn"))
-        ledger = q["ledger"]
-        cost = ledger["used"] - e["used"]["starts"]
-        need(ledger["task"] == e["task"] and count(ledger["used"]) and
-             (cost == 0 or cost == 1 and e["first"] and "receipt" in v))
-        rows = {x["id"]: x for x in ledger["outstanding"]}
-        sid = e["supervisor"]
-        owner = rows[sid]
-        need(owner["stage"] == "aux" and owner["workers"] == [sid] and owner["item"] == "workspace:" + e["task"])
-        if e["first"]:
-            group = rows[e["first"][0]]
-            need(group["visit"] == group["drain"] == sid and group["stage"] == e["turn"]
-                 and group["workers"] == e["first"] and ledger["provisional"] == ([] if cost else [group["id"]])
-                 and (cost or 0 not in (ledger["remaining"], ledger["stages"][e["turn"]]["remaining"])))
-            e["item"] = group["item"]
-        need(len(ledger["outstanding"]) == len(rows) == 1 + bool(e["first"]))
-        need("receipt" in v or not expired(v["expires"]))
-        proof = stamp(rows)
-        need(e.setdefault("reservation", proof) == proof)
-        need(cost or not v.get("transferred"))
-        if cost:
-            v["transferred"] = True
     if e["kind"] == "probe":
         return dict(e, deadline=deadline, limits=limits)
     actions = [a for a in c["actions"] if a in e["actions"]]
@@ -506,6 +526,8 @@ def begin(r, q):
             gaps = blockers or [why]
             need(names(gaps) and set(gaps) != set(prior))
             c["deadline"] = minimum(c.get("deadline"), before.get("deadline"), p.get("deadline"))
+            if p.get("lock"):
+                before["lock"] = p["lock"]
             for k in ("starts","seconds"):
                 before["limits"][k] = minimum(before["limits"][k], p["limits"][k])
             r.setdefault("parked", {})[c["repo"]] = dict(c, hold=gaps)
@@ -552,6 +574,7 @@ def begin(r, q):
             need(p["sources"] and not p["blockers"] and all(count(v) and v == 0 for v in p["sources"].values()))
         return park(p["reason"], p["outcome"], p.get("blockers"))
     need((probe or p["outcome"] == "start") and p["participates"] is True and word(p["binding"]) and word(p["destination"]))
+    need(not p.get("lock"))
     if not c["clients"] or ("probe" if probe else p["next"]) not in c["actions"]:
         return park("action or client outside the remaining scope")
     if probe:
@@ -569,6 +592,10 @@ def begin(r, q):
     if expired(deadline) or (expired(limits["starts"], used["starts"]) and p["next"] != "upkeep"):
         return park("time or start allowance", "limit")
     c.update(deadline=deadline, pre=dict(p, limits=limits))
+    # A cleared owner or a different stage can change which visit fits first.
+    if r["snapshot"]["overlap"] and (before.get("lock") or "capacity" in q and demand(p) != demand(before)):
+        if candidate(r, q) != c:
+            return dict(repo=c["repo"], outcome="skipped", reason="fit changed, check status")
     sid = secrets.token_hex(12)
     ticket = dict(repo=p["repo"], t3=r["t3"], constraints=c.get("constraints", []),
                   workspace=r["run"], task=c["task"], path=c["path"], common=c["common"],
@@ -606,13 +633,18 @@ def assigned(e, receipt, t):
     need(all(map(word, receipt.values())) and t["threadId"] == receipt["thread"] != e["launcher"] and
          t["parentThreadId"] == e["launcher"] and t["relationshipToParent"] == "subagent" and
          t["projectId"] == e["t3"]["project"])
-    if "first" in e:
-        need(t["latestRunId"] == receipt["run"] and t["activeRunId"] in (None, receipt["run"]))
     a = read(vault / (receipt["assignment"] + ".json"), guard=True)
     need(a["id"] == receipt["assignment"] and a["receipt"] == {k: receipt[k] for k in ("task", "run", "thread")} and
          [a[k] for k in ("task", "run", "issue", "attempt", "use", "cwd", "parent")] ==
          [e[k] for k in ("workspace", "task", "task", "supervisor", "kind", "path", "launcher")],
          "the receipt belongs to another start")
+    if "first" in e:
+        run = a.get("visitRun", receipt["run"])
+        if a.get("terminal"):
+            run, state = a["terminal"][1]
+            need(t["activeRunId"] is None and t["status"] == state)
+        need((run == receipt["run"] or a["accepted"]) and t["latestRunId"] == run and
+             t["activeRunId"] in (None, run))
     return a
 
 
@@ -631,7 +663,9 @@ def worker(v, q, first):
          s["workState"] == "result_available" and s["hasPendingChildRuns"] is False)
     p = q["result"]
     if "first" in e:
-        need(a["settled"] and not a.get("conflict") and s["latestTerminalRunId"] == receipt["run"])
+        need(a["settled"] and not a.get("conflict") and s["latestTerminalRunId"] == t["latestRunId"] and
+             not (s.get("hasPendingQuestion") or s.get("pendingApproval") or t.get("pendingBackgroundTasks")
+                  or t.get("waitingForInput") or t.get("pendingRequestCount")))
     # A missing result may settle any end. A reported one needs a completed, accepted run.
     need(p is None or (a["accepted"] and not a["revoked"] and p.pop("assignment") == receipt["assignment"] and
                        s["status"] == s["latestTerminalStatus"] == "completed" and
@@ -951,6 +985,9 @@ def execute(cmd, q):
             ledger = q["ledger"]
             need("commands" in q and (cmd == "absent" or q["exited"] is True) and ledger["task"] == e["task"]
                  and ledger["outstanding"] == [] and ledger["used"] == output.get("used", e["used"])["starts"])
+            if v.get("transferred") or v.get("released"):
+                charged = v.get("transferred") or v["released"]["charged"]
+                need(ledger["used"] == e["used"]["starts"] + charged)
             r["history"][-1]["wake"] = wake
         del visits[sid]
     elif cmd in ("begin", "recheck"):

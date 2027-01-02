@@ -112,7 +112,19 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
             { env: w.env }
           );
       const t3 = server(w.bin, w.home);
-      t3.root('main');
+      const worktreePath =
+        variant === 'visit' ? join(w.home, 'linked') : e.path;
+      if (variant === 'visit')
+        execFileSync(
+          'git',
+          ['worktree', 'add', '-q', '--detach', worktreePath],
+          { cwd: e.path, env: w.env }
+        );
+      const base = execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: e.path,
+        env: w.env,
+        encoding: 'utf8'
+      }).trim();
       const block = readFileSync(
         join(ROOT, 'skills/work/supervise-workspace/REFERENCE.md'),
         'utf8'
@@ -151,6 +163,9 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
         callers,
         checkout: e.path,
         launch: w.home,
+        ...(overlap && {
+          worktree: { supported: true, projectId: w.preview.t3.project, base }
+        }),
         skill: 'supervise-repo',
         prompt: 'Read the target instructions first. Then follow the entry.',
         authorization: {
@@ -193,7 +208,7 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
         ['agent', 'mcp'],
         ['system', 'server']
       ]) {
-        t3.root('main', { createdBy, creationSource });
+        t3.root('main', { createdBy, creationSource, worktreePath });
         const r = launch({}, {}, ['--dry-run']);
         assert.equal(r.status, 0, `${createdBy}: ${r.stderr}`);
       }
@@ -293,7 +308,7 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
       const reply = t3.start(plan, 'main');
       const as = (thread: string, args: string[], input = '') =>
         spawnSync('python3', ['-I', guard, ...args], {
-          cwd: w.home,
+          cwd: t3.get(thread).worktreePath,
           env: { ...w.env, T3CODE_THREAD_ID: thread },
           input,
           encoding: 'utf8'
@@ -365,9 +380,11 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
               encoding: 'utf8'
             }
           );
-        t3.change(reply.childThreadId, { worktreePath: other });
-        assert.match(nested(e.path).stderr, /worktree support and project/);
-        t3.change(reply.childThreadId, { worktreePath: e.path });
+        assert.equal(t3.get(reply.childThreadId).worktreePath, worktreePath);
+        assert.match(
+          nested(e.path, { worktree: { supported: false } }).stderr,
+          /worktree support and project/
+        );
         const inside = nested(e.path);
         assert.equal(inside.status, 0, inside.stderr);
         assert.match(nested(other).stderr, /Ask once/);
@@ -403,6 +420,31 @@ for (const variant of ['visit', 'paid', 'rehearsal'])
           });
           const authorized = nested(e.path, {}, false);
           assert.equal(authorized.status, 0, authorized.stderr);
+          const writer = JSON.parse(authorized.stdout);
+          assert.equal(writer.arguments.isolation, 'worktree');
+          const start = t3.start(writer, reply.childThreadId);
+          const received = as(
+            reply.childThreadId,
+            ['receipt', writer.assignment],
+            JSON.stringify(start)
+          );
+          assert.equal(received.status, 0, received.stderr);
+          const entered = as(start.childThreadId, [
+            'accept',
+            writer.assignment
+          ]);
+          assert.equal(entered.status, 0, entered.stderr);
+          const target = JSON.parse(entered.stdout).cwd;
+          assert.notEqual(target, worktreePath);
+          assert.equal(target, t3.get(start.childThreadId).worktreePath);
+          assert.equal(
+            execFileSync(
+              'git',
+              ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+              { cwd: target, env: w.env, encoding: 'utf8' }
+            ).trim(),
+            join(e.path, '.git')
+          );
           w.call('narrow', {
             ...auth,
             operator: true,

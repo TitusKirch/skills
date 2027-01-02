@@ -228,7 +228,7 @@ def thread(key, settled=False, recovery=False):
     return t
 
 
-def project_check(cwd, project, mode, runtime=None):
+def project_check(cwd, project, mode, runtime=None, visit=None):
     env = {k: v for k, v in os.environ.items() if k != BINDINGS and not k.startswith("TITUSKIRCH_PROJECT_")}
     if project:
         env.update(project_env(project))
@@ -247,6 +247,12 @@ def project_check(cwd, project, mode, runtime=None):
             for f in (found, store)), "the private project binding differs")
     else:
         require(found == {"mode": "ordinary"}, "the private project binding is missing")
+    if visit and "reservation" in visit:
+        ledger = json.loads(output("sh", HERE + "/work-loop.sh", "task", "status", visit["task"], "{}",
+                                   cwd=visit["path"], env=env))
+        require(seal({r["id"]: r for r in ledger["outstanding"]}) == visit["reservation"] and
+                ("--dry-run" in sys.argv or not ledger["provisional"] or THREAD == visit["launcher"]),
+                "reconcile the workspace reservation")
     return env[SCOPES], env[BINDINGS]
 
 
@@ -311,10 +317,11 @@ def billed(p, provider, own):
     return route
 
 
-def confirmed(p, me, common, own):
-    def seal(value):
-        return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+def seal(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
+
+def confirmed(p, me, common, own):
     a = own or p
     run, sid = a["task"], a["attempt"]
     if not re.fullmatch("[0-9a-f]{24}", run):
@@ -330,11 +337,12 @@ def confirmed(p, me, common, own):
     if any(x.pop("checksum") != seal(x) for x in (r, active)):
         return False
     v = r.get("visits", {}).get(sid)
-    if (r["v"] != 4 or not v or v.get("stop") or v.get("withdrawn") or r.get("ended") or r["slotLimit"] == 0 or
+    if (r["v"] != 4 or not v or v.get("stop") or v.get("withdrawn") or v.get("released") or r.get("ended") or r["slotLimit"] == 0 or
             run != r["run"] or run != active["run"] or me["projectId"] != r["t3"]["project"]):
         return False
     e = v["entry"]
-    if r["slotLimit"] is not None and sum(1 + len(w["entry"].get("first", ())) for w in r["visits"].values()) > r["slotLimit"]:
+    used = sum(1 if w.get("released") else 1 + len(w["entry"].get("first", ())) for w in r["visits"].values())
+    if r["slotLimit"] is not None and used > r["slotLimit"]:
         return False
     if "common" in e:
         s = os.stat(common)
@@ -355,14 +363,16 @@ def confirmed(p, me, common, own):
             return False
         if "first" in e and not (p["task"] == e["task"] and p["run"] == sid and
                                  p["attempt"] in e["first"] and p["issue"] == e["item"]
-                                 and p["use"] == e["turn"] and (dry or v.get("transferred"))):
+                                 and p["use"] == e["turn"] and (p["use"] != "review" or p["reviewed"] == e["revision"])
+                                 and (dry or v.get("transferred"))):
             return False
     elif "first" in e and not dry and ("reservation" not in e or time.time() >= v["expires"]):
         return False
     return (e["task"] == a["run"] == a["issue"] and e["workspace"] == run and
             [e[k] for k in ("supervisor", "kind", "path", "launcher")] ==
             [sid, a["use"], a["cwd"] if own else p["checkout"], a["parent"] if own else THREAD] and
-            all(t is None or until is not None and time.time() < until <= t for t in (r["until"], e["deadline"])))
+            all(t is None or until is not None and time.time() < until <= t for t in (r["until"], e["deadline"]))
+            and (e if "first" in e else True))
 
 
 def set_up(p, common, me, own):
@@ -432,12 +442,14 @@ def preflight(common):
     require(provider != "codex" or me["runtimeMode"] != "approval-required",
             "Codex waits for approvals in this permission mode. Start the run in another one")
     billing = billed(p, provider, own)
-    require(set_up(p, common, me, own), "T3 Code does not show that the operator set this clone up for the run. "
+    setup = set_up(p, common, me, own)
+    require(setup, "T3 Code does not show that the operator set this clone up for the run. "
             "Ask once for the run and pass the answer as setup")
     project = p.get("project")
     mode = p.get("projectMode", "external")
     require(not project or private or mode == "ordinary")
-    runtime = project_check(cwd, project, mode)
+    visit = setup if isinstance(setup, dict) else {}
+    runtime = project_check(cwd, project, mode, visit=visit)
     require(re.fullmatch("[a-z][a-z0-9-]*", p["skill"]))
     if not private:
         p["prompt"] = p["prompt"].strip()
@@ -446,11 +458,15 @@ def preflight(common):
     require(type(writer) is bool and not (writer and use == "review"))
     trees = None
     head = None if scratch else git(cwd, "rev-parse", "HEAD")
-    if writer:
+    # T3 prepares nested worktrees from the shared supervisor's inherited checkout.
+    supervisor = bool(visit) and use == visit["kind"]
+    require(not supervisor or not (writer or p.get("follows")))
+    if writer or supervisor and visit["turn"] == "implement":
         proof = p.get("worktree") or {}
         source = me.get("worktreePath") or launch
         require(scratch is None and proof.get("supported") is True and token(me["projectId"]) and
-                proof.get("projectId") == me["projectId"] and common_dir(source) == common,
+                proof.get("projectId") == me["projectId"] and
+                (not supervisor or source in worktrees(cwd)) and common_dir(source) == common,
                 "verify T3 worktree support and project")
         base = head if p.get("follows") else git(source, "rev-parse", "HEAD")
         require(proof.get("base") == base, "T3 worktree base differs")
@@ -458,7 +474,7 @@ def preflight(common):
             require(cwd not in (launch, source) and cwd in worktrees(source) and
                     re.fullmatch(r"tituskirch-skills/work/maintain-[1-9]\d*(\.major\.\w+)?",
                                  os.path.relpath(cwd, common)), "verify the maintenance worktree")
-        elif not p.get("follows"):
+        elif writer and not p.get("follows"):
             trees, head = worktrees(source), base
     return dict(
         {k: p.get(k) for k in ("skill prompt input reviewed phase ref follows driver instance model effort "
@@ -469,7 +485,7 @@ def preflight(common):
         unattended=signal, nested=p.get("nested") is True,
         tree=tree(cwd) if use == "review" and not p.get("treeHeld") else None,
         watcher=own["id"] if own and own["use"] == "watch" else None,
-        head=head, trees=trees, writer=writer, projectId=me["projectId"])
+        head=head, trees=trees, writer=writer, projectId=me["projectId"], funded=supervisor)
 
 
 def contained(cwd, scratch):
@@ -604,7 +620,14 @@ def live(key):
     require(a["accepted"] and a["receipt"]["thread"] == THREAD,
             "this thread did not accept the assignment")
     access(a, folder)
-    check_context(a, thread(a["receipt"]["thread"]))
+    t = thread(THREAD)
+    check_context(a, t)
+    if a.get("funded") and t["activeRunId"] != a.get("visitRun", a["receipt"]["run"]):
+        # A nested completion can wake this same assignment on a later run.
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        require(a == usable(folder, key) and t["latestRunId"] == t["activeRunId"])
+        a["visitRun"] = t["activeRunId"]
+        save(folder, a, key + ".json")
     os.close(folder)
     return a
 
@@ -813,7 +836,7 @@ def settle(a, folder):
                     "missing non-start proof or launch receipt")
         else:
             require(evidence.keys() <= fields, "receipt proves start")
-    if a["revoked"] or not a["accepted"]:
+    if a["revoked"] or not a["accepted"] or a.get("funded"):
         status = [w and w["exit"], exited(a) if a["receipt"] else "noStart"]
         if a.setdefault("terminal", status) != status:
             conflict(a, folder, status)
