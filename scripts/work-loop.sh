@@ -1951,7 +1951,7 @@ try:
 		s=os.fstat(f.fileno())
 		if s.st_mode==stat.S_IFREG|0o600 and s.st_uid==os.geteuid() and s.st_nlink==1:
 			h=hashlib.sha256()
-			for part in iter(lambda:f.read(1<<20),b""):
+			while part:=f.read(1<<20):
 				h.update(part)
 			print(h.hexdigest())
 except OSError:
@@ -1988,10 +1988,10 @@ PY
 			and .activeRunId==null and (.pendingBackgroundTasks|IN(null,[]));
 		def waiting: .waitingForInput==true or .pendingRequestCount>0;
 		def done: .status=="completed" and .latestTerminalStatus=="completed" and .workState=="result_available"
-			and .hasPendingChildRuns==false and .hasPendingQuestion==false and .pendingApproval==null;'
+			and .hasPendingChildRuns==false and .hasPendingQuestion==false and .pendingApproval==null;
+		.[0] as {task:$task,rows:$rows} | ($task // {}) as $t | .[1].thread as $w |'
 	ids=$(lines "$evidence" "$shown" | jq -sr "$activity"'
-		.[0] as {task:$t, rows:$rows}
-		| select(($t|IN(null,{}) or done) and all($rows[],.[1].thread; inactive and (waiting|not)))
+		select(($t|.=={} or done) and all($rows[],$w; inactive and (waiting|not)))
 		| $rows[1:][] | select(.pendingBackgroundTasks==null or .waitingForInput==null) | .threadId') || exit 1
 	details=$(lines "$ids" | while IFS= read -r id; do
 		[ -z "$id" ] || show "$id" 0 || exit 1
@@ -2010,8 +2010,22 @@ PY
 			elif .open as $open | $line | test("^ {0,3}" + $open + $open[:1] + "*[ \t]*$") then .open = null
 			else .lines += [$line] end);
 		def stop($reason): {state:"indeterminate", $reason};
-		def result($a;$w;$run):
-			$a.placement as $p | block
+		$record[0] as $a | $a.placement as $p | $a.receipt as $r
+		| $rows[0] as $row | $t.latestTerminalRunId as $run
+		| select($t=={} or $t.taskId==$r.task and $t.childThreadId==$r.thread)
+		| INDEX(.[1:][].thread; .threadId) as $details
+		| [$rows[], $details[]] as $all
+		| def points($env;$id): .==null or $env!=null and [.environmentId,.threadId]==[$env,$id];
+		def linked:
+			$run==$r.run and ($t.childRunId|IN(null,$run)) and $t.activeRunId==null
+			and ($t.remoteChild|points($p.environmentId;$r.thread))
+			and all($all[]; .movedTo==null)
+			and all($w,($w+$row);
+				[.environmentId,.projectId,.parentThreadId,.relationshipToParent,.worktreePath]
+				==[$p.environmentId,$p.projectId,$a.parent,"subagent",$a.cwd]
+				and (.delegatedFrom|points($a.parentEnvironment;$a.parent)));
+		def result:
+			block
 			| if (.info|IN("", "json")|not) or (.after|test("[^ \t]")) then stop("missing-result")
 			elif .open then stop("malformed-result")
 			else (try (.lines|join("\n")|fromjson) catch null)
@@ -2019,9 +2033,7 @@ PY
 				elif .assignment!=$a.id or $a.accepted==null or $a.revoked!=null then stop("missing-result")
 				else (if $a.private then $a.result else . end)
 				| if type!="object" then stop("missing-result")
-					elif $p and (.assignment!=$a.id or $artifact=="" or .artifact!=$artifact or .placement!=$p.binding
-						or [$w.environmentId,$w.projectId,$w.parentThreadId,$w.relationshipToParent,$w.worktreePath,$run]
-						!= [$p.environmentId,$p.projectId,$a.parent,"subagent",$a.cwd,$a.receipt.run])
+					elif $p and (.assignment!=$a.id or $artifact=="" or .artifact!=$artifact or .placement!=$p.binding or (linked|not))
 					then stop("unverified-artifact")
 					elif $a.phase==null and ($a.use|IN("implement","review","refine","triage"))
 						and (try unit($a) catch false | not) then stop("malformed-result")
@@ -2031,12 +2043,7 @@ PY
 			and ($d.latestRunId==null or (.latestRunId|IN(null,$d.latestRunId)))
 			and (.waitingForInput==false or .waitingForInput==null and ($d.waitingForInput==false or $d.pendingRequestCount==0))
 			and (.pendingBackgroundTasks==[] or $d.pendingBackgroundTasks==[]);
-		$record[0] as $a | $a.receipt as $r | .[0].rows as $rows | $rows[0] as $row
-		| (.[0].task // {}) as $t | $t.latestTerminalRunId as $run
-		| select($t=={} or $t.taskId==$r.task and $t.childThreadId==$r.thread)
-		| .[1].thread as $w | INDEX(.[1:][].thread; .threadId) as $details
-		| [$rows[], $details[]] as $all
-		| (first(($t.status,$t.latestTerminalStatus,$row.status,$w.status)
+		(first(($t.status,$t.latestTerminalStatus,$row.status,$w.status)
 			| select(IN("failed","interrupted","cancelled"))) // null) as $failure
 		| ($row!=null and all($rows[]; quiet($details[.threadId]))) as $idle
 		| {run:($run // $r.run),task:$r.task} +
@@ -2048,7 +2055,7 @@ PY
 			elif $idle and ($t|done and has("pendingApproval")) and $row.status=="completed" and $w.status=="completed"
 				and ($run|type=="string" and length>0) and $w.latestRunId==$run
 			then last(.[1].messages[] | select(.role=="assistant" and .runId==$run) | .text) // ""
-				| gsub("\r"; "") | result($a;$w;$run)
+				| gsub("\r"; "") | result
 			else {state:"working"} end' ||
 		{ echo 'worker-result: unreadable or foreign evidence' >&2; exit 1; }
 	;;

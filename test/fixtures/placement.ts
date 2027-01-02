@@ -106,13 +106,19 @@ export function resources(cpu = 1, provider = 1) {
 
 /** Project fresh authority into the guard vault. A real adapter must read both
  * owners live and fail closed on disconnect, including on the worker side. */
-export function granted(h: Linked, patch = {}, lease: string | null = '701') {
+export function granted(
+  h: Linked,
+  patch = {},
+  lease: string | null = '701',
+  watcher?: { child: string; vars: Record<string, string> }
+) {
   const request = h.selection({ attempt: '1-1-12345678', ...patch });
-  const vars = { TITUSKIRCH_RUNTIME_SCOPES: h.registry };
+  const owner = watcher?.child ?? 'main';
+  const vars = watcher?.vars ?? { TITUSKIRCH_RUNTIME_SCOPES: h.registry };
   const selection = { ...request, placement: h.placement };
   const { task, attempt, run, use, ref, issue: item } = request;
   const { placement } = h.ok(
-    h.call('main', ['preflight', '--dry-run'], selection, vars)
+    h.call(owner, ['preflight', '--dry-run'], selection, vars)
   );
   const remote = join(h.base, 'target-state');
   const vault = join(h.env.XDG_STATE_HOME, 'tituskirch-worker-guard');
@@ -231,7 +237,7 @@ export function granted(h: Linked, patch = {}, lease: string | null = '701') {
   };
   const dispatch = (change = {}) =>
     h.call(
-      'main',
+      owner,
       ['preflight'],
       { ...selection, selected: placement.binding, ...change },
       vars
@@ -239,7 +245,7 @@ export function granted(h: Linked, patch = {}, lease: string | null = '701') {
   function launch() {
     publish();
     const plan = h.ok(dispatch());
-    const reply = h.t3.start(plan, 'main', h.offer.checkout);
+    const reply = h.t3.start(plan, owner, h.offer.checkout);
     const child = reply.childThreadId;
     const cwd = h.t3.get(child).worktreePath!;
     assert.equal(h.git(cwd, 'status', '--porcelain'), '');

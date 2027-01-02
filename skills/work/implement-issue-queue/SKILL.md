@@ -130,4 +130,4 @@ Never review. Escalate only for authority stops. Reviewers and humans judge work
 
 ## Reference
 
-Use `implement-issue`'s REFERENCE for shared mechanics and its COORDINATION for the drain's own. The review half is `review-issue-queue`. Why it is shaped this way: `implement-issue`'s DESIGN.
+See `implement-issue`'s REFERENCE for shared rules, COORDINATION for **Linked workers**, DESIGN for rationale.

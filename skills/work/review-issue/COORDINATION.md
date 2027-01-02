@@ -36,11 +36,11 @@ Missing or conflicting provenance, events or identity stop reuse. Neither the qu
 
 ## Coordinating the locks
 
-Follow [the single-flight lock](REFERENCE.md#the-single-flight-lock). Hold `implement`, `review` or `refine` first through reconciliation and batch report. If busy report and exit. Direct units remain independent. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
+Queues hold [single-flight](REFERENCE.md#the-single-flight-lock) `implement`, `review` or `refine` first through batch report and reconciliation. If busy report and exit. Exempt direct units. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
 
-Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under the owner’s claim. Supervisors lock for upkeep. Busy tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
+Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under one claim. Supervisors lock for upkeep. Busy trees stop drains before lease. Skip locked issues and, in work loops, refinement states.
 
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks bar recovery. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs assignment write proof or full history linking it to claim.
+Under issue lock reread state and artifact, reconcile and release. Live locks bar recovery. Absence proves only local inactivity. Keep age and [assignee proof](REFERENCE.md#lease-assignee) guards. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned trees or drains.
 
 ### Early recovery
 
@@ -54,7 +54,7 @@ On required read, write or verification failure stop that issue without retry th
 
 ### Other machines
 
-Verify one Git common directory. For isolated target clones follow **Linked workers** in `implement-issue`’s COORDINATION. Require an explicit exception and reviewed identity and artifact transfer contract. Match private binding and operational state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Target grants convey no issue authority. Workers stop writes on ownership loss.
+Apply **Linked workers** in `implement-issue`’s COORDINATION. Verify shared Git common directory or explicit isolated clone exception, reviewed identity and transfer contract, private binding and state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Grants convey no issue authority. Stop writes on ownership loss.
 
 ### Changing versions or labels
 

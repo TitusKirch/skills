@@ -21,7 +21,7 @@ answer means.
 
 ## The single-flight lock
 
-Coordinate in one clone across linked trees. See [Coordination](COORDINATION.md#coordinating-the-locks) for queues, parallel work, recovery, remote machines and migrations. Under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` use `<loop>.lock` and `<loop>/<ref>.lock`. Only `tree` uses checkout Git metadata. Use tracker number, Linear key or local file ID ([private naming](#local-store-locks)).
+[Coordinate](COORDINATION.md#coordinating-the-locks) across linked trees in one clone. Keep `<loop>.lock` and `<loop>/<ref>.lock` in `$(git rev-parse --git-common-dir)/tituskirch-skills/work/`. Only `tree` uses checkout Git metadata. Use tracker number, Linear key or local file ID ([private naming](#local-store-locks)).
 
 Use only [worklock](templates/worklock.sh) in the repo. Set `$skill` to this skill’s directory. Reuse assigned run IDs.
 
@@ -34,7 +34,7 @@ sh "$lock" release implement:42 "$run" # 0 released · 12 lost
 sh "$lock" judge implement:42 # 0 free · 10 held · 11 orphaned
 ```
 
-On `2` report call failure. On `12` stop and report before tracker writes. Held and orphan reports give path, host, run, issue, refresh, age and window.
+Report `2` (call failed) or `12` (lost, stop before writes). For held or orphaned give path, host, run, issue, refresh, age and window.
 
 Take in order, explicitly release in reverse on every exit. Traps release early. Heartbeat issue and tree together each step.
 
@@ -57,7 +57,7 @@ The 14400-second window must cover the longest step. Malformed stamps stay live.
 
 Units and reconciliation change only proven lease assignments.
 
-1. Read assignees. Add missing runner only while preserving others. Verify label and assignment. Keep both lists and write proof.
+1. Read assignees. Add missing runner, retaining others. Verify label and assignment. Keep both lists and write proof.
 2. Before ending `implementing` or `reviewing` reread claim, assignments and full history under issue lock (also local `store`). Remove only this lease’s surviving addition. Preserve re-adds, leftovers and doubtful cases. Report uncertainty. Login, actor, age and lifecycle alone prove nothing.
 3. Where supported write and verify lifecycle and assignees together. On failure report `error` and last confirmed state. Never reverse or retry assignment alone.
 
@@ -246,11 +246,11 @@ sys.stdout.write(out)
 
 ## Coordinating the locks
 
-Follow [the single-flight lock](REFERENCE.md#the-single-flight-lock). Hold `implement`, `review` or `refine` first through reconciliation and batch report. If busy report and exit. Direct units remain independent. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
+Queues hold [single-flight](REFERENCE.md#the-single-flight-lock) `implement`, `review` or `refine` first through batch report and reconciliation. If busy report and exit. Exempt direct units. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
 
-Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under the owner’s claim. Supervisors lock for upkeep. Busy tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
+Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under one claim. Supervisors lock for upkeep. Busy trees stop drains before lease. Skip locked issues and, in work loops, refinement states.
 
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks bar recovery. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs assignment write proof or full history linking it to claim.
+Under issue lock reread state and artifact, reconcile and release. Live locks bar recovery. Absence proves only local inactivity. Keep age and [assignee proof](REFERENCE.md#lease-assignee) guards. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned trees or drains.
 
 ### Early recovery
 
@@ -264,7 +264,7 @@ On required read, write or verification failure stop that issue without retry th
 
 ### Other machines
 
-Verify one Git common directory. For isolated target clones follow **Linked workers** in `implement-issue`’s COORDINATION. Require an explicit exception and reviewed identity and artifact transfer contract. Match private binding and operational state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Target grants convey no issue authority. Workers stop writes on ownership loss.
+Apply **Linked workers** in `implement-issue`’s COORDINATION. Verify shared Git common directory or explicit isolated clone exception, reviewed identity and transfer contract, private binding and state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Grants convey no issue authority. Stop writes on ownership loss.
 
 ### Changing versions or labels
 

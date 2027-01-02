@@ -434,11 +434,14 @@ def receipt_ids(r):
                 thread=r.get("childThreadId", r.get("threadId")))
 
 
-def local_owner(a):
+def runtime_env(a):
     scopes, bindings = a["runtime"]
+    return {**os.environ, SCOPES: scopes, BINDINGS: bindings}
+
+
+def local_owner(a):
     lock = subprocess.run(["sh", HERE + "/worklock.sh", "judge", a["use"] + ":" + a["ref"]],
-                          env={**os.environ, SCOPES: scopes, BINDINGS: bindings},
-                          text=True, capture_output=True, timeout=60)
+                          env=runtime_env(a), text=True, capture_output=True, timeout=60)
     require(lock.returncode == 10)
     return dict(line.split("=", 1) for line in lock.stdout.splitlines()[1:])
 
@@ -562,6 +565,7 @@ def preflight(common):
         watcher=own["id"] if own and own["use"] == "watch" else None,
         head=head, trees=trees, writer=writer, projectId=me["projectId"])
     if "placement" in p:
+        plan["parentEnvironment"] = me.get("environmentId")
         try:
             plan["placement"] = route(p, plan)
         except KeyError as e:
@@ -674,27 +678,28 @@ def assign(plan, dry):
                             "<templates/worker-guard.py of the installed " + a["skill"] + " or implement-issue skill>")
     text = [
         "The operator authorized this %s work%s." % (a["use"], "" if a["private"] else " on " + a["issue"]),
-        "First run `%s accept %s` in the foreground. It can take a few minutes. If it fails, write nothing, "
-        "start nothing and report its message." % (call, key),
-        'Then begin every shell call with `enter=$(%s enter %s) && eval "$enter" || exit 1`. '
-        "Use absolute paths for file edits." % (call, key),
-        "Read the agent instructions of the checkout it enters. They win for work there.",
-        "End your turn only with the final result or while your own T3 children still run. "
-        "That result is one object in a fenced `json` block with `\"assignment\": \"%s\"` in it. "
-        "Write nothing after the block." % key,
-        "You may start your own workers with delegate_task." if a["nested"] else "Start no workers.",
+        f"First run `{call} accept {key}` in the foreground. Allow a few minutes. On failure write nothing, "
+        "start nothing and report its message.",
+        f'Begin every later shell call with `enter=$({call} enter {key}) && eval "$enter" || exit 1`. '
+        "Edit via absolute paths. Read and follow the entered checkout’s agent instructions. They take precedence.",
+        f'End your turn only while your T3 children run or with one final fenced `json` object containing "assignment": "{key}". '
+        "Write nothing after it.",
+        "You may start workers with delegate_task." if a["nested"] else "Start no workers.",
         "Worker run id: " + a["attempt"],
-    ] + (["You own this item. Take its lock with this run id."]
-         if a["use"] in ("implement", "review", "refine", "triage") and not a["phase"] else []) + [
-        ("Use only the assigned artifact steps of the `%s` skill." if target else "Use the `%s` skill.") % a["skill"] + (
-            " Read your input with `%s input %s`. Store the full result with `%s result %s` on stdin and "
-            'end with only `{"assignment": "%s"}` in a json block.' % (call, key, call, key, key)
-            if a["private"] else ""),
-    ] + ([] if a["private"] else [a["prompt"]])
+    ]
+    if a["use"] in ("implement", "review", "refine", "triage") and not a["phase"]:
+        text.append("You own this item. Take its lock with this run id.")
+    steps = "only the assigned artifact steps of " if target else ""
+    text.append(f'Use {steps}the `{a["skill"]}` skill.')
+    if a["private"]:
+        text.append(f'Read `{call} input {key}`. Pipe the full result to `{call} result {key}`. '
+                    f'End with only `{{"assignment": "{key}"}}` in a json block.')
+    else:
+        text.append(a["prompt"])
     if target:
-        text.append("Coordinator retains locks, leases, tracker writes, publication and handoff. Stop writes "
-                    "on ownership loss. Preserve drafts and commits. Transfer bytes privately. Include assignment ID, "
-                    "SHA-256 as artifact and this binding as placement in the phase result. Binding " + link["binding"])
+        text.append("Coordinator keeps locks, leases, tracker writes, publication and handoff. Stop writes on ownership "
+                    "loss. Preserve drafts and commits. Transfer bytes privately. In the phase result include assignment ID, "
+                    "SHA-256 as artifact and this binding as placement. Binding " + link["binding"])
     text = "\n".join(text)
     if a["thread"]:
         return {"assignment": key, "tool": "t3_thread_send", "arguments": {
@@ -713,16 +718,18 @@ def usable(folder, key):
     return a
 
 
+def unexpired(a):
+    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+
+
 def access(a, folder):
     if "placement" in a:
         ownership(a, folder, starting=not a["accepted"])
-    require(a["until"] is None or time.time() < a["until"], "assignment expired")
+    unexpired(a)
     exclusive(a, folder)
 
 
-def live(key):
-    folder = vault(fcntl.LOCK_SH)
-    a = usable(folder, key)
+def check_worker(a, folder):
     require(a["accepted"] and a["receipt"]["thread"] == THREAD,
             "this thread did not accept the assignment")
     access(a, folder)
@@ -730,6 +737,12 @@ def live(key):
         verify_child(a, entering=True)
     else:
         check_context(a, thread(a["receipt"]["thread"]))
+
+
+def live(key):
+    folder = vault(fcntl.LOCK_SH)
+    a = usable(folder, key)
+    check_worker(a, folder)
     os.close(folder)
     return a
 
@@ -738,6 +751,11 @@ def check_owner(a, t):
     owner = {"projectId": a["projectId"], "parentThreadId": a["parent"], "relationshipToParent": "subagent"}
     if "placement" in a:
         owner.update(pick(a["placement"], "environmentId projectId"))
+        parent = t.get("delegatedFrom")
+        if t.get("movedTo") is not None or parent is not None and (
+                not token(a.get("parentEnvironment")) or
+                (parent["threadId"], parent["environmentId"]) != (a["parent"], a["parentEnvironment"])):
+            raise ExitConflict("Hold: linked delegation changed.")
     if any(token(t.get(k)) and t[k] != v for k, v in owner.items()):
         raise ExitConflict("Hold: another parent or project.")
     require(all(token(t.get(k)) for k in owner), "cannot exclude another parent or project")
@@ -848,6 +866,7 @@ def exited(a):
     if "placement" in a:
         check_owner(a, t)
         require(t["worktreePath"] == a["cwd"] and run == r["run"] and
+                (status == "completed" or a["revoked"] or not a["accepted"]) and
                 t["pendingBackgroundTasks"] == [] and t["pendingRequestCount"] == 0,
                 "verify linked run and command exit")
     else:
@@ -947,53 +966,58 @@ def unchanged(a, head=None):
         then["head"], now["head"], json.dumps(sorted(paths | landed))))
 
 
-def settle(a, folder):
+def exit_proof(a, folder):
     w = coordinator(a, folder)
-    evidence = {}
-    linked = "placement" in a
-    if w or linked or not a["receipt"]:
-        evidence = json.load(sys.stdin, object_pairs_hook=distinct)
+    linked, receipt = "placement" in a, a["receipt"]
+    data = {}
+    if w or linked or not receipt:
+        data = json.load(sys.stdin, object_pairs_hook=distinct)
         fields = {"watcher", "task", "reconciled", "survivors", "proof"}
         if linked:
             fields.add("binding")
             delivering = a["accepted"] and not a["revoked"]
             if delivering:
                 fields.update(("completion", "artifact"))
-                raw = json.dumps(evidence["completion"], sort_keys=True)
-                evidence["completion"] = digest(raw.encode())
+                raw = json.dumps(data["completion"], sort_keys=True)
+                data["completion"] = digest(raw.encode())
             if a["settled"]:
-                if evidence != a["exitProof"]:
+                if data != a["exitProof"]:
                     conflict(a, folder, "different placement evidence")
-                if a["receipt"]:
+                if receipt:
                     exited(a)
                 return
-            x = ownership(a, folder)
-            require(evidence["binding"] == a["placement"]["binding"])
-            if not a["receipt"]:
-                require(x["prepared"] is None, "reconcile the prepared child")
+            prepared = ownership(a, folder)["prepared"]
+            require(data["binding"] == a["placement"]["binding"])
+            if not receipt:
+                require(prepared is None, "reconcile the prepared child")
             elif not a["writer"]:
-                require(x["prepared"]["tree"] == a["tree"], "linked input changed")
+                require(prepared["tree"] == a["tree"], "linked input changed")
             if delivering:
-                result = json.loads(output("sh", HERE + "/work-loop.sh", "worker-result", a["id"], input=raw))
-                require(result["state"] == "result" and result["result"]["artifact"] == evidence["artifact"],
+                reply = output("sh", HERE + "/work-loop.sh", "worker-result", a["id"], input=raw, env=runtime_env(a))
+                result = json.loads(reply)
+                require(result["state"] == "result" and result["result"]["artifact"] == data["artifact"],
                         "verify the linked artifact and all descendants")
-        require(evidence.get("watcher") == (w and w["id"]) and evidence["task"] == a["task"] and
-                token(evidence["proof"]))
-        if a["settled"] and any(v is not None and v != a["exitProof"].get(k) for k, v in evidence.items()):
-            conflict(a, folder, evidence)
-        require(evidence["reconciled"] is True and evidence["survivors"] == [])
-        if not a["receipt"]:
-            require(evidence.keys() <= fields | {"request", "noStart"} and
-                    a["revoked"] and not a["gaveUp"] and not a["accepted"] and
-                    a["common"] == common_dir(".") and
-                    thread(THREAD)["projectId"] == a["projectId"] and
-                    evidence.get("request") == "w-" + a["id"] and
-                    evidence.get("noStart") in ("neverInvoked", "refusedBeforeStart"),
-                    "missing non-start proof or launch receipt")
+        require(data.get("watcher") == (w and w["id"]) and data["task"] == a["task"] and token(data["proof"]))
+        if a["settled"] and any(v is not None and v != a["exitProof"].get(k) for k, v in data.items()):
+            conflict(a, folder, data)
+        require(data["reconciled"] is True and data["survivors"] == [])
+        if receipt:
+            require(data.keys() <= fields, "receipt proves start")
         else:
-            require(evidence.keys() <= fields, "receipt proves start")
+            require(data.keys() <= fields | {"request", "noStart"} and
+                    a["revoked"] and not a["gaveUp"] and not a["accepted"] and
+                    a["common"] == common_dir(".") and thread(THREAD)["projectId"] == a["projectId"] and
+                    data.get("request") == "w-" + a["id"] and
+                    data.get("noStart") in ("neverInvoked", "refusedBeforeStart"),
+                    "missing non-start proof or launch receipt")
     if linked or a["revoked"] or not a["accepted"]:
-        status = [w and w["exit"], exited(a) if a["receipt"] else "noStart"]
+        return [w and w["exit"], exited(a) if receipt else "noStart"], data
+
+
+def settle(a, folder):
+    proof = exit_proof(a, folder)
+    if proof:
+        status, evidence = proof
         if a.setdefault("terminal", status) != status:
             conflict(a, folder, status)
         a["exitProof"] = evidence
@@ -1005,13 +1029,23 @@ def assignment(cmd, args):
     if cmd == "accept":
         return accept(key, *rest)
     if cmd == "verdict":
-        a = live(key)
+        folder = vault(fcntl.LOCK_SH)
+        a = usable(folder, key)
         require(a["use"] == "review")
-        if a["reviewed"] is None:
-            require(rest in (["blocked"], ["escalated"]))
-            return dict(unchanged(a), outcome=rest[0])
-        require(rest == [a["reviewed"]], "the reviewed head differs")
-        return unchanged(a)
+        head = a["reviewed"]
+        if head:
+            require(rest == [head], "the reviewed head differs")
+            if "placement" in a and THREAD == a["parent"]:
+                require(a["accepted"])
+                unexpired(a)
+                exit_proof(a, folder)
+                unexpired(a)
+                return {"tree": "unchanged"}
+        check_worker(a, folder)
+        if head:
+            return unchanged(a)
+        require(rest in (["blocked"], ["escalated"]))
+        return dict(unchanged(a), outcome=rest[0])
     if cmd == "tree":
         folder = vault()
         a = recall(folder, key)

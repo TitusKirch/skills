@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  cpSync,
   mkdirSync,
   mkdtempDisposableSync,
   mkdtempSync,
@@ -16,7 +17,12 @@ import {
   before,
   type Wait
 } from './fixtures/supervisor-wait.ts';
-import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
+import {
+  ROOT,
+  bindRuntime,
+  checkoutRuntime,
+  copyStandalone
+} from './helpers.ts';
 import { granted, hash, linked } from './fixtures/placement.ts';
 import { completion } from './fixtures/worker-result.ts';
 import { dry } from './fixtures/t3.ts';
@@ -1254,7 +1260,7 @@ for (const use of ['review', 'refine']) {
     using temp = mkdtempDisposableSync(join(tmpdir(), 'placement '));
     const skill = join(temp.path, 'implement-issue');
     copyStandalone('work/implement-issue', skill);
-    using h = linked(use === 'review' ? 'linked' : skill);
+    using h = linked(skill);
     const head = h.source.worktree.base;
     if (use === 'review') h.sharedCheckout();
     const checkout = h.offer.checkout;
@@ -1301,29 +1307,145 @@ for (const use of ['review', 'refine']) {
       mode: 0o600
     });
     s.say({ placement: binding, artifact });
+    const proof = {
+      task: h.source.task,
+      binding,
+      reconciled: true,
+      survivors: [],
+      proof: 'verified subtree',
+      completion: { task: s.done, rows: [s.idle] },
+      artifact
+    };
+    const verdict = (sha = head, change = {}) =>
+      h.call('main', ['verdict', w.id, sha], { ...proof, ...change });
+    h.held(verdict());
     h.t3.change(w.child, {
       activeRunId: null,
       status: 'completed',
       pendingBackgroundTasks: []
     });
-    h.ok(
-      h.call(
-        'main',
-        ['settle', w.id],
-        {
-          task: h.source.task,
-          binding,
-          reconciled: true,
-          survivors: [],
-          proof: 'verified subtree',
-          completion: { task: s.done, rows: [s.idle] },
-          artifact
-        },
-        {
-          TITUSKIRCH_RUNTIME_SCOPES: h.registry,
-          TITUSKIRCH_RUNTIME_BINDINGS: h.record(w.id).runtime[1]
+    if (use === 'review') {
+      h.held(h.call(w.child, ['verdict', w.id, head]));
+      const before = h.record(w.id);
+      assert.equal(h.ok(verdict()).tree, 'unchanged');
+      h.held(verdict('b'.repeat(40)));
+      h.held(verdict(head, { artifact: hash('other') }));
+      h.held(verdict(head, { completion: { task: s.done, rows: [] } }));
+      h.held(
+        verdict(head, {
+          completion: {
+            task: s.done,
+            rows: [{ ...s.idle, parentThreadId: 'other' }]
+          }
+        })
+      );
+      h.held(h.call('main', ['verdict', w.id, head]));
+      g.publish({ current: false });
+      h.held(verdict());
+      g.publish({
+        prepared: {
+          ...g.refresh().prepared,
+          tree: { head, dirty: { file: 'changed' } }
         }
-      )
+      });
+      h.held(verdict());
+      g.publish();
+      assert.equal(h.ok(verdict()).tree, 'unchanged');
+      assert.deepEqual(h.record(w.id), before);
+      assert.equal(h.ok(h.call('main', ['status'])).assignments[0].id, w.id);
+    } else h.held(verdict());
+    h.ok(h.call('main', ['settle', w.id], proof));
+    h.held(verdict());
+  });
+}
+
+for (const use of ['implement', 'review', 'refine']) {
+  it(`settles a linked return under the shared ${use} queue's own bindings`, () => {
+    using h = linked('linked');
+    const skill = use + '-issue';
+    const queue = skill + '-queue';
+    for (const name of [queue, ...(use === 'implement' ? [] : [skill])])
+      cpSync(join(ROOT, 'skills/work', name), join(h.registry, name), {
+        recursive: true
+      });
+    const installed = join(h.registry, queue);
+    const runtime = bindRuntime(installed, [h.registry]);
+    const watcher = h.begin(
+      {
+        use: 'watch',
+        attempt: 'watcher',
+        issue: 'queue:' + use,
+        skill: queue,
+        phase: 'drain',
+        nested: true,
+        authorization: { ...h.source.authorization, uses: ['watch'] }
+      },
+      'main',
+      runtime
+    );
+    h.ok(h.accept(watcher.id, watcher.child));
+    const vars = { ...runtime, TITUSKIRCH_ASSIGNMENT: watcher.id };
+    const call = (args: string[], input: object) =>
+      h.call(watcher.child, args, input, vars);
+    if (use !== 'implement') h.offer.isolation = 'shared';
+    const g = granted(
+      h,
+      {
+        use,
+        skill,
+        reviewed: h.source.worktree.base,
+        fresh: true,
+        readOnly: use !== 'implement',
+        independent: true
+      },
+      null,
+      { child: watcher.child, vars }
+    );
+    const w = g.launch();
+    h.ok(call(['receipt', w.id], w.reply));
+    h.ok(h.accept(w.id, w.child));
+    const s = completion(h, w);
+    const artifact = hash('work');
+    const binding = g.placement.binding;
+    writeFileSync(join(g.vault, w.id + '.artifact'), 'work', { mode: 0o600 });
+    s.say({ placement: binding, artifact });
+    h.t3.change(w.child, { activeRunId: null, pendingBackgroundTasks: [] });
+    const returned = {
+      task: s.done,
+      rows: [{ ...s.idle, parentThreadId: watcher.child }]
+    };
+    const read = spawnSync(
+      'sh',
+      [join(installed, 'templates/work-loop.sh'), 'worker-result', w.id],
+      {
+        cwd: h.clone,
+        env: { ...h.env, ...vars },
+        encoding: 'utf8',
+        input: JSON.stringify(returned)
+      }
+    );
+    assert.equal(h.ok(read).state, 'result');
+    const proof = {
+      task: h.source.task,
+      binding,
+      artifact,
+      reconciled: true,
+      survivors: [],
+      proof: 'verified subtree',
+      completion: returned
+    };
+    h.held(call(['settle', w.id], { ...proof, artifact: hash('other') }));
+    const args = ['verdict', w.id, h.source.worktree.base];
+    h.held(h.call('main', args, proof));
+    if (use === 'review')
+      assert.equal(h.ok(call(args, proof)).tree, 'unchanged');
+    else h.held(call(args, proof));
+    h.ok(call(['settle', w.id], proof));
+    assert.deepEqual(
+      h
+        .ok(h.call('main', ['status']))
+        .assignments.map((a: { id: string }) => a.id),
+      [watcher.id]
     );
   });
 }

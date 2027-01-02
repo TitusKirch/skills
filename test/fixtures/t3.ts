@@ -26,6 +26,12 @@ export interface Thread {
   creationSource: string;
   projectId: string;
   environmentId?: string;
+  movedTo?: { environmentId: string; threadId: string; label: string } | null;
+  delegatedFrom?: {
+    environmentId: string;
+    threadId: string;
+    title: string;
+  } | null;
   worktreePath?: string;
   branch?: string;
   activeRunId: string | null;

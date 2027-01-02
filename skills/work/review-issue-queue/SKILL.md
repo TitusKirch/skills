@@ -70,13 +70,13 @@ Announce the ordered queue and effective ceilings, then drain without fresh conf
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
 
-Use **Queue starts** for `review`. Prioritize sweep (c) and flag late CI to the worker. Dispatch only authorized handoffs and heads. Check handoff, published head, verdict, hold and ownership under drain lock and again under issue lock. Refetch on refill. Escalate recurring blockers immediately from review history. Apply review’s **Effort stop**.
+Apply **Queue starts** to `review`. Prioritize and flag late CI (c). Verify authorized handoff and published head, verdict, hold and ownership under drain lock and again under issue lock. Refetch on refill. Escalate recurring blockers immediately from review history. Apply review’s **Effort stop**.
 
-Start one fresh, independent read-only `review-issue` per admission. The local owner (worker by default, coordinator for **Linked workers** in implement's COORDINATION) takes `review:<ref>` first. Skip busy issues without verdict. Claim before review and clear per **Lease assignee** on exit. On local, late CI or disabled `labels.reviewing` take only the issue lock and preserve assignees.
+Start one fresh, independent read-only `review-issue` per admission. Worker (coordinator for **Linked workers**) takes `review:<ref>` first. Skip busy issues without verdict. Claim before review and clear per **Lease assignee** on exit. On local, late CI or disabled `labels.reviewing` only lock and preserve assignees.
 
-For `branch:<name>` wait for pending pushes and hold the shared gate from verification through verdict. Apply **The shared-branch gate lock** in review’s REFERENCE.
+For `branch:<name>` wait on pushes. Hold **The shared-branch gate lock** in review’s REFERENCE from verification through verdict.
 
-Check guard `tree` on every return. A null head conflicts with an authorized verdict naming a head. Confirm verdicts promptly and continue. On `gateUnavailable` confirm `awaitingReview` without a verdict. Reconcile admissions, reservations and verdicts before retry.
+Check guard `tree` on every return. For linked reviews the coordinator runs `verdict` with proof before ready and before posting. Reject null heads conflicting with authorized verdicts. Confirm verdicts promptly or `awaitingReview` without verdict on `gateUnavailable`. Reconcile admissions, reservations and verdicts before retry.
 
 ### 6. Report & release
 
@@ -122,4 +122,4 @@ Never implement or use the implementer for review. Inherit review’s read-only,
 
 ## Reference
 
-Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, review history, the escalation policy and the feedback recipes. See `implement-issue-queue` and `implement-issue`'s DESIGN for implementation and lifecycle.
+Use `review-issue`'s REFERENCE for shared rules and `implement-issue`'s COORDINATION for **Linked workers**.

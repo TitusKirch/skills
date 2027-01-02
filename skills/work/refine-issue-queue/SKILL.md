@@ -247,4 +247,4 @@ name the scope in one line. Show each actionable item, grouping others by count,
 
 ## Reference
 
-See `refine-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **Author authority**, **Finding the candidates**, **The refinement states**, **Autonomous mode** and **Unit result**.
+See `refine-issue`'s REFERENCE for unit rules and COORDINATION for **Adaptive refinement admission**.

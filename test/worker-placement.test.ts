@@ -8,6 +8,7 @@ import { completion } from './fixtures/worker-result.ts';
 
 it('retains a disconnected launch, then settles one verified late result across restart', () => {
   using h = linked();
+  h.t3.change('main', { environmentId: 'local' });
   const g = granted(h);
   const w = g.launch();
   const live = () => h.ok(h.call('main', ['status'])).assignments;
@@ -21,7 +22,20 @@ it('retains a disconnected launch, then settles one verified late result across 
   const s = completion(h, w);
   const artifact = hash('reviewed patch');
   const binding = g.placement.binding;
-  const completionProof = { task: s.done, rows: [s.idle] };
+  const remoteChild = {
+    environmentId: 'west',
+    threadId: w.child,
+    label: 'West'
+  };
+  const delegatedFrom = {
+    environmentId: 'local',
+    threadId: 'main',
+    title: 'Queue'
+  };
+  const completionProof = {
+    task: { ...s.done, remoteChild },
+    rows: [{ ...s.idle, delegatedFrom }]
+  };
   const proof = {
     task: h.source.task,
     binding,
@@ -64,6 +78,46 @@ it('retains a disconnected launch, then settles one verified late result across 
   h.held(settle({ artifact: hash('other') }));
   h.held(settle({ binding: hash('older') }));
   h.held(settle({ survivors: [queued.threadId] }));
+  const other = { ...remoteChild, threadId: 'other' };
+  const wrongParent = { ...delegatedFrom, threadId: 'other' };
+  for (const [task, row, shown] of [
+    [{}, { parentThreadId: 'other' }, {}],
+    [{ childRunId: 'other' }, {}, {}],
+    [{ remoteChild: other }, {}, {}],
+    [{ remoteChild: { ...remoteChild, environmentId: 'east' } }, {}, {}],
+    [{}, { movedTo: other }, {}],
+    [{}, {}, { movedTo: other }],
+    [{}, { delegatedFrom: wrongParent }, {}],
+    [{}, {}, { delegatedFrom: wrongParent }],
+    [
+      {},
+      {},
+      { delegatedFrom: { ...delegatedFrom, environmentId: 'elsewhere' } }
+    ]
+  ] as const) {
+    const completion = {
+      task: { ...s.done, ...task },
+      rows: [{ ...s.idle, ...row }]
+    };
+    const result = s.reading(
+      { movedTo: null, delegatedFrom: null, ...shown },
+      task,
+      row
+    );
+    assert.equal(
+      result.state,
+      'indeterminate',
+      JSON.stringify([task, row, shown])
+    );
+    h.held(settle({ completion }));
+    assert.equal(live()[0].id, w.id);
+  }
+  for (const dir of [h.clone, h.target])
+    assert.equal(g.loop(dir, 'continue').outstanding[0].id, g.attempt);
+  assert.equal(
+    s.reading({ delegatedFrom }, { remoteChild }, { delegatedFrom }).state,
+    'result'
+  );
   h.ok(settle());
   const first = h.record(w.id);
   const member = { id: g.attempt, state: 'ended', proof: w.id };
@@ -137,6 +191,16 @@ it('recovers a lost receipt after cancellation without turning silence into exit
   h.held(settle());
   h.held(g.dispatch({ attempt: 'new-attempt' }), /unresolved/);
   h.t3.change(w.child, { pendingBackgroundTasks: [] });
+  h.t3.change(w.child, {
+    movedTo: { threadId: 'new-child', environmentId: 'east', label: 'East' }
+  });
+  h.held(settle());
+  h.t3.change(w.child, {
+    movedTo: null,
+    delegatedFrom: { threadId: 'other', environmentId: 'local', title: 'Other' }
+  });
+  h.held(settle());
+  h.t3.change(w.child, { delegatedFrom: null });
   h.ok(settle());
   h.ok(reply());
   h.ok(settle());

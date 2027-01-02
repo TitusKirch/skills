@@ -403,6 +403,14 @@ it('checks the actual transferred bytes, target and terminal run before releasin
   assert.equal(s.read().state, 'indeterminate');
   s.say(result, w.reply.childRunId);
   assert.deepEqual(s.read().result, { assignment: w.id, ...result });
+  assert.equal(s.read({ childRunId: 'different' }).state, 'indeterminate');
+  for (const row of [
+    { environmentId: 'east' },
+    { projectId: 'other-project' },
+    { worktreePath: h.clone },
+    { relationshipToParent: 'fork' }
+  ])
+    assert.equal(s.read({}, row).state, 'indeterminate');
   s.say(result, 'later');
   assert.equal(s.read({ latestTerminalRunId: 'later' }).state, 'indeterminate');
 });

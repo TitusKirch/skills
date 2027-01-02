@@ -148,15 +148,15 @@ Hold on missing proof and name it. Before rollback stop starts, reconcile and se
 
 ### Linked workers
 
-Omit `placement` locally. For one implement, review or refine unit require a reviewed identity and artifact transfer contract. Keep Captain, index, drains, locks, charges, leases, delivery and reconciliation local. Defer pairs, nested work and follow-ups. Never switch on pin failure.
+Omit `placement` locally. Link single implement, review or refine units only. Keep Captain, index, drains, locks, charges, leases, delivery and reconciliation local. Never switch on pin failure. Defer pairs, nesting, follow-ups and gaps with next check.
 
-Check `t3_environment_links` and delegation independently of desktop balancing. Match setup, permissions, restrictions, sign-in, spend, provider, project, revision, isolation and installs. Verify serialized private guard records, live reads of both owners and T3 subtree, and private byte transfer. Defer gaps with next check.
+Verify `t3_environment_links` and delegation separately from desktop balancing. Check both installations and [launch prerequisites](#before-any-issue-is-claimed). Match project, revision, isolation, permissions, sign-in, spend and provider. Require reviewed identity and private transfer contract, common Git identity or explicit isolated exception, serialized private guard records and live reads of both owners and T3 subtree.
 
-1. Preview [admission](#rolling-admission) on both hosts. Add `placement` to [selection](#before-any-issue-is-claimed) per [guard](templates/worker-guard.py) `route`. Supply reviewed contract, revision, allowed IDs, pin or null, fingerprints and ordered offers. Prove common Git identity or explicit isolated exception. Accept native selection only if reservable before start.
-2. Lock and claim locally by attempt. On target use the same task and ID for `task reserve` with `checks:[ID]`, preview binding as `item` and `placement`, host demand and zero provider demand. Pass `reserved` row as `placement` in coordinator `task admit` with `workers:[ID]`, local overhead and provider demand. Keep shared quotas. Use separate host-local ledgers.
-3. On `admitted` require live `BINDING.placement` per guard `ownership` on every access. Pass preview binding as `selected`. Verify environment and project before dispatch. Bind receipt to physical target checkout. Worker accepts and enters for artifact work only.
-4. Preserve grants, claims, drafts and commits through [recovery](#start-accept-wait-read). Verify current input, owner and transferred `ASSIGNMENT.artifact` in the guard vault. For `settle` add `binding` to reconciliation proof. For accepted unrevoked returns include `artifact` SHA-256 and raw worker-result input as `completion`. Inspect content independently and run required gates before handoff.
-5. Coordinator confirms one Unit result v2. After verified cleanup or non-start project identical member proof as `settlement` at both owners before `task finish`. Reconcile missing replies by ID. Report target, owner, wait and clearing event at run intervals or existing deadlines.
+1. Preview [admission](#rolling-admission) on both hosts. In `selection.placement` give [guard](templates/worker-guard.py) `route` the contract, revision, allowed IDs, pin or null, fingerprints and ordered offers. Reserve native choices before start.
+2. Lock and claim locally. Use one task and attempt across separate host ledgers. Target `task reserve` takes `checks:[ID]`, preview binding as `item` and `placement`, host demand and zero provider demand. Coordinator `task admit` takes that `reserved` row as `placement`, `workers:[ID]`, local overhead and provider demand. Keep shared quotas.
+3. Once `admitted` require live `BINDING.placement` per `ownership` on every access. Pass binding as `selected`. Verify environment and project before dispatch. Bind receipt to physical checkout. Worker accepts and enters for artifacts only.
+4. Keep grants, claims, drafts and commits through [recovery](#start-accept-wait-read). Hold moves and identity conflicts. Keep queue bindings. Guard helpers use the assignment runtime. Add `binding` to `settle` proof. For accepted unrevoked returns include vault `ASSIGNMENT.artifact` SHA-256 as `artifact` and raw `worker-result` input as `completion`. Independently verify owner, bytes, input and gates.
+5. Coordinator confirms one Unit result v2. After verified cleanup or non-start project identical `settlement` proof at both owners before `task finish`. Reconcile by ID. Report target, owner, wait and clearing event at run intervals or deadlines.
 
 ### Choosing provider and model
 
@@ -243,7 +243,7 @@ Confirm `state: result` against fresh [tracker outcomes](REFERENCE.md#outcomes).
 - `gateUnavailable` requires no lease and opening or [restored state](REFERENCE.md#setting-approved-back).
 - Reconcile `error` without assuming effects.
 
-For review run `python3 -I "$guard" tree "$assignment"`, adding expected HEAD after verified tracker-only commits. Ignore unrelated refs. Unexplained changes mean error. Check `verdict` with live SHA before ready and verdict (null pin allows only `blocked` or `escalated`, never ready). Hold delivery for fresh review after verdict.
+For review run `python3 -I "$guard" tree "$assignment"`, adding expected HEAD after verified tracker-only commits. Ignore unrelated refs. Unexplained changes mean error. Before ready and again before posting run `python3 -I "$guard" verdict "$assignment" "$sha"` with live SHA (null pin allows only `blocked` or `escalated`, never ready). For [linked reviews](#linked-workers) the coordinator pipes fresh `settle` proof to both checks before settlement. Hold delivery for fresh review after verdict.
 
 Reconcile gaps first. Stop drains on `gateUnavailable` or `error`. Save evidence before settlement. Count one outcome per admission. Ignore duplicates, hold conflicts. Report thread link, item or phase and disposition. `handoff` resumes no worker.
 
@@ -325,11 +325,11 @@ For a parser and consumer take each commit promptly, generate the parser and tes
 
 ## Coordinating the locks
 
-Follow [the single-flight lock](REFERENCE.md#the-single-flight-lock). Hold `implement`, `review` or `refine` first through reconciliation and batch report. If busy report and exit. Direct units remain independent. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
+Queues hold [single-flight](REFERENCE.md#the-single-flight-lock) `implement`, `review` or `refine` first through batch report and reconciliation. If busy report and exit. Exempt direct units. Mint worker IDs. Heartbeat per issue including `heartbeat tree "$run" <ref>` when held.
 
-Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under the owner’s claim. Supervisors lock for upkeep. Busy tree stops drains before lease. Skip locked issues and, in work loops, refinement states.
+Serial drains retain `tree`. Parallel workers lock separate trees, contributors only theirs under one claim. Supervisors lock for upkeep. Busy trees stop drains before lease. Skip locked issues and, in work loops, refinement states.
 
-Reconcile under issue lock. Reread state and artifact, write and release. Live locks bar recovery. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned tree or drain. Absence proves only local inactivity. Keep age and assignee guards. Removal needs assignment write proof or full history linking it to claim.
+Under issue lock reread state and artifact, reconcile and release. Live locks bar recovery. Absence proves only local inactivity. Keep age and [assignee proof](REFERENCE.md#lease-assignee) guards. Report orphans unchanged. Unattended skip orphaned issues and stop on orphaned trees or drains.
 
 ### Early recovery
 
@@ -343,7 +343,7 @@ On required read, write or verification failure stop that issue without retry th
 
 ### Other machines
 
-Verify one Git common directory. For isolated target clones follow **Linked workers** in `implement-issue`’s COORDINATION. Require an explicit exception and reviewed identity and artifact transfer contract. Match private binding and operational state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Target grants convey no issue authority. Workers stop writes on ownership loss.
+Apply **Linked workers** in `implement-issue`’s COORDINATION. Verify shared Git common directory or explicit isolated clone exception, reviewed identity and transfer contract, private binding and state. Coordinator locks and claims first, heartbeats through handoff, reconciles and releases. Grants convey no issue authority. Stop writes on ownership loss.
 
 ### Changing versions or labels
 
