@@ -1,5 +1,54 @@
 # Changelog
 
+# 0.51.0 (2027-01-02)
+
+## ⚠ BREAKING CHANGES
+
+- **prune-adrs:** preserve published ADR identifiers (#1058, [b1ab54e](https://github.com/tituskirch/skills/commit/b1ab54e21b50aa2397efab2f51859ede5266fe02))
+
+## Features
+
+- **supervise-repo:** explore a named build on request (#999, [e296aef](https://github.com/tituskirch/skills/commit/e296aefc3ccf2a5ae5ce04bea2549e8491c5a051))
+- **captain:** add skill (#1036, [b11051e](https://github.com/tituskirch/skills/commit/b11051e0ed7c61ea8f7b19304aaf07d3dc7b8258))
+- **recover-ci:** add skill (#1070, [132b854](https://github.com/tituskirch/skills/commit/132b8545570b21003cc167dddbc7018c9561e12d))
+- **refine-issue:** bind GitHub plans to maintainer comments (#1008, [210ca31](https://github.com/tituskirch/skills/commit/210ca31a059dafd76f7813a1cb2bd9a351a7b389))
+- **triage-issue:** add skill (#1069, [3e19d38](https://github.com/tituskirch/skills/commit/3e19d38469a9d300b0024f8b4500b89a061ad794))
+- **recover-ci-queue:** add skill (#1073, [5735750](https://github.com/tituskirch/skills/commit/5735750465073ad9c130c8975167006c51b30318))
+- **deliver-issue:** add protected delivery for one accepted PR (#1076, [1916fb3](https://github.com/tituskirch/skills/commit/1916fb3b750e9d79f745a576b94f3cf31e0a38e8))
+- **deliver-issue-queue:** add skill (#1079, [21bf302](https://github.com/tituskirch/skills/commit/21bf3020c3d3df5154516b76b86149f7cc2055ac))
+- **atomic-commit:** close resolved issues on direct delivery (#1030, [de8224e](https://github.com/tituskirch/skills/commit/de8224e2c61633ddba2b9138fa08ef60196ba2ac))
+- **skills:** document ownership of product skills (#1009, [87b34fd](https://github.com/tituskirch/skills/commit/87b34fd7c5c416c85665d9c72ae74d22080672d2))
+- **work:** share admission turns and isolate provider recovery (#1055, [6faaddf](https://github.com/tituskirch/skills/commit/6faaddfc79b5dbef3c2c137eb63322afbbd91bbf))
+- **maintain-repo:** overlap independent checks and isolated trials (#1062, [6d09363](https://github.com/tituskirch/skills/commit/6d0936324394932bc3179a7cb29ecc1d5280a5f4))
+- **implement-issue:** share local capacity across clones (#1066, [d4121c5](https://github.com/tituskirch/skills/commit/d4121c564c187fc34880edb2fd3d6701a9983479))
+- **implement-issue:** coordinate shared provider budgets across environments (#1067, [9062227](https://github.com/tituskirch/skills/commit/9062227526c21ed6302edb1adc0b1f910a5b8d9f))
+- **release:** resume PR observation from verified host events (#1054, [665d332](https://github.com/tituskirch/skills/commit/665d332b0b1d7fc9cf31eb4da59dc3d223792234))
+- **triage-issue-queue:** add skill (#1078, [48547b6](https://github.com/tituskirch/skills/commit/48547b67c996621c39aebf271789287db45649be))
+- **implement-issue:** bind T3 writers to isolated worktrees (#1064, [96a64cd](https://github.com/tituskirch/skills/commit/96a64cd99b629b55a4df685dfb810632525d0974))
+- **issue:** honor explicit create and update requests after preview (#1057, [28058f6](https://github.com/tituskirch/skills/commit/28058f608abf3856da918bb7420be9422e47d3b0))
+- **captain:** coordinate optional queue watchers (#1081, [390df96](https://github.com/tituskirch/skills/commit/390df960b839ef2c191452dd095a142f22a08f2c))
+- **refine-issue-queue:** allow replacement for one attended drain (#1034, [f5792a8](https://github.com/tituskirch/skills/commit/f5792a8bb28bc61a3d4fc38894cdd338a93c1404))
+- **handoff:** continue sessions without publishing local work (#1053, [8125e97](https://github.com/tituskirch/skills/commit/8125e97f884a213b44a30733a106797daef06ae2))
+- **explore-behavior:** offer confirmed findings as issue drafts (#1052, [7161d2a](https://github.com/tituskirch/skills/commit/7161d2a84e8fef4ef000a9b9334adbed96f27381))
+- **pull-request:** verify native creation and thread linking (#1065, [8114897](https://github.com/tituskirch/skills/commit/81148979e40088cb8b0ec6d8ef703be47f206f4b))
+- **issue:** prefer verified native GitHub operations (#1063, [0ad45d6](https://github.com/tituskirch/skills/commit/0ad45d677f6fc9375b8ff8b92b3bdd1e5b84946c))
+- **refine-issue-queue:** share admission with triage (#1068, [8f0e662](https://github.com/tituskirch/skills/commit/8f0e66206394389535b1c9756c96cc7118185b67))
+- **implement-issue-queue:** prefer independent work at equal priority (#1035, [e6bc9a9](https://github.com/tituskirch/skills/commit/e6bc9a96e0fd819cbeb79c8ea171cf970c9aaccd))
+
+## Bug Fixes
+
+- **captain:** run dependency preflight and restore ambiguous excerpt coverage (#1071, [2537330](https://github.com/tituskirch/skills/commit/2537330024aef9d3880fa9fb274ff4c4f9cc3e60))
+- **supervise-repo:** bind exploration to the plan and attempt (#1072, [b2883fb](https://github.com/tituskirch/skills/commit/b2883fb627fbe57c4b9f3962bb83d1054be34f76))
+- **update-tituskirch-skills:** bind migration confirmation to the selected project store (#1056, [5f051a4](https://github.com/tituskirch/skills/commit/5f051a4e4490567d06655568efd6fac1e43f4132))
+- **atomic-commit:** reuse convention samples while history and policy match (#1059, [a5bea69](https://github.com/tituskirch/skills/commit/a5bea695e948d9940405cd8bfcaa61278c50deec))
+- **implement-issue:** continue authorized work across scheduling boundaries (#1080, [2e1a0ff](https://github.com/tituskirch/skills/commit/2e1a0ff1c1726856113becd342b8a9d9b4ad563e))
+- **maintain-repo:** show setup reminders only for unmet requests (#1060, [e2789fa](https://github.com/tituskirch/skills/commit/e2789fab27793eee16ce94097cfbf1bf2b9bee8f))
+- **implement-issue:** preserve runtime scopes across worker launches (#1010, [32fb72f](https://github.com/tituskirch/skills/commit/32fb72fa20a54561fb2c66156f25eb45b3891a9b))
+- **refine-issue-queue:** verify completed workers from sparse T3 listings (#1012, [ce428ce](https://github.com/tituskirch/skills/commit/ce428ce603420d6df5a61b1ffc77a67b92f13eda))
+- **refine-issue-queue:** name the owner of the pair instructions (#1085, [bd436ba](https://github.com/tituskirch/skills/commit/bd436ba3d715066534433f4d79788f3673b7695f))
+- **deps:** bump the npm-minor-patch group across 2 directories with 9 updates (#992, [f558fda](https://github.com/tituskirch/skills/commit/f558fdaf672815011dd1a55c60ce1e5778568c18))
+- **deps:** bump glob from 14.0.8 to 14.0.9 in /apps/www (#1075, [f6b7d2f](https://github.com/tituskirch/skills/commit/f6b7d2f7d37f281ace1c16ee31519623b117c57f))
+
 # 0.50.0 (2026-12-30)
 
 ## Features
